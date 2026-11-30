@@ -12,7 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = { workspace = true }
-chrono = { workspace = true, features = ["clock", "serde", "std"] }
 clap = { workspace = true, features = ["derive"] }
 clap_complete = { workspace = true, features = ["unstable-dynamic"] }
 clap_mangen = { workspace = true }
@@ -22,6 +21,7 @@ env_logger = { workspace = true, features = ["auto-color"] }
 fs2 = { workspace = true }
 git2 = { workspace = true, optional = true }
 indicatif = { workspace = true }
+jiff = { workspace = true }
 log = { workspace = true }
 maa-atomic-fs = { workspace = true }
 maa-core = { workspace = true, features = ["runtime"] }
