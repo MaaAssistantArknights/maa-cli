@@ -3,6 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use jiff::ZonedDateTime;
+
 #[derive(clap::Args)]
 pub struct Args {
     #[arg(
@@ -96,13 +98,13 @@ fn open_log_file(path: &Path) -> std::io::Result<std::fs::File> {
 fn log_path(path: Option<Option<PathBuf>>) -> Option<PathBuf> {
     path.map(|path| {
         path.unwrap_or_else(|| {
-            let now = chrono::Local::now();
+            let now = ZonedDateTime::now();
             let dir = crate::dirs::log()
-                .join(now.format("%Y").to_string())
-                .join(now.format("%m").to_string())
-                .join(now.format("%d").to_string());
+                .join(now.strftime("%Y").to_string())
+                .join(now.strftime("%m").to_string())
+                .join(now.strftime("%d").to_string());
 
-            dir.join(format!("{}.log", now.format("%H-%M-%S")))
+            dir.join(format!("{}.log", now.strftime("%H-%M-%S")))
         })
     })
 }
@@ -168,7 +170,7 @@ impl LogFormatter {
                 writeln!(
                     buf,
                     "[{} {}{:<5}{}] {}",
-                    chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+                    ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S"),
                     buf.default_level_style(record.level()),
                     record.level(),
                     env_logger::fmt::style::Reset,
@@ -274,15 +276,15 @@ mod tests {
             assert!(log_file(&["maa", "list"]).is_none());
             // The default path depends on the current date; read the clock before and
             // after so the test also passes when it runs across midnight.
-            let day_dir = |now: chrono::DateTime<chrono::Local>| {
+            let day_dir = |now: ZonedDateTime| {
                 crate::dirs::log()
-                    .join(now.format("%Y").to_string())
-                    .join(now.format("%m").to_string())
-                    .join(now.format("%d").to_string())
+                    .join(now.strftime("%Y").to_string())
+                    .join(now.strftime("%m").to_string())
+                    .join(now.strftime("%d").to_string())
             };
-            let before = chrono::Local::now();
+            let before = ZonedDateTime::now();
             let path = log_file(&["maa", "list", "--log-file"]).expect("default log path");
-            let after = chrono::Local::now();
+            let after = ZonedDateTime::now();
             assert!(path.starts_with(day_dir(before)) || path.starts_with(day_dir(after)));
             let name = path.file_name().expect("default log file name");
             assert!(!name.to_string_lossy().contains(':'));

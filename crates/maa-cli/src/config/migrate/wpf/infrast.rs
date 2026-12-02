@@ -4,7 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use chrono::{NaiveTime, Timelike};
+use jiff::civil::{Time, time};
 use log::warn;
 use maa_dirs::expand_tilde;
 use maa_types::TaskType;
@@ -463,25 +463,21 @@ fn variants_from_schedule(file: &CustomInfrastFile) -> Result<Vec<CliInfrastVari
         .collect()
 }
 
-fn parse_clock(value: &str) -> Result<NaiveTime> {
-    NaiveTime::parse_from_str(value, "%H:%M")
-        .or_else(|_| NaiveTime::parse_from_str(value, "%H:%M:%S"))
+fn parse_clock(value: &str) -> Result<Time> {
+    Time::strptime("%H:%M", value)
+        .or_else(|_| Time::strptime("%H:%M:%S", value))
         .with_context(|| format!("invalid time `{value}` in custom infrast period"))
 }
 
-fn time_to_minutes(time: NaiveTime) -> u32 {
-    time.num_seconds_from_midnight() / 60
+fn time_to_minutes(time: Time) -> u32 {
+    time.hour() as u32 * 60 + time.minute() as u32
 }
 
-fn minutes_to_time(minutes: u32) -> Option<NaiveTime> {
-    if minutes >= MINUTES_PER_DAY {
-        None
-    } else {
-        NaiveTime::from_hms_opt(minutes / 60, minutes % 60, 0)
-    }
+fn minutes_to_time(minutes: u32) -> Option<Time> {
+    (minutes < MINUTES_PER_DAY).then(|| time((minutes / 60) as i8, (minutes % 60) as i8, 0, 0))
 }
 
-fn period_to_segments(start: NaiveTime, end: NaiveTime) -> Vec<(u32, u32)> {
+fn period_to_segments(start: Time, end: Time) -> Vec<(u32, u32)> {
     let start_m = time_to_minutes(start);
     let mut end_m = time_to_minutes(end);
     if end.hour() == 23 && end.minute() == 59 {
@@ -589,7 +585,7 @@ fn day_mod(divisor: u32, remainder: u32) -> Condition {
     }
 }
 
-fn time_range(start: Option<NaiveTime>, end: Option<NaiveTime>) -> Condition {
+fn time_range(start: Option<Time>, end: Option<Time>) -> Condition {
     Condition::Time {
         start,
         end,

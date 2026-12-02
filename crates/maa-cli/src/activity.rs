@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, io::Write, path::Path, sync::LazyLock};
 
 use anyhow::{Context, Result, anyhow, bail};
-use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
+use jiff::{Timestamp, civil::DateTime, tz};
 use log::warn;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
@@ -38,8 +38,8 @@ pub fn load_side_story_stage_schedule(
 /// Schedule window copied from a side-story activity entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SideStorySchedule {
-    pub start: NaiveDateTime,
-    pub end: NaiveDateTime,
+    pub start: DateTime,
+    pub end: DateTime,
     /// Hours east of UTC (e.g. `8` for CN official).
     pub timezone: i8,
 }
@@ -226,43 +226,47 @@ impl MiniGameInfo {
 ///
 /// The utc_* prefix is quiet misleading, as it is not UTC time but local time at given time zone.
 struct TimeInfo {
-    #[serde(deserialize_with = "parse_naive_date_time")]
-    utc_start_time: NaiveDateTime,
-    #[serde(deserialize_with = "parse_naive_date_time")]
-    utc_expire_time: NaiveDateTime,
+    #[serde(deserialize_with = "parse_date_time")]
+    utc_start_time: DateTime,
+    #[serde(deserialize_with = "parse_date_time")]
+    utc_expire_time: DateTime,
     #[serde(deserialize_with = "parse_fixed_offset")]
-    time_zone: FixedOffset,
+    time_zone: tz::Offset,
 }
 
-fn parse_naive_date_time<'de, D>(deserializer: D) -> Result<NaiveDateTime, D::Error>
+fn parse_date_time<'de, D>(deserializer: D) -> Result<DateTime, D::Error>
 where
     D: serde::de::Deserializer<'de>,
 {
     let s = String::deserialize(deserializer)?;
-    NaiveDateTime::parse_from_str(&s, "%Y/%m/%d %H:%M:%S").map_err(serde::de::Error::custom)
+    DateTime::strptime("%Y/%m/%d %H:%M:%S", &s).map_err(serde::de::Error::custom)
 }
 
-fn parse_fixed_offset<'de, D>(deserializer: D) -> Result<FixedOffset, D::Error>
+fn parse_fixed_offset<'de, D>(deserializer: D) -> Result<tz::Offset, D::Error>
 where
     D: serde::de::Deserializer<'de>,
 {
-    let tz = i32::deserialize(deserializer)?;
-    FixedOffset::east_opt(tz * 3600)
-        .ok_or_else(|| serde::de::Error::custom(format!("Timezone offset {tz} out of range")))
+    let hours = i8::deserialize(deserializer)?;
+    if !(-23..=23).contains(&hours) {
+        return Err(serde::de::Error::custom(format!(
+            "Timezone offset {hours} out of range"
+        )));
+    }
+    Ok(tz::offset(hours))
 }
 
 impl TimeInfo {
     pub fn is_active(&self) -> bool {
-        self.is_active_at(Utc::now())
+        self.is_active_at(Timestamp::now())
     }
 
-    pub fn is_active_at(&self, time: DateTime<Utc>) -> bool {
-        let time = time.with_timezone(&self.time_zone).naive_local();
+    pub fn is_active_at(&self, time: Timestamp) -> bool {
+        let time = self.time_zone.to_datetime(time);
         self.utc_start_time < time && time < self.utc_expire_time
     }
 
     fn to_schedule(&self) -> Option<SideStorySchedule> {
-        let hours = self.time_zone.local_minus_utc() / 3600;
+        let hours = self.time_zone.seconds() / 3600;
         let timezone = i8::try_from(hours).ok()?;
         Some(SideStorySchedule {
             start: self.utc_start_time,
@@ -325,22 +329,19 @@ impl<T, E: std::fmt::Display> WarnError<T> for std::result::Result<T, E> {
 mod tests {
     use std::env::var_os;
 
+    use jiff::civil::date;
+
     use super::*;
 
-    // Helper functions for creating test data
-    fn naive_dt(year: i32, month: u32, day: u32, hour: u32, min: u32, sec: u32) -> NaiveDateTime {
-        chrono::NaiveDate::from_ymd_opt(year, month, day)
-            .unwrap()
-            .and_hms_opt(hour, min, sec)
-            .unwrap()
+    fn naive_dt(year: i16, month: i8, day: i8, hour: i8, min: i8, sec: i8) -> DateTime {
+        date(year, month, day).at(hour, min, sec, 0)
     }
 
-    fn tz(hours: i32) -> FixedOffset {
-        FixedOffset::east_opt(hours * 3600).unwrap()
-    }
-
-    fn tz_west(hours: i32) -> FixedOffset {
-        FixedOffset::west_opt(hours * 3600).unwrap()
+    fn utc(year: i16, month: i8, day: i8, hour: i8, min: i8, sec: i8) -> Timestamp {
+        // The fixture dates are within the supported timestamp range.
+        tz::Offset::UTC
+            .to_timestamp(naive_dt(year, month, day, hour, min, sec))
+            .unwrap()
     }
 
     mod stage_activity_json {
@@ -409,11 +410,11 @@ mod tests {
             let time_info = TimeInfo {
                 utc_start_time: naive_dt(2024, 1, 1, 0, 0, 0),
                 utc_expire_time: naive_dt(2050, 12, 31, 23, 59, 59),
-                time_zone: tz(8), // UTC+8
+                time_zone: tz::offset(8), // UTC+8
             };
 
             // Test time within active range
-            let test_time = naive_dt(2025, 6, 15, 12, 0, 0).and_utc();
+            let test_time = utc(2025, 6, 15, 12, 0, 0);
             assert!(time_info.is_active_at(test_time));
         }
 
@@ -423,11 +424,11 @@ mod tests {
             let time_info = TimeInfo {
                 utc_start_time: naive_dt(2020, 1, 1, 0, 0, 0),
                 utc_expire_time: naive_dt(2022, 12, 31, 23, 59, 59),
-                time_zone: tz(8),
+                time_zone: tz::offset(8),
             };
 
             // Test time after expiration
-            let test_time = naive_dt(2025, 1, 15, 12, 0, 0).and_utc();
+            let test_time = utc(2025, 1, 15, 12, 0, 0);
             assert!(!time_info.is_active_at(test_time));
         }
 
@@ -436,11 +437,11 @@ mod tests {
             let time_info = TimeInfo {
                 utc_start_time: naive_dt(2051, 1, 1, 0, 0, 0),
                 utc_expire_time: naive_dt(2060, 12, 31, 23, 59, 59),
-                time_zone: tz(8),
+                time_zone: tz::offset(8),
             };
 
             // Test time before start
-            let test_time = naive_dt(2025, 6, 15, 12, 0, 0).and_utc();
+            let test_time = utc(2025, 6, 15, 12, 0, 0);
             assert!(!time_info.is_active_at(test_time));
         }
 
@@ -454,23 +455,23 @@ mod tests {
             let time_info_utc8 = TimeInfo {
                 utc_start_time: start,   // UTC: 02:00
                 utc_expire_time: expire, // UTC: 10:00
-                time_zone: tz(8),
+                time_zone: tz::offset(8),
             };
 
             let time_info_utc_m5 = TimeInfo {
                 utc_start_time: start,   // UTC: 15:00
                 utc_expire_time: expire, // UTC: 23:00
-                time_zone: tz_west(5),
+                time_zone: tz::offset(-5),
             };
 
             // UTC 4:00
-            let time1 = naive_dt(2025, 6, 15, 4, 0, 0).and_utc();
+            let time1 = utc(2025, 6, 15, 4, 0, 0);
 
             assert!(time_info_utc8.is_active_at(time1));
             assert!(!time_info_utc_m5.is_active_at(time1));
 
             // UTC 16:00
-            let time2 = naive_dt(2025, 6, 15, 16, 0, 0).and_utc();
+            let time2 = utc(2025, 6, 15, 16, 0, 0);
             assert!(!time_info_utc8.is_active_at(time2));
             assert!(time_info_utc_m5.is_active_at(time2));
         }
@@ -482,19 +483,19 @@ mod tests {
             let time_info = TimeInfo {
                 utc_start_time: naive_dt(2025, 6, 15, 20, 0, 0),
                 utc_expire_time: naive_dt(2025, 6, 16, 10, 0, 0),
-                time_zone: tz(8),
+                time_zone: tz::offset(8),
             };
 
             // Test at 13:00 - should be active
-            let time1 = naive_dt(2025, 6, 15, 13, 0, 0).and_utc();
+            let time1 = utc(2025, 6, 15, 13, 0, 0);
             assert!(time_info.is_active_at(time1));
 
             // Test at 0:00 next day - should be active
-            let time2 = naive_dt(2025, 6, 16, 0, 0, 0).and_utc();
+            let time2 = utc(2025, 6, 16, 0, 0, 0);
             assert!(time_info.is_active_at(time2));
 
             // Test at 3:00 next day - should be inactive
-            let time3 = naive_dt(2025, 6, 16, 3, 0, 0).and_utc();
+            let time3 = utc(2025, 6, 16, 3, 0, 0);
             assert!(!time_info.is_active_at(time3));
         }
     }
@@ -509,7 +510,7 @@ mod tests {
                 time_info: TimeInfo {
                     utc_start_time: naive_dt(2024, 1, 1, 0, 0, 0),
                     utc_expire_time: naive_dt(2050, 12, 31, 23, 59, 59),
-                    time_zone: tz(8),
+                    time_zone: tz::offset(8),
                 },
             };
 
@@ -518,7 +519,7 @@ mod tests {
                 time_info: TimeInfo {
                     utc_start_time: naive_dt(2020, 1, 1, 0, 0, 0),
                     utc_expire_time: naive_dt(2022, 12, 31, 23, 59, 59),
-                    time_zone: tz(8),
+                    time_zone: tz::offset(8),
                 },
             };
 
@@ -537,7 +538,7 @@ mod tests {
                 time_info: TimeInfo {
                     utc_start_time: naive_dt(2024, 1, 1, 0, 0, 0),
                     utc_expire_time: naive_dt(2050, 12, 31, 23, 59, 59),
-                    time_zone: tz(8),
+                    time_zone: tz::offset(8),
                 },
             };
 
@@ -546,7 +547,7 @@ mod tests {
                 time_info: TimeInfo {
                     utc_start_time: naive_dt(2051, 1, 1, 0, 0, 0),
                     utc_expire_time: naive_dt(2060, 12, 31, 23, 59, 59),
-                    time_zone: tz(8),
+                    time_zone: tz::offset(8),
                 },
             };
 
@@ -569,7 +570,7 @@ mod tests {
                             time_info: TimeInfo {
                                 utc_start_time: naive_dt(2024, 1, 1, 0, 0, 0),
                                 utc_expire_time: naive_dt(2050, 12, 31, 23, 59, 59),
-                                time_zone: tz(8),
+                                time_zone: tz::offset(8),
                             },
                         },
                         stages: vec![],
@@ -581,7 +582,7 @@ mod tests {
                     time_info: TimeInfo {
                         utc_start_time: naive_dt(2024, 1, 1, 0, 0, 0),
                         utc_expire_time: naive_dt(2050, 12, 31, 23, 59, 59),
-                        time_zone: tz(8),
+                        time_zone: tz::offset(8),
                     },
                 },
                 mini_game: vec![],
@@ -602,7 +603,7 @@ mod tests {
                             time_info: TimeInfo {
                                 utc_start_time: naive_dt(2020, 1, 1, 0, 0, 0),
                                 utc_expire_time: naive_dt(2022, 12, 31, 23, 59, 59),
-                                time_zone: tz(8),
+                                time_zone: tz::offset(8),
                             },
                         },
                         stages: vec![],
@@ -614,7 +615,7 @@ mod tests {
                     time_info: TimeInfo {
                         utc_start_time: naive_dt(2020, 1, 1, 0, 0, 0),
                         utc_expire_time: naive_dt(2022, 12, 31, 23, 59, 59),
-                        time_zone: tz(8),
+                        time_zone: tz::offset(8),
                     },
                 },
                 mini_game: vec![],
@@ -633,7 +634,7 @@ mod tests {
                     time_info: TimeInfo {
                         utc_start_time: naive_dt(2024, 1, 1, 0, 0, 0),
                         utc_expire_time: naive_dt(2050, 12, 31, 23, 59, 59),
-                        time_zone: tz(8),
+                        time_zone: tz::offset(8),
                     },
                 },
                 mini_game: vec![],

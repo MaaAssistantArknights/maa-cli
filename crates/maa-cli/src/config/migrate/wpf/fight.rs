@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use chrono::Weekday;
+use jiff::civil::Weekday;
 use log::warn;
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
@@ -209,35 +209,35 @@ impl WpfFightTask {
         Ok(match stage {
             // 资源本 / 芯片本（同开放日合并）
             "CE-6" => Condition::Weekday {
-                weekdays: vec![Tue, Thu, Sat, Sun],
+                weekdays: vec![Tuesday, Thursday, Saturday, Sunday],
                 timezone: TimeOffset::Client(ClientType::Official),
             },
             "AP-5" => Condition::Weekday {
-                weekdays: vec![Mon, Thu, Sat, Sun],
+                weekdays: vec![Monday, Thursday, Saturday, Sunday],
                 timezone: TimeOffset::Client(ClientType::Official),
             },
             "CA-5" => Condition::Weekday {
-                weekdays: vec![Tue, Wed, Fri, Sun],
+                weekdays: vec![Tuesday, Wednesday, Friday, Sunday],
                 timezone: TimeOffset::Client(ClientType::Official),
             },
             "SK-5" => Condition::Weekday {
-                weekdays: vec![Mon, Wed, Fri, Sat],
+                weekdays: vec![Monday, Wednesday, Friday, Saturday],
                 timezone: TimeOffset::Client(ClientType::Official),
             },
             "PR-A-1" | "PR-A-2" => Condition::Weekday {
-                weekdays: vec![Mon, Thu, Fri, Sun],
+                weekdays: vec![Monday, Thursday, Friday, Sunday],
                 timezone: TimeOffset::Client(ClientType::Official),
             },
             "PR-B-1" | "PR-B-2" => Condition::Weekday {
-                weekdays: vec![Mon, Tue, Fri, Sat],
+                weekdays: vec![Monday, Tuesday, Friday, Saturday],
                 timezone: TimeOffset::Client(ClientType::Official),
             },
             "PR-C-1" | "PR-C-2" => Condition::Weekday {
-                weekdays: vec![Wed, Thu, Sat, Sun],
+                weekdays: vec![Wednesday, Thursday, Saturday, Sunday],
                 timezone: TimeOffset::Client(ClientType::Official),
             },
             "PR-D-1" | "PR-D-2" => Condition::Weekday {
-                weekdays: vec![Tue, Wed, Sat, Sun],
+                weekdays: vec![Tuesday, Wednesday, Saturday, Sunday],
                 timezone: TimeOffset::Client(ClientType::Official),
             },
             // 永久开启（含指定剿灭图）
@@ -330,13 +330,13 @@ impl From<&WpfFightTask> for CliFightParams {
 impl From<&WpfWeeklySchedule> for Condition {
     fn from(schedule: &WpfWeeklySchedule) -> Self {
         let days = [
-            (schedule.sunday, Weekday::Sun),
-            (schedule.monday, Weekday::Mon),
-            (schedule.tuesday, Weekday::Tue),
-            (schedule.wednesday, Weekday::Wed),
-            (schedule.thursday, Weekday::Thu),
-            (schedule.friday, Weekday::Fri),
-            (schedule.saturday, Weekday::Sat),
+            (schedule.sunday, Weekday::Sunday),
+            (schedule.monday, Weekday::Monday),
+            (schedule.tuesday, Weekday::Tuesday),
+            (schedule.wednesday, Weekday::Wednesday),
+            (schedule.thursday, Weekday::Thursday),
+            (schedule.friday, Weekday::Friday),
+            (schedule.saturday, Weekday::Saturday),
         ];
 
         let weekdays: Vec<Weekday> = days
@@ -541,21 +541,35 @@ mod tests {
     }
 
     #[test]
-    fn activity_schedule_condition_keeps_start_and_end() {
+    fn activity_schedule_condition_keeps_start_and_end() -> serde_json::Result<()> {
+        use jiff::civil::date;
+
         let schedule = crate::activity::SideStorySchedule {
-            start: chrono::NaiveDateTime::MIN,
-            end: chrono::NaiveDateTime::MAX,
+            start: date(2026, 1, 1).at(16, 0, 0, 0),
+            end: date(2026, 1, 15).at(3, 59, 59, 0),
             timezone: 8,
         };
+        let condition = WpfFightTask::activity_schedule_condition(schedule);
+        let output = serde_json::to_value(&condition)?;
 
         assert_eq!(
-            WpfFightTask::activity_schedule_condition(schedule),
+            serde_json::from_value::<Condition>(output.clone())?,
             Condition::DateTime {
                 start: Some(schedule.start),
                 end: Some(schedule.end),
                 timezone: TimeOffset::TimeZone(schedule.timezone),
             }
         );
+        assert_eq!(
+            output,
+            serde_json::json!({
+                "type": "DateTime",
+                "start": "2026-01-01T16:00:00",
+                "end": "2026-01-15T03:59:59",
+                "timezone": 8,
+            }),
+        );
+        Ok(())
     }
 
     #[test]

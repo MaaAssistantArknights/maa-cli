@@ -1,7 +1,7 @@
 pub use std::collections::BTreeMap as Map;
 use std::sync::Mutex;
 
-use chrono;
+use jiff::{SignedDuration, ZonedDateTime};
 use maa_types::{TaskType, primitive::AsstTaskId};
 
 use super::IterJoin;
@@ -102,8 +102,8 @@ pub struct TaskSummary {
     name: Option<String>,
     task: TaskType,
     detail: Detail,
-    start_time: Option<chrono::DateTime<chrono::Local>>,
-    end_time: Option<chrono::DateTime<chrono::Local>>,
+    start_time: Option<ZonedDateTime>,
+    end_time: Option<ZonedDateTime>,
     reason: Reason,
 }
 
@@ -130,12 +130,12 @@ impl TaskSummary {
     }
 
     fn start(&mut self) {
-        self.start_time = Some(chrono::Local::now());
+        self.start_time = Some(ZonedDateTime::now());
         self.reason = Reason::Unfinished;
     }
 
     fn end(&mut self, reason: Reason) {
-        self.end_time = Some(chrono::Local::now());
+        self.end_time = Some(ZonedDateTime::now());
         self.reason = reason;
     }
 
@@ -152,16 +152,16 @@ impl std::fmt::Display for TaskSummary {
             self.name.as_deref().unwrap_or(self.task.to_str())
         )?;
 
-        match (self.start_time, self.end_time) {
+        match (&self.start_time, &self.end_time) {
             (Some(start), Some(end)) => write!(
                 f,
                 " {} - {} ({})",
-                start.format("%H:%M:%S"),
-                end.format("%H:%M:%S"),
-                FormattedDuration::from(end - start)
+                start.strftime("%H:%M:%S"),
+                end.strftime("%H:%M:%S"),
+                FormattedDuration::from(end.duration_since(start))
             ),
-            (Some(start), None) => write!(f, " {} -", start.format("%H:%M:%S")),
-            (None, Some(end)) => write!(f, " - {}", end.format("%H:%M:%S")),
+            (Some(start), None) => write!(f, " {} -", start.strftime("%H:%M:%S")),
+            (None, Some(end)) => write!(f, " - {}", end.strftime("%H:%M:%S")),
             (None, None) => Ok(()),
         }?;
 
@@ -197,9 +197,9 @@ struct FormattedDuration {
     seconds: i64,
 }
 
-impl From<chrono::Duration> for FormattedDuration {
-    fn from(duration: chrono::Duration) -> Self {
-        let total_seconds = duration.num_seconds();
+impl From<SignedDuration> for FormattedDuration {
+    fn from(duration: SignedDuration) -> Self {
+        let total_seconds = duration.as_secs();
 
         let hours = total_seconds / (60 * 60);
         let minutes = (total_seconds / 60) % 60;
@@ -835,9 +835,7 @@ mod tests {
 
     #[test]
     fn format_duration() {
-        fn seconds(s: i64) -> chrono::Duration {
-            chrono::TimeDelta::try_seconds(s).unwrap()
-        }
+        let seconds = SignedDuration::from_secs;
 
         assert_eq!(FormattedDuration::from(seconds(0)).to_string(), "0s");
         assert_eq!(FormattedDuration::from(seconds(1)).to_string(), "1s");

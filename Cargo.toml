@@ -13,7 +13,6 @@ license = "AGPL-3.0-only"
 [workspace.dependencies]
 anyhow = "1"
 base16ct = "1.0.0"
-chrono = { version = "0.4.31", default-features = false }
 clap = { version = "4.4", features = ["unstable-markdown"] }
 clap_complete = "4.4"
 clap_mangen = "0.3"
@@ -29,6 +28,7 @@ fs2 = "0.4"
 git2 = { version = "0.21", features = ["https", "ssh"] }
 indexmap = "2.13.1"
 indicatif = "0.18"
+jiff = "1"
 libloading = "0.9"
 log = "0.4.20"
 maa-atomic-fs = { path = "crates/maa-atomic-fs", version = "0.1" }

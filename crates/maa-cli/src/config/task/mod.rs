@@ -531,25 +531,11 @@ mod tests {
         use super::*;
 
         mod serde {
-            use chrono::{NaiveDateTime, NaiveTime, TimeZone, Weekday};
             use condition::TimeOffset;
+            use jiff::civil::{Weekday, date, time};
             use maa_value::userinput::{BoolInput, Input, SelectD};
 
             use super::*;
-
-            fn naive_local_datetime(
-                y: i32,
-                m: u32,
-                d: u32,
-                h: u32,
-                mi: u32,
-                s: u32,
-            ) -> NaiveDateTime {
-                chrono::Local
-                    .with_ymd_and_hms(y, m, d, h, mi, s)
-                    .unwrap()
-                    .naive_local()
-            }
 
             fn example_task_config() -> TaskConfigTemplate {
                 use ClientType::*;
@@ -581,7 +567,7 @@ mod tests {
                         .with_variants(vec![
                             TaskVariant {
                                 condition: Condition::Weekday {
-                                    weekdays: vec![Weekday::Sun],
+                                    weekdays: vec![Weekday::Sunday],
                                     timezone: TimeOffset::Local,
                                 },
                                 params: template!("medicine" => 5, "medicine_expire_days" => 1),
@@ -596,15 +582,19 @@ mod tests {
                             },
                             TaskVariant {
                                 condition: Condition::Weekday {
-                                    weekdays: vec![Weekday::Tue, Weekday::Thu, Weekday::Sat],
+                                    weekdays: vec![
+                                        Weekday::Tuesday,
+                                        Weekday::Thursday,
+                                        Weekday::Saturday,
+                                    ],
                                     timezone: TimeOffset::Client(ClientType::Official),
                                 },
                                 params: template!("stage" => "CE-6"),
                             },
                             TaskVariant {
                                 condition: Condition::DateTime {
-                                    start: Some(naive_local_datetime(2023, 8, 1, 16, 0, 0)),
-                                    end: Some(naive_local_datetime(2023, 8, 21, 3, 59, 59)),
+                                    start: Some(date(2023, 8, 1).at(16, 0, 0, 0)),
+                                    end: Some(date(2023, 8, 21).at(3, 59, 59, 0)),
                                     timezone: TimeOffset::TimeZone(8),
                                 },
                                 params: template!(
@@ -642,7 +632,7 @@ mod tests {
                     )
                     .with_variants(vec![TaskVariant {
                         condition: Condition::Time {
-                            start: Some(NaiveTime::from_hms_opt(16, 0, 0).unwrap()),
+                            start: Some(time(16, 0, 0, 0)),
                             end: None,
                             timezone: TimeOffset::Local,
                         },

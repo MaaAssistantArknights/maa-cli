@@ -1,5 +1,10 @@
-use chrono::{DateTime, Datelike, NaiveDateTime, NaiveTime, TimeZone, Utc, Weekday};
-use serde::{Deserialize, Serialize};
+use jiff::{
+    Timestamp,
+    civil::{Date, DateTime, Time, Weekday, date},
+    fmt::strtime::BrokenDownTime,
+    tz::{self, TimeZone},
+};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
 
 use super::client_type::ClientType;
 use crate::activity::has_side_story_open;
@@ -18,6 +23,10 @@ pub enum Condition {
     /// be 04:00:00 instead of 00:00:00 in server time zone, and the end of the day will be
     /// 03:59:59.
     Weekday {
+        #[serde(
+            deserialize_with = "deserialize_weekdays",
+            serialize_with = "serialize_weekdays"
+        )]
         weekdays: Vec<Weekday>,
         #[serde(
             default,
@@ -43,10 +52,18 @@ pub enum Condition {
     /// If `start` is `None`, the task is active before `end`.
     /// If `end` is `None`, the task is active after `start`.
     Time {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        start: Option<NaiveTime>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        end: Option<NaiveTime>,
+        #[serde(
+            default,
+            deserialize_with = "deserialize_time",
+            skip_serializing_if = "Option::is_none"
+        )]
+        start: Option<Time>,
+        #[serde(
+            default,
+            deserialize_with = "deserialize_time",
+            skip_serializing_if = "Option::is_none"
+        )]
+        end: Option<Time>,
         #[serde(default, skip_serializing_if = "TimeOffset::is_local")]
         timezone: TimeOffset,
     },
@@ -55,10 +72,18 @@ pub enum Condition {
     /// If `start` is `None`, the task is active before `end`.
     /// If `end` is `None`, the task is active after `start`.
     DateTime {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        start: Option<NaiveDateTime>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        end: Option<NaiveDateTime>,
+        #[serde(
+            default,
+            deserialize_with = "deserialize_datetime",
+            skip_serializing_if = "Option::is_none"
+        )]
+        start: Option<DateTime>,
+        #[serde(
+            default,
+            deserialize_with = "deserialize_datetime",
+            skip_serializing_if = "Option::is_none"
+        )]
+        end: Option<DateTime>,
         #[serde(default, skip_serializing_if = "TimeOffset::is_local")]
         timezone: TimeOffset,
     },
@@ -79,6 +104,56 @@ fn is_zero_u32(value: &u32) -> bool {
     *value == 0
 }
 
+fn serialize_weekdays<S: Serializer>(
+    weekdays: &[Weekday],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut time = BrokenDownTime::default();
+    weekdays
+        .iter()
+        .map(|&weekday| {
+            time.set_weekday(Some(weekday));
+            time.to_string("%a").map_err(ser::Error::custom)
+        })
+        .collect::<Result<Vec<_>, S::Error>>()?
+        .serialize(serializer)
+}
+
+fn deserialize_weekdays<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Weekday>, D::Error> {
+    Vec::<String>::deserialize(deserializer)?
+        .iter()
+        .map(|name| {
+            BrokenDownTime::parse("%a", name)
+                .or_else(|_| BrokenDownTime::parse("%A", name))
+                .ok()
+                .and_then(|parsed| parsed.weekday())
+                .ok_or_else(|| de::Error::custom(format!("Invalid weekday {name:?}")))
+        })
+        .collect()
+}
+
+fn deserialize_time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Time>, D::Error> {
+    Option::<String>::deserialize(deserializer)?
+        .map(|s| {
+            let s = s.trim();
+            Time::strptime("%H : %M : %S%.f", s)
+                .or_else(|_| Time::strptime("%H : %M", s))
+                .map_err(de::Error::custom)
+        })
+        .transpose()
+}
+
+fn deserialize_datetime<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<DateTime>, D::Error> {
+    Option::<String>::deserialize(deserializer)?
+        .map(|s| DateTime::strptime("%Y - %m - %d T %H : %M : %S%.f", s.trim()))
+        .transpose()
+        .map_err(de::Error::custom)
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(untagged)]
@@ -95,25 +170,18 @@ impl TimeOffset {
     }
 
     /// Get the current date time in given time zone
-    fn naive_now(self) -> NaiveDateTime {
-        self.date_time(Utc::now())
+    fn naive_now(self) -> DateTime {
+        self.date_time(Timestamp::now())
     }
 
     /// Get the naive date time of the given date time in the given time zone
-    fn date_time<TZ: TimeZone>(self, datetime: DateTime<TZ>) -> NaiveDateTime {
-        use TimeOffset::*;
+    fn date_time(self, timestamp: Timestamp) -> DateTime {
         match self {
-            TimeZone(tz) => datetime.with_timezone(&tz_to_offset(tz)).naive_local(),
-            Client(client) => datetime
-                .with_timezone(&tz_to_offset(client.server_time_zone()))
-                .naive_local(),
-            Local => datetime.with_timezone(&chrono::Local).naive_local(),
+            Self::TimeZone(hours) => tz::offset(hours).to_datetime(timestamp),
+            Self::Client(client) => tz::offset(client.server_time_zone()).to_datetime(timestamp),
+            Self::Local => TimeZone::system().to_datetime(timestamp),
         }
     }
-}
-
-fn tz_to_offset(tz: i8) -> chrono::FixedOffset {
-    chrono::FixedOffset::east_opt(tz as i32 * 3600).unwrap()
 }
 
 impl Condition {
@@ -179,7 +247,7 @@ impl Condition {
     }
 }
 
-fn time_in_range(time: NaiveTime, start: NaiveTime, end: NaiveTime) -> bool {
+fn time_in_range(time: Time, start: Time, end: Time) -> bool {
     if start <= end {
         start <= time && time < end
     } else {
@@ -188,25 +256,24 @@ fn time_in_range(time: NaiveTime, start: NaiveTime, end: NaiveTime) -> bool {
 }
 
 pub fn remainder_of_day_mod(tz: TimeOffset, divisor: u32) -> u32 {
-    tz.naive_now().num_days_from_ce() as u32 % divisor
+    days_from_ce(tz.naive_now().date()) % divisor
+}
+
+fn days_from_ce(day: Date) -> u32 {
+    (day - date(0, 12, 31)).get_days() as u32
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use chrono::{Local, TimeZone};
-
     use super::*;
 
-    fn naive_local_datetime(y: i32, m: u32, d: u32, h: u32, mi: u32, s: u32) -> NaiveDateTime {
-        Local
-            .with_ymd_and_hms(y, m, d, h, mi, s)
-            .unwrap()
-            .naive_local()
+    fn civil_datetime(y: i16, m: i8, d: i8, h: i8, mi: i8, s: i8) -> DateTime {
+        date(y, m, d).at(h, mi, s, 0)
     }
 
     mod active {
-        use chrono::{Duration, FixedOffset, NaiveDate};
+        use jiff::{SignedDuration, ZonedDateTime, civil::time as civil_time};
 
         use super::*;
 
@@ -217,12 +284,11 @@ mod tests {
 
         #[test]
         fn weekday() {
-            let now = chrono::Local::now();
-            let weekday = now.date_naive().weekday();
-            let cn_tz = FixedOffset::east_opt(8 * 3600).unwrap();
-            let now_in_cn = now.with_timezone(&cn_tz);
+            let now = ZonedDateTime::now();
+            let weekday = now.weekday();
+            let now_in_cn = tz::offset(8).to_datetime(now.timestamp());
             let weekday_in_cn = now_in_cn.weekday();
-            let server_start_of_day = NaiveTime::from_hms_opt(4, 0, 0).unwrap();
+            let server_start_of_day = civil_time(4, 0, 0, 0);
             let should_be_prev_day = now_in_cn.time() < server_start_of_day;
 
             use TimeOffset::*;
@@ -235,7 +301,7 @@ mod tests {
             );
             assert!(
                 !Condition::Weekday {
-                    weekdays: vec![weekday.pred(), weekday.succ()],
+                    weekdays: vec![weekday.previous(), weekday.next()],
                     timezone: Local,
                 }
                 .is_active()
@@ -252,7 +318,7 @@ mod tests {
 
             assert_eq!(
                 Condition::Weekday {
-                    weekdays: vec![weekday_in_cn.pred(), weekday_in_cn.succ()],
+                    weekdays: vec![weekday_in_cn.previous(), weekday_in_cn.next()],
                     timezone: Client(ClientType::Official),
                 }
                 .is_active(),
@@ -262,75 +328,71 @@ mod tests {
 
         #[test]
         fn time_offset() {
-            fn datetime(tz: i32, y: i32, m: u32, d: u32, h: u32, mi: u32) -> DateTime<FixedOffset> {
-                FixedOffset::east_opt(tz * 3600)
+            fn datetime(hours: i8, y: i16, m: i8, d: i8, h: i8, mi: i8) -> Timestamp {
+                // The fixture dates are within the supported timestamp range.
+                tz::offset(hours)
+                    .to_timestamp(date(y, m, d).at(h, mi, 0, 0))
                     .unwrap()
-                    .with_ymd_and_hms(y, m, d, h, mi, 0)
-                    .unwrap()
-            }
-
-            fn naive_date(y: i32, m: u32, d: u32) -> NaiveDate {
-                NaiveDate::from_ymd_opt(y, m, d).unwrap()
             }
 
             assert_eq!(
                 TimeOffset::Client(ClientType::Official).date_time(datetime(8, 2024, 2, 14, 4, 0)),
-                naive_local_datetime(2024, 2, 14, 0, 0, 0),
+                civil_datetime(2024, 2, 14, 0, 0, 0),
             );
 
             assert_eq!(
                 TimeOffset::Client(ClientType::YoStarJP).date_time(datetime(8, 2024, 2, 14, 4, 0)),
-                naive_local_datetime(2024, 2, 14, 1, 0, 0),
+                civil_datetime(2024, 2, 14, 1, 0, 0),
             );
 
             assert_eq!(
                 TimeOffset::TimeZone(8).date_time(datetime(8, 2024, 2, 14, 4, 0)),
-                naive_local_datetime(2024, 2, 14, 4, 0, 0),
+                civil_datetime(2024, 2, 14, 4, 0, 0),
             );
 
             assert_eq!(
                 TimeOffset::TimeZone(0).date_time(datetime(8, 2024, 2, 14, 4, 0)),
-                naive_local_datetime(2024, 2, 13, 20, 0, 0),
+                civil_datetime(2024, 2, 13, 20, 0, 0),
             );
 
             assert_eq!(
                 TimeOffset::TimeZone(-7).date_time(datetime(8, 2024, 2, 14, 4, 0)),
-                naive_local_datetime(2024, 2, 13, 13, 0, 0),
+                civil_datetime(2024, 2, 13, 13, 0, 0),
             );
 
             // Campat test for old implementation of Weekday
-            fn game_date(datetime: DateTime<FixedOffset>, client: ClientType) -> NaiveDate {
+            fn game_date(datetime: Timestamp, client: ClientType) -> Date {
                 TimeOffset::Client(client).date_time(datetime).date()
             }
 
             // local and server in the same time zone
             assert_eq!(
                 game_date(datetime(8, 2024, 2, 14, 0, 0), ClientType::Official),
-                naive_date(2024, 2, 13),
+                date(2024, 2, 13),
             );
             assert_eq!(
                 game_date(datetime(8, 2024, 2, 14, 4, 1), ClientType::Official),
-                naive_date(2024, 2, 14),
+                date(2024, 2, 14),
             );
 
             // local is late than server
             assert_eq!(
                 game_date(datetime(-7, 2024, 2, 13, 10, 0), ClientType::YoStarJP),
-                naive_date(2024, 2, 13),
+                date(2024, 2, 13),
             );
             assert_eq!(
                 game_date(datetime(-7, 2024, 2, 13, 19, 0), ClientType::YoStarJP),
-                naive_date(2024, 2, 14),
+                date(2024, 2, 14),
             );
 
             // local is early than server
             assert_eq!(
                 game_date(datetime(8, 2024, 2, 14, 4, 0), ClientType::YoStarEN),
-                naive_date(2024, 2, 13),
+                date(2024, 2, 13),
             );
             assert_eq!(
                 game_date(datetime(8, 2024, 2, 14, 20, 0), ClientType::YoStarEN),
-                naive_date(2024, 2, 14),
+                date(2024, 2, 14),
             );
 
             // This is a very unusual case that the local time zone is UTC+14 and server time zone
@@ -339,42 +401,19 @@ mod tests {
             // local date is 2024-02-15
             assert_eq!(
                 game_date(datetime(14, 2024, 2, 15, 0, 0), ClientType::YoStarEN),
-                naive_date(2024, 2, 13),
+                date(2024, 2, 13),
             );
         }
 
         #[test]
         fn day_mod() {
-            // We don't care about the correctness of the num_days_from_ce() method
-            // We need to make sure it never changes during the update of chrono
-            assert_eq!(
-                NaiveDate::from_ymd_opt(1, 1, 1).unwrap().num_days_from_ce(),
-                1
-            );
-            assert_eq!(
-                NaiveDate::from_ymd_opt(1, 1, 2).unwrap().num_days_from_ce(),
-                2
-            );
-            assert_eq!(
-                NaiveDate::from_ymd_opt(2024, 1, 27)
-                    .unwrap()
-                    .num_days_from_ce(),
-                738912
-            );
-            assert_eq!(
-                NaiveDate::from_ymd_opt(2024, 2, 27)
-                    .unwrap()
-                    .num_days_from_ce(),
-                738943
-            );
-            assert_eq!(
-                NaiveDate::from_ymd_opt(2025, 1, 27)
-                    .unwrap()
-                    .num_days_from_ce(),
-                739278
-            );
+            assert_eq!(days_from_ce(date(1, 1, 1)), 1);
+            assert_eq!(days_from_ce(date(1, 1, 2)), 2);
+            assert_eq!(days_from_ce(date(2024, 1, 27)), 738912);
+            assert_eq!(days_from_ce(date(2024, 2, 27)), 738943);
+            assert_eq!(days_from_ce(date(2025, 1, 27)), 739278);
 
-            let num_days = Local::now().num_days_from_ce() as u32;
+            let num_days = days_from_ce(ZonedDateTime::now().date());
 
             assert!(
                 Condition::DayMod {
@@ -406,26 +445,22 @@ mod tests {
             );
         }
 
-        fn seconds(s: i64) -> Duration {
-            chrono::TimeDelta::try_seconds(s).unwrap()
-        }
-
         #[test]
         fn time() {
-            let now = chrono::Local::now();
+            let now = ZonedDateTime::now();
             let now_time = now.time();
 
             assert!(
                 Condition::Time {
-                    start: Some(now_time + seconds(-10)),
-                    end: Some(now_time + seconds(10)),
+                    start: Some(now_time.wrapping_add(SignedDuration::from_secs(-10))),
+                    end: Some(now_time.wrapping_add(SignedDuration::from_secs(10))),
                     timezone: TimeOffset::Local,
                 }
                 .is_active()
             );
             assert!(
                 Condition::Time {
-                    start: Some(now_time + seconds(-10)),
+                    start: Some(now_time.wrapping_add(SignedDuration::from_secs(-10))),
                     end: None,
                     timezone: TimeOffset::Local
                 }
@@ -434,7 +469,7 @@ mod tests {
             assert!(
                 Condition::Time {
                     start: None,
-                    end: Some(now_time + seconds(10)),
+                    end: Some(now_time.wrapping_add(SignedDuration::from_secs(10))),
                     timezone: TimeOffset::Local
                 }
                 .is_active()
@@ -449,15 +484,15 @@ mod tests {
             );
             assert!(
                 !Condition::Time {
-                    start: Some(now_time + seconds(10)),
-                    end: Some(now_time + seconds(20)),
+                    start: Some(now_time.wrapping_add(SignedDuration::from_secs(10))),
+                    end: Some(now_time.wrapping_add(SignedDuration::from_secs(20))),
                     timezone: TimeOffset::Local
                 }
                 .is_active()
             );
             assert!(
                 !Condition::Time {
-                    start: Some(now_time + seconds(10)),
+                    start: Some(now_time.wrapping_add(SignedDuration::from_secs(10))),
                     end: None,
                     timezone: TimeOffset::Local
                 }
@@ -466,7 +501,7 @@ mod tests {
             assert!(
                 !Condition::Time {
                     start: None,
-                    end: Some(now_time + seconds(-10)),
+                    end: Some(now_time.wrapping_add(SignedDuration::from_secs(-10))),
                     timezone: TimeOffset::Local
                 }
                 .is_active()
@@ -475,8 +510,8 @@ mod tests {
 
         #[test]
         fn test_time_in_range() {
-            fn time_from_hms(h: u32, m: u32, s: u32) -> NaiveTime {
-                NaiveTime::from_hms_opt(h, m, s).unwrap()
+            fn time_from_hms(h: i8, m: i8, s: i8) -> Time {
+                civil_time(h, m, s, 0)
             }
 
             let start = time_from_hms(1, 0, 0);
@@ -500,20 +535,20 @@ mod tests {
 
         #[test]
         fn datetime() {
-            let now = chrono::Local::now();
-            let now_datetime = now.naive_local();
+            let now = ZonedDateTime::now();
+            let now_datetime = now.datetime();
 
             assert!(
                 Condition::DateTime {
-                    start: Some(now_datetime + seconds(-10)),
-                    end: Some(now_datetime + seconds(10)),
+                    start: Some(now_datetime + SignedDuration::from_secs(-10)),
+                    end: Some(now_datetime + SignedDuration::from_secs(10)),
                     timezone: TimeOffset::Local,
                 }
                 .is_active()
             );
             assert!(
                 Condition::DateTime {
-                    start: Some(now_datetime + seconds(-10)),
+                    start: Some(now_datetime + SignedDuration::from_secs(-10)),
                     end: None,
                     timezone: TimeOffset::Local
                 }
@@ -522,7 +557,7 @@ mod tests {
             assert!(
                 Condition::DateTime {
                     start: None,
-                    end: Some(now_datetime + seconds(10)),
+                    end: Some(now_datetime + SignedDuration::from_secs(10)),
                     timezone: TimeOffset::Local
                 }
                 .is_active()
@@ -537,15 +572,15 @@ mod tests {
             );
             assert!(
                 !Condition::DateTime {
-                    start: Some(now_datetime + seconds(10)),
-                    end: Some(now_datetime + seconds(20)),
+                    start: Some(now_datetime + SignedDuration::from_secs(10)),
+                    end: Some(now_datetime + SignedDuration::from_secs(20)),
                     timezone: TimeOffset::Local
                 }
                 .is_active()
             );
             assert!(
                 !Condition::DateTime {
-                    start: Some(now_datetime + seconds(10)),
+                    start: Some(now_datetime + SignedDuration::from_secs(10)),
                     end: None,
                     timezone: TimeOffset::Local
                 }
@@ -554,7 +589,7 @@ mod tests {
             assert!(
                 !Condition::DateTime {
                     start: None,
-                    end: Some(now_datetime + seconds(-10)),
+                    end: Some(now_datetime + SignedDuration::from_secs(-10)),
                     timezone: TimeOffset::Local
                 }
                 .is_active()
@@ -623,7 +658,7 @@ mod tests {
         fn weekday() {
             assert_de_tokens(
                 &Condition::Weekday {
-                    weekdays: vec![Weekday::Mon, Weekday::Wed, Weekday::Fri],
+                    weekdays: vec![Weekday::Monday, Weekday::Wednesday, Weekday::Friday],
                     timezone: TimeOffset::Client(ClientType::Official),
                 },
                 &[
@@ -644,7 +679,7 @@ mod tests {
 
             assert_de_tokens(
                 &Condition::Weekday {
-                    weekdays: vec![Weekday::Mon, Weekday::Wed, Weekday::Fri],
+                    weekdays: vec![Weekday::Monday, Weekday::Wednesday, Weekday::Friday],
                     timezone: TimeOffset::Client(ClientType::Official),
                 },
                 &[
@@ -665,7 +700,7 @@ mod tests {
 
             assert_de_tokens(
                 &Condition::Weekday {
-                    weekdays: vec![Weekday::Mon, Weekday::Wed, Weekday::Fri],
+                    weekdays: vec![Weekday::Monday, Weekday::Wednesday, Weekday::Friday],
                     timezone: TimeOffset::Local,
                 },
                 &[
@@ -674,7 +709,7 @@ mod tests {
                     Token::Str("Weekday"),
                     Token::Str("weekdays"),
                     Token::Seq { len: Some(3) },
-                    Token::Str("Monday"),
+                    Token::Str("mOnDaY"),
                     Token::Str("Wednesday"),
                     Token::Str("Friday"),
                     Token::SeqEnd,
@@ -716,8 +751,8 @@ mod tests {
         fn time() {
             assert_de_tokens(
                 &Condition::Time {
-                    start: Some(NaiveTime::from_hms_opt(1, 0, 0).unwrap()),
-                    end: Some(NaiveTime::from_hms_opt(2, 59, 59).unwrap()),
+                    start: Some(jiff::civil::time(1, 0, 0, 0)),
+                    end: Some(jiff::civil::time(2, 59, 59, 0)),
                     timezone: TimeOffset::Local,
                 },
                 &[
@@ -734,7 +769,7 @@ mod tests {
 
             assert_de_tokens(
                 &Condition::Time {
-                    start: Some(NaiveTime::from_hms_opt(1, 0, 0).unwrap()),
+                    start: Some(jiff::civil::time(1, 0, 0, 0)),
                     end: None,
                     timezone: TimeOffset::Client(ClientType::Official),
                 },
@@ -755,8 +790,8 @@ mod tests {
         fn datetime() {
             assert_de_tokens(
                 &Condition::DateTime {
-                    start: Some(naive_local_datetime(2021, 8, 1, 16, 0, 0)),
-                    end: Some(naive_local_datetime(2021, 8, 21, 4, 0, 0)),
+                    start: Some(civil_datetime(2021, 8, 1, 16, 0, 0)),
+                    end: Some(civil_datetime(2021, 8, 21, 4, 0, 0)),
                     timezone: TimeOffset::Local,
                 },
                 &[
@@ -774,7 +809,7 @@ mod tests {
             assert_de_tokens(
                 &Condition::DateTime {
                     start: None,
-                    end: Some(naive_local_datetime(2021, 8, 21, 4, 0, 0)),
+                    end: Some(civil_datetime(2021, 8, 21, 4, 0, 0)),
                     timezone: TimeOffset::TimeZone(8),
                 },
                 &[
@@ -788,6 +823,37 @@ mod tests {
                     Token::MapEnd,
                 ],
             );
+        }
+
+        #[test]
+        fn civil_time_config() -> serde_json::Result<()> {
+            assert_eq!(
+                serde_json::from_str::<Condition>(
+                    r#"{"type":"Time","start":"1:02","end":"03:04:05.25"}"#,
+                )?,
+                Condition::Time {
+                    start: Some(jiff::civil::time(1, 2, 0, 0)),
+                    end: Some(jiff::civil::time(3, 4, 5, 250_000_000)),
+                    timezone: TimeOffset::Local,
+                },
+            );
+            assert_eq!(
+                serde_json::from_str::<Condition>(
+                    r#"{"type":"DateTime","start":"2024-2-3T4:05:06.25","end":null}"#,
+                )?,
+                Condition::DateTime {
+                    start: Some(date(2024, 2, 3).at(4, 5, 6, 250_000_000)),
+                    end: None,
+                    timezone: TimeOffset::Local,
+                },
+            );
+            assert!(
+                serde_json::from_str::<Condition>(
+                    r#"{"type":"DateTime","start":"2024-02-03T04:05:06+08:00"}"#,
+                )
+                .is_err(),
+            );
+            Ok(())
         }
 
         #[test]
