@@ -94,9 +94,11 @@ Medicine, Originite Prime, times, and expiring medicine use names that are not i
 
 ### Base rotation
 
-Facility order is `facility`.
+Enabled facilities are written to `facility` in their original order. A facility defaults to enabled when the GUI configuration omits `IsEnabled`.
 Whether the dorm fills operators whose trust is not full is `dorm_trust_enabled`.
 Both names are in the infrast example in the configuration docs.
+
+Facility switches were verified using a WPF export marked `v6.23.3` with `ConfigVersion = 1`.
 
 When the GUI rotates shifts by time of day, and every shift in the schedule has a period, `mode` is `10000`.
 Variants pick `plan_index` by time of day.

@@ -95,9 +95,11 @@ params = { stage = "LS-6" }
 
 ### 基建换班
 
-设施顺序写在 `facility`。
+启用的设施按原顺序写入 `facility`。图形界面配置中省略 `IsEnabled` 的设施默认启用。
 宿舍是否填入信赖未满的干员写在 `dorm_trust_enabled`。
 这两个名字在配置文档的基建例子里。
+
+设施开关已用标记为 `v6.23.3` 的 WPF 导出配置（`ConfigVersion = 1`）验证。
 
 图形界面按时间自动换班，并且排班里每个班次都有时段时，`mode` 是 `10000`。
 变体按时间段选择 `plan_index`。

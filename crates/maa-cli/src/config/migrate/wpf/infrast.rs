@@ -68,7 +68,6 @@ struct CliInfrastVariantParams {
 struct CliInfrastParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     mode: Option<i32>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     facility: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     drones: Option<String>,
@@ -112,6 +111,8 @@ struct CliInfrastParams {
 #[serde(rename_all = "PascalCase")]
 struct WpfInfrastRoom {
     room: String,
+    #[serde(default = "default_room_enabled")]
+    is_enabled: bool,
 }
 
 /// WPF GUI `InfrastTask` (`$type = "InfrastTask"`).
@@ -158,6 +159,10 @@ pub(super) struct WpfInfrastTask {
 
 fn default_plan_select() -> i32 {
     -1
+}
+
+fn default_room_enabled() -> bool {
+    true
 }
 
 fn is_false(value: &bool) -> bool {
@@ -289,7 +294,12 @@ impl WpfInfrastTask {
         let fiammetta = default_shift && self.fiammetta_recovery_enabled;
         CliInfrastParams {
             mode,
-            facility: self.room_list.iter().map(|r| r.room.clone()).collect(),
+            facility: self
+                .room_list
+                .iter()
+                .filter(|room| room.is_enabled)
+                .map(|room| room.room.clone())
+                .collect(),
             drones: (!custom).then(|| self.uses_of_drones.clone()),
             // Prefer f64 so TOML/JSON emit `0.3` instead of the f32 binary expansion.
             threshold: Some(f64::from(self.dorm_threshold) / 100.0),
@@ -736,6 +746,28 @@ mod tests {
         assert!(json.get("variants").is_none() || json["variants"].as_array().unwrap().is_empty());
         assert!(json["params"].get("filename").is_none());
         assert_eq!(json["params"]["threshold"], 0.3);
+    }
+
+    #[test]
+    fn facility_list_respects_room_switches() -> Result<()> {
+        let mut task = sample_task("Normal", "", -1);
+        task.room_list = serde_json::from_value(serde_json::json!([
+            {"Room": "Trade", "IsEnabled": true},
+            {"Room": "Recycle", "IsEnabled": false},
+            {"Room": "Mfg"},
+        ]))?;
+        let mut summary = MigrationSummary::default();
+        assert_eq!(
+            to_json(&task, &mut summary)["params"]["facility"],
+            serde_json::json!(["Trade", "Mfg"])
+        );
+
+        task.room_list.retain(|room| room.room == "Recycle");
+        assert_eq!(
+            to_json(&task, &mut summary)["params"]["facility"],
+            serde_json::json!([])
+        );
+        Ok(())
     }
 
     #[test]
