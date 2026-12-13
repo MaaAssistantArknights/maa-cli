@@ -18,9 +18,11 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 预定义命令生成的参数优先于文件中的同名参数，包括命令自动填入的默认值。例如，`maa fight` 省略关卡时仍会将 `stage` 设为空字符串，覆盖文件中的关卡设置。
 
-`maa run` 先读取 overlay，再依次合并 `tasks.params` 和按策略选中的 `variants.params`，最后解析条件参数和用户输入。后面的值覆盖前面的同名参数。overlay 只提供普通数据，不会触发输入提示。
+`maa run` 先将按策略选中的 `variants.params` 依次合并到 `tasks.params`，再解析条件参数和用户输入。这个过程只使用任务自身的参数，overlay 中的值不能满足 `conditions` 或 `deps`，也不会触发输入提示。
 
-顶层 `startup` 和 `closedown` 自动添加的任务也读取对应的 overlay。选择客户端时，顶层 `client_type` 优先，其次是任务或变体中第一个显式指定的值，最后才使用 overlay 中的默认值。
+解析完成后，任务参数会覆盖 overlay 中的同名参数，包括显式指定的 `false` 和 `0`。嵌套对象按键递归合并。任务中没有设置的参数，以及因条件不成立而省略的参数，都会沿用 overlay 中的默认值。
+
+未选中的任务和解析后 `enable = false` 的任务会跳过 overlay。顶层 `startup = true` 或 `closedown = true` 强制启用的任务（包括自动添加的任务）仍会读取对应的 overlay。选择客户端时，顶层 `client_type` 优先，其次是任务解析后第一个显式指定的值，最后才使用已启用任务的第一个 overlay 客户端默认值。
 
 ### 设置 `Fight` 任务的掉落上报
 

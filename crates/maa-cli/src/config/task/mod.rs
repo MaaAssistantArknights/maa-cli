@@ -36,10 +36,6 @@ impl TaskVariant {
     pub fn is_active(&self) -> bool {
         self.condition.is_active()
     }
-
-    pub fn params(&self) -> &MAAValueTemplate {
-        &self.params
-    }
 }
 
 #[cfg_attr(test, derive(PartialEq))]
@@ -89,31 +85,20 @@ impl TaskTemplate {
             return true;
         }
         let mut selected = false;
-        self.variants.retain(|variant| {
-            if selected && matches!(self.strategy, Strategy::First) {
-                return false;
+        for variant in self.variants.drain(..) {
+            if variant.is_active() {
+                self.params.merge(variant.params);
+                selected = true;
+                if matches!(self.strategy, Strategy::First) {
+                    break;
+                }
             }
-            let active = variant.is_active();
-            selected |= active;
-            active
-        });
+        }
         selected
     }
 
     pub fn task_type(&self) -> TaskType {
         self.task_type
-    }
-
-    fn layers(&self) -> impl DoubleEndedIterator<Item = &MAAValueTemplate> {
-        std::iter::once(&self.params).chain(self.variants.iter().map(TaskVariant::params))
-    }
-
-    fn params(&self, overlay: MAAValue) -> MAAValueTemplate {
-        let mut params = MAAValueTemplate::from(overlay);
-        for layer in self.layers() {
-            params.merge_from(layer);
-        }
-        params
     }
 }
 
@@ -150,8 +135,8 @@ pub struct TaskConfigTemplate {
 
 impl TaskConfigTemplate {
     pub fn init(mut self, config_dir: &Path) -> Result<TaskConfig> {
-        let mut startup = self.startup;
-        let mut closedown = self.closedown;
+        let mut start_app = false;
+        let mut close_app = false;
         let mut client_type = self.client_type;
         let mut overlay_client = None;
 
@@ -160,55 +145,43 @@ impl TaskConfigTemplate {
         use TaskType::*;
 
         self.tasks.retain_mut(TaskTemplate::select_variants);
-        if startup == Some(true) && !self.tasks.iter().any(|task| task.task_type == StartUp) {
+        if self.startup == Some(true) && !self.tasks.iter().any(|task| task.task_type == StartUp) {
             self.tasks.insert(
                 0,
                 TaskTemplate::new(StartUp, template!("start_game_enabled" => true)),
             );
         }
-        if closedown == Some(true) && !self.tasks.iter().any(|task| task.task_type == CloseDown) {
+        if self.closedown == Some(true)
+            && !self.tasks.iter().any(|task| task.task_type == CloseDown)
+        {
             self.tasks.push(TaskTemplate::new(CloseDown, template!()));
         }
 
         for task in self.tasks {
             let task_type = task.task_type();
-            let forced = (task_type == StartUp && startup == Some(true))
-                || (task_type == CloseDown && closedown == Some(true));
-            let enabled = task.layers().rev().find_map(|layer| layer.get("enable"));
-            let overlay = if !forced && enabled.and_then(AsPrimitive::as_bool) == Some(false) {
-                MAAValue::default()
-            } else {
-                load_overlay(config_dir, task_type)?
-            };
-            let mut params = task.params(overlay).resolve()?;
+            let forced = (task_type == StartUp && self.startup == Some(true))
+                || (task_type == CloseDown && self.closedown == Some(true));
+            let mut params = task.params.resolve()?;
+            let explicit_client = params.get("client_type").is_some();
+            if forced || params.get_or("enable", true) {
+                let mut overlay = load_overlay(config_dir, task_type)?;
+                overlay.merge(params);
+                params = overlay;
+            }
 
-            // If startup task is not enabled, enable it automatically
             match task_type {
                 StartUp => {
-                    let start_game = determine_start_app(&params);
-
-                    match (start_game, startup) {
-                        (true, None) => {
-                            startup = Some(true);
-                        }
-                        (false, Some(true)) => {
-                            insert!(params, "enable" => true, "start_game_enabled" => true);
-                        }
-                        _ => {}
+                    if determine_start_app(&params) {
+                        start_app = true;
+                    } else if forced {
+                        insert!(params, "enable" => true, "start_game_enabled" => true);
                     }
                 }
                 CloseDown => {
-                    let close_game = determine_close_app(&params);
-                    match (close_game, closedown) {
-                        // If closedown task is enabled, enable closedown automatically
-                        (true, None) => {
-                            closedown = Some(true);
-                        }
-                        // If closedown is enabled manually, enable closedown task automatically
-                        (false, Some(true)) => {
-                            insert!(params, "enable" => true);
-                        }
-                        _ => {}
+                    if determine_close_app(&params) {
+                        close_app = true;
+                    } else if forced {
+                        insert!(params, "enable" => true);
                     }
                 }
                 _ => {}
@@ -216,12 +189,11 @@ impl TaskConfigTemplate {
 
             normalize_task_params(task_type, &mut params)?;
 
-            if let Some(s) = params.get_typed::<&str>("client_type") {
+            if (explicit_client || params.get_or("enable", true))
+                && let Some(s) = params.get_typed::<&str>("client_type")
+            {
                 let client = s.parse()?;
-                let explicit = task
-                    .layers()
-                    .any(|layer| layer.get("client_type").is_some());
-                match (explicit, client_type) {
+                match (explicit_client, client_type) {
                     (false, _) => {
                         overlay_client.get_or_insert(client);
                     }
@@ -258,8 +230,8 @@ impl TaskConfigTemplate {
 
         Ok(TaskConfig {
             client_type,
-            start_app: startup.unwrap_or(false),
-            close_app: closedown.unwrap_or(false),
+            start_app: self.startup.unwrap_or(start_app),
+            close_app: self.closedown.unwrap_or(close_app),
             tasks,
         })
     }
@@ -424,7 +396,7 @@ mod tests {
                 }
 
                 assert!(task.select_variants());
-                assert_eq!(task.params(object!()), expected);
+                assert_eq!(task.params, expected);
             }
 
             test_with_variants(
@@ -506,7 +478,7 @@ mod tests {
                         params: template!("a" => 3, "b" => 4),
                     });
                     assert!(task.select_variants());
-                    task.params(object!())
+                    task.params
                 },
                 template!("a" => 3, "b" => 4, "c" => 5),
             );
@@ -519,7 +491,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn overlay_precedes_task_and_selected_variants() -> Result<()> {
+        fn overlay_fills_gaps_after_resolving_task_and_selected_variants() -> Result<()> {
             let root = tempfile::tempdir()?;
             let overlays = root.path().join("overlays");
             std::fs::create_dir(&overlays)?;
@@ -528,9 +500,10 @@ mod tests {
                 r#"
                 report_to_penguin = true
                 report_to_yituliu = true
+                yituliu_id = "inherited"
                 stone = 5
                 medicine = 4
-                drops = { a = 1, b = 2 }
+                drops = { a = 1, b = 2, c = 3 }
                 literal = { default = true }
                 "#,
             )?;
@@ -543,10 +516,11 @@ mod tests {
                 report_to_penguin = false
                 stone = 0
                 medicine = 3
-                drops = { b = 3 }
-                yituliu_id = { deps = { report_to_yituliu = true }, default = "123" }
+                drops = { b = 3, c = 4 }
+                yituliu_id = { deps = { report_to_yituliu = true }, default = "local" }
+                times = { deps = { medicine = 0 }, default = 2 }
                 [[tasks.variants]]
-                params = { medicine = 2 }
+                params = { medicine = 2, drops = { c = 5 } }
                 [[tasks.variants]]
                 params = { medicine = 0 }
             "#,
@@ -558,11 +532,42 @@ mod tests {
                     "client_type" => "Official",
                     "report_to_penguin" => false,
                     "report_to_yituliu" => true,
-                    "yituliu_id" => "123",
+                    "yituliu_id" => "inherited",
+                    "times" => 2,
                     "stone" => 0,
                     "medicine" => 0,
-                    "drops" => object!("a" => 1, "b" => 3),
+                    "drops" => object!("a" => 1, "b" => 3, "c" => 5),
                     "literal" => object!("default" => true),
+                )
+            );
+            Ok(())
+        }
+
+        #[test]
+        fn only_local_parameters_can_satisfy_conditions() -> Result<()> {
+            let root = tempfile::tempdir()?;
+            let overlays = root.path().join("overlays");
+            std::fs::create_dir(&overlays)?;
+            std::fs::write(
+                overlays.join("fight.toml"),
+                "client_type = 'YoStarJP'\nmedicine = 1",
+            )?;
+            let config = toml::from_str::<TaskConfigTemplate>(
+                r#"
+                client_type = "Official"
+                [[tasks]]
+                type = "Fight"
+                [tasks.params]
+                stone = { deps = { client_type = "YoStarJP" }, default = 10 }
+                times = 1
+                medicine = { deps = { times = 2 }, default = 3 }
+            "#,
+            )?
+            .init(root.path())?;
+            assert_eq!(
+                config.tasks[0].params,
+                object!(
+                    "client_type" => "Official", "times" => 1, "medicine" => 1,
                 )
             );
             Ok(())
@@ -596,13 +601,66 @@ mod tests {
                 type = "Fight"
                 params = { enable = true }
                 [[tasks.variants]]
-                params = { enable = false }
+                params = { enable = { default = false } }
                 [[tasks.variants]]
                 params = { enable = true }
             "#,
             )?;
             assert_eq!(skipped.tasks.len(), 1);
             assert_eq!(skipped.tasks[0].params.get_typed("enable"), Some(false));
+            Ok(())
+        }
+
+        #[test]
+        fn only_enabled_tasks_supply_overlay_client_defaults() -> Result<()> {
+            let root = tempfile::tempdir()?;
+            let overlays = root.path().join("overlays");
+            std::fs::create_dir(&overlays)?;
+            std::fs::write(
+                overlays.join("startup.toml"),
+                "enable = false\nclient_type = 'YoStarKR'",
+            )?;
+            std::fs::write(overlays.join("fight.toml"), "client_type = 'YoStarJP'")?;
+            let tasks = r#"
+                [[tasks]]
+                type = "StartUp"
+                [[tasks]]
+                type = "Fight"
+                [tasks.params]
+                times = 1
+                client_type = { deps = { times = 2 }, default = "YoStarKR" }
+            "#;
+            let config = toml::from_str::<TaskConfigTemplate>(tasks)?.init(root.path())?;
+            assert_eq!(config.client_type, ClientType::YoStarJP);
+            let tasks = format!(
+                "{tasks}\n[[tasks]]\ntype = 'CloseDown'\nparams = {{ client_type = 'YoStarEN' }}"
+            );
+            let config = toml::from_str::<TaskConfigTemplate>(&tasks)?.init(root.path())?;
+            assert_eq!(config.client_type, ClientType::YoStarEN);
+            Ok(())
+        }
+
+        #[test]
+        fn inferred_app_actions_do_not_force_later_tasks() -> Result<()> {
+            let root = tempfile::tempdir()?;
+            let overlays = root.path().join("overlays");
+            std::fs::create_dir(&overlays)?;
+            std::fs::write(overlays.join("startup.toml"), "start_game_enabled = true")?;
+            let config = toml::from_str::<TaskConfigTemplate>(
+                r#"
+                tasks = [
+                    { type = "StartUp" },
+                    { type = "StartUp", params = { enable = false } },
+                    { type = "CloseDown" },
+                    { type = "CloseDown", params = { enable = false } },
+                ]
+            "#,
+            )?
+            .init(root.path())?;
+            assert!(config.start_app && config.close_app);
+            assert_eq!(config.tasks[1].params.get_typed("enable"), Some(false));
+            assert!(config.tasks[1].params.get("start_game_enabled").is_none());
+            assert_eq!(config.tasks[3].params.get_typed("enable"), Some(false));
             Ok(())
         }
 

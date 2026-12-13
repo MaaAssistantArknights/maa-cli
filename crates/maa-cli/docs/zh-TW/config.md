@@ -22,9 +22,11 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 指令產生的參數會覆寫檔案中的同名參數，包括指令自動填入的預設值。例如，執行 `maa fight` 時若省略關卡，指令仍會將 `stage` 設為空字串，覆寫檔案中的關卡設定。
 
-`maa run` 先讀取 overlay，再依序合併 `tasks.params` 和依策略選取的 `variants.params`，最後才解析條件參數和使用者輸入。後面的值會覆寫前面的同名參數。overlay 僅提供一般資料，不會觸發輸入提示。
+`maa run` 先將依策略選取的 `variants.params` 依序合併到 `tasks.params`，再解析條件參數和使用者輸入。此過程只使用任務本身的參數，overlay 中的值無法滿足 `conditions` 或 `deps`，也不會觸發輸入提示。
 
-頂層 `startup` 和 `closedown` 自動新增的任務也會讀取對應的 overlay。選擇用戶端時，頂層 `client_type` 優先，其次是任務或變體中第一個明確指定的值，最後才使用 overlay 中的預設值。
+解析完成後，任務參數會覆寫 overlay 中的同名參數，包括明確指定的 `false` 和 `0`。巢狀物件會依鍵值遞迴合併。未設定的參數和因條件不成立而省略的參數都會沿用 overlay 中的預設值。
+
+未選取的任務和解析後 `enable = false` 的任務會略過 overlay。頂層 `startup = true` 或 `closedown = true` 強制啟用的任務（包括自動新增的任務）仍會讀取對應的 overlay。選擇用戶端時，頂層 `client_type` 優先，其次是任務解析後第一個明確指定的值，最後才使用已啟用任務的第一個 overlay 用戶端預設值。
 
 ### 設定 `Fight` 任務的掉落回報
 
