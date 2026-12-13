@@ -67,7 +67,7 @@ maa init
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-常用的任务参数可以保存在配置文件中，详见 [Overlays](config.md#overlays)。
+预定义命令和 `maa run` 的自定义任务可以按任务类型共用默认参数，详见 [Overlays](config.md#overlays)。
 
 ### 自定义任务
 

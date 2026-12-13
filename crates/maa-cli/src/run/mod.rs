@@ -283,7 +283,9 @@ pub fn run_custom(path: impl AsRef<Path>, args: CommonArgs) -> Result<()> {
             }
             .context("Failed to find task file!")?;
 
-            config.init().context("Failed to initialize task config!")
+            config
+                .init(dirs::config())
+                .context("Failed to initialize task config!")
         },
         args,
     )

@@ -61,7 +61,7 @@ For example, if you want to open the game, use 3 sanity potions to farm BB-7, an
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-See [Overlays](config.md#overlays) to set default parameters for predefined tasks.
+See [Overlays](config.md#overlays) to share defaults by task type between predefined commands and custom tasks run with `maa run`.
 
 ### Custom Tasks
 

@@ -65,7 +65,7 @@ maa init
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-定義済みタスクの既定値を設定する方法は [Overlays](config.md#overlays) を参照してください。
+定義済みコマンドと `maa run` のカスタムタスクでタスク種別ごとの既定値を共有する方法は、[Overlays](config.md#overlays) を参照してください。
 
 ### 自定义任务
 

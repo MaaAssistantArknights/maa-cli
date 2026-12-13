@@ -61,7 +61,7 @@ MaaCore의 설치 및 구성을 완료하면 작업을 실행할 준비가 된 �
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-사전 정의 작업의 기본 매개변수를 설정하려면 [Overlays](config.md#overlays)를 참고하세요.
+사전 정의 명령과 `maa run`의 사용자 정의 작업에서 유형별 기본값을 공유하려면 [Overlays](config.md#overlays)를 참고하세요.
 
 ### 사용자 정의 작업
 

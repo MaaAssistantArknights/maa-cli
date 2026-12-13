@@ -14,13 +14,19 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 ## Overlays
 
-你可以在 `$MAA_CONFIG_DIR/overlays/` 下為預先定義的任務設定預設參數。所有設定檔共用這些參數。透過 `maa run` 執行的自訂任務即使包含相同的任務類型，也不會讀取這些檔案。
+預先定義的指令和透過 `maa run` 執行的自訂任務都會從 `$MAA_CONFIG_DIR/overlays/` 讀取對應任務類型的預設參數。所有設定檔共用這些檔案。
+
+**升級前請檢查現有的 overlay。** 過去只對預先定義的指令生效的 `stone`、`medicine` 和掉落回報設定，現在也可能讓既有的自訂任務消耗源石、使用理智藥或回報掉落資料。若要停用，請在對應的 `Fight` 任務中將用量設為 `0`、回報選項設為 `false`。
 
 以小寫的 [MaaCore 任務類型][task-types] 作為檔名，例如 `StartUp` 對應 `startup.toml`。直接在檔案最外層填入任務參數，無需 `[[tasks]]` 或 `[params]`。同一任務有多個設定檔時，maa-cli 會依序查找 `.json`、`.yaml`、`.yml`、`.toml`，只讀取第一個符合的檔案。
 
 指令產生的參數會覆寫檔案中的同名參數，包括指令自動填入的預設值。例如，執行 `maa fight` 時若省略關卡，指令仍會將 `stage` 設為空字串，覆寫檔案中的關卡設定。
 
-### 設定 `maa fight` 的掉落回報
+`maa run` 先讀取 overlay，再依序合併 `tasks.params` 和依策略選取的 `variants.params`，最後才解析條件參數和使用者輸入。後面的值會覆寫前面的同名參數。overlay 僅提供一般資料，不會觸發輸入提示。
+
+頂層 `startup` 和 `closedown` 自動新增的任務也會讀取對應的 overlay。選擇用戶端時，頂層 `client_type` 優先，其次是任務或變體中第一個明確指定的值，最後才使用 overlay 中的預設值。
+
+### 設定 `Fight` 任務的掉落回報
 
 若要預設向企鵝物流和一圖流回報掉落資料，請在 `$MAA_CONFIG_DIR/overlays/fight.toml` 中寫入以下內容。
 
@@ -33,7 +39,7 @@ yituliu_id = ""
 
 兩個 ID 都可省略。MaaCore v6.23.0 會忽略 `yituliu_id`。如果填入了 `penguin_id`，向一圖流回報時也會傳送這個 ID。
 
-若要暫時覆寫 ID，需同時指定對應的回報選項。例如，`maa fight 1-7 --report-to-penguin --penguin-id 123456789` 只在這次執行時使用指定的企鵝物流 ID。
+若要在 `maa fight` 指令中暫時覆寫 ID，需同時指定對應的回報選項。例如，`maa fight 1-7 --report-to-penguin --penguin-id 123456789` 只在這次執行時使用指定的企鵝物流 ID。
 
 ## 自定义任务
 

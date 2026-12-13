@@ -65,7 +65,7 @@ maa init
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-如需設定預先定義任務的預設參數，請參閱 [Overlays](config.md#overlays)。
+預先定義的指令和 `maa run` 的自訂任務可以依任務類型共用預設參數，詳見 [Overlays](config.md#overlays)。
 
 ### 自定义任务
 

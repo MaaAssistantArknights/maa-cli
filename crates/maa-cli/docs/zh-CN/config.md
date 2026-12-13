@@ -10,13 +10,19 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 ## Overlays
 
-你可以在 `$MAA_CONFIG_DIR/overlays/` 下为预定义任务设置默认参数。所有 profile 共用这些设置。`maa run` 执行的自定义任务不会读取这些文件，即使其中包含相同类型的任务。
+预定义命令和 `maa run` 执行的自定义任务都从 `$MAA_CONFIG_DIR/overlays/` 读取对应任务类型的默认参数。所有 profile 共用这些文件。
+
+**升级前请检查已有的 overlay。** 过去只对预定义命令生效的 `stone`、`medicine` 和掉落上报设置，现在也可能让已有的自定义任务消耗源石、使用理智药或上报掉落。需要禁用时，在对应的 `Fight` 任务中将用量设为 `0`、上报开关设为 `false`。
 
 文件名取 [MaaCore 任务类型][task-types] 的小写形式，例如 `StartUp` 对应 `startup.toml`。直接在文件顶层填写任务参数，无需 `[[tasks]]` 或 `[params]`。同一任务有多个配置文件时，maa-cli 按 `.json`、`.yaml`、`.yml`、`.toml` 的顺序查找，仅读取第一个匹配的文件。
 
 预定义命令生成的参数优先于文件中的同名参数，包括命令自动填入的默认值。例如，`maa fight` 省略关卡时仍会将 `stage` 设为空字符串，覆盖文件中的关卡设置。
 
-### 为 `maa fight` 设置掉落上报
+`maa run` 先读取 overlay，再依次合并 `tasks.params` 和按策略选中的 `variants.params`，最后解析条件参数和用户输入。后面的值覆盖前面的同名参数。overlay 只提供普通数据，不会触发输入提示。
+
+顶层 `startup` 和 `closedown` 自动添加的任务也读取对应的 overlay。选择客户端时，顶层 `client_type` 优先，其次是任务或变体中第一个显式指定的值，最后才使用 overlay 中的默认值。
+
+### 设置 `Fight` 任务的掉落上报
 
 要默认向企鹅物流和一图流上报掉落，在 `$MAA_CONFIG_DIR/overlays/fight.toml` 中写入以下内容。
 
@@ -29,7 +35,7 @@ yituliu_id = ""
 
 两个 ID 都可以省略。MaaCore v6.23.0 会忽略 `yituliu_id`。如果填写了 `penguin_id`，向一图流上报时也会发送这个 ID。
 
-要临时覆盖 ID，需同时传入对应的上报开关。例如，`maa fight 1-7 --report-to-penguin --penguin-id 123456789` 只在本次运行时使用指定的企鹅物流 ID。
+在 `maa fight` 命令中临时覆盖 ID 时，需同时传入对应的上报开关。例如，`maa fight 1-7 --report-to-penguin --penguin-id 123456789` 只在本次运行时使用指定的企鹅物流 ID。
 
 ## 自定义任务
 

@@ -1,20 +1,11 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use maa_types::TaskType;
 use maa_value::prelude::*;
 
 use crate::config::{
-    FindFileOrDefault,
     asst::AsstConfig,
-    task::{ClientType, Task, TaskConfig},
+    task::{ClientType, Task, TaskConfig, load_overlay},
 };
-
-fn default_file(task_type: TaskType) -> std::path::PathBuf {
-    maa_dirs::join!(
-        maa_dirs::config(),
-        "overlays",
-        task_type.to_str().to_lowercase()
-    )
-}
 
 trait ToTaskType {
     fn to_task_type(&self) -> TaskType;
@@ -48,8 +39,7 @@ where
 {
     fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig> {
         let task_type = self.to_task_type();
-        let default = MAAValue::find_file_or_default(default_file(task_type))
-            .context("Failed to load default task config")?;
+        let default = load_overlay(maa_dirs::config(), task_type)?;
         let context = TaskContext { default, config };
         let params: MAAValue = self.into_parameters(context)?;
         let task = Task::new(task_type, params);
@@ -158,7 +148,7 @@ mod tests {
         }
 
         let config = AsstConfig::default();
-        let default = default_file(TaskType::Custom).with_extension("toml");
+        let default = maa_dirs::config().join("overlays/custom.toml");
 
         // Ensure clean state - remove overlay file if it exists
         let _ = std::fs::remove_file(&default);

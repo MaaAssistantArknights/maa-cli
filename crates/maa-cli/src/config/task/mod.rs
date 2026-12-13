@@ -2,7 +2,7 @@ mod client_type;
 pub use client_type::ClientType;
 
 mod condition;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use condition::Condition;
@@ -11,7 +11,16 @@ use maa_types::TaskType;
 use maa_value::prelude::*;
 use serde::Deserialize;
 
+use super::FindFileOrDefault;
 use crate::dirs;
+
+pub(crate) fn load_overlay(config_dir: &Path, task_type: TaskType) -> Result<MAAValue> {
+    let path = config_dir
+        .join("overlays")
+        .join(task_type.to_str().to_lowercase());
+    MAAValue::find_file_or_default(&path)
+        .with_context(|| format!("Failed to load task overlay {}", path.display()))
+}
 
 #[cfg_attr(test, derive(PartialEq, Debug))]
 #[derive(Deserialize, Default)]
@@ -64,8 +73,6 @@ pub struct TaskTemplate {
     variants: Vec<TaskVariant>,
 }
 
-// Constructor for Task
-#[cfg(test)]
 impl TaskTemplate {
     fn new(task_type: TaskType, params: MAAValueTemplate) -> Self {
         Self {
@@ -77,6 +84,41 @@ impl TaskTemplate {
         }
     }
 
+    fn select_variants(&mut self) -> bool {
+        if self.variants.is_empty() {
+            return true;
+        }
+        let mut selected = false;
+        self.variants.retain(|variant| {
+            if selected && matches!(self.strategy, Strategy::First) {
+                return false;
+            }
+            let active = variant.is_active();
+            selected |= active;
+            active
+        });
+        selected
+    }
+
+    pub fn task_type(&self) -> TaskType {
+        self.task_type
+    }
+
+    fn layers(&self) -> impl DoubleEndedIterator<Item = &MAAValueTemplate> {
+        std::iter::once(&self.params).chain(self.variants.iter().map(TaskVariant::params))
+    }
+
+    fn params(&self, overlay: MAAValue) -> MAAValueTemplate {
+        let mut params = MAAValueTemplate::from(overlay);
+        for layer in self.layers() {
+            params.merge_from(layer);
+        }
+        params
+    }
+}
+
+#[cfg(test)]
+impl TaskTemplate {
     pub fn with_name(mut self, name: String) -> Self {
         self.name = Some(name);
         self
@@ -98,37 +140,6 @@ impl TaskTemplate {
     }
 }
 
-impl TaskTemplate {
-    pub fn task_type(&self) -> TaskType {
-        self.task_type
-    }
-
-    pub fn is_active(&self) -> bool {
-        if self.variants.is_empty() {
-            return true;
-        }
-        for variant in self.variants.iter() {
-            if variant.is_active() {
-                return true;
-            }
-        }
-        false
-    }
-
-    pub fn params(&self) -> MAAValueTemplate {
-        let mut params = self.params.clone();
-        for variant in &self.variants {
-            if variant.is_active() {
-                params.merge_from(variant.params());
-                if matches!(self.strategy, Strategy::First) {
-                    break;
-                }
-            }
-        }
-        params
-    }
-}
-
 #[derive(Deserialize)]
 pub struct TaskConfigTemplate {
     client_type: Option<ClientType>,
@@ -138,24 +149,38 @@ pub struct TaskConfigTemplate {
 }
 
 impl TaskConfigTemplate {
-    pub fn init(&self) -> anyhow::Result<TaskConfig> {
+    pub fn init(mut self, config_dir: &Path) -> Result<TaskConfig> {
         let mut startup = self.startup;
         let mut closedown = self.closedown;
         let mut client_type = self.client_type;
+        let mut overlay_client = None;
 
         let mut tasks: Vec<Task> = Vec::new();
-        let mut prepend_startup = startup.unwrap_or(false);
-        let mut append_closedown = closedown.unwrap_or(false);
 
         use TaskType::*;
 
-        for task in self.tasks.iter() {
-            if !task.is_active() {
-                continue;
-            }
+        self.tasks.retain_mut(TaskTemplate::select_variants);
+        if startup == Some(true) && !self.tasks.iter().any(|task| task.task_type == StartUp) {
+            self.tasks.insert(
+                0,
+                TaskTemplate::new(StartUp, template!("start_game_enabled" => true)),
+            );
+        }
+        if closedown == Some(true) && !self.tasks.iter().any(|task| task.task_type == CloseDown) {
+            self.tasks.push(TaskTemplate::new(CloseDown, template!()));
+        }
 
+        for task in self.tasks {
             let task_type = task.task_type();
-            let mut params = task.params().resolve()?;
+            let forced = (task_type == StartUp && startup == Some(true))
+                || (task_type == CloseDown && closedown == Some(true));
+            let enabled = task.layers().rev().find_map(|layer| layer.get("enable"));
+            let overlay = if !forced && enabled.and_then(AsPrimitive::as_bool) == Some(false) {
+                MAAValue::default()
+            } else {
+                load_overlay(config_dir, task_type)?
+            };
+            let mut params = task.params(overlay).resolve()?;
 
             // If startup task is not enabled, enable it automatically
             match task_type {
@@ -171,8 +196,6 @@ impl TaskConfigTemplate {
                         }
                         _ => {}
                     }
-
-                    prepend_startup = false;
                 }
                 CloseDown => {
                     let close_game = determine_close_app(&params);
@@ -187,46 +210,40 @@ impl TaskConfigTemplate {
                         }
                         _ => {}
                     }
-
-                    append_closedown = false;
                 }
                 _ => {}
             }
 
             normalize_task_params(task_type, &mut params)?;
 
-            let client_type_str = params.get("client_type").and_then(|v| v.as_str());
-
-            let task_client_type = if let Some(s) = client_type_str {
-                Some(s.parse()?)
-            } else {
-                None
-            };
-
-            // Get client type from task params
-            match (task_client_type, client_type) {
-                (Some(t), None) => client_type = Some(t),
-                (Some(t1), Some(t2)) if t1 != t2 => {
-                    log::warn!(
-                        "Task {} has client_type {}, but the client type is set to {} in previous tasks or config",
+            if let Some(s) = params.get_typed::<&str>("client_type") {
+                let client = s.parse()?;
+                let explicit = task
+                    .layers()
+                    .any(|layer| layer.get("client_type").is_some());
+                match (explicit, client_type) {
+                    (false, _) => {
+                        overlay_client.get_or_insert(client);
+                    }
+                    (true, None) => client_type = Some(client),
+                    (true, Some(previous)) if previous != client => log::warn!(
+                        "Task {} has client_type {client}, but the client type is set to {previous} in previous tasks or config",
                         task.name.as_deref().unwrap_or_else(|| task_type.to_str()),
-                        t1,
-                        t2,
-                    )
+                    ),
+                    _ => {}
                 }
-                _ => {}
             }
 
             let mut inited_task = Task::new(task_type, params);
 
-            if let Some(name) = &task.name {
-                inited_task = inited_task.with_name(name.to_owned());
+            if let Some(name) = task.name {
+                inited_task = inited_task.with_name(name);
             }
 
             tasks.push(inited_task)
         }
 
-        let client_type = client_type.unwrap_or_default();
+        let client_type = client_type.or(overlay_client).unwrap_or_default();
 
         // If client type is set in any task, set client type in all tasks automatically
         for task in tasks.iter_mut() {
@@ -237,26 +254,6 @@ impl TaskConfigTemplate {
             if matches!(task_type, StartUp | Fight | CloseDown) {
                 insert!(*params, "client_type" => client_type.to_str());
             }
-        }
-
-        if prepend_startup {
-            tasks.insert(
-                0,
-                Task::new(
-                    TaskType::StartUp,
-                    object!(
-                        "start_game_enabled" => true,
-                        "client_type" => client_type.to_string(),
-                    ),
-                ),
-            );
-        }
-
-        if append_closedown {
-            tasks.push(Task::new(
-                TaskType::CloseDown,
-                object!("client_type" => client_type.to_string()),
-            ));
         }
 
         Ok(TaskConfig {
@@ -374,7 +371,7 @@ mod tests {
                 assert_eq!(
                     TaskTemplate::new(TaskType::StartUp, template!())
                         .with_variants(variants)
-                        .is_active(),
+                        .select_variants(),
                     expected
                 );
             }
@@ -426,7 +423,8 @@ mod tests {
                     });
                 }
 
-                assert_eq!(task.params(), expected);
+                assert!(task.select_variants());
+                assert_eq!(task.params(object!()), expected);
             }
 
             test_with_variants(
@@ -507,7 +505,8 @@ mod tests {
                         condition: Condition::Always,
                         params: template!("a" => 3, "b" => 4),
                     });
-                    task.params()
+                    assert!(task.select_variants());
+                    task.params(object!())
                 },
                 template!("a" => 3, "b" => 4, "c" => 5),
             );
@@ -518,6 +517,141 @@ mod tests {
         use TaskType::*;
 
         use super::*;
+
+        #[test]
+        fn overlay_precedes_task_and_selected_variants() -> Result<()> {
+            let root = tempfile::tempdir()?;
+            let overlays = root.path().join("overlays");
+            std::fs::create_dir(&overlays)?;
+            std::fs::write(
+                overlays.join("fight.toml"),
+                r#"
+                report_to_penguin = true
+                report_to_yituliu = true
+                stone = 5
+                medicine = 4
+                drops = { a = 1, b = 2 }
+                literal = { default = true }
+                "#,
+            )?;
+            let config = toml::from_str::<TaskConfigTemplate>(
+                r#"
+                [[tasks]]
+                type = "Fight"
+                strategy = "merge"
+                [tasks.params]
+                report_to_penguin = false
+                stone = 0
+                medicine = 3
+                drops = { b = 3 }
+                yituliu_id = { deps = { report_to_yituliu = true }, default = "123" }
+                [[tasks.variants]]
+                params = { medicine = 2 }
+                [[tasks.variants]]
+                params = { medicine = 0 }
+            "#,
+            )?
+            .init(root.path())?;
+            assert_eq!(
+                config.tasks[0].params,
+                object!(
+                    "client_type" => "Official",
+                    "report_to_penguin" => false,
+                    "report_to_yituliu" => true,
+                    "yituliu_id" => "123",
+                    "stone" => 0,
+                    "medicine" => 0,
+                    "drops" => object!("a" => 1, "b" => 3),
+                    "literal" => object!("default" => true),
+                )
+            );
+            Ok(())
+        }
+
+        #[test]
+        fn only_selected_tasks_require_valid_overlays() -> Result<()> {
+            let root = tempfile::tempdir()?;
+            let overlays = root.path().join("overlays");
+            std::fs::create_dir(&overlays)?;
+            let config = |text| -> Result<TaskConfig> {
+                toml::from_str::<TaskConfigTemplate>(text)?.init(root.path())
+            };
+            let fight = r#"tasks = [{ type = "Fight" }]"#;
+            assert_eq!(config(fight)?.tasks.len(), 1);
+            std::fs::write(overlays.join("fight.toml"), "stone = 1")?;
+            std::fs::write(overlays.join("fight.json"), "{")?;
+            let err = config(fight).unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains(&overlays.join("fight").display().to_string())
+            );
+            assert!(err.is::<serde_json::Error>());
+            let skipped = config(
+                r#"
+                [[tasks]]
+                type = "Fight"
+                [[tasks.variants]]
+                condition = { type = "Not", condition = { type = "Always" } }
+                [[tasks]]
+                type = "Fight"
+                params = { enable = true }
+                [[tasks.variants]]
+                params = { enable = false }
+                [[tasks.variants]]
+                params = { enable = true }
+            "#,
+            )?;
+            assert_eq!(skipped.tasks.len(), 1);
+            assert_eq!(skipped.tasks[0].params.get_typed("enable"), Some(false));
+            Ok(())
+        }
+
+        #[test]
+        fn automatic_tasks_inherit_overlays_and_respect_explicit_client() -> Result<()> {
+            let root = tempfile::tempdir()?;
+            let overlays = root.path().join("overlays");
+            std::fs::create_dir(&overlays)?;
+            std::fs::write(
+                overlays.join("startup.toml"),
+                r#"
+                start_game_enabled = false
+                enable = false
+                account_name = "test"
+                client_type = "YoStarJP"
+            "#,
+            )?;
+            std::fs::write(overlays.join("closedown.toml"), "enable = false\nextra = 1")?;
+            for (task, expected) in [
+                (r#"tasks = [{ type = "Fight" }]"#, ClientType::YoStarJP),
+                (
+                    r#"tasks = [{ type = "Fight", variants = [{ params = { client_type = "YoStarEN" } }] }]"#,
+                    ClientType::YoStarEN,
+                ),
+                ("client_type = 'Official'\ntasks = []", ClientType::Official),
+            ] {
+                let config = toml::from_str::<TaskConfigTemplate>(&format!(
+                    "startup = true\nclosedown = true\n{task}"
+                ))?
+                .init(root.path())?;
+                assert!(config.start_app && config.close_app);
+                assert_eq!(config.client_type, expected);
+                for task in &config.tasks {
+                    assert_eq!(
+                        task.params.get_typed("client_type"),
+                        Some(expected.to_str())
+                    );
+                }
+                let first = &config.tasks[0];
+                assert_eq!(first.task_type, StartUp);
+                assert!(determine_start_app(&first.params));
+                assert_eq!(first.params.get_typed("account_name"), Some("test"));
+                let last = config.tasks.last().unwrap();
+                assert_eq!(last.task_type, CloseDown);
+                assert!(determine_close_app(&last.params));
+                assert_eq!(last.params.get_typed("extra"), Some(1));
+            }
+            Ok(())
+        }
 
         mod serde {
             use condition::TimeOffset;
@@ -671,6 +805,7 @@ mod tests {
         fn init() {
             use ClientType::*;
 
+            let root = tempfile::tempdir().unwrap();
             // Default client type is Official
             assert_eq!(
                 TaskConfigTemplate {
@@ -679,7 +814,7 @@ mod tests {
                     closedown: None,
                     tasks: vec![],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: Official,
@@ -705,7 +840,7 @@ mod tests {
                             }]),
                     ],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: Official,
@@ -731,7 +866,7 @@ mod tests {
                         .with_name(String::from("StartUp"))
                     ],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: YoStarEN,
@@ -765,7 +900,7 @@ mod tests {
                         )
                     )],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: YoStarEN,
@@ -794,7 +929,7 @@ mod tests {
                         template!("client_type" => "YoStarEN")
                     )],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: YoStarEN,
@@ -820,7 +955,7 @@ mod tests {
                         )
                     )],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: YoStarEN,
@@ -845,7 +980,7 @@ mod tests {
                     closedown: None,
                     tasks: vec![TaskTemplate::new(CloseDown, template!())],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: Official,
@@ -868,7 +1003,7 @@ mod tests {
                         template!("client_type" => "YoStarEN")
                     )],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: YoStarEN,
@@ -898,7 +1033,7 @@ mod tests {
                         TaskTemplate::new(CloseDown, template!()),
                     ],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: Official,
@@ -942,7 +1077,7 @@ mod tests {
                         TaskTemplate::new(CloseDown, template!("enable" => false)),
                     ],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: Official,
@@ -988,7 +1123,7 @@ mod tests {
                     closedown: Some(true),
                     tasks: vec![TaskTemplate::new(Fight, template!("stage" => "1-7"))],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: Official,
@@ -1028,7 +1163,7 @@ mod tests {
                     closedown: Some(true),
                     tasks: vec![TaskTemplate::new(Fight, template!("stage" => "1-7"))],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: YoStarEN,
@@ -1072,7 +1207,7 @@ mod tests {
                         TaskTemplate::new(CloseDown, template!("client_type" => "YoStarJP")),
                     ],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: Official,
@@ -1103,7 +1238,7 @@ mod tests {
                         TaskTemplate::new(Infrast, template!("filename" => "/tmp/daily.json")),
                     ],
                 }
-                .init()
+                .init(root.path())
                 .unwrap(),
                 TaskConfig {
                     client_type: Official,
