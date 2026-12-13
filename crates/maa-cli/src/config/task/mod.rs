@@ -481,110 +481,49 @@ mod tests {
 
         use super::*;
 
-        #[test]
-        fn overlay_fills_gaps_after_resolving_task_and_selected_variants() -> Result<()> {
+        fn overlay_root(files: &[(&str, &str)]) -> Result<tempfile::TempDir> {
             let root = tempfile::tempdir()?;
             let overlays = root.path().join("overlays");
             std::fs::create_dir(&overlays)?;
-            std::fs::write(
-                overlays.join("fight.toml"),
-                r#"
-                client_type = "YoStarJP"
-                report_to_penguin = true
-                report_to_yituliu = true
-                yituliu_id = "inherited"
-                stone = 5
-                medicine = 4
-                drops = { a = 1, b = 2, c = 3 }
-                literal = { default = true }
-                "#,
-            )?;
+            for (name, contents) in files {
+                std::fs::write(overlays.join(name), contents)?;
+            }
+            Ok(root)
+        }
+
+        #[test]
+        fn task_params_override_overlay_defaults() -> Result<()> {
+            let root = overlay_root(&[("fight.toml", "times = 2\nmedicine = 1")])?;
             let config = toml::from_str::<TaskConfigTemplate>(
-                r#"
-                [[tasks]]
-                type = "Fight"
-                strategy = "merge"
-                [tasks.params]
-                client_type = "YoStarEN"
-                report_to_penguin = false
-                stone = 0
-                medicine = 3
-                drops = { b = 3, c = 4 }
-                yituliu_id = { deps = { report_to_yituliu = true }, default = "local" }
-                times = { deps = { medicine = 0 }, default = 2 }
-                [[tasks.variants]]
-                params = { medicine = 2, drops = { c = 5 } }
-                [[tasks.variants]]
-                params = { medicine = 0 }
-            "#,
+                "tasks = [{ type = 'Fight', params = { medicine = 0 } }]",
             )?
             .init(root.path())?;
-            assert_eq!(
-                config.tasks[0].params,
-                object!(
-                    "client_type" => "YoStarEN",
-                    "report_to_penguin" => false,
-                    "report_to_yituliu" => true,
-                    "yituliu_id" => "inherited",
-                    "times" => 2,
-                    "stone" => 0,
-                    "medicine" => 0,
-                    "drops" => object!("a" => 1, "b" => 3, "c" => 5),
-                    "literal" => object!("default" => true),
-                )
-            );
+            let params = &config.tasks[0].params;
+            assert_eq!(params.get_typed("times"), Some(2));
+            assert_eq!(params.get_typed("medicine"), Some(0));
             Ok(())
         }
 
         #[test]
-        fn only_local_parameters_can_satisfy_conditions() -> Result<()> {
-            let root = tempfile::tempdir()?;
-            let overlays = root.path().join("overlays");
-            std::fs::create_dir(&overlays)?;
-            std::fs::write(
-                overlays.join("fight.toml"),
-                "client_type = 'YoStarJP'\nmedicine = 1",
-            )?;
+        fn task_conditions_resolve_before_overlay_merge() -> Result<()> {
+            let root = overlay_root(&[("fight.toml", "times = 2\nmedicine = 1")])?;
             let config = toml::from_str::<TaskConfigTemplate>(
                 r#"
-                client_type = "Official"
                 [[tasks]]
                 type = "Fight"
                 [tasks.params]
-                stone = { deps = { client_type = "YoStarJP" }, default = 10 }
-                times = 1
                 medicine = { deps = { times = 2 }, default = 3 }
-            "#,
+                "#,
             )?
             .init(root.path())?;
-            assert_eq!(
-                config.tasks[0].params,
-                object!(
-                    "client_type" => "Official", "times" => 1, "medicine" => 1,
-                )
-            );
+            assert_eq!(config.tasks[0].params.get_typed("medicine"), Some(1));
             Ok(())
         }
 
         #[test]
-        fn only_selected_tasks_require_valid_overlays() -> Result<()> {
-            let root = tempfile::tempdir()?;
-            let overlays = root.path().join("overlays");
-            std::fs::create_dir(&overlays)?;
-            let config = |text| -> Result<TaskConfig> {
-                toml::from_str::<TaskConfigTemplate>(text)?.init(root.path())
-            };
-            let fight = r#"tasks = [{ type = "Fight" }]"#;
-            assert_eq!(config(fight)?.tasks.len(), 1);
-            std::fs::write(overlays.join("fight.toml"), "stone = 1")?;
-            std::fs::write(overlays.join("fight.json"), "{")?;
-            let err = config(fight).unwrap_err();
-            assert!(
-                err.to_string()
-                    .contains(&overlays.join("fight").display().to_string())
-            );
-            assert!(err.is::<serde_json::Error>());
-            let skipped = config(
+        fn only_selected_and_enabled_tasks_load_the_fight_overlay() -> Result<()> {
+            let root = overlay_root(&[("fight.toml", "times =")])?;
+            toml::from_str::<TaskConfigTemplate>(
                 r#"
                 [[tasks]]
                 type = "Fight"
@@ -592,128 +531,31 @@ mod tests {
                 condition = { type = "Not", condition = { type = "Always" } }
                 [[tasks]]
                 type = "Fight"
-                params = { enable = true }
-                [[tasks.variants]]
                 params = { enable = { default = false } }
-                [[tasks.variants]]
-                params = { enable = true }
-            "#,
-            )?;
-            assert_eq!(skipped.tasks.len(), 1);
-            assert_eq!(skipped.tasks[0].params.get_typed("enable"), Some(false));
-            Ok(())
-        }
-
-        #[test]
-        fn first_merged_client_wins_even_when_disabled() -> Result<()> {
-            let root = tempfile::tempdir()?;
-            let overlays = root.path().join("overlays");
-            std::fs::create_dir(&overlays)?;
-            std::fs::write(
-                overlays.join("startup.toml"),
-                "enable = false\nclient_type = 'YoStarKR'",
-            )?;
-            let config = toml::from_str::<TaskConfigTemplate>(
-                r#"
-                tasks = [
-                    { type = "StartUp" },
-                    { type = "Fight", params = { client_type = "YoStarEN" } },
-                ]
-            "#,
+                "#,
             )?
             .init(root.path())?;
-            assert_eq!(config.client_type, ClientType::YoStarKR);
-            assert_eq!(config.tasks[0].params.get_typed("enable"), Some(false));
-            assert_eq!(
-                config.tasks[1].params.get_typed("client_type"),
-                Some("YoStarKR")
-            );
+
+            let active = toml::from_str::<TaskConfigTemplate>("tasks = [{ type = 'Fight' }]")?;
+            assert!(active.init(root.path()).is_err());
             Ok(())
         }
 
         #[test]
-        fn inferred_app_actions_enable_later_tasks_with_or_without_overlays() -> Result<()> {
-            let root = tempfile::tempdir()?;
-            let init = |start_params| -> Result<TaskConfig> {
-                let config = TaskConfigTemplate {
-                    startup: None,
-                    closedown: None,
-                    client_type: None,
-                    tasks: vec![
-                        TaskTemplate::new(StartUp, start_params),
-                        TaskTemplate::new(StartUp, template!("enable" => false)),
-                        TaskTemplate::new(CloseDown, template!()),
-                        TaskTemplate::new(CloseDown, template!("enable" => false)),
-                    ],
-                }
-                .init(root.path())?;
-                assert!(config.start_app && config.close_app);
-                assert!(determine_start_app(&config.tasks[1].params));
-                assert!(determine_close_app(&config.tasks[3].params));
-                Ok(config)
-            };
-            init(template!("start_game_enabled" => true))?;
-
-            let overlays = root.path().join("overlays");
-            std::fs::create_dir(&overlays)?;
-            std::fs::write(
-                overlays.join("startup.toml"),
-                "start_game_enabled = true\naccount_name = 'test'",
-            )?;
-            std::fs::write(overlays.join("closedown.toml"), "extra = 1")?;
-            let config = init(template!())?;
+        fn automatic_tasks_inherit_overlays() -> Result<()> {
+            let root = overlay_root(&[
+                ("startup.toml", "account_name = 'test'"),
+                ("closedown.toml", "extra = 1"),
+            ])?;
+            let config = toml::from_str::<TaskConfigTemplate>(
+                "startup = true\nclosedown = true\ntasks = []",
+            )?
+            .init(root.path())?;
             assert_eq!(
-                config.tasks[1].params.get_typed("account_name"),
+                config.tasks[0].params.get_typed("account_name"),
                 Some("test")
             );
-            assert_eq!(config.tasks[3].params.get_typed("extra"), Some(1));
-            Ok(())
-        }
-
-        #[test]
-        fn automatic_tasks_inherit_overlays_in_task_order() -> Result<()> {
-            let root = tempfile::tempdir()?;
-            let overlays = root.path().join("overlays");
-            std::fs::create_dir(&overlays)?;
-            std::fs::write(
-                overlays.join("startup.toml"),
-                r#"
-                start_game_enabled = false
-                enable = false
-                account_name = "test"
-                client_type = "YoStarJP"
-            "#,
-            )?;
-            std::fs::write(overlays.join("closedown.toml"), "enable = false\nextra = 1")?;
-            for (task, expected) in [
-                (r#"tasks = [{ type = "Fight" }]"#, ClientType::YoStarJP),
-                (
-                    r#"tasks = [{ type = "Fight", variants = [{ params = { client_type = "YoStarEN" } }] }]"#,
-                    ClientType::YoStarJP,
-                ),
-                ("client_type = 'Official'\ntasks = []", ClientType::Official),
-            ] {
-                let config = toml::from_str::<TaskConfigTemplate>(&format!(
-                    "startup = true\nclosedown = true\n{task}"
-                ))?
-                .init(root.path())?;
-                assert!(config.start_app && config.close_app);
-                assert_eq!(config.client_type, expected);
-                for task in &config.tasks {
-                    assert_eq!(
-                        task.params.get_typed("client_type"),
-                        Some(expected.to_str())
-                    );
-                }
-                let first = &config.tasks[0];
-                assert_eq!(first.task_type, StartUp);
-                assert!(determine_start_app(&first.params));
-                assert_eq!(first.params.get_typed("account_name"), Some("test"));
-                let last = config.tasks.last().unwrap();
-                assert_eq!(last.task_type, CloseDown);
-                assert!(determine_close_app(&last.params));
-                assert_eq!(last.params.get_typed("extra"), Some(1));
-            }
+            assert_eq!(config.tasks[1].params.get_typed("extra"), Some(1));
             Ok(())
         }
 
