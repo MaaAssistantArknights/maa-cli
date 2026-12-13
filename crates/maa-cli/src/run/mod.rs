@@ -3,7 +3,7 @@ use callback::summary;
 
 mod external;
 
-pub mod preset;
+pub mod task;
 
 use std::{
     path::Path,
@@ -12,22 +12,16 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use clap_complete::ArgValueCompleter;
 use log::{debug, warn};
 use maa_core::Assistant;
 use maa_dirs::{self as dirs, Ensure, MAA_CORE_LIB};
-use maa_types::{InstanceOptionKey, TaskType};
-use maa_value::value::MAAValue;
+use maa_types::InstanceOptionKey;
 use signal_hook::consts::TERM_SIGNALS;
+use task::IntoTaskConfig;
 
 use crate::{
-    config::{
-        FindFile, FindFileOrDefault,
-        asst::AsstConfig,
-        task::{TaskConfig, TaskConfigTemplate},
-    },
+    config::{FindFile, asst::AsstConfig},
     installer,
-    tasks::Tasks,
 };
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -122,39 +116,6 @@ fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstCon
         Ok(config)
     } else {
         Ok(AsstConfig::default())
-    }
-}
-
-pub(crate) trait IntoTaskConfig {
-    fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig>;
-}
-
-fn load_overlay(task_type: TaskType) -> Result<MAAValue> {
-    let path = dirs::config()
-        .join("overlays")
-        .join(task_type.to_str().to_lowercase());
-    MAAValue::find_file_or_default(&path)
-        .with_context(|| format!("Failed to load task overlay {}", path.display()))
-}
-
-#[derive(Args)]
-pub(crate) struct RunParams {
-    /// Name of the task to run
-    ///
-    /// The task name is the name of the task file without the extension.
-    /// The task file must be in the `tasks` directory of the config directory.
-    /// The task file must be in the TOML, YAML or JSON format.
-    #[arg(add = ArgValueCompleter::new(Tasks::completer))]
-    task: String,
-}
-
-impl IntoTaskConfig for RunParams {
-    fn into_task_config(self, _: &AsstConfig) -> Result<TaskConfig> {
-        let path = dirs::abs_config(&self.task, Some("tasks")).unwrap_or_else(|| self.task.into());
-        TaskConfigTemplate::find_file(path)
-            .context("Failed to find task file!")?
-            .init(load_overlay)
-            .context("Failed to initialize task config!")
     }
 }
 
@@ -342,26 +303,6 @@ mod tests {
     use std::env::{self, temp_dir};
 
     use super::*;
-
-    #[test]
-    fn parse_run_params() {
-        use crate::command::{Command, parse_from};
-
-        let parse = |args: &[&str]| {
-            let Command::Run { params, common } = parse_from(args).command else {
-                panic!("expected run command");
-            };
-            assert_eq!(params.task, "task");
-            common
-        };
-
-        assert_eq!(parse(&["maa", "run", "task"]), CommonArgs::default());
-        for flag in ["-a", "--addr"] {
-            let common = parse(&["maa", "run", "task", flag, "addr"]);
-            assert_eq!(common.addr.as_deref(), Some("addr"));
-        }
-        assert!(parse(&["maa", "run", "task", "--user-resource"]).user_resource);
-    }
 
     #[test]
     #[ignore = "need installed MaaCore"]

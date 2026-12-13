@@ -100,7 +100,7 @@ pub(crate) enum Command {
     /// You can also use `maa-cli list` to list all available tasks.
     Run {
         #[command(flatten)]
-        params: run::RunParams,
+        params: run::task::RunParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },
@@ -108,7 +108,7 @@ pub(crate) enum Command {
     #[command(name = "startup")]
     StartUp {
         #[command(flatten)]
-        params: run::preset::StartUpParams,
+        params: run::task::StartUpParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },
@@ -116,21 +116,21 @@ pub(crate) enum Command {
     #[command(name = "closedown")]
     CloseDown {
         #[command(flatten)]
-        params: run::preset::CloseDownParams,
+        params: run::task::CloseDownParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },
     /// Run fight task
     Fight {
         #[command(flatten)]
-        params: run::preset::FightParams,
+        params: run::task::FightParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },
     /// Run copilot task
     Copilot {
         #[command(flatten)]
-        params: run::preset::CopilotParams,
+        params: run::task::CopilotParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },
@@ -138,7 +138,7 @@ pub(crate) enum Command {
     #[command(name = "ssscopilot")]
     SSSCopilot {
         #[command(flatten)]
-        params: run::preset::SSSCopilotParams,
+        params: run::task::SSSCopilotParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },
@@ -146,21 +146,21 @@ pub(crate) enum Command {
     #[command(name = "paradoxcopilot")]
     ParadoxCopilot {
         #[command(flatten)]
-        params: run::preset::ParadoxCopilotParams,
+        params: run::task::ParadoxCopilotParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },
     /// Run rouge-like task
     Roguelike {
         #[command(flatten)]
-        params: run::preset::RoguelikeParams,
+        params: run::task::RoguelikeParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },
     /// Run Reclamation Algorithm task
     Reclamation {
         #[command(flatten)]
-        params: run::preset::ReclamationParams,
+        params: run::task::ReclamationParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },

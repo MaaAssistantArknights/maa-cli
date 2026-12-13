@@ -1,12 +1,25 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
+use maa_dirs as dirs;
 use maa_types::TaskType;
 use maa_value::prelude::*;
 
-use super::{IntoTaskConfig, load_overlay};
 use crate::config::{
+    FindFileOrDefault,
     asst::AsstConfig,
     task::{ClientType, Task, TaskConfig},
 };
+
+pub(crate) trait IntoTaskConfig {
+    fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig>;
+}
+
+fn load_overlay(task_type: TaskType) -> Result<MAAValue> {
+    let path = dirs::config()
+        .join("overlays")
+        .join(task_type.to_str().to_lowercase());
+    MAAValue::find_file_or_default(&path)
+        .with_context(|| format!("Failed to load task overlay {}", path.display()))
+}
 
 trait ToTaskType {
     fn to_task_type(&self) -> TaskType;
@@ -88,6 +101,9 @@ impl IntoParameters for CloseDownParams {
         Ok(object! { "client_type" => self.client.to_str() })
     }
 }
+
+mod custom;
+pub(crate) use custom::RunParams;
 
 mod fight;
 pub use fight::FightParams;
