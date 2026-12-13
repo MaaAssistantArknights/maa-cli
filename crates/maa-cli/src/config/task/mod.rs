@@ -135,8 +135,8 @@ pub struct TaskConfigTemplate {
 
 impl TaskConfigTemplate {
     pub fn init(mut self, config_dir: &Path) -> Result<TaskConfig> {
-        let mut start_app = false;
-        let mut close_app = false;
+        let mut startup = self.startup;
+        let mut closedown = self.closedown;
         let mut client_type = self.client_type;
         let mut overlay_client = None;
 
@@ -145,22 +145,20 @@ impl TaskConfigTemplate {
         use TaskType::*;
 
         self.tasks.retain_mut(TaskTemplate::select_variants);
-        if self.startup == Some(true) && !self.tasks.iter().any(|task| task.task_type == StartUp) {
+        if startup == Some(true) && !self.tasks.iter().any(|task| task.task_type == StartUp) {
             self.tasks.insert(
                 0,
                 TaskTemplate::new(StartUp, template!("start_game_enabled" => true)),
             );
         }
-        if self.closedown == Some(true)
-            && !self.tasks.iter().any(|task| task.task_type == CloseDown)
-        {
+        if closedown == Some(true) && !self.tasks.iter().any(|task| task.task_type == CloseDown) {
             self.tasks.push(TaskTemplate::new(CloseDown, template!()));
         }
 
         for task in self.tasks {
             let task_type = task.task_type();
-            let forced = (task_type == StartUp && self.startup == Some(true))
-                || (task_type == CloseDown && self.closedown == Some(true));
+            let forced = (task_type == StartUp && startup == Some(true))
+                || (task_type == CloseDown && closedown == Some(true));
             let mut params = task.params.resolve()?;
             let explicit_client = params.get("client_type").is_some();
             if forced || params.get_or("enable", true) {
@@ -172,14 +170,14 @@ impl TaskConfigTemplate {
             match task_type {
                 StartUp => {
                     if determine_start_app(&params) {
-                        start_app = true;
+                        startup.get_or_insert(true);
                     } else if forced {
                         insert!(params, "enable" => true, "start_game_enabled" => true);
                     }
                 }
                 CloseDown => {
                     if determine_close_app(&params) {
-                        close_app = true;
+                        closedown.get_or_insert(true);
                     } else if forced {
                         insert!(params, "enable" => true);
                     }
@@ -230,8 +228,8 @@ impl TaskConfigTemplate {
 
         Ok(TaskConfig {
             client_type,
-            start_app: self.startup.unwrap_or(start_app),
-            close_app: self.closedown.unwrap_or(close_app),
+            start_app: startup.unwrap_or(false),
+            close_app: closedown.unwrap_or(false),
             tasks,
         })
     }
@@ -641,26 +639,41 @@ mod tests {
         }
 
         #[test]
-        fn inferred_app_actions_do_not_force_later_tasks() -> Result<()> {
+        fn inferred_app_actions_enable_later_tasks_with_or_without_overlays() -> Result<()> {
             let root = tempfile::tempdir()?;
+            let init = |start_params| -> Result<TaskConfig> {
+                let config = TaskConfigTemplate {
+                    startup: None,
+                    closedown: None,
+                    client_type: None,
+                    tasks: vec![
+                        TaskTemplate::new(StartUp, start_params),
+                        TaskTemplate::new(StartUp, template!("enable" => false)),
+                        TaskTemplate::new(CloseDown, template!()),
+                        TaskTemplate::new(CloseDown, template!("enable" => false)),
+                    ],
+                }
+                .init(root.path())?;
+                assert!(config.start_app && config.close_app);
+                assert!(determine_start_app(&config.tasks[1].params));
+                assert!(determine_close_app(&config.tasks[3].params));
+                Ok(config)
+            };
+            init(template!("start_game_enabled" => true))?;
+
             let overlays = root.path().join("overlays");
             std::fs::create_dir(&overlays)?;
-            std::fs::write(overlays.join("startup.toml"), "start_game_enabled = true")?;
-            let config = toml::from_str::<TaskConfigTemplate>(
-                r#"
-                tasks = [
-                    { type = "StartUp" },
-                    { type = "StartUp", params = { enable = false } },
-                    { type = "CloseDown" },
-                    { type = "CloseDown", params = { enable = false } },
-                ]
-            "#,
-            )?
-            .init(root.path())?;
-            assert!(config.start_app && config.close_app);
-            assert_eq!(config.tasks[1].params.get_typed("enable"), Some(false));
-            assert!(config.tasks[1].params.get("start_game_enabled").is_none());
-            assert_eq!(config.tasks[3].params.get_typed("enable"), Some(false));
+            std::fs::write(
+                overlays.join("startup.toml"),
+                "start_game_enabled = true\naccount_name = 'test'",
+            )?;
+            std::fs::write(overlays.join("closedown.toml"), "extra = 1")?;
+            let config = init(template!())?;
+            assert_eq!(
+                config.tasks[1].params.get_typed("account_name"),
+                Some("test")
+            );
+            assert_eq!(config.tasks[3].params.get_typed("extra"), Some(1));
             Ok(())
         }
 

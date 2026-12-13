@@ -22,7 +22,7 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 解析完成后，任务参数会覆盖 overlay 中的同名参数，包括显式指定的 `false` 和 `0`。嵌套对象按键递归合并。任务中没有设置的参数，以及因条件不成立而省略的参数，都会沿用 overlay 中的默认值。
 
-未选中的任务和解析后 `enable = false` 的任务会跳过 overlay。顶层 `startup = true` 或 `closedown = true` 强制启用的任务（包括自动添加的任务）仍会读取对应的 overlay。选择客户端时，顶层 `client_type` 优先，其次是任务解析后第一个显式指定的值，最后才使用已启用任务的第一个 overlay 客户端默认值。
+未选中的任务和解析后 `enable = false` 的任务会跳过 overlay。按原有启停规则自动添加或重新启用的 `StartUp` 和 `CloseDown` 任务仍会读取对应的 overlay。选择客户端时，顶层 `client_type` 优先，其次是任务解析后第一个显式指定的值，最后才使用已启用任务的第一个 overlay 客户端默认值。
 
 ### 设置 `Fight` 任务的掉落上报
 
