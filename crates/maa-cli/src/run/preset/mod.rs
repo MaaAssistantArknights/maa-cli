@@ -2,9 +2,10 @@ use anyhow::Result;
 use maa_types::TaskType;
 use maa_value::prelude::*;
 
+use super::{IntoTaskConfig, load_overlay};
 use crate::config::{
     asst::AsstConfig,
-    task::{ClientType, Task, TaskConfig, load_overlay},
+    task::{ClientType, Task, TaskConfig},
 };
 
 trait ToTaskType {
@@ -29,17 +30,13 @@ trait IntoParameters {
     fn into_parameters_no_context(self) -> Result<MAAValue>;
 }
 
-pub trait IntoTaskConfig {
-    fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig>;
-}
-
 impl<T> IntoTaskConfig for T
 where
     T: ToTaskType + IntoParameters,
 {
     fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig> {
         let task_type = self.to_task_type();
-        let default = load_overlay(maa_dirs::config(), task_type)?;
+        let default = load_overlay(task_type)?;
         let context = TaskContext { default, config };
         let params: MAAValue = self.into_parameters(context)?;
         let task = Task::new(task_type, params);

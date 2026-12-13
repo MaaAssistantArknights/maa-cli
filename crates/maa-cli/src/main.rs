@@ -95,15 +95,15 @@ fn main() -> Result<()> {
                 _ => {}
             }
         }
-        Command::Run { task, common } => run::run_custom(task, common)?,
-        Command::StartUp { params, common } => run::run_preset(params, common)?,
-        Command::CloseDown { params, common } => run::run_preset(params, common)?,
-        Command::Fight { params, common } => run::run_preset(params, common)?,
-        Command::Roguelike { params, common } => run::run_preset(params, common)?,
-        Command::Copilot { params, common } => run::run_preset(params, common)?,
-        Command::SSSCopilot { params, common } => run::run_preset(params, common)?,
-        Command::ParadoxCopilot { params, common } => run::run_preset(params, common)?,
-        Command::Reclamation { params, common } => run::run_preset(params, common)?,
+        Command::Run { params, common } => run::run(params, common)?,
+        Command::StartUp { params, common } => run::run(params, common)?,
+        Command::CloseDown { params, common } => run::run(params, common)?,
+        Command::Fight { params, common } => run::run(params, common)?,
+        Command::Roguelike { params, common } => run::run(params, common)?,
+        Command::Copilot { params, common } => run::run(params, common)?,
+        Command::SSSCopilot { params, common } => run::run(params, common)?,
+        Command::ParadoxCopilot { params, common } => run::run(params, common)?,
+        Command::Reclamation { params, common } => run::run(params, common)?,
         Command::Convert {
             input,
             output,

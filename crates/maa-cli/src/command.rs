@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use clap_complete::{ArgValueCompleter, Shell};
+use clap_complete::Shell;
 
-use crate::{cleanup, config, log, run, tasks::Tasks};
+use crate::{cleanup, config, log, run};
 
 #[derive(Parser)]
 #[command(name = "maa", author, version = env!("MAA_VERSION"), about = "A tool for Arknights.")]
@@ -99,13 +99,8 @@ pub(crate) enum Command {
     /// to define a task. More information can be found in the README.
     /// You can also use `maa-cli list` to list all available tasks.
     Run {
-        /// Name of the task to run
-        ///
-        /// The task name is the name of the task file without the extension.
-        /// The task file must be in the `tasks` directory of the config directory.
-        /// The task file must be in the TOML, YAML or JSON format.
-        #[arg(add = ArgValueCompleter::new(Tasks::completer))]
-        task: String,
+        #[command(flatten)]
+        params: run::RunParams,
         #[command(flatten)]
         common: run::CommonArgs,
     },
@@ -533,52 +528,6 @@ mod test {
                 component: Component::MaaCore
             }
         );
-    }
-
-    #[test]
-    fn run() {
-        assert_matches!(
-            parse_from(["maa", "run", "task"]).command,
-            Command::Run {
-                task,
-                common: run::CommonArgs { .. },
-            } if task == "task"
-        );
-
-        assert!(matches!(
-            parse_from(["maa", "run", "task", "-a", "addr"]).command,
-            Command::Run {
-                task,
-                common: run::CommonArgs {
-                    addr: Some(addr),
-                    ..
-                },
-                ..
-            } if task == "task" && addr == "addr"
-        ));
-        assert!(matches!(
-            parse_from(["maa", "run", "task", "--addr", "addr"]).command,
-            Command::Run {
-                task,
-                common: run::CommonArgs {
-                    addr: Some(addr),
-                    ..
-                },
-                ..
-            } if task == "task" && addr == "addr"
-        ));
-
-        assert!(matches!(
-            parse_from(["maa", "run", "task", "--user-resource"]).command,
-            Command::Run {
-                task,
-                common: run::CommonArgs {
-                    user_resource: true,
-                    ..
-                },
-                ..
-            } if task == "task"
-        ));
     }
 
     #[test]
