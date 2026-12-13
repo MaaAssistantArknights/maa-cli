@@ -8,6 +8,29 @@ maa-cli 설정 파일은 특정 설정 경로에 위치하며, `maa dir config` 
 
 또한 일부 작업은 `filename`을 매개변수로 받아들이며, 상대 경로를 사용할 경우 설정 경로의 해당 하위 경로를 기준으로 합니다. 예를 들어, 사용자 정의 기반 시설 계획 파일의 상대 경로는 `$MAA_CONFIG_DIR/infrast`를 기준으로 해야 하고, 보안 파견 작업 파일은 `$MAA_CONFIG_DIR/ssscopilot`를 기준으로 해야 합니다.
 
+## Overlays
+
+사전 정의 작업의 기본 매개변수는 `$MAA_CONFIG_DIR/overlays/`에서 설정할 수 있습니다. 모든 프로필이 이 파일을 공유합니다. `maa run`으로 실행하는 사용자 정의 작업은 같은 유형의 작업을 포함하더라도 이 파일을 읽지 않습니다.
+
+[MaaCore 작업 유형][task-types]을 소문자로 바꿔 파일 이름으로 사용합니다. 예를 들어 `StartUp`은 `startup.toml`을 사용합니다. `[[tasks]]`나 `[params]` 없이 파일 최상위에 매개변수를 작성합니다. 같은 작업에 파일이 여러 개 있으면 `.json`, `.yaml`, `.yml`, `.toml` 순으로 검색해 처음 찾은 파일만 읽습니다.
+
+명령이 자동으로 지정하는 기본값을 포함해 명령에서 생성한 매개변수가 파일의 같은 이름을 가진 매개변수보다 우선합니다. 예를 들어 `maa fight`에서 스테이지를 생략하면 파일의 설정과 관계없이 `stage`가 빈 문자열로 설정됩니다.
+
+### `maa fight` 드롭 보고 설정
+
+매번 Penguin Statistics와 Yituliu에 드롭 정보를 보고하려면 `$MAA_CONFIG_DIR/overlays/fight.toml`에 아래 설정을 입력하세요.
+
+```toml
+report_to_penguin = true
+penguin_id = ""
+report_to_yituliu = true
+yituliu_id = ""
+```
+
+두 ID 모두 생략할 수 있습니다. MaaCore v6.23.0은 Yituliu에 보고할 때도 `penguin_id`가 설정되어 있으면 이 값을 전송하며, `yituliu_id`는 무시합니다.
+
+한 번만 다른 ID를 사용하려면 `maa fight 1-7 --report-to-penguin --penguin-id 123456789`처럼 해당 보고 옵션도 함께 지정하세요.
+
 ## 사용자 정의 작업
 
 각 사용자 정의 작업은 개별 파일로, `$MAA_CONFIG_DIR/tasks` 경로에 위치해야 합니다.

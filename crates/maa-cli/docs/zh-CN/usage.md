@@ -67,18 +67,7 @@ maa init
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-要让 `maa fight` 默认向企鹅物流和一图流上报掉落，先用 `maa dir config` 查看配置目录，再将以下参数直接写入该目录下的 `overlays/fight.toml`。
-
-```toml
-report_to_penguin = true
-penguin_id = ""
-report_to_yituliu = true
-yituliu_id = ""
-```
-
-两个 ID 都可以省略。MaaCore v6.23.0 会忽略 `yituliu_id`。如果填写了 `penguin_id`，向一图流上报时也会发送这个 ID。
-
-所有 profile 共用这份配置。它仅对 `maa fight` 生效，不影响 `maa run` 执行的自定义任务。要临时覆盖 ID，需同时传入对应的上报开关，例如 `maa fight 1-7 --report-to-penguin --penguin-id 123456789`。
+常用的任务参数可以保存在配置文件中，详见 [Overlays](config.md#overlays)。
 
 ### 自定义任务
 

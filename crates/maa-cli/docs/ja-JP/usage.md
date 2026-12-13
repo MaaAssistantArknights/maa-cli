@@ -65,18 +65,7 @@ maa init
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-`maa fight` で毎回 Penguin Statistics と Yituliu にドロップ情報を報告するには、`maa dir config` で設定ディレクトリを確認し、その中の `overlays/fight.toml` に以下の設定を直接記述します。
-
-```toml
-report_to_penguin = true
-penguin_id = ""
-report_to_yituliu = true
-yituliu_id = ""
-```
-
-どちらの ID も省略できます。MaaCore v6.23.0 は Yituliu への報告時も、`penguin_id` が設定されていればその値を送信し、`yituliu_id` は無視します。
-
-この設定は全プロファイルで共通です。`maa fight` にのみ適用され、`maa run` で実行するカスタムタスクには影響しません。今回だけ別の ID を使う場合は、`maa fight 1-7 --report-to-penguin --penguin-id 123456789` のように、対応する報告オプションも指定してください。
+定義済みタスクの既定値を設定する方法は [Overlays](config.md#overlays) を参照してください。
 
 ### 自定义任务
 

@@ -65,18 +65,7 @@ maa init
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-若要讓 `maa fight` 預設向企鵝物流和一圖流回報掉落資料，請先用 `maa dir config` 查看設定目錄，再將以下參數直接寫入該目錄下的 `overlays/fight.toml`。
-
-```toml
-report_to_penguin = true
-penguin_id = ""
-report_to_yituliu = true
-yituliu_id = ""
-```
-
-兩個 ID 都可省略。MaaCore v6.23.0 會忽略 `yituliu_id`。如果填入了 `penguin_id`，向一圖流回報時也會傳送這個 ID。
-
-所有 profile 共用這份設定。它僅適用於 `maa fight`，不影響透過 `maa run` 執行的自訂任務。若要暫時覆寫 ID，需同時指定對應的回報選項，例如 `maa fight 1-7 --report-to-penguin --penguin-id 123456789`。
+如需設定預先定義任務的預設參數，請參閱 [Overlays](config.md#overlays)。
 
 ### 自定义任务
 

@@ -61,18 +61,7 @@ MaaCore의 설치 및 구성을 완료하면 작업을 실행할 준비가 된 �
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-`maa fight`를 실행할 때마다 Penguin Statistics와 Yituliu에 드롭 정보를 보고하려면 `maa dir config`로 설정 디렉터리를 확인한 다음, 그 안의 `overlays/fight.toml`에 아래 설정을 직접 입력하세요.
-
-```toml
-report_to_penguin = true
-penguin_id = ""
-report_to_yituliu = true
-yituliu_id = ""
-```
-
-두 ID 모두 생략할 수 있습니다. MaaCore v6.23.0은 Yituliu에 보고할 때도 `penguin_id`가 설정되어 있으면 이 값을 전송하며, `yituliu_id`는 무시합니다.
-
-모든 프로필이 이 설정을 공유합니다. 이 설정은 `maa fight`에만 적용되며 `maa run`으로 실행하는 사용자 정의 작업에는 영향을 주지 않습니다. 한 번만 다른 ID를 사용하려면 `maa fight 1-7 --report-to-penguin --penguin-id 123456789`처럼 해당 보고 옵션도 함께 지정하세요.
+사전 정의 작업의 기본 매개변수를 설정하려면 [Overlays](config.md#overlays)를 참고하세요.
 
 ### 사용자 정의 작업
 

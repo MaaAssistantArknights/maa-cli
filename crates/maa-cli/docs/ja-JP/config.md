@@ -12,6 +12,29 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 此外，部分任务接受 `filename` 作为参数，如果你使用相对路径，那么相对路径将会相对于配置目录的对应子目录。比如自定义基建计划文件的相对路径应该相对于 `$MAA_CONFIG_DIR/infrast`，而保全派驻的作业文件则相对于 `$MAA_CONFIG_DIR/ssscopilot`。
 
+## Overlays
+
+定義済みタスクの既定のパラメータは `$MAA_CONFIG_DIR/overlays/` に設定できます。これらのファイルは全プロファイルで共通です。`maa run` で実行するカスタムタスクは、同じ種類のタスクを含んでいてもこれらのファイルを読み込みません。
+
+ファイル名には [MaaCore のタスク種別][task-types] を小文字にして使います。たとえば `StartUp` の場合は `startup.toml` です。`[[tasks]]` や `[params]` は付けず、ファイルの最上位にパラメータを記述します。同じタスクに複数のファイルがある場合は、`.json`、`.yaml`、`.yml`、`.toml` の順に探し、最初に見つかったファイルだけを読み込みます。
+
+コマンドが生成するパラメータは、自動的に設定される既定値も含め、ファイル内の同名のパラメータより優先されます。たとえば `maa fight` でステージを省略すると、ファイルの設定にかかわらず `stage` は空文字列になります。
+
+### `maa fight` のドロップ報告を設定する
+
+毎回 Penguin Statistics と Yituliu にドロップ情報を報告するには、`$MAA_CONFIG_DIR/overlays/fight.toml` に以下の設定を記述します。
+
+```toml
+report_to_penguin = true
+penguin_id = ""
+report_to_yituliu = true
+yituliu_id = ""
+```
+
+どちらの ID も省略できます。MaaCore v6.23.0 は Yituliu への報告時も、`penguin_id` が設定されていればその値を送信し、`yituliu_id` は無視します。
+
+今回だけ別の ID を使う場合は、`maa fight 1-7 --report-to-penguin --penguin-id 123456789` のように、対応する報告オプションも指定してください。
+
 ## 自定义任务
 
 每一个自定义任务都是一个单独的文件，它们应该位于 `$MAA_CONFIG_DIR/tasks` 目录中。

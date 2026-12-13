@@ -61,18 +61,7 @@ For example, if you want to open the game, use 3 sanity potions to farm BB-7, an
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
-To have `maa fight` report drops to Penguin Statistics and Yituliu by default, run `maa dir config` to find your configuration directory. Add the following settings directly to `overlays/fight.toml` in that directory.
-
-```toml
-report_to_penguin = true
-penguin_id = ""
-report_to_yituliu = true
-yituliu_id = ""
-```
-
-Both IDs are optional. When reporting to Yituliu, MaaCore v6.23.0 sends `penguin_id` if set and ignores `yituliu_id`.
-
-All profiles share this file. It applies only to `maa fight` and has no effect on custom tasks run with `maa run`. To override an ID for one run, include the corresponding reporting flag, as in `maa fight 1-7 --report-to-penguin --penguin-id 123456789`.
+See [Overlays](config.md#overlays) to set default parameters for predefined tasks.
 
 ### Custom Tasks
 

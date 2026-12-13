@@ -12,6 +12,29 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 此外，部分任务接受 `filename` 作为参数，如果你使用相对路径，那么相对路径将会相对于配置目录的对应子目录。比如自定义基建计划文件的相对路径应该相对于 `$MAA_CONFIG_DIR/infrast`，而保全派驻的作业文件则相对于 `$MAA_CONFIG_DIR/ssscopilot`。
 
+## Overlays
+
+你可以在 `$MAA_CONFIG_DIR/overlays/` 下為預先定義的任務設定預設參數。所有設定檔共用這些參數。透過 `maa run` 執行的自訂任務即使包含相同的任務類型，也不會讀取這些檔案。
+
+以小寫的 [MaaCore 任務類型][task-types] 作為檔名，例如 `StartUp` 對應 `startup.toml`。直接在檔案最外層填入任務參數，無需 `[[tasks]]` 或 `[params]`。同一任務有多個設定檔時，maa-cli 會依序查找 `.json`、`.yaml`、`.yml`、`.toml`，只讀取第一個符合的檔案。
+
+指令產生的參數會覆寫檔案中的同名參數，包括指令自動填入的預設值。例如，執行 `maa fight` 時若省略關卡，指令仍會將 `stage` 設為空字串，覆寫檔案中的關卡設定。
+
+### 設定 `maa fight` 的掉落回報
+
+若要預設向企鵝物流和一圖流回報掉落資料，請在 `$MAA_CONFIG_DIR/overlays/fight.toml` 中寫入以下內容。
+
+```toml
+report_to_penguin = true
+penguin_id = ""
+report_to_yituliu = true
+yituliu_id = ""
+```
+
+兩個 ID 都可省略。MaaCore v6.23.0 會忽略 `yituliu_id`。如果填入了 `penguin_id`，向一圖流回報時也會傳送這個 ID。
+
+若要暫時覆寫 ID，需同時指定對應的回報選項。例如，`maa fight 1-7 --report-to-penguin --penguin-id 123456789` 只在這次執行時使用指定的企鵝物流 ID。
+
 ## 自定义任务
 
 每一个自定义任务都是一个单独的文件，它们应该位于 `$MAA_CONFIG_DIR/tasks` 目录中。
