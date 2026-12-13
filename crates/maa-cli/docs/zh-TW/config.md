@@ -12,39 +12,6 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 此外，部分任务接受 `filename` 作为参数，如果你使用相对路径，那么相对路径将会相对于配置目录的对应子目录。比如自定义基建计划文件的相对路径应该相对于 `$MAA_CONFIG_DIR/infrast`，而保全派驻的作业文件则相对于 `$MAA_CONFIG_DIR/ssscopilot`。
 
-## Overlays
-
-預先定義的指令和透過 `maa run` 執行的自訂任務都會從 `$MAA_CONFIG_DIR/overlays/` 讀取對應任務類型的預設參數。所有設定檔共用這些檔案。
-
-**升級前請檢查現有的 overlay。** 過去只對預先定義的指令生效的 `stone`、`medicine` 和掉落回報設定，現在也可能讓既有的自訂任務消耗源石、使用理智藥或回報掉落資料。若要停用，請在對應的 `Fight` 任務中將用量設為 `0`、回報選項設為 `false`。
-
-以小寫的 [MaaCore 任務類型][task-types] 作為檔名，例如 `StartUp` 對應 `startup.toml`。直接在檔案最外層填入任務參數，無需 `[[tasks]]` 或 `[params]`。同一任務有多個設定檔時，maa-cli 會依序查找 `.json`、`.yaml`、`.yml`、`.toml`，只讀取第一個符合的檔案。
-
-指令產生的參數會覆寫檔案中的同名參數，包括指令自動填入的預設值。例如，執行 `maa fight` 時若省略關卡，指令仍會將 `stage` 設為空字串，覆寫檔案中的關卡設定。
-
-`maa run` 先將依策略選取的 `variants.params` 依序合併到 `tasks.params`，再解析條件參數和使用者輸入。此過程只使用任務本身的參數，overlay 中的值無法滿足 `conditions` 或 `deps`，也不會觸發輸入提示。
-
-解析完成後，任務參數會覆寫 overlay 中的同名參數，包括明確指定的 `false` 和 `0`。巢狀物件會依鍵值遞迴合併。未設定的參數和因條件不成立而省略的參數都會沿用 overlay 中的預設值。
-
-未選取的任務和解析後 `enable = false` 的任務會略過 overlay。依原有啟動和關閉規則自動新增或重新啟用的 `StartUp` 和 `CloseDown` 任務仍會讀取對應的 overlay。
-
-頂層 `client_type` 優先。若未設定，則依任務順序採用合併後第一個出現的 `client_type`，即使它來自 overlay。後續任務的值與之衝突時，maa-cli 會發出警告。
-
-### 設定 `Fight` 任務的掉落回報
-
-若要預設向企鵝物流和一圖流回報掉落資料，請在 `$MAA_CONFIG_DIR/overlays/fight.toml` 中寫入以下內容。
-
-```toml
-report_to_penguin = true
-penguin_id = ""
-report_to_yituliu = true
-yituliu_id = ""
-```
-
-兩個 ID 都可省略。MaaCore v6.23.0 會忽略 `yituliu_id`。如果填入了 `penguin_id`，向一圖流回報時也會傳送這個 ID。
-
-若要在 `maa fight` 指令中暫時覆寫 ID，需同時指定對應的回報選項。例如，`maa fight 1-7 --report-to-penguin --penguin-id 123456789` 只在這次執行時使用指定的企鵝物流 ID。
-
 ## 自定义任务
 
 每一个自定义任务都是一个单独的文件，它们应该位于 `$MAA_CONFIG_DIR/tasks` 目录中。
@@ -311,6 +278,24 @@ description = "medicine to use"
 对于 `Select` 类型，当运行任务时，你将会被提示输入一个的索引或者自定义的值（如果允许）。如果你输入了一个空值，如果有默认值，那么默认值将会被使用，否则你将会被提示重新输入。
 
 `--batch` 选项可以用于在运行任务时跳过所有的输入，这将会使用默认值；如果有任何输入没有默认值，那么将会导致错误。
+
+## Overlays
+
+在 `$MAA_CONFIG_DIR/overlays` 中依任務類型設定預設參數，檔名使用小寫的 [MaaCore 任務類型][task-types]。
+
+例如，在 `$MAA_CONFIG_DIR/overlays/fight.toml` 中設定掉落回報。
+
+```toml
+report_to_penguin = true
+penguin_id = "123456789"
+report_to_yituliu = true
+```
+
+MaaCore v6.23.0 向一圖流回報時也會傳送 `penguin_id`，並忽略 `yituliu_id`。
+
+預先定義的指令和自訂任務在所有設定檔中共用這些預設值。任務本身的參數優先。`maa run` 在處理完條件和使用者輸入後才補上缺少的參數。
+
+> **注意**：現有的 overlay 現在也會影響自訂任務。升級前請檢查源石和理智藥的用量設定。
 
 ## MaaCore 相关配置
 

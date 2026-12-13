@@ -8,39 +8,6 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 此外，部分任务接受 `filename` 作为参数，如果你使用相对路径，那么相对路径将会相对于配置目录的对应子目录。比如自定义基建计划文件的相对路径应该相对于 `$MAA_CONFIG_DIR/infrast`，而保全派驻的作业文件则相对于 `$MAA_CONFIG_DIR/ssscopilot`。
 
-## Overlays
-
-预定义命令和 `maa run` 执行的自定义任务都从 `$MAA_CONFIG_DIR/overlays/` 读取对应任务类型的默认参数。所有 profile 共用这些文件。
-
-**升级前请检查已有的 overlay。** 过去只对预定义命令生效的 `stone`、`medicine` 和掉落上报设置，现在也可能让已有的自定义任务消耗源石、使用理智药或上报掉落。需要禁用时，在对应的 `Fight` 任务中将用量设为 `0`、上报开关设为 `false`。
-
-文件名取 [MaaCore 任务类型][task-types] 的小写形式，例如 `StartUp` 对应 `startup.toml`。直接在文件顶层填写任务参数，无需 `[[tasks]]` 或 `[params]`。同一任务有多个配置文件时，maa-cli 按 `.json`、`.yaml`、`.yml`、`.toml` 的顺序查找，仅读取第一个匹配的文件。
-
-预定义命令生成的参数优先于文件中的同名参数，包括命令自动填入的默认值。例如，`maa fight` 省略关卡时仍会将 `stage` 设为空字符串，覆盖文件中的关卡设置。
-
-`maa run` 先将按策略选中的 `variants.params` 依次合并到 `tasks.params`，再解析条件参数和用户输入。这个过程只使用任务自身的参数，overlay 中的值不能满足 `conditions` 或 `deps`，也不会触发输入提示。
-
-解析完成后，任务参数会覆盖 overlay 中的同名参数，包括显式指定的 `false` 和 `0`。嵌套对象按键递归合并。任务中没有设置的参数，以及因条件不成立而省略的参数，都会沿用 overlay 中的默认值。
-
-未选中的任务和解析后 `enable = false` 的任务会跳过 overlay。按原有启停规则自动添加或重新启用的 `StartUp` 和 `CloseDown` 任务仍会读取对应的 overlay。
-
-顶层 `client_type` 优先。未设置时，按任务顺序取合并后第一个出现的 `client_type`，即使它来自 overlay。后续任务的值与之冲突时，maa-cli 会发出警告。
-
-### 设置 `Fight` 任务的掉落上报
-
-要默认向企鹅物流和一图流上报掉落，在 `$MAA_CONFIG_DIR/overlays/fight.toml` 中写入以下内容。
-
-```toml
-report_to_penguin = true
-penguin_id = ""
-report_to_yituliu = true
-yituliu_id = ""
-```
-
-两个 ID 都可以省略。MaaCore v6.23.0 会忽略 `yituliu_id`。如果填写了 `penguin_id`，向一图流上报时也会发送这个 ID。
-
-在 `maa fight` 命令中临时覆盖 ID 时，需同时传入对应的上报开关。例如，`maa fight 1-7 --report-to-penguin --penguin-id 123456789` 只在本次运行时使用指定的企鹅物流 ID。
-
 ## 自定义任务
 
 每一个自定义任务都是一个单独的文件，它们应该位于 `$MAA_CONFIG_DIR/tasks` 目录中。
@@ -307,6 +274,24 @@ description = "medicine to use"
 对于 `Select` 类型，当运行任务时，你将会被提示输入一个的索引或者自定义的值（如果允许）。如果你输入了一个空值，如果有默认值，那么默认值将会被使用，否则你将会被提示重新输入。
 
 `--batch` 选项可以用于在运行任务时跳过所有的输入，这将会使用默认值；如果有任何输入没有默认值，那么将会导致错误。
+
+## Overlays
+
+在 `$MAA_CONFIG_DIR/overlays` 中按任务类型设置默认参数，文件名使用小写的 [MaaCore 任务类型][task-types]。
+
+例如，在 `$MAA_CONFIG_DIR/overlays/fight.toml` 中配置掉落上报。
+
+```toml
+report_to_penguin = true
+penguin_id = "123456789"
+report_to_yituliu = true
+```
+
+MaaCore v6.23.0 向一图流上报时也会发送 `penguin_id`，并忽略 `yituliu_id`。
+
+预定义命令和自定义任务在所有 profile 下共用这些默认值。任务自身的参数优先。`maa run` 在处理完条件和用户输入后才填入缺失的参数。
+
+> **注意**：已有的 overlay 现在也会影响自定义任务。升级前请检查源石和理智药的用量设置。
 
 ## MaaCore 相关配置
 
