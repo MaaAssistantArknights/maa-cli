@@ -61,6 +61,19 @@ For example, if you want to open the game, use 3 sanity potions to farm BB-7, an
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
+To have `maa fight` report drops to Penguin Statistics and Yituliu by default, run `maa dir config` to find your configuration directory. Add the following settings directly to `overlays/fight.toml` in that directory.
+
+```toml
+report_to_penguin = true
+penguin_id = ""
+report_to_yituliu = true
+yituliu_id = ""
+```
+
+Both IDs are optional. When reporting to Yituliu, MaaCore v6.23.0 sends `penguin_id` if set and ignores `yituliu_id`.
+
+All profiles share this file. It applies only to `maa fight` and has no effect on custom tasks run with `maa run`. To override an ID for one run, include the corresponding reporting flag, as in `maa fight 1-7 --report-to-penguin --penguin-id 123456789`.
+
 ### Custom Tasks
 
 Due to MAA's support for numerous tasks, maa-cli cannot provide predefined options for everything. Additionally, you may need to run multiple tasks as in the example above. To address this, maa-cli offers custom task functionality. Custom tasks can combine different tasks, providing finer control over parameters and execution order. They also support conditional execution based on specific criteria, automating your daily routines. Custom tasks are defined via configuration files—see the [Custom Task Documentation][custom-task] for details on location and format. After creating a configuration file, run your custom task with `maa run <task>`, where `<task>` is the filename without extension.

@@ -67,6 +67,19 @@ maa init
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
+要让 `maa fight` 默认向企鹅物流和一图流上报掉落，先用 `maa dir config` 查看配置目录，再将以下参数直接写入该目录下的 `overlays/fight.toml`。
+
+```toml
+report_to_penguin = true
+penguin_id = ""
+report_to_yituliu = true
+yituliu_id = ""
+```
+
+两个 ID 都可以省略。MaaCore v6.23.0 会忽略 `yituliu_id`。如果填写了 `penguin_id`，向一图流上报时也会发送这个 ID。
+
+所有 profile 共用这份配置。它仅对 `maa fight` 生效，不影响 `maa run` 执行的自定义任务。要临时覆盖 ID，需同时传入对应的上报开关，例如 `maa fight 1-7 --report-to-penguin --penguin-id 123456789`。
+
 ### 自定义任务
 
 由于MAA支持的任务繁多，maa-cli无法提供所有任务的预定义选项。除此之外，你可能需要像上述的例子一样运行多个任务。为了解决这个问题，maa-cli提供了自定义任务的功能。自定义任务能够组合不同的任务，并且更精细地控制每个任务的参数以及执行顺序。此外，自定义任务支持条件判断，可以根据条件来决定是否执行某个任务，或者以何种参数执行某个任务。这可以用于自动化你的日常任务。自定义任务通过配置文件定义，具体配置文件的位置和编写方式请参考 [自定义任务文档][custom-task]。在编写好配置文件后，你可以通过 `maa run <task>` 来运行自定义任务，这里的 `<task>` 是一个自定义任务文件名，不包括扩展名。

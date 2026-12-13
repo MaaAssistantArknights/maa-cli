@@ -65,6 +65,19 @@ maa init
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
+`maa fight` で毎回 Penguin Statistics と Yituliu にドロップ情報を報告するには、`maa dir config` で設定ディレクトリを確認し、その中の `overlays/fight.toml` に以下の設定を直接記述します。
+
+```toml
+report_to_penguin = true
+penguin_id = ""
+report_to_yituliu = true
+yituliu_id = ""
+```
+
+どちらの ID も省略できます。MaaCore v6.23.0 は Yituliu への報告時も、`penguin_id` が設定されていればその値を送信し、`yituliu_id` は無視します。
+
+この設定は全プロファイルで共通です。`maa fight` にのみ適用され、`maa run` で実行するカスタムタスクには影響しません。今回だけ別の ID を使う場合は、`maa fight 1-7 --report-to-penguin --penguin-id 123456789` のように、対応する報告オプションも指定してください。
+
 ### 自定义任务
 
 由于MAA支持的任务繁多，maa-cli无法提供所有任务的预定义选项。除此之外，你可能需要像上述的例子一样运行多个任务。为了解决这个问题，maa-cli提供了自定义任务的功能。自定义任务能够组合不同的任务，并且更精细地控制每个任务的参数以及执行顺序。此外，自定义任务支持条件判断，可以根据条件来决定是否执行某个任务，或者以何种参数执行某个任务。这可以用于自动化你的日常任务。自定义任务通过配置文件定义，具体配置文件的位置和编写方式请参考 [自定义任务文档][custom-task]。在编写好配置文件后，你可以通过 `maa run <task>` 来运行自定义任务，这里的 `<task>` 是一个自定义任务文件名，不包括扩展名。

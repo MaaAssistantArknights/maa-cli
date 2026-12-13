@@ -65,6 +65,19 @@ maa init
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
+若要讓 `maa fight` 預設向企鵝物流和一圖流回報掉落資料，請先用 `maa dir config` 查看設定目錄，再將以下參數直接寫入該目錄下的 `overlays/fight.toml`。
+
+```toml
+report_to_penguin = true
+penguin_id = ""
+report_to_yituliu = true
+yituliu_id = ""
+```
+
+兩個 ID 都可省略。MaaCore v6.23.0 會忽略 `yituliu_id`。如果填入了 `penguin_id`，向一圖流回報時也會傳送這個 ID。
+
+所有 profile 共用這份設定。它僅適用於 `maa fight`，不影響透過 `maa run` 執行的自訂任務。若要暫時覆寫 ID，需同時指定對應的回報選項，例如 `maa fight 1-7 --report-to-penguin --penguin-id 123456789`。
+
 ### 自定义任务
 
 由于MAA支持的任务繁多，maa-cli无法提供所有任务的预定义选项。除此之外，你可能需要像上述的例子一样运行多个任务。为了解决这个问题，maa-cli提供了自定义任务的功能。自定义任务能够组合不同的任务，并且更精细地控制每个任务的参数以及执行顺序。此外，自定义任务支持条件判断，可以根据条件来决定是否执行某个任务，或者以何种参数执行某个任务。这可以用于自动化你的日常任务。自定义任务通过配置文件定义，具体配置文件的位置和编写方式请参考 [自定义任务文档][custom-task]。在编写好配置文件后，你可以通过 `maa run <task>` 来运行自定义任务，这里的 `<task>` 是一个自定义任务文件名，不包括扩展名。

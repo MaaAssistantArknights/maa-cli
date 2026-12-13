@@ -61,6 +61,19 @@ MaaCore의 설치 및 구성을 완료하면 작업을 실행할 준비가 된 �
 maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ```
 
+`maa fight`를 실행할 때마다 Penguin Statistics와 Yituliu에 드롭 정보를 보고하려면 `maa dir config`로 설정 디렉터리를 확인한 다음, 그 안의 `overlays/fight.toml`에 아래 설정을 직접 입력하세요.
+
+```toml
+report_to_penguin = true
+penguin_id = ""
+report_to_yituliu = true
+yituliu_id = ""
+```
+
+두 ID 모두 생략할 수 있습니다. MaaCore v6.23.0은 Yituliu에 보고할 때도 `penguin_id`가 설정되어 있으면 이 값을 전송하며, `yituliu_id`는 무시합니다.
+
+모든 프로필이 이 설정을 공유합니다. 이 설정은 `maa fight`에만 적용되며 `maa run`으로 실행하는 사용자 정의 작업에는 영향을 주지 않습니다. 한 번만 다른 ID를 사용하려면 `maa fight 1-7 --report-to-penguin --penguin-id 123456789`처럼 해당 보고 옵션도 함께 지정하세요.
+
 ### 사용자 정의 작업
 
 MAA가 지원하는 작업이 많기 때문에, maa-cli는 모든 작업에 대한 미리 정의된 옵션을 제공할 수 없습니다. 위 예시처럼 여러 작업을 실행해야 할 수도 있습니다. 이를 해결하기 위해 maa-cli는 사용자 정의 작업 기능을 제공합니다. 사용자 정의 작업은 다양한 작업을 조합하고 각 작업의 매개변수와 실행 순서를 세부적으로 제어할 수 있습니다. 또한, 조건 판단을 통해 특정 작업을 실행할지 여부나 어떤 매개변수를 사용할지 결정할 수 있습니다. 이를 통해 일상 작업을 자동화할 수 있습니다. 사용자 정의 작업은 설정 파일을 통해 정의되며, 설정 파일의 위치와 작성 방법은 [사용자 정의 작업 문서][custom-task]를 참고하세요. 설정 파일 작성이 완료되면 `maa run <task>` 명령어를 통해 사용자 정의 작업을 실행할 수 있습니다. 여기서 `<task>`는 확장자를 제외한 사용자 정의 작업 파일 이름입니다.
