@@ -5,14 +5,15 @@ use serde_json::{Map, Value};
 
 use super::{MigrationSummary, report_unknown_fields};
 
-const HANDLED: &[&str] = &[
+pub(super) const EXPECTED: &[&str] = &[
+    "Name",
+    "IsEnable",
     "Award",
     "Mail",
     "FreeGacha",
     "Orundum",
     "Mining",
     "SpecialAccess",
-    "SignInEvent",
 ];
 
 #[derive(Debug, Serialize)]
@@ -45,8 +46,8 @@ struct CliAwardParams {
 }
 
 /// WPF GUI `AwardTask` (`$type = "AwardTask"`).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub(super) struct WpfAwardTask {
     name: String,
     is_enable: bool,
@@ -72,7 +73,7 @@ impl WpfAwardTask {
             "AwardTask",
             Some(self.name.clone()),
             &self.unknown,
-            HANDLED,
+            &[],
         );
     }
 }

@@ -5,14 +5,13 @@ use serde_json::{Map, Value};
 
 use super::{MigrationSummary, report_unknown_fields};
 
-const HANDLED: &[&str] = &[
+pub(super) const EXPECTED: &[&str] = &[
+    "Name",
+    "IsEnable",
     "Theme",
     "Mode",
     "Squad",
     "Roles",
-    "CoreChar",
-    "StartingOpers",
-    "UseAdditionalStartingOpers",
     "StartCount",
     "Difficulty",
     "Investment",
@@ -21,30 +20,10 @@ const HANDLED: &[&str] = &[
     "StopWhenDepositFull",
     "StopAtFinalBoss",
     "StopWhenLevelMax",
-    "UseSupport",
     "UseSupportNonFriend",
     "RefreshTraderWithDice",
     "StartWithEliteTwo",
     "StartWithEliteTwoOnly",
-    "SquadCollectible",
-    "CollectibleStartAwards",
-    "CollectibleShopping",
-    "ExpectedCollapsalParadigms",
-    "MonthlySquadAutoIterate",
-    "MonthlySquadCheckComms",
-    "DeepExplorationAutoIterate",
-    "FindPlaytimeTarget",
-    "BlackFlowCultivationTarget",
-    "BlackFlowEnding",
-    "BlackFlowStartAnimal1",
-    "BlackFlowStartAnimal2",
-    "BlackFlowStartRewards",
-    "SamiFirstFloorFoldartal",
-    "SamiFirstFloorFoldartals",
-    "SamiNewSquad2StartingFoldartal",
-    "SamiNewSquad2StartingFoldartals",
-    "StartWithSeed",
-    "Seed",
 ];
 
 #[derive(Debug, Serialize)]
@@ -144,8 +123,8 @@ struct CliStartingOper {
 /// Newer GUI exports list starting operators here instead of flat `CoreChar` /
 /// `UseSupport`. The full list maps to `core_char_list`; the first entry also
 /// maps to `core_char` and `use_support`.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 struct WpfStartingOper {
     name: String,
     #[serde(default)]
@@ -153,8 +132,8 @@ struct WpfStartingOper {
 }
 
 /// WPF GUI `RoguelikeTask` (`$type = "RoguelikeTask"`).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub(super) struct WpfRoguelikeTask {
     name: String,
     is_enable: bool,
@@ -373,7 +352,7 @@ impl WpfRoguelikeTask {
             "RoguelikeTask",
             Some(self.name.clone()),
             &self.unknown,
-            HANDLED,
+            &["UseAdditionalStartingOpers"],
         );
     }
 }

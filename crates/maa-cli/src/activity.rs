@@ -21,8 +21,7 @@ pub fn has_side_story_open(client: ClientType) -> bool {
 
 /// Load a side-story stage schedule directly from disk (bypasses the process cache).
 ///
-/// Used by WPF migration so a missing/unreadable file surfaces as an error instead of
-/// silently falling back, and so a hot-update refresh can be re-read in the same process.
+/// Reads local data only. WPF migration reports unavailable schedules in its summary.
 pub fn load_side_story_stage_schedule(
     client: ClientType,
     stage: &str,

@@ -31,8 +31,8 @@ pub(super) struct WpfProfile {
 #[derive(Debug, Deserialize)]
 pub(super) struct WpfConfig {
     #[serde(rename = "TaskQueue", deserialize_with = "deserialize_task_queue")]
-    task_queue: Vec<WpfTask>,
-    #[serde(rename = "Gui")]
+    task_queue: Vec<QueueEntry>,
+    #[serde(default, rename = "Gui")]
     gui: WpfGuiSettings,
 }
 
@@ -45,8 +45,9 @@ impl WpfConfig {
     ) -> Result<Option<CliConfig>> {
         let mut tasks = Vec::new();
         let mut schedule_applied = false;
-        for task in &self.task_queue {
-            if let Some(item) = task.migrate_task(
+        for entry in &self.task_queue {
+            summary.warnings.extend(entry.warnings.iter().cloned());
+            if let Some(item) = entry.task.migrate_task(
                 &self.gui,
                 summary,
                 custom_schedule,
@@ -113,7 +114,8 @@ pub(crate) fn wpf(
         temp_path = file.with_extension("toml");
         temp_path.as_path()
     });
-    let ft = Filetype::parse_filetype(out).unwrap();
+    let ft = Filetype::parse_filetype(out)
+        .with_context(|| format!("Unsupported output format for {}", out.display()))?;
     if let Some(dir) = out.parent() {
         use maa_dirs::Ensure;
         dir.ensure()?;
@@ -122,6 +124,9 @@ pub(crate) fn wpf(
         .with_context(|| format!("Failed to write migrated file {}", out.display()))?;
 
     eprint!("{summary}");
+    eprintln!(
+        "Experimental WPF migration: results may be inaccurate. Review the generated configuration before use."
+    );
     Ok(())
 }
 
@@ -238,7 +243,7 @@ pub(super) fn split_semi_list(list: &str) -> Vec<String> {
         .collect()
 }
 
-fn deserialize_task_queue<'de, D>(deserializer: D) -> Result<Vec<WpfTask>, D::Error>
+fn deserialize_task_queue<'de, D>(deserializer: D) -> Result<Vec<QueueEntry>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -250,32 +255,89 @@ where
         .map_err(serde::de::Error::custom)
 }
 
-fn parse_wpf_task(value: Value) -> Result<WpfTask> {
+#[derive(Debug)]
+struct QueueEntry {
+    task: WpfTask,
+    warnings: Vec<String>,
+}
+
+fn parse_wpf_task(value: Value) -> Result<QueueEntry> {
     let type_tag = value
         .get("$type")
         .and_then(Value::as_str)
-        .context("GUI task missing $type")?;
+        .unwrap_or("<missing $type>");
     let name = value
         .get("Name")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    match type_tag {
-        "StartUpTask" => Ok(WpfTask::StartUpTask(serde_json::from_value(value)?)),
-        "FightTask" => Ok(WpfTask::FightTask(serde_json::from_value(value)?)),
-        "InfrastTask" => Ok(WpfTask::InfrastTask(serde_json::from_value(value)?)),
-        "RecruitTask" => Ok(WpfTask::RecruitTask(serde_json::from_value(value)?)),
-        "MallTask" => Ok(WpfTask::MallTask(serde_json::from_value(value)?)),
-        "AwardTask" => Ok(WpfTask::AwardTask(serde_json::from_value(value)?)),
-        "RoguelikeTask" => Ok(WpfTask::RoguelikeTask(Box::new(serde_json::from_value(
-            value,
-        )?))),
-        "ReclamationTask" => Ok(WpfTask::ReclamationTask(serde_json::from_value(value)?)),
-        other => Ok(WpfTask::Unsupported {
+    let mut warnings = Vec::new();
+    let mut check = |fields: &[&str], nested: Option<(&str, &str)>| {
+        let mut missing = fields
+            .iter()
+            .copied()
+            .filter(|key| value.get(*key).is_none())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if let Some((list, key)) = nested
+            && let Some(items) = value.get(list).and_then(Value::as_array)
+        {
+            for (index, item) in items.iter().enumerate() {
+                if item.get(key).is_none() {
+                    missing.push(format!("{list}[{index}].{key}"));
+                }
+            }
+        }
+        if !missing.is_empty() {
+            let label = name.as_deref().map_or_else(
+                || type_tag.to_owned(),
+                |name| format!("{type_tag} `{name}`"),
+            );
+            warnings.push(format!(
+                "{label}: missing {}, using defaults",
+                missing.join(", ")
+            ));
+        }
+    };
+    let task = match type_tag {
+        "StartUpTask" => {
+            check(start_up::EXPECTED, None);
+            WpfTask::StartUpTask(serde_json::from_value(value)?)
+        }
+        "FightTask" => {
+            check(fight::EXPECTED, None);
+            WpfTask::FightTask(fight::parse(value, &mut warnings)?)
+        }
+        "InfrastTask" => {
+            check(infrast::EXPECTED, Some(("RoomList", "Room")));
+            WpfTask::InfrastTask(serde_json::from_value(value)?)
+        }
+        "RecruitTask" => {
+            check(recruit::EXPECTED, None);
+            WpfTask::RecruitTask(serde_json::from_value(value)?)
+        }
+        "MallTask" => {
+            check(mall::EXPECTED, None);
+            WpfTask::MallTask(serde_json::from_value(value)?)
+        }
+        "AwardTask" => {
+            check(award::EXPECTED, None);
+            WpfTask::AwardTask(serde_json::from_value(value)?)
+        }
+        "RoguelikeTask" => {
+            check(roguelike::EXPECTED, Some(("StartingOpers", "Name")));
+            WpfTask::RoguelikeTask(Box::new(serde_json::from_value(value)?))
+        }
+        "ReclamationTask" => {
+            check(reclamation::EXPECTED, None);
+            WpfTask::ReclamationTask(serde_json::from_value(value)?)
+        }
+        other => WpfTask::Unsupported {
             type_tag: other.to_string(),
             name,
-        }),
-    }
+        },
+    };
+    Ok(QueueEntry { task, warnings })
 }
 
 impl WpfTask {
@@ -294,7 +356,7 @@ impl WpfTask {
             }
             Self::FightTask(fight) => {
                 fight.report_to(summary);
-                Ok(Some(Value::try_from(fight)?))
+                Ok(Some(serde_json::to_value(fight.to_cli_task(summary)?)?))
             }
             Self::InfrastTask(task) => {
                 task.report_to(summary);
@@ -377,6 +439,40 @@ mod tests {
             "Gui": {},
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn incomplete_tasks_keep_the_rest_of_the_queue() -> Result<()> {
+        let config = serde_json::from_value(serde_json::json!({
+            "TaskQueue": [
+                {"$type":"StartUpTask"}, {"$type":"AwardTask"}, {"$type":"MallTask"},
+                {"$type":"RecruitTask"}, {"$type":"ReclamationTask"}, {"$type":"RoguelikeTask","StartingOpers":[{}]},
+                {"$type":"InfrastTask","RoomList":[{}]}, {"$type":"FightTask","UseOptionalStage":true},
+                {"Name":"unidentified"},
+                {"$type":"FightTask","StagePlan":"Annihilation","UseCustomAnnihilation":true}
+            ]
+        }))?;
+        let (cli, summary) = migrate(config, None)?;
+        assert_eq!(cli.tasks.len(), 9);
+        assert_eq!(summary.skipped_tasks[0].type_tag, "<missing $type>");
+        assert_eq!(cli.tasks[7]["params"]["enable"], false);
+        assert_eq!(cli.tasks[8]["params"]["stage"], "Annihilation");
+        let report = summary.to_string();
+        for field in [
+            "StagePlan",
+            "AnnihilationStage",
+            "Shopping",
+            "RoomList[0].Room",
+            "StartingOpers[0].Name",
+            "MaxTimes",
+            "Award",
+            "AccountSwitchEnabled",
+            "ToolToCraft",
+            "Squad",
+        ] {
+            assert!(report.contains(field), "{report}");
+        }
+        Ok(())
     }
 
     #[test]

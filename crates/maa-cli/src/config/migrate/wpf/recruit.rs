@@ -6,25 +6,19 @@ use serde_json::{Map, Value};
 
 use super::{MigrationSummary, report_unknown_fields};
 
-const HANDLED: &[&str] = &[
+pub(super) const EXPECTED: &[&str] = &[
+    "Name",
+    "IsEnable",
     "MaxTimes",
     "ExtraTagMode",
     "RefreshLevel3",
     "ForceRefresh",
-    "Level6Choose",
-    "Level6Time",
-    "Level5Choose",
-    "Level5Time",
-    "Level4Choose",
-    "Level4Time",
     "Level3Choose",
-    "Level3Time",
+    "Level4Choose",
+    "Level5Choose",
+    "Level6Choose",
     "PreferTagEnabled",
-    "Level3PreferTags",
     "PreserveTagEnabled",
-    "PreserveTagList",
-    "Level3RecruitmentPermitReserveEnabled",
-    "Level3RecruitmentPermitReserve",
 ];
 
 #[derive(Debug, Serialize)]
@@ -61,8 +55,8 @@ struct CliRecruitParams {
 }
 
 /// WPF GUI `RecruitTask` (`$type = "RecruitTask"`).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub(super) struct WpfRecruitTask {
     name: String,
     is_enable: bool,
@@ -118,7 +112,7 @@ impl WpfRecruitTask {
             "RecruitTask",
             Some(self.name.clone()),
             &self.unknown,
-            HANDLED,
+            &[],
         );
     }
 }

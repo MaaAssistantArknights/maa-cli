@@ -78,7 +78,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 ] }
 
 [workspace.metadata.typos.files]
-extend-exclude = ["CHANGELOG.md", "crates/maa-cli/config_examples/wpf/gui.new.json"]
+extend-exclude = ["CHANGELOG.md"]
 
 [profile.release-lto]
 inherits = "release"

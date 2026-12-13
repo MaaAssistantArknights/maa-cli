@@ -119,3 +119,68 @@ fn init_and_convert() {
         serde_json::from_str(&fs::read_to_string(&profile).unwrap()).unwrap();
     assert_eq!(serde_json::to_value(converted).unwrap(), original);
 }
+
+#[test]
+fn migrate_wpf_warns_even_for_a_complete_profile() {
+    let sandbox = Sandbox::new();
+    let help = sandbox.run(&["migrate", "wpf", "--help"]);
+    assert!(help.contains("Experimental") && help.contains("inaccurate"));
+    fs::write(
+        sandbox.dir("gui.json"),
+        include_str!("../fixtures/gui.new.json"),
+    )
+    .unwrap();
+    let output = sandbox.maa(&["migrate", "wpf", "gui.json"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("Experimental") && stderr.contains("inaccurate"));
+    assert!(!stderr.contains("Migration summary"));
+    assert!(
+        fs::read_to_string(sandbox.dir("gui.toml"))
+            .unwrap()
+            .contains("Award")
+    );
+
+    let output = sandbox.maa(&["migrate", "wpf", "gui.json", "out.txt"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("Unsupported output format"), "{stderr}");
+    assert!(!sandbox.dir("out.txt").exists());
+}
+
+#[test]
+fn migrate_wpf_without_activity_data() {
+    let sandbox = Sandbox::new();
+    fs::write(
+        sandbox.dir("gui.json"),
+        r#"{
+        "ConfigVersion": 1,
+        "Configurations": {"Default": {"TaskQueue": [
+            {"$type":"FightTask","IsEnable":true,"UseOptionalStage":true,"StagePlan":["EX-9"]},
+            {"$type":"InfrastTask","IsEnable":true,"SendClue":true}
+        ]}}
+    }"#,
+    )
+    .unwrap();
+    let output = sandbox.maa(&["migrate", "wpf", "gui.json", "out.json"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let summary = stderr.split_once("Migration summary").unwrap().1;
+    for text in [
+        "EX-9",
+        "Always",
+        "Mode",
+        "RoomList",
+        "DormThreshold",
+        "Experimental",
+    ] {
+        assert!(summary.contains(text), "{stderr}");
+    }
+    let config: serde_json::Value =
+        serde_json::from_slice(&fs::read(sandbox.dir("out.json")).unwrap()).unwrap();
+    assert_eq!(
+        config["tasks"][0]["variants"][0]["condition"]["type"],
+        "Always"
+    );
+    assert_eq!(config["tasks"][1]["params"]["reception_send_clue"], true);
+}

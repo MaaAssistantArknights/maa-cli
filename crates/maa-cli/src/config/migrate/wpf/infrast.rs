@@ -14,7 +14,9 @@ use serde_json::{Map, Value};
 use super::{MigrationSummary, report_unknown_fields};
 use crate::config::task::{Condition, TimeOffset};
 
-const HANDLED: &[&str] = &[
+pub(super) const EXPECTED: &[&str] = &[
+    "Name",
+    "IsEnable",
     "Mode",
     "RoomList",
     "UsesOfDrones",
@@ -25,18 +27,6 @@ const HANDLED: &[&str] = &[
     "ReceptionMessageBoard",
     "ReceptionClueExchange",
     "SendClue",
-    "ContinueTraining",
-    "CustomFileType",
-    "Filename",
-    "PlanSelect",
-    "FiammettaTarget1",
-    "FiammettaTarget2",
-    "FiammettaTarget3",
-    "FiammettaRecoveryEnabled",
-    "UsePinusSylvestris",
-    "UsePerceptionInformation",
-    "UseWorldlyPlight",
-    "UseAbyssalHunter",
 ];
 
 const MINUTES_PER_DAY: u32 = 24 * 60;
@@ -107,8 +97,8 @@ struct CliInfrastParams {
     enable: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 struct WpfInfrastRoom {
     room: String,
     #[serde(default = "default_room_enabled")]
@@ -116,8 +106,8 @@ struct WpfInfrastRoom {
 }
 
 /// WPF GUI `InfrastTask` (`$type = "InfrastTask"`).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub(super) struct WpfInfrastTask {
     name: String,
     is_enable: bool,
@@ -213,7 +203,7 @@ impl WpfInfrastTask {
             "InfrastTask",
             Some(self.name.clone()),
             &self.unknown,
-            HANDLED,
+            &["CustomFileType"],
         );
     }
 
@@ -297,7 +287,7 @@ impl WpfInfrastTask {
             facility: self
                 .room_list
                 .iter()
-                .filter(|room| room.is_enabled)
+                .filter(|room| room.is_enabled && !room.room.is_empty())
                 .map(|room| room.room.clone())
                 .collect(),
             drones: (!custom).then(|| self.uses_of_drones.clone()),

@@ -5,7 +5,9 @@ use serde_json::{Map, Value};
 
 use super::{MigrationSummary, report_unknown_fields, split_semi_list};
 
-const HANDLED: &[&str] = &[
+pub(super) const EXPECTED: &[&str] = &[
+    "Name",
+    "IsEnable",
     "Shopping",
     "CreditFight",
     "CreditFightFormation",
@@ -15,13 +17,6 @@ const HANDLED: &[&str] = &[
     "ShoppingIgnoreBlackListWhenFull",
     "OnlyBuyDiscount",
     "ReserveMaxCredit",
-    // GUI bookkeeping. MaaCore mall params have no matching fields.
-    "CreditFightLastTime",
-    "CreditFightOnceADay",
-    "VisitFriendsLastTime",
-    "VisitFriendsOnceADay",
-    "IsCreditFightAvailable",
-    "IsVisitFriendsAvailable",
 ];
 
 #[derive(Debug, Serialize)]
@@ -58,8 +53,8 @@ struct CliMallParams {
 }
 
 /// WPF GUI `MallTask` (`$type = "MallTask"`).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub(super) struct WpfMallTask {
     name: String,
     is_enable: bool,
@@ -86,7 +81,14 @@ impl WpfMallTask {
             "MallTask",
             Some(self.name.clone()),
             &self.unknown,
-            HANDLED,
+            &[
+                "CreditFightLastTime",
+                "CreditFightOnceADay",
+                "IsCreditFightAvailable",
+                "IsVisitFriendsAvailable",
+                "VisitFriendsLastTime",
+                "VisitFriendsOnceADay",
+            ],
         );
     }
 }

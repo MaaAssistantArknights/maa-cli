@@ -5,7 +5,9 @@ use serde_json::{Map, Value};
 
 use super::{MigrationSummary, report_unknown_fields};
 
-const HANDLED: &[&str] = &[
+pub(super) const EXPECTED: &[&str] = &[
+    "Name",
+    "IsEnable",
     "Theme",
     "Mode",
     "ToolToCraft",
@@ -39,8 +41,8 @@ struct CliReclamationParams {
 }
 
 /// WPF GUI `ReclamationTask` (`$type = "ReclamationTask"`).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub(super) struct WpfReclamationTask {
     name: String,
     is_enable: bool,
@@ -74,7 +76,7 @@ impl WpfReclamationTask {
             "ReclamationTask",
             Some(self.name.clone()),
             &self.unknown,
-            HANDLED,
+            &[],
         );
     }
 }

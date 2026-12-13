@@ -261,6 +261,8 @@ pub(crate) enum Command {
 pub(crate) enum MigrateCommand {
     /// Migrate a MAA WPF GUI profile TaskQueue into maa-cli task config
     ///
+    /// Experimental: results may be inaccurate. Review the generated configuration before use.
+    ///
     /// The input is typically a GUI-exported JSON profile. When multiple
     /// configurations exist, use `--profile-name` to select one.
     /// Disabled GUI tasks are kept with `params.enable = false` so they will

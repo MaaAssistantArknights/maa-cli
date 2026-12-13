@@ -8,13 +8,12 @@ use serde_json::{Map, Value};
 use super::{MigrationSummary, report_unknown_fields};
 use crate::config::task::{ClientType, Condition, TimeOffset};
 
-const HANDLED: &[&str] = &[
+pub(super) const EXPECTED: &[&str] = &[
+    "Name",
+    "IsEnable",
     "UseWeeklySchedule",
-    "WeeklySchedule",
     "UseOptionalStage",
     "StagePlan",
-    "UseCustomAnnihilation",
-    "AnnihilationStage",
     "UseMedicine",
     "MedicineCount",
     "UseStone",
@@ -27,12 +26,11 @@ const HANDLED: &[&str] = &[
     "Series",
     "UseExpiringMedicine",
     "MedicineExpireDays",
-    "IsDrGrandet",
 ];
 
 /// maa-cli Fight task shape written by migration.
 #[derive(Debug, Serialize)]
-struct CliFightTask {
+pub(super) struct CliFightTask {
     #[serde(rename = "type")]
     task_type: TaskType,
     name: String,
@@ -94,9 +92,9 @@ impl CliFightParams {
 /// WPF GUI `FightTask` (`$type = "FightTask"`).
 ///
 /// Deserialized from the GUI task queue; converts into [`CliFightTask`] /
-/// [`Value`] via [`TryFrom`]. Unmapped keys are collected in `unknown`.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+/// [`Value`]. Unmapped keys are collected in `unknown`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub(super) struct WpfFightTask {
     name: String,
     is_enable: bool,
@@ -135,8 +133,8 @@ pub(super) struct WpfFightTask {
     unknown: Map<String, Value>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 struct WpfWeeklySchedule {
     sunday: bool,
     monday: bool,
@@ -152,6 +150,58 @@ struct WpfWeeklySchedule {
 enum WpfStagePlan {
     Single(String),
     Many(Vec<String>),
+}
+
+pub(super) fn parse(value: Value, warnings: &mut Vec<String>) -> Result<WpfFightTask> {
+    if let Some(weekly) = value.get("WeeklySchedule").and_then(Value::as_object) {
+        for day in [
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+        ] {
+            if !weekly.contains_key(day) {
+                warnings.push(format!(
+                    "FightTask: missing WeeklySchedule.{day}, using false"
+                ));
+            }
+        }
+    }
+    let has_plan = value.get("StagePlan").is_some();
+    let has_optional = value.get("UseOptionalStage").is_some();
+    let has_annihilation = value.get("AnnihilationStage").is_some();
+    let mut task: WpfFightTask = serde_json::from_value(value)?;
+    if !has_plan {
+        task.use_optional_stage = false;
+        task.is_enable = false;
+    } else if !has_optional {
+        task.use_optional_stage =
+            matches!(&task.stage_plan, WpfStagePlan::Many(stages) if stages.len() > 1);
+    }
+    if task.use_weekly_schedule && task.weekly_schedule.is_none() {
+        warnings.push(format!(
+            "FightTask `{}`: missing WeeklySchedule, ignoring weekly schedule",
+            task.name
+        ));
+        task.use_weekly_schedule = false;
+    }
+    if task.use_custom_annihilation && !has_annihilation && task.stage_plan.is_sole_annihilation() {
+        warnings.push(format!(
+            "FightTask `{}`: missing AnnihilationStage, using Annihilation",
+            task.name
+        ));
+        task.use_custom_annihilation = false;
+    }
+    Ok(task)
+}
+
+impl Default for WpfStagePlan {
+    fn default() -> Self {
+        Self::Single(String::new())
+    }
 }
 
 impl WpfStagePlan {
@@ -174,7 +224,7 @@ impl WpfFightTask {
             "FightTask",
             Some(self.name.clone()),
             &self.unknown,
-            HANDLED,
+            &[],
         );
     }
 
@@ -200,13 +250,9 @@ impl WpfFightTask {
     /// - Permanent stages (mainline, annihilation, LS-6, OF-*) → `Always`
     /// - Side-story stages listed in `StageActivityV2.json` → `DateTime` with that activity's open
     ///   window (and timezone) from the resource file
-    ///
-    /// If the activity resource cannot be read (even after a hot-update attempt), migration
-    /// fails instead of inventing a condition. Stages absent from a readable activity file
-    /// still fall back to `Always` with a warning (e.g. mainline).
-    fn stage_condition(stage: &str) -> Result<Condition> {
+    fn stage_condition(stage: &str, summary: &mut MigrationSummary) -> Condition {
         use Weekday::*;
-        Ok(match stage {
+        match stage {
             // 资源本 / 芯片本（同开放日合并）
             "CE-6" => Condition::Weekday {
                 weekdays: vec![Tuesday, Thursday, Saturday, Sunday],
@@ -248,16 +294,32 @@ impl WpfFightTask {
             | "Chernobog@Annihilation"
             | "LungmenOutskirts@Annihilation"
             | "LungmenDowntown@Annihilation" => Condition::Always,
-            _ => match Self::activity_stage_schedule(stage)? {
-                Some(schedule) => Self::activity_schedule_condition(schedule),
-                None => {
-                    warn!(
-                        "FightTask stage `{stage}` has no known open schedule; treating as Always"
-                    );
-                    Condition::Always
-                }
-            },
-        })
+            _ => Self::schedule_or_always(
+                stage,
+                crate::activity::load_side_story_stage_schedule(ClientType::Official, stage),
+                summary,
+            ),
+        }
+    }
+
+    fn schedule_or_always(
+        stage: &str,
+        schedule: Result<Option<crate::activity::SideStorySchedule>>,
+        summary: &mut MigrationSummary,
+    ) -> Condition {
+        match schedule {
+            Ok(Some(schedule)) => Self::activity_schedule_condition(schedule),
+            Ok(None) => {
+                warn!("FightTask stage `{stage}` has no known open schedule; treating as Always");
+                Condition::Always
+            }
+            Err(err) => {
+                let message = format!("FightTask stage `{stage}`: {err:#}. Using Always");
+                warn!("{message}");
+                summary.warnings.push(message);
+                Condition::Always
+            }
+        }
     }
 
     fn activity_schedule_condition(schedule: crate::activity::SideStorySchedule) -> Condition {
@@ -265,36 +327,6 @@ impl WpfFightTask {
             start: Some(schedule.start),
             end: Some(schedule.end),
             timezone: TimeOffset::TimeZone(schedule.timezone),
-        }
-    }
-
-    /// Resolve the open window for an activity stage from `StageActivityV2.json`.
-    ///
-    /// On read failure, attempts a hot update once and reloads. Persistent read failure
-    /// is an error so migration does not invent dates.
-    fn activity_stage_schedule(stage: &str) -> Result<Option<crate::activity::SideStorySchedule>> {
-        match crate::activity::load_side_story_stage_schedule(ClientType::Official, stage) {
-            Ok(schedule) => Ok(schedule),
-            Err(load_err) => {
-                let path = maa_dirs::activity();
-                warn!(
-                    "Failed to read activity resource {}: {load_err}; trying hot update",
-                    path.display()
-                );
-                crate::installer::hot_update::update().with_context(|| {
-                    format!(
-                        "Failed to update hot-update resources after failing to read {}",
-                        path.display()
-                    )
-                })?;
-                crate::activity::load_side_story_stage_schedule(ClientType::Official, stage)
-                    .with_context(|| {
-                        format!(
-                            "Cannot read expire time for FightTask stage `{stage}` from {}",
-                            path.display()
-                        )
-                    })
-            }
         }
     }
 }
@@ -390,38 +422,36 @@ impl<'a> TryFrom<&'a WpfStagePlan> for Vec<&'a str> {
     }
 }
 
-impl TryFrom<&WpfFightTask> for CliFightTask {
-    type Error = anyhow::Error;
-
-    fn try_from(task: &WpfFightTask) -> Result<Self> {
+impl WpfFightTask {
+    pub(super) fn to_cli_task(&self, summary: &mut MigrationSummary) -> Result<CliFightTask> {
         // Shared fight options (medicine, stone, expire days, ...) belong on the task.
         // Variants only carry stage selection / open-condition params.
-        let shared_params = CliFightParams::from(task);
+        let shared_params = CliFightParams::from(self);
 
-        let mut item = match (task.use_weekly_schedule, task.use_optional_stage) {
+        let mut item = match (self.use_weekly_schedule, self.use_optional_stage) {
             // No variants: StagePlan must be a single stage.
             (false, false) => {
-                let stage: &str = (&task.stage_plan).try_into()?;
-                let stage = task.resolve_stage(stage)?;
+                let stage: &str = (&self.stage_plan).try_into()?;
+                let stage = self.resolve_stage(stage)?;
                 let mut params = shared_params;
                 params.stage = Some(stage.to_string());
                 CliFightTask {
                     task_type: TaskType::Fight,
-                    name: task.name.clone(),
+                    name: self.name.clone(),
                     params: Some(params),
                     variants: Vec::new(),
                 }
             }
             // One variant gated by weekly schedule; StagePlan must be a single stage.
             (true, false) => {
-                let stage: &str = (&task.stage_plan).try_into()?;
-                let stage = task.resolve_stage(stage)?;
-                let weekly = Condition::from(task.weekly_schedule.as_ref().context(
+                let stage: &str = (&self.stage_plan).try_into()?;
+                let stage = self.resolve_stage(stage)?;
+                let weekly = Condition::from(self.weekly_schedule.as_ref().context(
                     "FightTask UseWeeklySchedule is true but WeeklySchedule is missing or invalid",
                 )?);
                 CliFightTask {
                     task_type: TaskType::Fight,
-                    name: task.name.clone(),
+                    name: self.name.clone(),
                     params: (!shared_params.is_empty()).then_some(shared_params),
                     variants: vec![CliFightVariant {
                         condition: weekly,
@@ -431,49 +461,49 @@ impl TryFrom<&WpfFightTask> for CliFightTask {
             }
             // One variant per optional stage, each with its own open-condition.
             (false, true) => {
-                let stages: Vec<&str> = (&task.stage_plan).try_into()?;
+                let stages: Vec<&str> = (&self.stage_plan).try_into()?;
                 let mut variants = Vec::with_capacity(stages.len());
                 for stage in stages {
-                    let stage = task.resolve_stage(stage)?;
+                    let stage = self.resolve_stage(stage)?;
                     variants.push(CliFightVariant {
-                        condition: WpfFightTask::stage_condition(stage)?,
+                        condition: Self::stage_condition(stage, summary),
                         params: CliFightParams::stage_only(stage),
                     });
                 }
                 CliFightTask {
                     task_type: TaskType::Fight,
-                    name: task.name.clone(),
+                    name: self.name.clone(),
                     params: (!shared_params.is_empty()).then_some(shared_params),
                     variants,
                 }
             }
             // Weekly schedule AND each stage's open-condition.
             (true, true) => {
-                let stages: Vec<&str> = (&task.stage_plan).try_into()?;
-                let weekly = Condition::from(task.weekly_schedule.as_ref().context(
+                let stages: Vec<&str> = (&self.stage_plan).try_into()?;
+                let weekly = Condition::from(self.weekly_schedule.as_ref().context(
                     "FightTask UseWeeklySchedule is true but WeeklySchedule is missing or invalid",
                 )?);
                 let mut variants = Vec::with_capacity(stages.len());
                 for stage in stages {
-                    let stage = task.resolve_stage(stage)?;
+                    let stage = self.resolve_stage(stage)?;
                     variants.push(CliFightVariant {
                         condition: Condition::And {
-                            conditions: vec![weekly.clone(), WpfFightTask::stage_condition(stage)?],
+                            conditions: vec![weekly.clone(), Self::stage_condition(stage, summary)],
                         },
                         params: CliFightParams::stage_only(stage),
                     });
                 }
                 CliFightTask {
                     task_type: TaskType::Fight,
-                    name: task.name.clone(),
+                    name: self.name.clone(),
                     params: (!shared_params.is_empty()).then_some(shared_params),
                     variants,
                 }
             }
         };
 
-        // MaaCore common switch: params.enable=false disables the task.
-        if !task.is_enable {
+        // MaaCore common switch: params.enable=false disables the self.
+        if !self.is_enable {
             match &mut item.params {
                 Some(params) => params.enable = Some(false),
                 None => {
@@ -486,14 +516,6 @@ impl TryFrom<&WpfFightTask> for CliFightTask {
         }
 
         Ok(item)
-    }
-}
-
-impl TryFrom<&WpfFightTask> for Value {
-    type Error = anyhow::Error;
-
-    fn try_from(task: &WpfFightTask) -> Result<Self> {
-        Ok(serde_json::to_value(CliFightTask::try_from(task)?)?)
     }
 }
 
@@ -818,15 +840,19 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("non-empty"), "{err}");
+    }
 
-        let err = migrate(
+    #[test]
+    fn missing_weekly_schedule_keeps_the_stage_and_warns() -> Result<()> {
+        let (cli, summary) = migrate(
             fight_profile(serde_json::json!({
                 "UseWeeklySchedule": true,
                 "StagePlan": "LS-6",
             })),
             None,
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("WeeklySchedule"), "{err}");
+        )?;
+        assert_eq!(cli.tasks[0]["params"]["stage"], "LS-6");
+        assert!(summary.to_string().contains("missing WeeklySchedule"));
+        Ok(())
     }
 }

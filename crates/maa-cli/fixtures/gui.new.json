@@ -1,0 +1,21 @@
+{
+  "ConfigVersion": 1,
+  "Configurations": {
+    "Default": {
+      "TaskQueue": [
+        {
+          "$type": "AwardTask",
+          "Name": "Daily",
+          "IsEnable": true,
+          "Award": true,
+          "Mail": true,
+          "FreeGacha": false,
+          "Orundum": false,
+          "Mining": false,
+          "SpecialAccess": false,
+          "SignInEvent": false
+        }
+      ]
+    }
+  }
+}

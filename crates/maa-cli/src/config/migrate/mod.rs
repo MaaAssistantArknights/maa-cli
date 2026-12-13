@@ -13,6 +13,7 @@ pub(crate) use wpf::wpf;
 /// Summary of lossy choices made during migration.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct MigrationSummary {
+    pub warnings: Vec<String>,
     /// Unsupported task types that were not written.
     pub skipped_tasks: Vec<SkippedTask>,
     /// Tasks with `IsEnable = false`, written with `params.enable = false`.
@@ -36,7 +37,8 @@ pub struct SkippedField {
 
 impl MigrationSummary {
     pub fn is_empty(&self) -> bool {
-        self.skipped_tasks.is_empty()
+        self.warnings.is_empty()
+            && self.skipped_tasks.is_empty()
             && self.disabled_tasks.is_empty()
             && self.skipped_fields.is_empty()
     }
@@ -76,6 +78,10 @@ impl fmt::Display for MigrationSummary {
         }
 
         writeln!(f, "Migration summary (lossy):")?;
+
+        for warning in &self.warnings {
+            writeln!(f, "  - {warning}")?;
+        }
 
         if !self.skipped_tasks.is_empty() {
             writeln!(f, "  Skipped tasks (unsupported type):")?;

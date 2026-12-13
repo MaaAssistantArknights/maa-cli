@@ -7,6 +7,8 @@ use serde_json::{Map, Value};
 use super::{MigrationSummary, WpfGuiSettings};
 use crate::config::task::ClientType;
 
+pub(super) const EXPECTED: &[&str] = &["Name", "IsEnable", "AccountSwitchEnabled"];
+
 /// maa-cli StartUp task shape written by migration.
 #[derive(Debug, Serialize)]
 struct CliStartUpTask {
@@ -42,8 +44,8 @@ enum CliClientTypeParam {
 ///
 /// Task-queue fields combine with [`WpfGuiSettings::runtime_settings`] when
 /// converting to [`CliStartUpTask`].
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub(super) struct WpfStartUpTask {
     name: String,
     is_enable: bool,
