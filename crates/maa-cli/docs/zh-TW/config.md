@@ -26,7 +26,9 @@ maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir co
 
 解析完成後，任務參數會覆寫 overlay 中的同名參數，包括明確指定的 `false` 和 `0`。巢狀物件會依鍵值遞迴合併。未設定的參數和因條件不成立而省略的參數都會沿用 overlay 中的預設值。
 
-未選取的任務和解析後 `enable = false` 的任務會略過 overlay。依原有啟動和關閉規則自動新增或重新啟用的 `StartUp` 和 `CloseDown` 任務仍會讀取對應的 overlay。選擇用戶端時，頂層 `client_type` 優先，其次是任務解析後第一個明確指定的值，最後才使用已啟用任務的第一個 overlay 用戶端預設值。
+未選取的任務和解析後 `enable = false` 的任務會略過 overlay。依原有啟動和關閉規則自動新增或重新啟用的 `StartUp` 和 `CloseDown` 任務仍會讀取對應的 overlay。
+
+頂層 `client_type` 優先。若未設定，則依任務順序採用合併後第一個出現的 `client_type`，即使它來自 overlay。後續任務的值與之衝突時，maa-cli 會發出警告。
 
 ### 設定 `Fight` 任務的掉落回報
 

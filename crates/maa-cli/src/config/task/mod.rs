@@ -138,7 +138,6 @@ impl TaskConfigTemplate {
         let mut startup = self.startup;
         let mut closedown = self.closedown;
         let mut client_type = self.client_type;
-        let mut overlay_client = None;
 
         let mut tasks: Vec<Task> = Vec::new();
 
@@ -160,7 +159,6 @@ impl TaskConfigTemplate {
             let forced = (task_type == StartUp && startup == Some(true))
                 || (task_type == CloseDown && closedown == Some(true));
             let mut params = task.params.resolve()?;
-            let explicit_client = params.get("client_type").is_some();
             if forced || params.get_or("enable", true) {
                 let mut overlay = load_overlay(config_dir, task_type)?;
                 overlay.merge(params);
@@ -187,16 +185,11 @@ impl TaskConfigTemplate {
 
             normalize_task_params(task_type, &mut params)?;
 
-            if (explicit_client || params.get_or("enable", true))
-                && let Some(s) = params.get_typed::<&str>("client_type")
-            {
+            if let Some(s) = params.get_typed::<&str>("client_type") {
                 let client = s.parse()?;
-                match (explicit_client, client_type) {
-                    (false, _) => {
-                        overlay_client.get_or_insert(client);
-                    }
-                    (true, None) => client_type = Some(client),
-                    (true, Some(previous)) if previous != client => log::warn!(
+                match client_type {
+                    None => client_type = Some(client),
+                    Some(previous) if previous != client => log::warn!(
                         "Task {} has client_type {client}, but the client type is set to {previous} in previous tasks or config",
                         task.name.as_deref().unwrap_or_else(|| task_type.to_str()),
                     ),
@@ -213,7 +206,7 @@ impl TaskConfigTemplate {
             tasks.push(inited_task)
         }
 
-        let client_type = client_type.or(overlay_client).unwrap_or_default();
+        let client_type = client_type.unwrap_or_default();
 
         // If client type is set in any task, set client type in all tasks automatically
         for task in tasks.iter_mut() {
@@ -496,6 +489,7 @@ mod tests {
             std::fs::write(
                 overlays.join("fight.toml"),
                 r#"
+                client_type = "YoStarJP"
                 report_to_penguin = true
                 report_to_yituliu = true
                 yituliu_id = "inherited"
@@ -511,6 +505,7 @@ mod tests {
                 type = "Fight"
                 strategy = "merge"
                 [tasks.params]
+                client_type = "YoStarEN"
                 report_to_penguin = false
                 stone = 0
                 medicine = 3
@@ -527,7 +522,7 @@ mod tests {
             assert_eq!(
                 config.tasks[0].params,
                 object!(
-                    "client_type" => "Official",
+                    "client_type" => "YoStarEN",
                     "report_to_penguin" => false,
                     "report_to_yituliu" => true,
                     "yituliu_id" => "inherited",
@@ -610,7 +605,7 @@ mod tests {
         }
 
         #[test]
-        fn only_enabled_tasks_supply_overlay_client_defaults() -> Result<()> {
+        fn first_merged_client_wins_even_when_disabled() -> Result<()> {
             let root = tempfile::tempdir()?;
             let overlays = root.path().join("overlays");
             std::fs::create_dir(&overlays)?;
@@ -618,23 +613,21 @@ mod tests {
                 overlays.join("startup.toml"),
                 "enable = false\nclient_type = 'YoStarKR'",
             )?;
-            std::fs::write(overlays.join("fight.toml"), "client_type = 'YoStarJP'")?;
-            let tasks = r#"
-                [[tasks]]
-                type = "StartUp"
-                [[tasks]]
-                type = "Fight"
-                [tasks.params]
-                times = 1
-                client_type = { deps = { times = 2 }, default = "YoStarKR" }
-            "#;
-            let config = toml::from_str::<TaskConfigTemplate>(tasks)?.init(root.path())?;
-            assert_eq!(config.client_type, ClientType::YoStarJP);
-            let tasks = format!(
-                "{tasks}\n[[tasks]]\ntype = 'CloseDown'\nparams = {{ client_type = 'YoStarEN' }}"
+            let config = toml::from_str::<TaskConfigTemplate>(
+                r#"
+                tasks = [
+                    { type = "StartUp" },
+                    { type = "Fight", params = { client_type = "YoStarEN" } },
+                ]
+            "#,
+            )?
+            .init(root.path())?;
+            assert_eq!(config.client_type, ClientType::YoStarKR);
+            assert_eq!(config.tasks[0].params.get_typed("enable"), Some(false));
+            assert_eq!(
+                config.tasks[1].params.get_typed("client_type"),
+                Some("YoStarKR")
             );
-            let config = toml::from_str::<TaskConfigTemplate>(&tasks)?.init(root.path())?;
-            assert_eq!(config.client_type, ClientType::YoStarEN);
             Ok(())
         }
 
@@ -678,7 +671,7 @@ mod tests {
         }
 
         #[test]
-        fn automatic_tasks_inherit_overlays_and_respect_explicit_client() -> Result<()> {
+        fn automatic_tasks_inherit_overlays_in_task_order() -> Result<()> {
             let root = tempfile::tempdir()?;
             let overlays = root.path().join("overlays");
             std::fs::create_dir(&overlays)?;
@@ -696,7 +689,7 @@ mod tests {
                 (r#"tasks = [{ type = "Fight" }]"#, ClientType::YoStarJP),
                 (
                     r#"tasks = [{ type = "Fight", variants = [{ params = { client_type = "YoStarEN" } }] }]"#,
-                    ClientType::YoStarEN,
+                    ClientType::YoStarJP,
                 ),
                 ("client_type = 'Official'\ntasks = []", ClientType::Official),
             ] {
