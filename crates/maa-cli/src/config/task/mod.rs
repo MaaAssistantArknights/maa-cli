@@ -132,30 +132,13 @@ impl TaskConfigTemplate {
 
         let mut startup = self.startup;
         let mut closedown = self.closedown;
-        let mut client_type = self.client_type;
-        let mut tasks = Vec::new();
-
-        for template in self.tasks {
-            if let Some(task) = template.resolve()? {
-                tasks.push(task);
-            }
-        }
-
-        if startup == Some(true) && !tasks.iter().any(|task| task.task_type == StartUp) {
-            tasks.insert(0, Task::new(StartUp, object!("start_game_enabled" => true)));
-        }
-        if closedown == Some(true) && !tasks.iter().any(|task| task.task_type == CloseDown) {
-            tasks.push(Task::new(CloseDown, object!()));
-        }
-
-        for task in &mut tasks {
+        let mut prepare_task = |mut task: Task| -> Result<Task> {
             let task_type = task.task_type;
             let forced = (task_type == StartUp && startup == Some(true))
                 || (task_type == CloseDown && closedown == Some(true));
             let params = &mut task.params;
             if forced || params.get_or("enable", true) {
-                let resolved = std::mem::replace(params, load_overlay(task_type)?);
-                params.merge(resolved);
+                params.merge_defaults(load_overlay(task_type)?);
             }
 
             match task_type {
@@ -177,8 +160,27 @@ impl TaskConfigTemplate {
             }
 
             normalize_task_params(task_type, params)?;
+            Ok(task)
+        };
 
-            if let Some(s) = params.get_typed::<&str>("client_type") {
+        let mut tasks = Vec::new();
+        for template in self.tasks {
+            if let Some(task) = template.resolve()? {
+                tasks.push(prepare_task(task)?);
+            }
+        }
+
+        if self.startup == Some(true) && !tasks.iter().any(|task| task.task_type == StartUp) {
+            let task = Task::new(StartUp, object!("start_game_enabled" => true));
+            tasks.insert(0, prepare_task(task)?);
+        }
+        if self.closedown == Some(true) && !tasks.iter().any(|task| task.task_type == CloseDown) {
+            tasks.push(prepare_task(Task::new(CloseDown, object!()))?);
+        }
+
+        let mut client_type = self.client_type;
+        for task in &tasks {
+            if let Some(s) = task.params.get_typed::<&str>("client_type") {
                 let client = s.parse()?;
                 match client_type {
                     None => client_type = Some(client),
@@ -494,8 +496,20 @@ mod tests {
             )?
             .init(unavailable)?;
 
-            let active = toml::from_str::<TaskConfigTemplate>("tasks = [{ type = 'Fight' }]")?;
-            assert!(active.init(unavailable).is_err());
+            let active = toml::from_str::<TaskConfigTemplate>(
+                r#"
+                [[tasks]]
+                type = "Fight"
+                [[tasks]]
+                type = "Fight"
+                params = { a = { deps = { a = 1 }, default = 1 } }
+                "#,
+            )?;
+            let error = active
+                .init(unavailable)
+                .err()
+                .context("expected overlay error")?;
+            assert_eq!(error.to_string(), "overlay unavailable");
             Ok(())
         }
 
