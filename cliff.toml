@@ -105,8 +105,7 @@ commit_parsers = [
   # skip commits with `[no changelog]` marker
   { message = "\\[(no|skip) changelog\\]", skip = true },
 
-  # Only protected breaking changes survive this skip rule.
-  { field = "scope", pattern = "^internal$", skip = true, group = "<!-- 0 -->Breaking Changes" },
+  { field = "scope", pattern = "^internal$", skip = true },
 
   # security fixes are marked in the title, e.g. `fix(security): bump rustls`
   { message = "^(security|fix\\(security\\))", group = "<!-- 6 --> Security" },
