@@ -163,3 +163,4 @@ If you are an agent helping someone prepare a PR, follow [CONTRIBUTING.md](CONTR
 ## MISC
 
 - Use conventional commits: `feat: ...`, `fix: ...`, `refactor: ...`, `perf: ...`, `docs: ...`, `test: ...`, etc.
+- For changes with no user-visible effect on maa-cli, add `[no changelog]` to both commit and PR titles, e.g. `refactor(core): simplify callback dispatch [no changelog]`. Keep using scopes for the affected modules, or omit the scope for cross-cutting changes. Breaking changes still appear in the changelog.
