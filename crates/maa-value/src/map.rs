@@ -135,6 +135,15 @@ pub trait MapOps: Sized + Clone {
         }
     }
 
+    /// Fills missing keys recursively, keeping existing values on conflicts.
+    ///
+    /// Equivalent to calling [`merge`](Self::merge) on `defaults` with the original
+    /// value of `self`, including the resulting key order.
+    fn merge_defaults(&mut self, defaults: Self) {
+        let current = std::mem::replace(self, defaults);
+        self.merge(current);
+    }
+
     /// Merges a borrowed value into `self`, cloning values from `other` as needed.
     ///
     /// This method borrows `other` and merges it into `self`, modifying `self` in place.
@@ -538,6 +547,13 @@ mod tests {
                     ),
                 ),
             );
+        }
+
+        #[test]
+        fn merge_defaults() {
+            let mut value = object!("nested" => object!("a" => 0));
+            value.merge_defaults(object!("nested" => object!("a" => 1, "b" => 2)));
+            assert_eq!(value, object!("nested" => object!("a" => 0, "b" => 2)));
         }
 
         #[test]
