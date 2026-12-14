@@ -134,25 +134,21 @@ impl TaskConfigTemplate {
         let mut closedown = self.closedown;
         let mut prepare_task = |mut task: Task| -> Result<Task> {
             let task_type = task.task_type;
-            let forced = (task_type == StartUp && startup == Some(true))
-                || (task_type == CloseDown && closedown == Some(true));
             let params = &mut task.params;
-            if forced || params.get_or("enable", true) {
-                params.merge_defaults(load_overlay(task_type)?);
-            }
+            params.merge_defaults(load_overlay(task_type)?);
 
             match task_type {
                 StartUp => {
                     if determine_start_app(params) {
                         startup.get_or_insert(true);
-                    } else if forced {
+                    } else if startup == Some(true) {
                         insert!(*params, "enable" => true, "start_game_enabled" => true);
                     }
                 }
                 CloseDown => {
                     if determine_close_app(params) {
                         closedown.get_or_insert(true);
-                    } else if forced {
+                    } else if closedown == Some(true) {
                         insert!(*params, "enable" => true);
                     }
                 }
@@ -456,12 +452,12 @@ mod tests {
         #[test]
         fn task_params_override_overlay_defaults() -> Result<()> {
             let config = toml::from_str::<TaskConfigTemplate>(
-                "tasks = [{ type = 'Fight', params = { medicine = 0 } }]",
+                "tasks = [{ type = 'Fight', params = { enable = false } }]",
             )?
-            .init(|_| Ok(object!("times" => 2, "medicine" => 1)))?;
+            .init(|_| Ok(object!("times" => 2, "enable" => true)))?;
             let params = &config.tasks[0].params;
             assert_eq!(params.get_typed("times"), Some(2));
-            assert_eq!(params.get_typed("medicine"), Some(0));
+            assert_eq!(params.get_typed("enable"), Some(false));
             Ok(())
         }
 
@@ -481,7 +477,7 @@ mod tests {
         }
 
         #[test]
-        fn only_selected_and_enabled_tasks_load_overlays() -> Result<()> {
+        fn only_selected_tasks_load_overlays() -> Result<()> {
             let unavailable = |_| anyhow::bail!("overlay unavailable");
             toml::from_str::<TaskConfigTemplate>(
                 r#"
@@ -489,9 +485,6 @@ mod tests {
                 type = "Fight"
                 [[tasks.variants]]
                 condition = { type = "Not", condition = { type = "Always" } }
-                [[tasks]]
-                type = "Fight"
-                params = { enable = { default = false } }
                 "#,
             )?
             .init(unavailable)?;
