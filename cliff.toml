@@ -105,6 +105,9 @@ commit_parsers = [
   # skip commits with `[no changelog]` marker
   { message = "\\[(no|skip) changelog\\]", skip = true },
 
+  # Only protected breaking changes survive this skip rule.
+  { field = "scope", pattern = "^internal$", skip = true, group = "<!-- 0 -->Breaking Changes" },
+
   # security fixes are marked in the title, e.g. `fix(security): bump rustls`
   { message = "^(security|fix\\(security\\))", group = "<!-- 6 --> Security" },
   { message = "^feat", group = "<!-- 0 -->Features" },
@@ -116,6 +119,7 @@ commit_parsers = [
   { message = "^test", group = "<!-- 5 -->Testing" },
 
   # reverting a change that never reached the changelog stays out of it too
+  { message = '^revert: \w+\(internal\):', skip = true },
   { message = "^revert: (ci|build|style|chore\\((deps|xtask|style|format)\\)|[Bb]ump)", skip = true },
   { message = "^revert(\\(.+\\))?!?:", group = "<!-- 7 --> Revert" },
 
