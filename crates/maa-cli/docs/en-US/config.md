@@ -397,6 +397,8 @@ cpu_ocr = false # Whether to use CPU OCR (enabled by default)
 gpu_ocr = 1 # GPU ID for GPU OCR; leave empty to use CPU OCR
 ```
 
+`gpu_ocr` also accepts a MaaCore device selector string, e.g. `gpu_ocr = "webgpu:0"`. On Linux and macOS this form is required to enable GPU OCR; an integer ID falls back to CPU OCR on these platforms.
+
 ### Instance options
 
 The `instance_options` section configures MaaCore instance options:

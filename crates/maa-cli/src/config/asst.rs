@@ -538,18 +538,36 @@ pub struct StaticOptions {
     #[serde(default)]
     pub(super) cpu_ocr: Option<bool>,
     #[serde(default)]
-    pub(super) gpu_ocr: Option<u32>,
+    pub(super) gpu_ocr: Option<GpuOcr>,
+}
+
+/// GPU for OCR, either a device ID or a MaaCore device selector like `webgpu:0`
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[derive(Deserialize, Clone)]
+#[serde(untagged)]
+pub(super) enum GpuOcr {
+    Id(u32),
+    Selector(String),
+}
+
+impl std::fmt::Display for GpuOcr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Id(id) => write!(f, "{id}"),
+            Self::Selector(selector) => f.write_str(selector),
+        }
+    }
 }
 
 impl StaticOptions {
     pub fn apply(&self) -> Result<()> {
-        match (self.cpu_ocr, self.gpu_ocr) {
+        match (self.cpu_ocr, &self.gpu_ocr) {
             (cpu_ocr, Some(gpu_id)) => {
                 if cpu_ocr.is_some_and(|cpu_ocr| cpu_ocr) {
                     warn!("Both CPU OCR and GPU OCR are enabled, CPU OCR will be ignored");
                 }
                 debug!("Using GPU OCR with GPU ID {gpu_id}");
-                Assistant::set_static_option(StaticOptionKey::GpuOCR, gpu_id)
+                Assistant::set_static_option(StaticOptionKey::GpuOCR, gpu_id.to_string())
                     .with_context(|| format!("Failed to enable GPU OCR with GPU ID {gpu_id}"))?;
             }
             (Some(cpu_ocr), None) if cpu_ocr => {
@@ -755,7 +773,7 @@ mod tests {
                 },
                 static_options: StaticOptions {
                     cpu_ocr: Some(false),
-                    gpu_ocr: Some(1),
+                    gpu_ocr: Some(GpuOcr::Id(1)),
                 },
                 instance_options: InstanceOptions {
                     touch_mode: Some(TouchMode::MaaTouch),
@@ -892,7 +910,7 @@ mod tests {
             assert_de_tokens(
                 &StaticOptions {
                     cpu_ocr: Some(false),
-                    gpu_ocr: Some(1),
+                    gpu_ocr: Some(GpuOcr::Id(1)),
                 },
                 &[
                     Token::Map { len: Some(2) },
@@ -902,6 +920,20 @@ mod tests {
                     Token::Str("gpu_ocr"),
                     Token::Some,
                     Token::U32(1),
+                    Token::MapEnd,
+                ],
+            );
+
+            assert_de_tokens(
+                &StaticOptions {
+                    cpu_ocr: None,
+                    gpu_ocr: Some(GpuOcr::Selector("webgpu:0".to_owned())),
+                },
+                &[
+                    Token::Map { len: Some(1) },
+                    Token::Str("gpu_ocr"),
+                    Token::Some,
+                    Token::Str("webgpu:0"),
                     Token::MapEnd,
                 ],
             );
@@ -1522,6 +1554,15 @@ mod tests {
 
             fs::remove_dir_all(test_root).unwrap();
         }
+    }
+
+    #[test]
+    fn gpu_ocr_to_string() {
+        assert_eq!(GpuOcr::Id(1).to_string(), "1");
+        assert_eq!(
+            GpuOcr::Selector("webgpu:0".to_owned()).to_string(),
+            "webgpu:0"
+        );
     }
 
     #[test]
