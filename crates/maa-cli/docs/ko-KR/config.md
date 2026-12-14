@@ -356,6 +356,8 @@ cpu_ocr = false # CPU OCR을 사용할지 여부, 기본값은 CPU OCR 사용
 gpu_ocr = 1 # GPU OCR을 사용할 때 사용하는 GPU ID, 이 값이 비어 있으면 CPU OCR을 사용
 ```
 
+`gpu_ocr`에는 MaaCore 장치 선택 문자열도 지정할 수 있습니다. 예: `gpu_ocr = "webgpu:0"`. Linux와 macOS에서는 이 형식을 사용해야 GPU OCR이 활성화되며, 정수 ID를 지정하면 CPU OCR로 대체됩니다.
+
 ### 인스턴스 옵션
 
 `[instance_options]` 관련 필드는 MaaCore 인스턴스 옵션을 지정하는 데 사용됩니다:
