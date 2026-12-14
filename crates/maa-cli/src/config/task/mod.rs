@@ -61,6 +61,32 @@ pub struct TaskTemplate {
 }
 
 impl TaskTemplate {
+    fn resolve(mut self) -> Result<Option<Task>> {
+        let mut active = self.variants.is_empty();
+        for variant in self.variants {
+            if !variant.is_active() {
+                continue;
+            }
+            active = true;
+            self.params.merge(variant.params);
+            if matches!(self.strategy, Strategy::First) {
+                break;
+            }
+        }
+        if !active {
+            return Ok(None);
+        }
+
+        Ok(Some(Task {
+            name: self.name,
+            task_type: self.task_type,
+            params: self.params.resolve()?,
+        }))
+    }
+}
+
+#[cfg(test)]
+impl TaskTemplate {
     fn new(task_type: TaskType, params: MAAValueTemplate) -> Self {
         Self {
             name: None,
@@ -71,30 +97,6 @@ impl TaskTemplate {
         }
     }
 
-    fn select_variants(&mut self) -> bool {
-        if self.variants.is_empty() {
-            return true;
-        }
-        let mut selected = false;
-        for variant in self.variants.drain(..) {
-            if variant.is_active() {
-                self.params.merge(variant.params);
-                selected = true;
-                if matches!(self.strategy, Strategy::First) {
-                    break;
-                }
-            }
-        }
-        selected
-    }
-
-    pub fn task_type(&self) -> TaskType {
-        self.task_type
-    }
-}
-
-#[cfg(test)]
-impl TaskTemplate {
     pub fn with_name(mut self, name: String) -> Self {
         self.name = Some(name);
         self
@@ -125,59 +127,56 @@ pub struct TaskConfigTemplate {
 }
 
 impl TaskConfigTemplate {
-    pub fn init(
-        mut self,
-        load_overlay: impl Fn(TaskType) -> Result<MAAValue>,
-    ) -> Result<TaskConfig> {
+    pub fn init(self, load_overlay: impl Fn(TaskType) -> Result<MAAValue>) -> Result<TaskConfig> {
+        use TaskType::*;
+
         let mut startup = self.startup;
         let mut closedown = self.closedown;
         let mut client_type = self.client_type;
+        let mut tasks = Vec::new();
 
-        let mut tasks: Vec<Task> = Vec::new();
-
-        use TaskType::*;
-
-        self.tasks.retain_mut(TaskTemplate::select_variants);
-        if startup == Some(true) && !self.tasks.iter().any(|task| task.task_type == StartUp) {
-            self.tasks.insert(
-                0,
-                TaskTemplate::new(StartUp, template!("start_game_enabled" => true)),
-            );
-        }
-        if closedown == Some(true) && !self.tasks.iter().any(|task| task.task_type == CloseDown) {
-            self.tasks.push(TaskTemplate::new(CloseDown, template!()));
+        for template in self.tasks {
+            if let Some(task) = template.resolve()? {
+                tasks.push(task);
+            }
         }
 
-        for task in self.tasks {
-            let task_type = task.task_type();
+        if startup == Some(true) && !tasks.iter().any(|task| task.task_type == StartUp) {
+            tasks.insert(0, Task::new(StartUp, object!("start_game_enabled" => true)));
+        }
+        if closedown == Some(true) && !tasks.iter().any(|task| task.task_type == CloseDown) {
+            tasks.push(Task::new(CloseDown, object!()));
+        }
+
+        for task in &mut tasks {
+            let task_type = task.task_type;
             let forced = (task_type == StartUp && startup == Some(true))
                 || (task_type == CloseDown && closedown == Some(true));
-            let mut params = task.params.resolve()?;
+            let params = &mut task.params;
             if forced || params.get_or("enable", true) {
-                let mut overlay = load_overlay(task_type)?;
-                overlay.merge(params);
-                params = overlay;
+                let resolved = std::mem::replace(params, load_overlay(task_type)?);
+                params.merge(resolved);
             }
 
             match task_type {
                 StartUp => {
-                    if determine_start_app(&params) {
+                    if determine_start_app(params) {
                         startup.get_or_insert(true);
                     } else if forced {
-                        insert!(params, "enable" => true, "start_game_enabled" => true);
+                        insert!(*params, "enable" => true, "start_game_enabled" => true);
                     }
                 }
                 CloseDown => {
-                    if determine_close_app(&params) {
+                    if determine_close_app(params) {
                         closedown.get_or_insert(true);
                     } else if forced {
-                        insert!(params, "enable" => true);
+                        insert!(*params, "enable" => true);
                     }
                 }
                 _ => {}
             }
 
-            normalize_task_params(task_type, &mut params)?;
+            normalize_task_params(task_type, params)?;
 
             if let Some(s) = params.get_typed::<&str>("client_type") {
                 let client = s.parse()?;
@@ -185,19 +184,11 @@ impl TaskConfigTemplate {
                     None => client_type = Some(client),
                     Some(previous) if previous != client => log::warn!(
                         "Task {} has client_type {client}, but the client type is set to {previous} in previous tasks or config",
-                        task.name.as_deref().unwrap_or_else(|| task_type.to_str()),
+                        task.name_or_default(),
                     ),
                     _ => {}
                 }
             }
-
-            let mut inited_task = Task::new(task_type, params);
-
-            if let Some(name) = task.name {
-                inited_task = inited_task.with_name(name);
-            }
-
-            tasks.push(inited_task)
         }
 
         let client_type = client_type.unwrap_or_default();
@@ -302,6 +293,7 @@ impl Task {
         }
     }
 
+    #[cfg(test)]
     fn with_name(mut self, name: String) -> Self {
         self.name = Some(name);
         self
@@ -323,55 +315,36 @@ mod tests {
         use super::*;
 
         #[test]
-        fn is_active() {
-            fn test_with_veriants(variants: Vec<TaskVariant>, expected: bool) {
-                assert_eq!(
-                    TaskTemplate::new(TaskType::StartUp, template!())
-                        .with_variants(variants)
-                        .select_variants(),
-                    expected
-                );
-            }
-
-            fn always_active() -> TaskVariant {
-                TaskVariant {
-                    condition: Condition::Always,
-                    params: MAAValueTemplate::default(),
-                }
-            }
-
-            fn never_active() -> TaskVariant {
-                TaskVariant {
+        fn resolve_inactive_task() -> Result<()> {
+            let task = TaskTemplate::new(TaskType::Fight, template!("a" if "a" == 1 => 1))
+                .with_variants(vec![TaskVariant {
                     condition: Condition::Not {
                         condition: Box::new(Condition::Always),
                     },
-                    params: MAAValueTemplate::default(),
-                }
-            }
-
-            test_with_veriants(vec![always_active()], true);
-            test_with_veriants(vec![never_active()], false);
-            test_with_veriants(vec![always_active(), never_active()], true);
-            test_with_veriants(vec![never_active(), always_active()], true);
-            test_with_veriants(vec![never_active(), never_active()], false);
+                    params: template!(),
+                }]);
+            assert_eq!(task.resolve()?, None);
+            Ok(())
         }
 
         #[test]
-        fn get_type() {
+        fn resolve_disabled_task() -> Result<()> {
+            let task = TaskTemplate::new(TaskType::StartUp, template!("enable" => false));
             assert_eq!(
-                TaskTemplate::new(TaskType::StartUp, template!()).task_type(),
-                TaskType::StartUp,
+                task.resolve()?,
+                Some(Task::new(TaskType::StartUp, object!("enable" => false)))
             );
+            Ok(())
         }
 
         #[test]
-        fn get_params() {
+        fn resolve_variants() -> Result<()> {
             fn test_with_variants(
                 base: MAAValueTemplate,
                 strategy: Strategy,
                 variants: impl IntoIterator<Item = MAAValueTemplate>,
-                expected: MAAValueTemplate,
-            ) {
+                expected: MAAValue,
+            ) -> Result<()> {
                 let mut task = TaskTemplate::new(TaskType::StartUp, base).with_strategy(strategy);
                 for v in variants {
                     task.push_variant(TaskVariant {
@@ -380,72 +353,75 @@ mod tests {
                     });
                 }
 
-                assert!(task.select_variants());
-                assert_eq!(task.params, expected);
+                assert_eq!(
+                    task.resolve()?,
+                    Some(Task::new(TaskType::StartUp, expected))
+                );
+                Ok(())
             }
 
             test_with_variants(
                 template!("a" => 1),
                 Strategy::First,
                 vec![],
-                template!("a" => 1),
-            );
+                object!("a" => 1),
+            )?;
 
             test_with_variants(
                 template!("a" => 1),
                 Strategy::First,
                 vec![template!()],
-                template!("a" => 1),
-            );
+                object!("a" => 1),
+            )?;
 
             test_with_variants(
                 template!(),
                 Strategy::First,
                 vec![template!("a" => 1)],
-                template!("a" => 1),
-            );
+                object!("a" => 1),
+            )?;
 
             test_with_variants(
                 template!("a" => 1),
                 Strategy::First,
                 vec![template!("b" => 2)],
-                template!("a" => 1, "b" => 2),
-            );
+                object!("a" => 1, "b" => 2),
+            )?;
 
             test_with_variants(
                 template!("a" => 1),
                 Strategy::First,
                 vec![template!("a" => 2)],
-                template!("a" => 2),
-            );
+                object!("a" => 2),
+            )?;
 
             test_with_variants(
                 template!("a" => 1),
                 Strategy::First,
                 vec![template!("a" => 2), template!("a" => 3)],
-                template!("a" => 2),
-            );
+                object!("a" => 2),
+            )?;
 
             test_with_variants(
                 template!("a" => 1),
                 Strategy::Merge,
                 vec![template!("a" => 2), template!("a" => 3)],
-                template!("a" => 3),
-            );
+                object!("a" => 3),
+            )?;
 
             test_with_variants(
                 template!("a" => 1),
                 Strategy::First,
                 vec![template!("a" => 2), template!("b" => 4)],
-                template!("a" => 2),
-            );
+                object!("a" => 2),
+            )?;
 
             test_with_variants(
                 template!("a" => 1),
                 Strategy::Merge,
                 vec![template!("a" => 2), template!("b" => 4)],
-                template!("a" => 2, "b" => 4),
-            );
+                object!("a" => 2, "b" => 4),
+            )?;
 
             assert_eq!(
                 {
@@ -462,11 +438,11 @@ mod tests {
                         condition: Condition::Always,
                         params: template!("a" => 3, "b" => 4),
                     });
-                    assert!(task.select_variants());
-                    task.params
+                    task.resolve()?.context("expected an active task")?.params
                 },
-                template!("a" => 3, "b" => 4, "c" => 5),
+                object!("a" => 3, "b" => 4, "c" => 5),
             );
+            Ok(())
         }
     }
 
