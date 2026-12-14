@@ -127,50 +127,18 @@ pub struct TaskConfigTemplate {
 }
 
 impl TaskConfigTemplate {
-    pub fn init(self) -> Result<InitializedTasks> {
+    pub fn init(self) -> Result<TaskConfig> {
         use TaskType::*;
 
+        let mut startup = self.startup;
+        let mut closedown = self.closedown;
+        let mut client_type = self.client_type;
         let mut tasks = Vec::new();
+
         for template in self.tasks {
-            if let Some(task) = template.resolve()? {
-                tasks.push(task);
-            }
-        }
-
-        if self.startup == Some(true) && !tasks.iter().any(|task| task.task_type == StartUp) {
-            tasks.insert(0, Task::new(StartUp, object!("start_game_enabled" => true)));
-        }
-        if self.closedown == Some(true) && !tasks.iter().any(|task| task.task_type == CloseDown) {
-            tasks.push(Task::new(CloseDown, object!()));
-        }
-
-        Ok(InitializedTasks {
-            client_type: self.client_type,
-            startup: self.startup,
-            closedown: self.closedown,
-            tasks,
-        })
-    }
-}
-
-pub struct InitializedTasks {
-    client_type: Option<ClientType>,
-    startup: Option<bool>,
-    closedown: Option<bool>,
-    pub tasks: Vec<Task>,
-}
-
-impl InitializedTasks {
-    pub fn finish(self) -> Result<TaskConfig> {
-        use TaskType::*;
-
-        let Self {
-            mut client_type,
-            mut startup,
-            mut closedown,
-            mut tasks,
-        } = self;
-        for task in &mut tasks {
+            let Some(mut task) = template.resolve()? else {
+                continue;
+            };
             let task_type = task.task_type;
             let params = &mut task.params;
             match task_type {
@@ -203,6 +171,14 @@ impl InitializedTasks {
                     _ => {}
                 }
             }
+            tasks.push(task);
+        }
+
+        if self.startup == Some(true) && !tasks.iter().any(|task| task.task_type == StartUp) {
+            tasks.insert(0, Task::new(StartUp, object!("start_game_enabled" => true)));
+        }
+        if self.closedown == Some(true) && !tasks.iter().any(|task| task.task_type == CloseDown) {
+            tasks.push(Task::new(CloseDown, object!()));
         }
 
         let client_type = client_type.unwrap_or_default();
@@ -625,8 +601,7 @@ mod tests {
                     closedown: None,
                     tasks: vec![],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,
@@ -651,8 +626,7 @@ mod tests {
                             }]),
                     ],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,
@@ -677,8 +651,7 @@ mod tests {
                         .with_name(String::from("StartUp"))
                     ],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: true,
@@ -711,8 +684,7 @@ mod tests {
                         )
                     )],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: false,
@@ -740,8 +712,7 @@ mod tests {
                         template!("client_type" => "YoStarEN")
                     )],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: false,
@@ -766,8 +737,7 @@ mod tests {
                         )
                     )],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: false,
@@ -791,8 +761,7 @@ mod tests {
                     closedown: None,
                     tasks: vec![TaskTemplate::new(CloseDown, template!())],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,
@@ -814,8 +783,7 @@ mod tests {
                         template!("client_type" => "YoStarEN")
                     )],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: false,
@@ -844,8 +812,7 @@ mod tests {
                         TaskTemplate::new(CloseDown, template!()),
                     ],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: true,
@@ -888,8 +855,7 @@ mod tests {
                         TaskTemplate::new(CloseDown, template!("enable" => false)),
                     ],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: true,
@@ -934,8 +900,7 @@ mod tests {
                     closedown: Some(true),
                     tasks: vec![TaskTemplate::new(Fight, template!("stage" => "1-7"))],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: true,
@@ -974,8 +939,7 @@ mod tests {
                     closedown: Some(true),
                     tasks: vec![TaskTemplate::new(Fight, template!("stage" => "1-7"))],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: true,
@@ -1018,8 +982,7 @@ mod tests {
                         TaskTemplate::new(CloseDown, template!("client_type" => "YoStarJP")),
                     ],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,
@@ -1049,8 +1012,7 @@ mod tests {
                         TaskTemplate::new(Infrast, template!("filename" => "/tmp/daily.json")),
                     ],
                 }
-                .init()?
-                .finish()?,
+                .init()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,

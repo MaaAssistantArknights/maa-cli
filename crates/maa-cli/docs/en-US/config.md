@@ -300,7 +300,7 @@ report_to_yituliu = true
 
 MaaCore v6.23.0 also sends `penguin_id` to Yituliu and ignores `yituliu_id`.
 
-Predefined commands and custom tasks share these defaults across all profiles. Task parameters take precedence. `maa run` fills in missing values only after evaluating conditions and processing user input.
+Predefined commands and custom tasks share these defaults across all profiles. Task parameters take precedence. `maa run` fills in missing task parameters after evaluating conditions, processing user input, selecting the client, and determining when to start and close the app.
 
 > **Note** Existing overlays now apply to custom tasks too. Check your Originite Prime and sanity potion limits before upgrading.
 

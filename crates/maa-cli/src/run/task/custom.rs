@@ -46,7 +46,7 @@ impl RunParams {
                 .merge_defaults(load_overlay(config_dir, task.task_type)?);
         }
 
-        config.finish()
+        Ok(config)
     }
 }
 
@@ -88,7 +88,6 @@ mod tests {
         std::fs::write(
             root.join("tasks/daily.toml"),
             r#"
-            startup = true
             [[tasks]]
             type = "Fight"
             [tasks.params]
@@ -98,11 +97,7 @@ mod tests {
         )?;
         std::fs::write(
             root.join("overlays/fight.toml"),
-            "times = 2\nmedicine = 1\nenable = true",
-        )?;
-        std::fs::write(
-            root.join("overlays/startup.toml"),
-            "client_type = 'YoStarJP'",
+            "times = 2\nmedicine = 1\nenable = true\nclient_type = 'YoStarJP'",
         )?;
 
         let config = RunParams {
@@ -111,9 +106,9 @@ mod tests {
         .load(root)?;
         assert_eq!(
             config.client_type,
-            crate::config::task::ClientType::YoStarJP
+            crate::config::task::ClientType::Official
         );
-        let params = &config.tasks[1].params;
+        let params = &config.tasks[0].params;
         assert_eq!(params.get_typed("enable"), Some(false));
         assert_eq!(params.get_typed("times"), Some(2));
         assert_eq!(params.get_typed("medicine"), Some(1));
