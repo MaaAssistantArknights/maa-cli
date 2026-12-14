@@ -135,6 +135,22 @@ pub trait MapOps: Sized + Clone {
         }
     }
 
+    /// Fills missing keys recursively, keeping existing values on conflicts.
+    ///
+    /// If either value is not map-like, `self` is unchanged.
+    fn merge_defaults(&mut self, defaults: Self) {
+        let (Some(map), Outcome::Value(defaults)) = (self.as_mut_map(), defaults.into_map()) else {
+            return;
+        };
+        for (key, default) in defaults {
+            if let Some(value) = map.get_mut(&key) {
+                value.merge_defaults(default);
+            } else {
+                map.insert(key, default);
+            }
+        }
+    }
+
     /// Merges a borrowed value into `self`, cloning values from `other` as needed.
     ///
     /// This method borrows `other` and merges it into `self`, modifying `self` in place.
@@ -538,6 +554,13 @@ mod tests {
                     ),
                 ),
             );
+        }
+
+        #[test]
+        fn merge_defaults() {
+            let mut value = object!("nested" => object!("a" => 0));
+            value.merge_defaults(object!("nested" => object!("a" => 1, "b" => 2)));
+            assert_eq!(value, object!("nested" => object!("a" => 0, "b" => 2)));
         }
 
         #[test]
