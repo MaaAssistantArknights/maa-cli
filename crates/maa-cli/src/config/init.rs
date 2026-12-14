@@ -132,8 +132,8 @@ fn asst_config_template() -> MAAValueTemplate {
             .with_description("setup static options (for hardware acceleration)"),
         "static_options" if "setup_static_options" == true => template!(
             "cpu_ocr" => BoolInput::new(Some(true)).with_description("use CPU for OCR"),
-            "gpu_ocr" if "cpu_ocr" == false => Input::<i32>::new(None)
-                .with_description("GPU device ID for OCR (make sure your MAA Core supports GPU OCR)"),
+            "gpu_ocr" if "cpu_ocr" == false => Input::<String>::new(None)
+                .with_description("GPU device ID or selector like webgpu:0 for OCR (make sure your MAA Core supports GPU OCR)"),
         ),
     )
 }

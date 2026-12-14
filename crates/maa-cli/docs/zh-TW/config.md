@@ -363,6 +363,8 @@ cpu_ocr = false # 是否使用 CPU OCR，默认使用 CPU OCR
 gpu_ocr = 1 # 使用 GPU OCR 时使用的 GPU ID，如果这个值被留空，那么将会使用 CPU OCR
 ```
 
+`gpu_ocr` 也可以填 MaaCore 的设备选择字符串，例如 `gpu_ocr = "webgpu:0"`。在 Linux 和 macOS 上需要用这种写法才能启用 GPU OCR，整数 ID 在这些平台上会退回 CPU OCR。
+
 ### 实例选项
 
 `[instance_options]` 相关字段用于指定 MaaCore 实例的选项：

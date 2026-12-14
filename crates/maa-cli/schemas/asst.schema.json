@@ -34,7 +34,7 @@
       "type": "object",
       "properties": {
         "cpu_ocr": { "type": "boolean" },
-        "gpu_ocr": { "type": "integer" }
+        "gpu_ocr": { "type": ["integer", "string"] }
       }
     },
     "instance_options": {
