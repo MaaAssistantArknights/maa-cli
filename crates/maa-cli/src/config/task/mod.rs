@@ -127,16 +127,52 @@ pub struct TaskConfigTemplate {
 }
 
 impl TaskConfigTemplate {
-    pub fn init(self, load_overlay: impl Fn(TaskType) -> Result<MAAValue>) -> Result<TaskConfig> {
+    pub fn init(self) -> Result<InitializedTasks> {
         use TaskType::*;
 
-        let mut startup = self.startup;
-        let mut closedown = self.closedown;
-        let mut prepare_task = |mut task: Task| -> Result<Task> {
+        let mut tasks = Vec::new();
+        for template in self.tasks {
+            if let Some(task) = template.resolve()? {
+                tasks.push(task);
+            }
+        }
+
+        if self.startup == Some(true) && !tasks.iter().any(|task| task.task_type == StartUp) {
+            tasks.insert(0, Task::new(StartUp, object!("start_game_enabled" => true)));
+        }
+        if self.closedown == Some(true) && !tasks.iter().any(|task| task.task_type == CloseDown) {
+            tasks.push(Task::new(CloseDown, object!()));
+        }
+
+        Ok(InitializedTasks {
+            client_type: self.client_type,
+            startup: self.startup,
+            closedown: self.closedown,
+            tasks,
+        })
+    }
+}
+
+pub struct InitializedTasks {
+    client_type: Option<ClientType>,
+    startup: Option<bool>,
+    closedown: Option<bool>,
+    pub tasks: Vec<Task>,
+}
+
+impl InitializedTasks {
+    pub fn finish(self) -> Result<TaskConfig> {
+        use TaskType::*;
+
+        let Self {
+            mut client_type,
+            mut startup,
+            mut closedown,
+            mut tasks,
+        } = self;
+        for task in &mut tasks {
             let task_type = task.task_type;
             let params = &mut task.params;
-            params.merge_defaults(load_overlay(task_type)?);
-
             match task_type {
                 StartUp => {
                     if determine_start_app(params) {
@@ -156,27 +192,7 @@ impl TaskConfigTemplate {
             }
 
             normalize_task_params(task_type, params)?;
-            Ok(task)
-        };
-
-        let mut tasks = Vec::new();
-        for template in self.tasks {
-            if let Some(task) = template.resolve()? {
-                tasks.push(prepare_task(task)?);
-            }
-        }
-
-        if self.startup == Some(true) && !tasks.iter().any(|task| task.task_type == StartUp) {
-            let task = Task::new(StartUp, object!("start_game_enabled" => true));
-            tasks.insert(0, prepare_task(task)?);
-        }
-        if self.closedown == Some(true) && !tasks.iter().any(|task| task.task_type == CloseDown) {
-            tasks.push(prepare_task(Task::new(CloseDown, object!()))?);
-        }
-
-        let mut client_type = self.client_type;
-        for task in &tasks {
-            if let Some(s) = task.params.get_typed::<&str>("client_type") {
+            if let Some(s) = params.get_typed::<&str>("client_type") {
                 let client = s.parse()?;
                 match client_type {
                     None => client_type = Some(client),
@@ -449,77 +465,6 @@ mod tests {
 
         use super::*;
 
-        #[test]
-        fn task_params_override_overlay_defaults() -> Result<()> {
-            let config = toml::from_str::<TaskConfigTemplate>(
-                "tasks = [{ type = 'Fight', params = { enable = false } }]",
-            )?
-            .init(|_| Ok(object!("times" => 2, "enable" => true)))?;
-            let params = &config.tasks[0].params;
-            assert_eq!(params.get_typed("times"), Some(2));
-            assert_eq!(params.get_typed("enable"), Some(false));
-            Ok(())
-        }
-
-        #[test]
-        fn task_conditions_resolve_before_overlay_merge() -> Result<()> {
-            let config = toml::from_str::<TaskConfigTemplate>(
-                r#"
-                [[tasks]]
-                type = "Fight"
-                [tasks.params]
-                medicine = { deps = { times = 2 }, default = 3 }
-                "#,
-            )?
-            .init(|_| Ok(object!("times" => 2, "medicine" => 1)))?;
-            assert_eq!(config.tasks[0].params.get_typed("medicine"), Some(1));
-            Ok(())
-        }
-
-        #[test]
-        fn only_selected_tasks_load_overlays() -> Result<()> {
-            let unavailable = |_| anyhow::bail!("overlay unavailable");
-            toml::from_str::<TaskConfigTemplate>(
-                r#"
-                [[tasks]]
-                type = "Fight"
-                [[tasks.variants]]
-                condition = { type = "Not", condition = { type = "Always" } }
-                "#,
-            )?
-            .init(unavailable)?;
-
-            let active = toml::from_str::<TaskConfigTemplate>(
-                r#"
-                [[tasks]]
-                type = "Fight"
-                [[tasks]]
-                type = "Fight"
-                params = { a = { deps = { a = 1 }, default = 1 } }
-                "#,
-            )?;
-            let error = active
-                .init(unavailable)
-                .err()
-                .context("expected overlay error")?;
-            assert_eq!(error.to_string(), "overlay unavailable");
-            Ok(())
-        }
-
-        #[test]
-        fn automatic_tasks_inherit_overlays() -> Result<()> {
-            let config = toml::from_str::<TaskConfigTemplate>(
-                "startup = true\nclosedown = true\ntasks = []",
-            )?
-            .init(|ty| Ok(object!("source" => ty.to_str())))?;
-            assert_eq!(config.tasks[0].params.get_typed("source"), Some("StartUp"));
-            assert_eq!(
-                config.tasks[1].params.get_typed("source"),
-                Some("CloseDown")
-            );
-            Ok(())
-        }
-
         mod serde {
             use condition::TimeOffset;
             use jiff::civil::{Weekday, date, time};
@@ -669,10 +614,9 @@ mod tests {
         }
 
         #[test]
-        fn init() {
+        fn init() -> Result<()> {
             use ClientType::*;
 
-            let no_overlay = |_| Ok(MAAValue::default());
             // Default client type is Official
             assert_eq!(
                 TaskConfigTemplate {
@@ -681,8 +625,8 @@ mod tests {
                     closedown: None,
                     tasks: vec![],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,
@@ -707,8 +651,8 @@ mod tests {
                             }]),
                     ],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,
@@ -733,8 +677,8 @@ mod tests {
                         .with_name(String::from("StartUp"))
                     ],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: true,
@@ -767,8 +711,8 @@ mod tests {
                         )
                     )],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: false,
@@ -796,8 +740,8 @@ mod tests {
                         template!("client_type" => "YoStarEN")
                     )],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: false,
@@ -822,8 +766,8 @@ mod tests {
                         )
                     )],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: false,
@@ -847,8 +791,8 @@ mod tests {
                     closedown: None,
                     tasks: vec![TaskTemplate::new(CloseDown, template!())],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,
@@ -870,8 +814,8 @@ mod tests {
                         template!("client_type" => "YoStarEN")
                     )],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: false,
@@ -900,8 +844,8 @@ mod tests {
                         TaskTemplate::new(CloseDown, template!()),
                     ],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: true,
@@ -944,8 +888,8 @@ mod tests {
                         TaskTemplate::new(CloseDown, template!("enable" => false)),
                     ],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: true,
@@ -990,8 +934,8 @@ mod tests {
                     closedown: Some(true),
                     tasks: vec![TaskTemplate::new(Fight, template!("stage" => "1-7"))],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: true,
@@ -1030,8 +974,8 @@ mod tests {
                     closedown: Some(true),
                     tasks: vec![TaskTemplate::new(Fight, template!("stage" => "1-7"))],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: YoStarEN,
                     start_app: true,
@@ -1074,8 +1018,8 @@ mod tests {
                         TaskTemplate::new(CloseDown, template!("client_type" => "YoStarJP")),
                     ],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,
@@ -1105,8 +1049,8 @@ mod tests {
                         TaskTemplate::new(Infrast, template!("filename" => "/tmp/daily.json")),
                     ],
                 }
-                .init(no_overlay)
-                .unwrap(),
+                .init()?
+                .finish()?,
                 TaskConfig {
                     client_type: Official,
                     start_app: false,
@@ -1120,6 +1064,7 @@ mod tests {
                     ]
                 }
             );
+            Ok(())
         }
 
         #[test]

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use anyhow::{Context, Result};
 use maa_dirs as dirs;
 use maa_types::TaskType;
@@ -13,8 +15,8 @@ pub(crate) trait IntoTaskConfig {
     fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig>;
 }
 
-fn load_overlay(task_type: TaskType) -> Result<MAAValue> {
-    let path = dirs::config()
+fn load_overlay(config_dir: &Path, task_type: TaskType) -> Result<MAAValue> {
+    let path = config_dir
         .join("overlays")
         .join(task_type.to_str().to_lowercase());
     MAAValue::find_file_or_default(&path)
@@ -49,7 +51,7 @@ where
 {
     fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig> {
         let task_type = self.to_task_type();
-        let default = load_overlay(task_type)?;
+        let default = load_overlay(dirs::config(), task_type)?;
         let context = TaskContext { default, config };
         let params: MAAValue = self.into_parameters(context)?;
         let task = Task::new(task_type, params);

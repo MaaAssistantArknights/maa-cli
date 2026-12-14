@@ -1,7 +1,10 @@
+use std::path::Path;
+
 use anyhow::{Context, Result};
 use clap::Args;
 use clap_complete::ArgValueCompleter;
 use maa_dirs as dirs;
+use maa_value::prelude::MapOps;
 
 use super::{IntoTaskConfig, load_overlay};
 use crate::{
@@ -26,11 +29,24 @@ pub(crate) struct RunParams {
 
 impl IntoTaskConfig for RunParams {
     fn into_task_config(self, _: &AsstConfig) -> Result<TaskConfig> {
-        let path = dirs::abs_config(&self.task, Some("tasks")).unwrap_or_else(|| self.task.into());
-        TaskConfigTemplate::find_file(path)
+        self.load(dirs::config())
+    }
+}
+
+impl RunParams {
+    fn load(self, config_dir: &Path) -> Result<TaskConfig> {
+        let path = config_dir.join("tasks").join(self.task);
+        let mut config = TaskConfigTemplate::find_file(path)
             .context("Failed to find task file!")?
-            .init(load_overlay)
-            .context("Failed to initialize task config!")
+            .init()
+            .context("Failed to initialize task config!")?;
+
+        for task in &mut config.tasks {
+            task.params
+                .merge_defaults(load_overlay(config_dir, task.task_type)?);
+        }
+
+        config.finish()
     }
 }
 
@@ -61,6 +77,47 @@ mod tests {
             assert_eq!(common.addr.as_deref(), Some("addr"));
         }
         assert!(parse(&["maa", "run", "task", "--user-resource"]).user_resource);
+    }
+
+    #[test]
+    fn overlays_apply_after_init() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        std::fs::create_dir(root.join("tasks"))?;
+        std::fs::create_dir(root.join("overlays"))?;
+        std::fs::write(
+            root.join("tasks/daily.toml"),
+            r#"
+            startup = true
+            [[tasks]]
+            type = "Fight"
+            [tasks.params]
+            enable = false
+            medicine = { deps = { times = 2 }, default = 3 }
+        "#,
+        )?;
+        std::fs::write(
+            root.join("overlays/fight.toml"),
+            "times = 2\nmedicine = 1\nenable = true",
+        )?;
+        std::fs::write(
+            root.join("overlays/startup.toml"),
+            "client_type = 'YoStarJP'",
+        )?;
+
+        let config = RunParams {
+            task: "daily".into(),
+        }
+        .load(root)?;
+        assert_eq!(
+            config.client_type,
+            crate::config::task::ClientType::YoStarJP
+        );
+        let params = &config.tasks[1].params;
+        assert_eq!(params.get_typed("enable"), Some(false));
+        assert_eq!(params.get_typed("times"), Some(2));
+        assert_eq!(params.get_typed("medicine"), Some(1));
+        Ok(())
     }
 
     #[test]
