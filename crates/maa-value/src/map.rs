@@ -137,11 +137,18 @@ pub trait MapOps: Sized + Clone {
 
     /// Fills missing keys recursively, keeping existing values on conflicts.
     ///
-    /// Equivalent to calling [`merge`](Self::merge) on `defaults` with the original
-    /// value of `self`, including the resulting key order.
+    /// If either value is not map-like, `self` is unchanged.
     fn merge_defaults(&mut self, defaults: Self) {
-        let current = std::mem::replace(self, defaults);
-        self.merge(current);
+        let (Some(map), Outcome::Value(defaults)) = (self.as_mut_map(), defaults.into_map()) else {
+            return;
+        };
+        for (key, default) in defaults {
+            if let Some(value) = map.get_mut(&key) {
+                value.merge_defaults(default);
+            } else {
+                map.insert(key, default);
+            }
+        }
     }
 
     /// Merges a borrowed value into `self`, cloning values from `other` as needed.
