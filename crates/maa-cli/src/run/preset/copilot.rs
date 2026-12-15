@@ -88,10 +88,9 @@ impl RaidMode {
                 if flags & 2 != 0 {
                     push_stage(true);
                 }
-                anyhow::ensure!(
-                    flags == 0 || flags & 3 != 0,
-                    "Copilot difficulty has no supported flags: {flags}"
-                );
+                if flags != 0 && flags & 3 == 0 {
+                    warn!("Skipping {stage_name}: unsupported copilot difficulty {flags}");
+                }
             }
         }
         Ok(())
@@ -875,6 +874,11 @@ found"}"#,
                 (Some(serde_json::json!(1)), vec![false]),
                 (Some(serde_json::json!(2)), vec![true]),
                 (Some(serde_json::json!(3)), vec![false, true]),
+                (Some(serde_json::json!(4)), vec![]),
+                (Some(serde_json::json!(5)), vec![false]),
+                (Some(serde_json::json!(6)), vec![true]),
+                (Some(serde_json::json!(7)), vec![false, true]),
+                (Some(serde_json::json!(8)), vec![]),
             ] {
                 let mut stages = Vec::new();
                 RaidMode::Auto.extend_stage_list(
@@ -899,7 +903,7 @@ found"}"#,
         #[test]
         fn auto_preserves_order_of_mixed_difficulties() -> Result<()> {
             let mut stages = Vec::new();
-            for (name, difficulty) in [("EX-1", 1), ("EX-2", 3), ("EX-3", 2)] {
+            for (name, difficulty) in [("EX-1", 1), ("EX-4", 4), ("EX-2", 3), ("EX-3", 2)] {
                 RaidMode::Auto.extend_stage_list(
                     &mut stages,
                     Path::new("task.json"),
@@ -947,11 +951,7 @@ found"}"#,
 
         #[test]
         fn auto_rejects_unusable_difficulty() {
-            for difficulty in [
-                serde_json::json!("invalid"),
-                serde_json::json!(-1),
-                serde_json::json!(4),
-            ] {
+            for difficulty in [serde_json::json!("invalid"), serde_json::json!(-1)] {
                 let mut stages = Vec::new();
                 let result = RaidMode::Auto.extend_stage_list(
                     &mut stages,
