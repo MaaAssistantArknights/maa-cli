@@ -48,6 +48,7 @@ enum RaidMode {
     #[value(alias = "2")]
     Both,
     /// Use the difficulty declared by each copilot task.
+    #[value(alias = "3")]
     Auto,
 }
 
@@ -144,7 +145,7 @@ pub struct CopilotParams {
     /// `normal` for normal, `raid` for raid, `both` to run twice for both modes,
     /// or `auto` to use each task's declared difficulty.
     ///
-    /// Also accepts legacy values `0`, `1`, and `2`.
+    /// Also accepts numeric values `0`, `1`, `2`, and `3`.
     #[arg(long, default_value = "normal")]
     raid: RaidMode,
     /// Enable auto formation
@@ -1359,11 +1360,12 @@ found"}"#,
             }
 
             #[test]
-            fn parse_raid_mode_accepts_named_and_legacy_values() {
+            fn parse_raid_mode_accepts_named_and_numeric_values() {
                 for (mode, name, num) in [
                     (RaidMode::Normal, "normal", "0"),
                     (RaidMode::Raid, "raid", "1"),
                     (RaidMode::Both, "both", "2"),
+                    (RaidMode::Auto, "auto", "3"),
                 ] {
                     let raid_mode =
                         parse_raid_mode(["maa", "copilot", "maa://40051", "--raid", name]).unwrap();
@@ -1418,14 +1420,14 @@ found"}"#,
 
             #[test]
             fn parse_raid_mode_rejects_invalid_value() {
-                let result = parse_raid_mode(["maa", "copilot", "maa://40051", "--raid", "3"]);
+                let result = parse_raid_mode(["maa", "copilot", "maa://40051", "--raid", "4"]);
 
                 assert!(result.is_err());
                 assert!(
                     result
                         .expect_err("invalid raid mode should fail in clap")
                         .to_string()
-                        .contains("invalid value '3'")
+                        .contains("invalid value '4'")
                 );
             }
 
