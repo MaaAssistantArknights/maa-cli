@@ -292,7 +292,7 @@ pub(crate) enum Dir {
     Cache,
     /// Directory of MaaCore's resource
     Resource,
-    /// Directory of MaaCore's hot update
+    /// Root of the selected MaaResource snapshot or its store before installation
     HotUpdate,
     /// Directory of MaaCore's log
     Log,

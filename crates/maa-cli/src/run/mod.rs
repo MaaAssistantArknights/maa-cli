@@ -6,7 +6,7 @@ mod external;
 pub mod preset;
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, atomic},
 };
 
@@ -21,7 +21,7 @@ use signal_hook::consts::TERM_SIGNALS;
 use crate::{
     config::{
         FindFile,
-        asst::AsstConfig,
+        asst::{AsstConfig, ResourceSet, StaticOptions},
         task::{TaskConfig, TaskConfigTemplate},
     },
     installer,
@@ -124,25 +124,26 @@ fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstCon
 
 fn run_core<F>(f: F, args: CommonArgs) -> Result<()>
 where
-    F: FnOnce(&AsstConfig) -> Result<TaskConfig>,
+    F: FnOnce(&[PathBuf]) -> Result<TaskConfig>,
 {
     // Auto update hot update resource
     installer::hot_update::update()?;
-    installer::resource::update(true)?;
+    crate::resource::update(true)?;
 
     // Load asst config
     let mut asst_config = find_profile(dirs::config(), args.profile.as_deref())?;
 
     args.apply_to(&mut asst_config);
 
-    let task_config = f(&asst_config)?;
+    let mut resources = asst_config.resource.resolve()?;
+    let task_config = f(resources.base_dirs())?;
     if let Some(resource) = task_config.client_type.resource() {
-        asst_config.resource.use_global_resource(resource);
+        resources.use_global_resource(resource);
     }
 
     // Load and setup MaaCore
     load_core().context("Failed to load MaaCore!")?;
-    setup_core(&asst_config)?;
+    setup_core(&asst_config.static_options, &resources)?;
 
     // Register signal handlers
     let stop_bool = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -253,7 +254,7 @@ where
 // It's safe to display summary even if summary is not initialized
 pub fn run<F>(f: F, args: CommonArgs) -> Result<()>
 where
-    F: FnOnce(&AsstConfig) -> Result<TaskConfig>,
+    F: FnOnce(&[PathBuf]) -> Result<TaskConfig>,
 {
     let ret = run_core(f, args);
 
@@ -269,7 +270,7 @@ where
 }
 
 pub fn run_preset(params: impl preset::IntoTaskConfig, args: CommonArgs) -> Result<()> {
-    run(|config| params.into_task_config(config), args)
+    run(|base_dirs| params.into_task_config(base_dirs), args)
 }
 
 pub fn run_custom(path: impl AsRef<Path>, args: CommonArgs) -> Result<()> {
@@ -317,12 +318,12 @@ fn load_core() -> Result<()> {
     Ok(())
 }
 
-fn setup_core(config: &AsstConfig) -> Result<()> {
+fn setup_core(options: &StaticOptions, resources: &ResourceSet) -> Result<()> {
     debug!("Setting user directory: {}", dirs::state().display());
     Assistant::set_user_dir(dirs::state().ensure()?).context("Failed to set user directory!")?;
 
-    config.static_options.apply()?;
-    config.resource.load()?;
+    options.apply()?;
+    resources.load()?;
 
     Ok(())
 }

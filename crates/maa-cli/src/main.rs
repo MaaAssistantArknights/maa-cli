@@ -13,6 +13,7 @@ mod cleanup;
 mod command;
 mod config;
 mod installer;
+mod resource;
 mod run;
 mod tasks;
 
@@ -39,13 +40,13 @@ fn main() -> Result<()> {
         Command::Install { force, common } => {
             installer::maa_core::install(force, &common)?;
             installer::hot_update::update()?;
-            installer::resource::update(false)?;
+            resource::update(false)?;
         }
         #[cfg(feature = "core_installer")]
         Command::Update { common } => {
             installer::maa_core::update(&common)?;
             installer::hot_update::update()?;
-            installer::resource::update(false)?;
+            resource::update(false)?;
         }
         #[cfg(feature = "cli_installer")]
         Command::SelfC(self_c) => match self_c {
@@ -55,7 +56,7 @@ fn main() -> Result<()> {
         },
         Command::HotUpdate => {
             installer::hot_update::update()?;
-            installer::resource::update(false)?;
+            resource::update(false)?;
         }
         Command::Dir { dir } => match dir {
             Dir::Data => println!("{}", dirs::data().display()),
@@ -73,7 +74,7 @@ fn main() -> Result<()> {
                         .display()
                 )
             }
-            Dir::HotUpdate => println!("{}", dirs::maa_resource().display()),
+            Dir::HotUpdate => println!("{}", resource::directory()?.display()),
             Dir::Config => println!("{}", dirs::config().display()),
             Dir::Cache => println!("{}", dirs::cache().display()),
             Dir::Log => println!("{}", dirs::log().display()),

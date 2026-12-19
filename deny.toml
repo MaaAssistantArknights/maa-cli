@@ -21,3 +21,7 @@ allow = [
   "Unicode-3.0",
 ]
 confidence-threshold = 0.8
+exceptions = [
+  { crate = "foldhash", allow = ["Zlib"] },
+  { crate = "zlib-rs", allow = ["Zlib"] },
+]

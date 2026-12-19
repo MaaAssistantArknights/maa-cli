@@ -3,17 +3,16 @@ use std::{
     borrow::Cow,
     fs,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 use anyhow::{Context, Result, anyhow, bail};
-use fs2::FileExt;
 use maa_installer::{
     download::{DownloadOptions, download},
-    extract::Archive,
     installer::InstallerStyle,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use tempfile::TempDir;
 use ureq::Agent;
 
 use crate::{config::cli::resource::MirrorChyanConfig, state::AGENT};
@@ -21,36 +20,62 @@ use crate::{config::cli::resource::MirrorChyanConfig, state::AGENT};
 const ENDPOINT: &str = "https://mirrorchyan.com/api/resources/MaaResource/latest";
 const MARKER: &str = "mirrorchyan.json";
 
-fn snapshot_root() -> PathBuf {
-    maa_dirs::data().join("MirrorChyan").join("MaaResource")
+/// Read the previous generation layout and its original flat predecessor in place.
+pub(super) fn legacy(root: &Path) -> Result<Option<(PathBuf, Option<String>)>> {
+    let generation = match fs::read(root.join("current.json")) {
+        Ok(bytes) => {
+            let name: String = serde_json::from_slice(&bytes)?;
+            if !name.starts_with("snapshot-") || name.contains(['/', '\\', ':']) {
+                bail!("Invalid legacy MirrorChyan snapshot name");
+            }
+            let dir = root.join(name);
+            if !fs::symlink_metadata(&dir)?.is_dir() {
+                bail!("Expected a legacy MirrorChyan snapshot directory");
+            }
+            dir
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => root.to_owned(),
+        Err(err) => return Err(err.into()),
+    };
+    let resource = generation.join("resource");
+    let marker = generation.join(MARKER);
+    if generation == root && !marker.try_exists()? && !resource.try_exists()? {
+        return Ok(None);
+    }
+    if !fs::symlink_metadata(&resource)?.is_dir() {
+        bail!("Expected a legacy MirrorChyan resource directory");
+    }
+    let version = match fs::read(marker) {
+        Ok(bytes) => {
+            let installed: Installed = serde_json::from_slice(&bytes)?;
+            super::validate::full(&resource, &installed.version)?;
+            Some(installed.version)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound && generation == root => None,
+        Err(err) => return Err(err.into()),
+    };
+    Ok(Some((resource, version)))
 }
 
-pub fn resource_dir() -> PathBuf {
-    active_snapshot(&snapshot_root())
-}
-
-/// Immutable generations let existing readers keep using their selected snapshot.
-fn active_snapshot(root: &Path) -> PathBuf {
-    let generation = fs::read(root.join("current.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<String>(&bytes).ok());
-    if let Some(generation) = generation {
-        let mut parts = Path::new(&generation).components();
-        if matches!(parts.next(), Some(std::path::Component::Normal(_)))
-            && parts.next().is_none()
-            && generation.starts_with("snapshot-")
-        {
-            return root.join(generation);
+/// Reuse a validated legacy version without spending another download.
+pub(super) fn copy_legacy(source: &Path, dest: &Path) -> Result<()> {
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = dest.join(entry.file_name());
+        if kind.is_dir() {
+            fs::create_dir(&target)?;
+            copy_legacy(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            std::io::copy(
+                &mut fs::File::open(entry.path())?,
+                &mut fs::File::create_new(target)?,
+            )?;
+        } else {
+            bail!("Unexpected file type in legacy MirrorChyan snapshot");
         }
     }
-    // Read snapshots created before the generation layout was introduced.
-    root.to_path_buf()
-}
-
-pub fn usable_snapshot() -> bool {
-    let dest = resource_dir();
-    installed_version(&dest)
-        .is_some_and(|installed| validate_snapshot(&dest, &installed.version).is_ok())
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -66,7 +91,7 @@ struct Release {
     url: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct Installed {
     version: String,
 }
@@ -131,195 +156,22 @@ fn download_archive(agent: &Agent, url: &str, dest: &Path) -> Result<()> {
         .map_err(|error| anyhow!("MirrorChyan resource download failed: {}", error.kind()))
 }
 
-fn installed_version(dest: &Path) -> Option<Installed> {
-    serde_json::from_slice(&fs::read(dest.join(MARKER)).ok()?).ok()
+pub(super) struct Fetched {
+    version: String,
+    temp: TempDir,
 }
 
-fn validate_snapshot(dest: &Path, version: &str) -> Result<()> {
-    fn read_json(path: &Path) -> Result<serde_json::Value> {
-        let bytes = fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
-        serde_json::from_slice(&bytes)
-            .with_context(|| format!("Failed to parse JSON in {}", path.display()))
+impl Fetched {
+    pub(super) fn version(&self) -> &str {
+        &self.version
     }
 
-    fn validate_task_file(path: &Path) -> Result<()> {
-        let value = read_json(path)?;
-        if !value.as_object().is_some_and(|tasks| {
-            !tasks.is_empty() && tasks.values().all(serde_json::Value::is_object)
-        }) {
-            bail!("Invalid task data in {}", path.display());
-        }
-        Ok(())
-    }
-
-    fn validate_task_tree(path: &Path) -> Result<usize> {
-        let mut count = 0;
-        let entries = fs::read_dir(path)
-            .with_context(|| format!("Failed to read task directory {}", path.display()))?;
-        for entry in entries {
-            let path = entry
-                .with_context(|| format!("Failed to read entry in {}", path.display()))?
-                .path();
-            if path.is_dir() {
-                count += validate_task_tree(&path)?;
-            } else if path.extension().is_some_and(|ext| ext == "json") {
-                validate_task_file(&path)?;
-                count += 1;
-            }
-        }
-        Ok(count)
-    }
-
-    fn has_template(path: &Path) -> Result<bool> {
-        let entries = fs::read_dir(path)
-            .with_context(|| format!("Failed to read template directory {}", path.display()))?;
-        for entry in entries {
-            let path = entry
-                .with_context(|| format!("Failed to read entry in {}", path.display()))?
-                .path();
-            if path.is_dir() {
-                if has_template(&path)? {
-                    return Ok(true);
-                }
-            } else if path.extension().is_some_and(|ext| ext == "png") {
-                let metadata = fs::metadata(&path)
-                    .with_context(|| format!("Failed to read metadata for {}", path.display()))?;
-                if metadata.len() > 0 {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
-
-    let resource = dest.join("resource");
-    let version_path = resource.join("version.json");
-    let metadata = read_json(&version_path)?;
-    let actual = metadata
-        .get("last_updated")
-        .and_then(|value| value.as_str())
-        .with_context(|| format!("Missing last_updated in {}", version_path.display()))?;
-    if actual != version {
-        bail!(
-            "Resource version mismatch in {}: expected {version:?}, found {actual:?}",
-            version_path.display()
-        );
-    }
-    // MaaResource overlays the basic resources and may use split hotfix task files.
-    if resource.join("tasks.json").is_file() {
-        validate_task_file(&resource.join("tasks.json"))?;
-    } else if validate_task_tree(&resource.join("tasks"))? == 0 {
-        bail!("No task JSON files in {}", resource.join("tasks").display());
-    }
-    let templates = resource.join("template");
-    if !has_template(&templates)? {
-        bail!("No non-empty PNG templates in {}", templates.display());
-    }
-    let stages = resource.join("stages.json");
-    if !read_json(&stages)?
-        .as_array()
-        .is_some_and(|items| !items.is_empty() && items.iter().all(serde_json::Value::is_object))
-    {
-        bail!("Invalid stage data in {}", stages.display());
-    }
-    for name in [
-        "battle_data.json",
-        "infrast.json",
-        "recruitment.json",
-        "item_index.json",
-    ] {
-        let path = resource.join(name);
-        if !read_json(&path)?
-            .as_object()
-            .is_some_and(|object| !object.is_empty())
-        {
-            bail!("Expected a non-empty JSON object in {}", path.display());
-        }
-    }
-    Ok(())
-}
-
-fn fresh(dest: &Path, interval: u64) -> bool {
-    if interval == 0
-        || !installed_version(dest)
-            .is_some_and(|snapshot| validate_snapshot(dest, &snapshot.version).is_ok())
-    {
-        return false;
-    }
-    fs::metadata(dest.join(MARKER))
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|time| time.elapsed().ok())
-        .is_some_and(|age| age < Duration::from_secs(interval))
-}
-
-/// Validate and stage a full archive before replacing only the owned snapshot.
-fn install_archive(archive: &Path, dest: &Path, version: &str) -> Result<()> {
-    fs::create_dir_all(dest)?;
-    let staging = tempfile::Builder::new()
-        .prefix("snapshot-")
-        .tempdir_in(dest)?;
-    let content = staging.path();
-    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
-    for index in 0..zip.len() {
-        let entry = zip.by_index(index)?;
-        let path = entry
-            .enclosed_name()
-            .context("Unsafe path in MirrorChyan archive")?;
-        if entry.name()?.contains('\\')
-            || entry
-                .unix_mode()
-                .is_some_and(|mode| mode & 0o170000 == 0o120000)
-        {
-            bail!("MirrorChyan resource archive contains an unsafe path or symlink");
-        }
-        if path == Path::new("changes.json") {
-            bail!("MirrorChyan returned an incremental archive; a full snapshot is required");
-        }
-    }
-    zip.extract(InstallerStyle::default().init_spinner(), |path| {
-        path.starts_with("resource").then(|| content.join(path))
-    })?;
-    validate_snapshot(content, version)?;
-    fs::write(
-        content.join(MARKER),
-        serde_json::to_vec(&Installed {
-            version: version.to_owned(),
-        })?,
-    )?;
-    // Publish only after all files have been extracted and validated.
-    let generation = staging.keep();
-    let name = generation
-        .file_name()
-        .and_then(|name| name.to_str())
-        .context("Invalid generation name")?;
-    maa_atomic_fs::write(dest.join("current.json"), serde_json::to_vec(name)?)
-        .map_err(|_| anyhow!("Failed to publish MirrorChyan snapshot"))?;
-    Ok(())
-}
-
-struct UpdateLock(fs::File);
-
-impl Drop for UpdateLock {
-    fn drop(&mut self) {
-        // A forked child may briefly retain the file descriptor before exec.
-        let _ = FileExt::unlock(&self.0);
+    pub(super) fn materialize(self, resource: &Path) -> Result<()> {
+        extract(&self.temp.path().join("resource.zip"), resource)
     }
 }
 
-fn acquire_lock(parent: &Path) -> Result<UpdateLock> {
-    fs::create_dir_all(parent)?;
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(parent.join("update.lock"))?;
-    file.try_lock_exclusive()
-        .context("MirrorChyan update is already running")?;
-    Ok(UpdateLock(file))
-}
-
-pub fn update(config: &MirrorChyanConfig, is_auto: bool) -> Result<()> {
+pub(super) fn fetch(config: &MirrorChyanConfig, current: Option<&str>) -> Result<Option<Fetched>> {
     let agent = Agent::config_builder()
         .tls_config(AGENT.config().tls_config().clone())
         .user_agent(AGENT.config().user_agent().clone())
@@ -328,24 +180,6 @@ pub fn update(config: &MirrorChyanConfig, is_auto: bool) -> Result<()> {
         .timeout_global(Some(Duration::from_secs(600)))
         .build()
         .into();
-    update_at(config, is_auto, &snapshot_root(), &agent, ENDPOINT)
-}
-
-fn update_at(
-    config: &MirrorChyanConfig,
-    is_auto: bool,
-    dest: &Path,
-    agent: &Agent,
-    endpoint: &str,
-) -> Result<()> {
-    let parent = dest.parent().context("Resource snapshot has no parent")?;
-    let _lock = acquire_lock(parent)?;
-    let selected = active_snapshot(dest);
-    let root = dest;
-    let dest = selected.as_path();
-    if is_auto && fresh(dest, config.check_interval) {
-        return Ok(());
-    }
     let cdk = config
         .cdk
         .get_with_desc("MirrorChyan CDK")
@@ -353,33 +187,79 @@ fn update_at(
         .filter(|s| !s.trim().is_empty())
         .context("MirrorChyan CDK is not configured")?;
     log::info!("Checking MaaResource updates via MirrorChyan...");
-    let installed = installed_version(dest)
-        .filter(|snapshot| validate_snapshot(dest, &snapshot.version).is_ok());
-    let current = installed
-        .as_ref()
-        .map_or("0", |snapshot| snapshot.version.as_str());
-    let release = latest(agent, endpoint, cdk.trim(), current)?;
-    if current == release.version_name {
-        fs::OpenOptions::new()
-            .write(true)
-            .open(dest.join(MARKER))?
-            .set_modified(SystemTime::now())?;
-        return Ok(());
+    fetch_at(&agent, ENDPOINT, cdk.trim(), current)
+}
+
+fn fetch_at(
+    agent: &Agent,
+    endpoint: &str,
+    cdk: &str,
+    current: Option<&str>,
+) -> Result<Option<Fetched>> {
+    let release = latest(agent, endpoint, cdk, current.unwrap_or("0"))?;
+    if current == Some(release.version_name.as_str()) {
+        return Ok(None);
     }
-    // Avoid requesting a download URL when already up to date. If an update
-    // exists, version 0 requests a full snapshot rather than a Git-incompatible delta.
-    let release = if current == "0" {
-        release
+    // The initial request may offer a delta. Version 0 always requests a full snapshot.
+    let release = if current.is_some() {
+        latest(agent, endpoint, cdk, "0")?
     } else {
-        latest(agent, endpoint, cdk.trim(), "0")?
+        release
     };
     let url = download_url(&release)?;
-    let temp = tempfile::tempdir_in(parent)?;
-    let archive = temp.path().join("resource.zip");
+    let temp = tempfile::tempdir()?;
     log::info!("Downloading MirrorChyan MaaResource...");
-    download_archive(agent, url, &archive)?;
-    install_archive(&archive, root, &release.version_name)?;
-    log::info!("MirrorChyan MaaResource update completed");
+    download_archive(agent, url, &temp.path().join("resource.zip"))?;
+    Ok(Some(Fetched {
+        version: release.version_name,
+        temp,
+    }))
+}
+
+fn extract(archive: &Path, resource: &Path) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
+    if zip.has_duplicate_names() {
+        bail!("Duplicate file names in MirrorChyan resource archive");
+    }
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index)?;
+        let path = entry
+            .enclosed_name()
+            .context("Unsafe path in MirrorChyan archive")?;
+        let name = entry.name()?;
+        if name.starts_with('/')
+            || name.contains(['\\', ':'])
+            || name.split('/').any(|part| part == "..")
+        {
+            bail!("Unsafe path in MirrorChyan archive");
+        }
+        if entry
+            .unix_mode()
+            .is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o040000 | 0o100000))
+        {
+            bail!("MirrorChyan resource archive contains a symlink or special file");
+        }
+        if path == Path::new("changes.json") {
+            bail!("MirrorChyan returned an incremental archive; a full snapshot is required");
+        }
+        let Ok(relative) = path.strip_prefix("resource") else {
+            continue;
+        };
+        for part in name.strip_suffix('/').unwrap_or(&name).split('/') {
+            super::validate::component(part.as_bytes())
+                .context("Unsafe path in MirrorChyan archive")?;
+        }
+        let dest = resource.join(relative);
+        if entry.is_dir() {
+            fs::create_dir_all(&dest)?;
+        } else {
+            fs::create_dir_all(dest.parent().context("Missing resource parent")?)?;
+            // Never overwrite a previous entry, including case aliases on macOS and Windows.
+            let mut output = fs::File::create_new(&dest)
+                .with_context(|| format!("Failed to create {}", dest.display()))?;
+            std::io::copy(&mut entry, &mut output)?;
+        }
+    }
     Ok(())
 }
 
@@ -390,6 +270,15 @@ mod tests {
     use std::{io::Write, thread};
 
     use super::*;
+    use crate::resource::validate::full;
+
+    fn check_archive(archive: &Path) -> Result<()> {
+        let temp = tempfile::tempdir_in(archive.parent().context("Missing archive parent")?)?;
+        let resource = temp.path().join("resource");
+        fs::create_dir(&resource)?;
+        extract(archive, &resource)?;
+        full(&resource, "v1")
+    }
 
     fn api_reply(status: u16, body: &str, secret: &str) -> Result<Release> {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
@@ -482,56 +371,89 @@ mod tests {
     }
 
     #[test]
-    fn replacing_full_snapshot_removes_obsolete_files() {
+    fn legacy_reads_both_layouts_without_rewriting_them() {
         let tmp = tempfile::tempdir().unwrap();
-        let dest = tmp.path().join("installed");
-        fs::create_dir_all(dest.join("resource")).unwrap();
-        fs::write(dest.join("resource/obsolete"), "old").unwrap();
-        let package = tmp.path().join("resource.zip");
-        archive(&package, &snapshot_entries());
-        install_archive(&package, &dest, "v1").unwrap();
-        let selected = active_snapshot(&dest);
-        assert!(!selected.join("resource/obsolete").exists());
-        assert_eq!(installed_version(&selected).unwrap().version, "v1");
-        assert!(fresh(&selected, 600));
-        assert!(!fresh(&selected, 0));
+        let root = tmp.path();
+        assert!(legacy(root).unwrap().is_none());
+        let resource = root.join("resource");
+        fs::create_dir(&resource).unwrap();
+        assert_eq!(legacy(root).unwrap(), Some((resource.clone(), None)));
+        seed_snapshot(root);
+        assert_eq!(legacy(root).unwrap(), Some((resource, Some("v1".into()))));
+        let dir = root.join("snapshot-current");
+        seed_snapshot(&dir);
+        fs::write(root.join("current.json"), r#""snapshot-current""#).unwrap();
+        assert_eq!(
+            legacy(root).unwrap(),
+            Some((dir.join("resource"), Some("v1".into())))
+        );
+        let copy = tempfile::tempdir().unwrap();
+        copy_legacy(&dir.join("resource"), copy.path()).unwrap();
+        fs::write(dir.join("resource/tasks.json"), "{}").unwrap();
+        assert!(legacy(root).is_err());
+        full(copy.path(), "v1").unwrap();
     }
 
     #[test]
-    fn incremental_archive_preserves_previous_snapshot() {
+    fn only_usable_selected_resources_can_mask_an_update_failure() -> Result<()> {
+        use crate::resource::Manager;
+
+        let tmp = tempfile::tempdir()?;
+        let source = "[source]\ntype='mirrorchyan'\ncdk=false";
+        let config = toml::from_str(&format!("warn_on_update_failure=true\n{source}"))?;
+        let cache = tmp.path().join("cache");
+        let manager = Manager::at(&config, tmp.path(), &cache)?;
+        seed_snapshot(&tmp.path().join("MaaResource"));
+        assert!(manager.update(false).is_err());
+        seed_snapshot(&manager.legacy);
+        manager.update(false)?;
+        let strict = toml::from_str(source)?;
+        let strict = Manager::at(&strict, tmp.path(), &cache)?;
+        assert!(strict.update(false).is_err());
+        let writer = manager.store.writer()?.context("writer")?;
+        let stage = writer.stage()?;
+        copy_legacy(&manager.legacy.join("resource"), &stage.resource)?;
+        let revision = crate::resource::Revision::MirrorChyan {
+            version: "v1".into(),
+        };
+        writer.publish(stage.validate(revision, true)?)?;
+        strict.update(true)?;
+        assert!(strict.update(false).is_err());
+        drop(writer);
+        strict.update(true)?;
+        assert!(strict.update(false).is_err());
+        let active = manager.acquire()?.context("active snapshot")?;
+        fs::write(active.resource_dir().join("tasks.json"), "{}")?;
+        assert!(manager.update(true).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn incremental_archive_is_rejected() {
         let tmp = tempfile::tempdir().unwrap();
-        let dest = tmp.path().join("installed");
-        seed_snapshot(&dest);
         let package = tmp.path().join("resource.zip");
         let mut entries = snapshot_entries();
         entries.push(("changes.json", "{}"));
         archive(&package, &entries);
-        let error = install_archive(&package, &dest, "v1").unwrap_err();
+        let error = check_archive(&package).unwrap_err();
         assert!(error.to_string().contains("incremental archive"));
-        assert!(validate_snapshot(&dest, "v1").is_ok());
     }
 
     #[test]
     fn traversal_in_otherwise_valid_archive_is_rejected() {
         let tmp = tempfile::tempdir().unwrap();
-        let dest = tmp.path().join("installed");
-        seed_snapshot(&dest);
         let package = tmp.path().join("resource.zip");
         let mut entries = snapshot_entries();
         entries.push(("../../escape", "bad"));
         archive(&package, &entries);
-        let error = install_archive(&package, &dest, "v1").unwrap_err();
+        let error = check_archive(&package).unwrap_err();
         assert!(error.to_string().contains("Unsafe path"));
-        assert!(validate_snapshot(&dest, "v1").is_ok());
         assert!(!tmp.path().join("escape").exists());
-        assert!(!tmp.path().parent().unwrap().join("escape").exists());
     }
 
     #[test]
-    fn incomplete_or_invalid_snapshot_preserves_previous_snapshot() {
+    fn incomplete_or_invalid_snapshot_is_rejected() {
         let tmp = tempfile::tempdir().unwrap();
-        let dest = tmp.path().join("installed");
-        seed_snapshot(&dest);
         let package = tmp.path().join("resource.zip");
         for (index, invalid, context) in [
             (0, "not json", "Failed to parse JSON"),
@@ -551,7 +473,7 @@ mod tests {
             let mut entries = snapshot_entries();
             entries[index].1 = invalid;
             archive(&package, &entries);
-            let error = install_archive(&package, &dest, "v1").unwrap_err();
+            let error = check_archive(&package).unwrap_err();
             assert!(error.to_string().contains(context), "{error:#}");
             let detail = format!("{error:#}").replace('\\', "/");
             let path = if index == 7 {
@@ -560,13 +482,12 @@ mod tests {
                 entries[index].0
             };
             assert!(detail.contains(path), "{error:#}");
-            assert!(validate_snapshot(&dest, "v1").is_ok());
         }
         for missing in 0..snapshot_entries().len() {
             let mut entries = snapshot_entries();
             let (name, _) = entries.remove(missing);
             archive(&package, &entries);
-            let error = install_archive(&package, &dest, "v1").unwrap_err();
+            let error = check_archive(&package).unwrap_err();
             let path = if missing == 1 {
                 "resource/tasks"
             } else if missing == 7 {
@@ -578,48 +499,67 @@ mod tests {
                 format!("{error:#}").replace('\\', "/").contains(path),
                 "{error:#}"
             );
-            assert!(validate_snapshot(&dest, "v1").is_ok());
         }
     }
 
     #[test]
-    fn interrupted_publication_retains_previous_and_old_readers() {
+    fn duplicate_archive_names_are_rejected_before_extraction() {
         let tmp = tempfile::tempdir().unwrap();
-        let dest = tmp.path().join("installed");
         let package = tmp.path().join("resource.zip");
-        archive(&package, &snapshot_entries());
-        install_archive(&package, &dest, "v1").unwrap();
-        let old = active_snapshot(&dest);
-        // A process can stop with an unpublished staging generation present.
-        fs::create_dir(dest.join("snapshot-unpublished")).unwrap();
-        assert_eq!(active_snapshot(&dest), old);
-        install_archive(&package, &dest, "v1").unwrap();
-        assert_ne!(active_snapshot(&dest), old);
-        assert!(validate_snapshot(&old, "v1").is_ok());
-        assert!(validate_snapshot(&active_snapshot(&dest), "v1").is_ok());
+        archive(&package, &[
+            ("resource/one", "first"),
+            ("resource/two", "second"),
+        ]);
+        // ZipWriter rejects duplicates, so edit both the local and central names in the fixture.
+        let mut bytes = fs::read(&package).unwrap();
+        while let Some(pos) = bytes.windows(12).position(|s| s == b"resource/two") {
+            bytes[pos..pos + 12].copy_from_slice(b"resource/one");
+        }
+        fs::write(&package, bytes).unwrap();
+        let error = extract(&package, tmp.path()).unwrap_err();
+        assert!(error.to_string().contains("Duplicate file names"));
+        assert!(!tmp.path().join("one").exists());
     }
 
     #[test]
-    fn lock_excludes_concurrent_update_and_can_be_reacquired() {
+    fn archive_rejects_collisions_and_nested_parent_components() {
         let tmp = tempfile::tempdir().unwrap();
-        let lock = acquire_lock(tmp.path()).unwrap();
-        assert!(acquire_lock(tmp.path()).is_err());
-        let inherited = lock.0.try_clone().unwrap();
-        drop(lock);
-        assert!(acquire_lock(tmp.path()).is_ok());
-        drop(inherited);
+        let package = tmp.path().join("resource.zip");
+        for path in [
+            "resource/./tasks.json",
+            "resource/../outside",
+            "/resource/absolute",
+            "resource/NUL.txt",
+            "resource/.git/config",
+            "resource/template",
+        ] {
+            let mut entries = snapshot_entries();
+            entries.push((path, "unexpected"));
+            archive(&package, &entries);
+            assert!(check_archive(&package).is_err(), "{path}");
+        }
     }
 
     #[test]
-    fn download_follows_redirects_and_installs_full_archive() {
+    fn fetch_follows_download_redirect_and_materializes_full_archive() {
         let tmp = tempfile::tempdir().unwrap();
         let package = tmp.path().join("source.zip");
         archive(&package, &snapshot_entries());
         let bytes = fs::read(package).unwrap();
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/latest", server.server_addr());
         let initial = format!("http://{}/download?token=SECRET", server.server_addr());
         let worker = thread::spawn(move || {
             let request = server.recv().unwrap();
+            assert!(request.url().contains("current_version=0"));
+            let reply = serde_json::json!({
+                "code": 0, "data": { "version_name": "v1", "url": initial },
+            });
+            request
+                .respond(tiny_http::Response::from_string(reply.to_string()))
+                .unwrap();
+            let request = server.recv().unwrap();
+            assert_eq!(request.url(), "/download?token=SECRET");
             request
                 .respond(tiny_http::Response::empty(302).with_header(
                     tiny_http::Header::from_bytes("Location", "/resource.zip").unwrap(),
@@ -631,12 +571,31 @@ mod tests {
                 .respond(tiny_http::Response::from_data(bytes))
                 .unwrap();
         });
-        let download = tmp.path().join("download.zip");
-        download_archive(&Agent::new_with_defaults(), &initial, &download).unwrap();
+        let fetched = fetch_at(&Agent::new_with_defaults(), &endpoint, "test-key", None)
+            .unwrap()
+            .unwrap();
         worker.join().unwrap();
-        let dest = tmp.path().join("installed");
-        install_archive(&download, &dest, "v1").unwrap();
-        assert!(validate_snapshot(&active_snapshot(&dest), "v1").is_ok());
+        assert_eq!(fetched.version(), "v1");
+        let store = crate::resource::store::Store {
+            root: tmp.path().join("installed"),
+        };
+        let writer = store.writer().unwrap().unwrap();
+        let staging = writer.stage().unwrap();
+        let revision = || crate::resource::Revision::MirrorChyan {
+            version: "v1".into(),
+        };
+        fetched.materialize(&staging.resource).unwrap();
+        writer
+            .publish(staging.validate(revision(), true).unwrap())
+            .unwrap();
+        let old = store.acquire().unwrap().unwrap();
+        full(old.resource_dir(), "v1").unwrap();
+        let staging = writer.stage().unwrap();
+        fs::write(staging.resource.join("version.json"), "{}").unwrap();
+        assert!(staging.validate(revision(), true).is_err());
+        let current = store.acquire().unwrap().unwrap();
+        assert_eq!(current.resource_dir(), old.resource_dir());
+        full(current.resource_dir(), "v1").unwrap();
     }
 
     #[test]
@@ -714,7 +673,7 @@ mod tests {
                 serde_json::to_vec(name).unwrap(),
             )
             .unwrap();
-            assert_eq!(active_snapshot(tmp.path()), tmp.path());
+            assert!(legacy(tmp.path()).is_err());
         }
     }
 
@@ -765,7 +724,7 @@ mod tests {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "installer::resource::mirrorchyan::tests::cdk_is_not_logged_at_trace",
+                "resource::mirrorchyan::tests::cdk_is_not_logged_at_trace",
                 "--nocapture",
             ])
             .env("MAA_MIRROR_LOG_CHILD", "1")
@@ -796,32 +755,30 @@ mod tests {
         let mut entries = snapshot_entries();
         entries[1].0 = "resource/tasks/hotfix/ocr_replace.json";
         archive(&package, &entries);
-        install_archive(&package, &dest, "v1").unwrap();
-        let selected = active_snapshot(&dest);
-        assert!(validate_snapshot(&selected, "v1").is_ok());
-        assert!(!selected.join("resource/config.json").exists());
-        assert!(!selected.join("resource/tasks.json").exists());
+        let resource = dest.join("resource");
+        fs::create_dir_all(&resource).unwrap();
+        extract(&package, &resource).unwrap();
+        full(&resource, "v1").unwrap();
+        assert!(!resource.join("config.json").exists());
+        assert!(!resource.join("tasks.json").exists());
         entries[1].1 = "not json";
         archive(&package, &entries);
-        let error = install_archive(&package, &dest, "v1").unwrap_err();
+        let error = check_archive(&package).unwrap_err();
         assert!(
             error
                 .to_string()
                 .replace('\\', "/")
                 .contains("tasks/hotfix/ocr_replace.json")
         );
-        assert_eq!(active_snapshot(&dest), selected);
+        full(&resource, "v1").unwrap();
     }
 
     #[test]
-    fn corrupt_zip_preserves_previous_snapshot() {
+    fn corrupt_zip_is_rejected() {
         let tmp = tempfile::tempdir().unwrap();
-        let dest = tmp.path().join("installed");
-        seed_snapshot(&dest);
         let archive = tmp.path().join("bad.zip");
         fs::write(&archive, b"truncated archive").unwrap();
-        assert!(install_archive(&archive, &dest, "v1").is_err());
-        assert!(validate_snapshot(&dest, "v1").is_ok());
+        assert!(check_archive(&archive).is_err());
     }
 
     #[test]
@@ -841,28 +798,13 @@ mod tests {
         )
         .unwrap();
         zip.finish().unwrap();
-        let dest = tmp.path().join("installed");
-        seed_snapshot(&dest);
-        let error = install_archive(&archive, &dest, "v1").unwrap_err();
+        let error = check_archive(&archive).unwrap_err();
         assert!(error.to_string().contains("symlink"));
-        assert!(validate_snapshot(&dest, "v1").is_ok());
         assert!(!tmp.path().join("outside").exists());
     }
 
     #[test]
     fn up_to_date_check_does_not_request_full_download() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dest = tmp.path().join("installed");
-        seed_snapshot(&dest);
-        let marker = dest.join(MARKER);
-        let original_marker = fs::read(&marker).unwrap();
-        let old_time = SystemTime::now() - Duration::from_secs(3600);
-        fs::OpenOptions::new()
-            .write(true)
-            .open(&marker)
-            .unwrap()
-            .set_modified(old_time)
-            .unwrap();
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}/latest", server.server_addr());
         let worker = thread::spawn(move || {
@@ -874,30 +816,19 @@ mod tests {
                 ))
                 .unwrap();
         });
-        let config = MirrorChyanConfig {
-            cdk: crate::config::cli::secret::Secret::Plain("test-key".into()),
-            check_interval: 0,
-        };
-        update_at(
-            &config,
-            false,
-            &dest,
+        let result = fetch_at(
             &Agent::new_with_defaults(),
             &endpoint,
+            "test-key",
+            Some("v1"),
         )
         .unwrap();
         worker.join().unwrap();
-        assert_eq!(installed_version(&dest).unwrap().version, "v1");
-        assert_eq!(fs::read(&marker).unwrap(), original_marker);
-        assert!(fs::metadata(&marker).unwrap().modified().unwrap() > old_time);
-        assert!(acquire_lock(tmp.path()).is_ok());
+        assert!(result.is_none());
     }
 
     #[test]
-    fn new_version_requests_full_snapshot_and_preserves_old_on_auth_failure() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dest = tmp.path().join("installed");
-        seed_snapshot(&dest);
+    fn new_version_requests_full_snapshot_and_redacts_auth_failure() {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}/latest", server.server_addr());
         let worker = thread::spawn(move || {
@@ -913,21 +844,15 @@ mod tests {
                 )
                 .unwrap();
         });
-        let config = MirrorChyanConfig {
-            cdk: crate::config::cli::secret::Secret::Plain("test-key".into()),
-            check_interval: 0,
-        };
-        let error = update_at(
-            &config,
-            false,
-            &dest,
+        let error = fetch_at(
             &Agent::new_with_defaults(),
             &endpoint,
+            "test-key",
+            Some("v1"),
         )
-        .unwrap_err();
+        .err()
+        .unwrap();
         worker.join().unwrap();
         assert!(!format!("{error:?}").contains("test-key"));
-        assert_eq!(installed_version(&dest).unwrap().version, "v1");
-        assert!(acquire_lock(tmp.path()).is_ok());
     }
 }

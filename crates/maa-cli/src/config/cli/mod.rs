@@ -59,8 +59,8 @@ impl CLIConfig {
         self.cli.clone()
     }
 
-    pub fn resource_config(&self) -> resource::Config {
-        self.resource.clone()
+    pub fn resource_config(&self) -> &resource::Config {
+        &self.resource
     }
 
     pub fn hot_update_config(&self) -> &hot_update::Config {
@@ -174,17 +174,12 @@ mod tests {
                 GitBackend::Git.to_token(),
                 Token::Str("remote"),
                 Token::Some,
-                Token::Map { len: Some(5) },
+                Token::Map { len: Some(2) },
                 Token::Str("branch"),
                 Token::Some,
                 Token::Str("main"),
                 Token::Str("url"),
                 Token::Str("https://github.com/MaaAssistantArknights/MaaResource.git"),
-                Token::Str("ssh_key"),
-                Token::Some,
-                Token::Str("~/.ssh/id_ed25519"),
-                Token::Str("passphrase"),
-                Token::Str("password"),
                 Token::MapEnd,
                 Token::MapEnd,
                 Token::MapEnd,
@@ -263,7 +258,7 @@ mod tests {
                 ..Default::default()
             }
             .resource_config(),
-            resource::Config::default(),
+            &resource::Config::default(),
         );
     }
 

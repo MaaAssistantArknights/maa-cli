@@ -2,6 +2,7 @@
 name = "maa-cli"
 version = "0.7.8"
 edition.workspace = true
+rust-version = "1.95"
 description = "A simple CLI for MAA (MaaAssistantArknights)"
 repository.workspace = true
 license.workspace = true
@@ -12,13 +13,14 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = { workspace = true }
+base16ct = { workspace = true, features = ["alloc"] }
 clap = { workspace = true, features = ["derive"] }
 clap_complete = { workspace = true, features = ["unstable-dynamic"] }
 clap_mangen = { workspace = true }
 color-print = { workspace = true }
 dunce = { workspace = true }
 env_logger = { workspace = true, features = ["auto-color"] }
-fs2 = { workspace = true }
+gix = { workspace = true }
 git2 = { workspace = true, optional = true }
 indicatif = { workspace = true }
 jiff = { workspace = true }
@@ -37,7 +39,7 @@ self-replace = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-sha2 = { workspace = true, optional = true }
+sha2 = { workspace = true }
 signal-hook = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
@@ -49,6 +51,8 @@ zip = { workspace = true }
 ureq = { workspace = true, features = ["platform-verifier"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+rustls = { workspace = true, optional = true }
+webpki-roots = { workspace = true, optional = true }
 ureq = { workspace = true, features = ["rustls-webpki-roots"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -61,15 +65,16 @@ serde_test = { workspace = true }
 tiny_http = { workspace = true }
 
 [features]
-default = ["cli_installer", "core_installer", "git2"]
+default = ["cli_installer", "core_installer", "gix", "git2"]
 # Common features used to install and update MAA Core and maa-cli self
 __installer = ["dep:maa-version"]
 # Features used to install update maa-cli self
-cli_installer = ["__installer", "dep:sha2"]
+cli_installer = ["__installer"]
 # Features used to install and update MAA Core
 core_installer = ["__installer"]
 # Backend used to update resources
 git2 = ["dep:git2"]
+gix = ["gix/blocking-http-transport-reqwest-rust-tls", "dep:rustls", "dep:webpki-roots"]
 
 [lints]
 workspace = true

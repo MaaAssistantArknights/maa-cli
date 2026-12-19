@@ -219,6 +219,7 @@ jobs:
       matrix:
         feature:
           - core_installer # disabled cli_installer and git2, used by package manager
+          - gix # built-in transport without libgit2
           - git2 # disabled both cli_installer and core_installer, used by appimage
     steps:
       - name: Checkout repository

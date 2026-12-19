@@ -426,14 +426,15 @@ binary = true # Whether to install maa-cli binary
 # Resource hot update configurations
 [resource]
 auto_update = true # Whether to auto-update resources before running tasks
-warn_on_update_failure = true # Whether to warn instead of error on update failure
+warn_on_update_failure = true # Continue with usable installed resources on update failure
+# check_interval = 600 # Seconds between checks (Git defaults to 0, MirrorChyan to 600)
 
 # Remote repository configuration
 [resource.source]
 type = "git" # Resource source: "git" or "mirrorchyan"; Git is used if omitted
-backend = "libgit2" # Git implementation: "git" or "libgit2"
-branch = "main" # Branch of remote repository
-# Repository URL; leave empty for default
+backend = "auto" # Choose auto (default), git, gix or libgit2
+branch = "main" # Omit to track the default branch selected at first fetch
+# Omit the URL to use the default repository
 # GitHub repositories support both HTTPS and SSH; HTTPS recommended
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # url = "git@github.com:MaaAssistantArknights/MaaResource.git"
@@ -441,9 +442,9 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # 1. Using ssh-agent (recommended)
 # use_ssh_agent = true # Use ssh-agent for authentication
 # 2. Using SSH key file
-ssh_key = "~/.ssh/id_ed25519" # Path to SSH key
+# ssh_key = "~/.ssh/id_ed25519" # Path to SSH key
 # If your key is password-protected:
-passphrase = "password" # Passphrase for SSH key
+# passphrase = "password" # Passphrase for SSH key
 # Storing plaintext passwords is insecure. Alternatives:
 # 1. Set passphrase to true to be prompted each time
 # passphrase = true
@@ -456,7 +457,6 @@ passphrase = "password" # Passphrase for SSH key
 # [resource.source]
 # type = "mirrorchyan"
 # cdk = { env = "MIRRORCHYAN_CDK" }
-# check_interval = 600 # Automatic check interval in seconds; default: 600; 0 checks every time
 # Alternatively, read the CDK from a password manager:
 # cdk = { cmd = ["pass", "show", "mirrorchyan/cdk"] }
 ```
@@ -465,11 +465,17 @@ passphrase = "password" # Passphrase for SSH key
 
 - The `Alpha` channel for MaaCore is only available on Windows
 - Hot update resources require the basic resources installed with MaaCore
-- Using the `git` backend requires the `git` command to be available
-- SSH authentication requires either `resource.source.ssh_key` configuration or `ssh-agent`
-- The `resource.source.url` only affects first installation; to change it later, modify it manually or delete and reinstall resources. Get the repository location with `maa dir hot-update`.
-
+- The default `auto` backend prefers system Git. If Git is unavailable, default builds use `gix` for HTTPS and `libgit2` for SSH. Explicit choices require that backend. The `gix` and `libgit2` transports require the `gix` and `git2` build features respectively.
+- For SSH, set `use_ssh_agent = true` or specify `ssh_key`. Both `git` and `gix` use system SSH. Choose `libgit2` to supply a key passphrase from a string, environment variable or command.
 - If the default GitHub API and download URLs are slow or unavailable, set `api_url` and `download_url` to use mirrors. For MaaResource updates, you can also configure a [MirrorChyan](https://mirrorchyan.com/zh/projects?rid=MAA) CDK to download through its high-speed CDN; see the configuration instructions below.
+
+### Resource snapshots
+
+`resource.check_interval` sets the number of seconds between automatic checks. Git checks every time by default. MirrorChyan defaults to 600 seconds. Set it to `0` to check every time. Manual `maa hot-update` always checks immediately. The legacy MirrorChyan setting `resource.source.check_interval` is still supported. Set only one of these options.
+
+Git backends share a cache and snapshots for each repository URL and branch. Updates must fast-forward from the published commit. Changes outside `resource/` keep the existing snapshot. Custom repositories can provide partial resources. Symlinks and submodules inside `resource/` are rejected. Run `maa hot-update` after switching repositories, branches or sources.
+
+maa-cli switches snapshots atomically after validation. Running tasks keep their original snapshot. Later updates remove unused snapshots. Existing Git checkouts and MirrorChyan resources remain readable and untouched. `maa dir hot-update` prints the current snapshot directory containing `resource/`, or the selected store before installation. The path can change on update. Avoid editing files there.
 
 ### Using MirrorChyan
 
@@ -491,7 +497,7 @@ maa hot-update
 
 For scheduled tasks or services, set the variable in that process's environment too. To use a password manager, set `cdk` to read command output, for example `cdk = { cmd = ["pass", "show", "mirrorchyan/cdk"] }`. A literal string or `cdk = true` to prompt at runtime is also supported. Use an environment variable or command for unattended runs.
 
-`check_interval` controls automatic resource update checks in seconds and defaults to `600`. Set it to `0` to check every time. Running `maa hot-update` checks immediately, regardless of this interval. Resource packages are downloaded only when an update is needed.
+If the installed resources are usable and match the latest MirrorChyan version, maa-cli skips the package download.
 
 With MirrorChyan selected, resources are downloaded from MirrorChyan; the existing Git checkout is not overlaid. Activity metadata and JSON task patches still use `hot_update.api_url`, and task patches are overlaid on resources from the selected source. Update failures report an error. With `warn_on_update_failure = true` and usable local MirrorChyan resources, maa-cli warns and continues using them. A failed first download still returns an error if no usable resources exist.
 
