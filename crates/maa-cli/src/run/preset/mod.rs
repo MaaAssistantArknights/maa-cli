@@ -1,10 +1,11 @@
+use std::path::PathBuf;
+
 use anyhow::{Context, Result};
 use maa_types::TaskType;
 use maa_value::prelude::*;
 
 use crate::config::{
     FindFileOrDefault,
-    asst::AsstConfig,
     task::{ClientType, Task, TaskConfig},
 };
 
@@ -22,7 +23,7 @@ trait ToTaskType {
 
 struct TaskContext<'c> {
     default: MAAValue,
-    config: &'c AsstConfig,
+    base_dirs: &'c [PathBuf],
 }
 
 trait IntoParameters {
@@ -39,18 +40,18 @@ trait IntoParameters {
 }
 
 pub trait IntoTaskConfig {
-    fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig>;
+    fn into_task_config(self, base_dirs: &[PathBuf]) -> Result<TaskConfig>;
 }
 
 impl<T> IntoTaskConfig for T
 where
     T: ToTaskType + IntoParameters,
 {
-    fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig> {
+    fn into_task_config(self, base_dirs: &[PathBuf]) -> Result<TaskConfig> {
         let task_type = self.to_task_type();
         let default = MAAValue::find_file_or_default(default_file(task_type))
             .context("Failed to load default task config")?;
-        let context = TaskContext { default, config };
+        let context = TaskContext { default, base_dirs };
         let params: MAAValue = self.into_parameters(context)?;
         let task = Task::new(task_type, params);
         TaskConfig::new_with_task(task)
@@ -116,13 +117,9 @@ pub use reclamation::ReclamationParams;
 
 #[cfg(test)]
 fn test_context() -> TaskContext<'static> {
-    use std::sync::LazyLock;
-
-    static TEST_ASST_CONFIG: LazyLock<AsstConfig> = LazyLock::new(AsstConfig::default);
-
     TaskContext {
         default: MAAValue::default(),
-        config: &TEST_ASST_CONFIG,
+        base_dirs: &[],
     }
 }
 
@@ -157,7 +154,6 @@ mod tests {
             }
         }
 
-        let config = AsstConfig::default();
         let default = default_file(TaskType::Custom).with_extension("toml");
 
         // Ensure clean state - remove overlay file if it exists
@@ -165,7 +161,7 @@ mod tests {
 
         // Test without overlay file and without CLI args
         let task_config = TestParams { bar: None }
-            .into_task_config(&config)
+            .into_task_config(&[])
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);
@@ -181,7 +177,7 @@ mod tests {
 
         // Test with overlay file but without CLI args - should use overlay values
         let task_config = TestParams { bar: None }
-            .into_task_config(&config)
+            .into_task_config(&[])
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);
@@ -195,7 +191,7 @@ mod tests {
         drop(file);
 
         let task_config = TestParams { bar: Some(200) }
-            .into_task_config(&config)
+            .into_task_config(&[])
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);

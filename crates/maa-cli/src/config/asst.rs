@@ -300,91 +300,53 @@ fn get_androws_adb_path() -> Option<String> {
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
-#[derive(Clone)]
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
 pub struct ResourceConfig {
-    /// Resources used by global arknights client, e.g. `YostarEN`
     global_resource: Option<PathBuf>,
-    /// Resources used by platform diff, subdirectories of `resource_base_dirs`, e.g.
-    /// `platform_diff/iOS`
     platform_diff_resource: Option<PathBuf>,
-    /// Whether to load resources from user config directory, when enabled, the
-    /// `MAA_CONFIG_DIR/resource` will be appended to `resource_base_dirs` as the last element
     user_resource: bool,
-    /// Resource base directories, a list of directories containing resource directories
-    /// Not deserialized from config file
-    resource_base_dirs: Vec<PathBuf>,
 }
 
-impl<'de> Deserialize<'de> for ResourceConfig {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        #[derive(Deserialize)]
-        struct ResourceConfigHelper {
-            #[serde(default)]
-            global_resource: Option<PathBuf>,
-            #[serde(default)]
-            platform_diff_resource: Option<PathBuf>,
-            #[serde(default)]
-            user_resource: bool,
-        }
-
-        let helper = ResourceConfigHelper::deserialize(deserializer)?;
-
-        let mut resource_base_dirs = default_resource_base_dirs();
-
-        if helper.user_resource {
-            push_user_resource(&mut resource_base_dirs);
-        }
-
-        Ok(Self {
-            resource_base_dirs,
-            global_resource: helper.global_resource,
-            platform_diff_resource: helper.platform_diff_resource,
-            user_resource: helper.user_resource,
-        })
-    }
-}
-
-impl Default for ResourceConfig {
-    fn default() -> Self {
-        Self {
-            resource_base_dirs: default_resource_base_dirs(),
-            global_resource: None,
-            platform_diff_resource: None,
-            user_resource: false,
-        }
-    }
-}
-
-fn default_resource_base_dirs() -> Vec<PathBuf> {
-    let mut resource_dirs = Vec::new();
-
-    if let Some(resource_dir) = maa_dirs::find_resource() {
-        debug!("Found resource directory: {}", resource_dir.display());
-        resource_dirs.push(resource_dir.into_owned());
-    } else {
-        warn!("Resource directory not found!")
-    }
-
-    for path in crate::installer::resource::resource_dirs() {
-        resource_dirs.push_if_exists(path);
-    }
-
-    resource_dirs
+/// Keep the selected snapshot pinned from preset resolution through Assistant destruction.
+pub struct ResourceSet {
+    config: ResourceConfig,
+    base_dirs: Vec<PathBuf>,
+    _snapshot: Option<crate::resource::Snapshot>,
 }
 
 impl ResourceConfig {
-    pub fn use_user_resource(&mut self) -> &mut Self {
-        if !self.user_resource {
-            self.user_resource = true;
-            push_user_resource(&mut self.resource_base_dirs);
+    pub fn resolve(self) -> Result<ResourceSet> {
+        let mut base_dirs = Vec::new();
+        if let Some(dir) = maa_dirs::find_resource() {
+            debug!("Found resource directory: {}", dir.display());
+            base_dirs.push(dir.into_owned());
+        } else {
+            warn!("Resource directory not found!");
         }
+
+        let snapshot = crate::resource::acquire()?;
+        if let Some(selected) = &snapshot {
+            base_dirs.push(selected.resource_dir().to_owned());
+        }
+        push_resource(&mut base_dirs, maa_dirs::hot_update_resource());
+        if self.user_resource {
+            push_resource(&mut base_dirs, maa_dirs::config().join("resource"));
+        }
+
+        Ok(ResourceSet {
+            config: self,
+            base_dirs,
+            _snapshot: snapshot,
+        })
+    }
+
+    pub fn use_user_resource(&mut self) -> &mut Self {
+        self.user_resource = true;
         self
     }
 
-    pub fn use_global_resource(&mut self, resource: impl Into<PathBuf>) -> &mut Self {
+    fn use_global_resource(&mut self, resource: impl Into<PathBuf>) -> &mut Self {
         match self.global_resource.as_ref() {
             Some(global_resource) => {
                 warn!(
@@ -412,7 +374,6 @@ impl ResourceConfig {
                 );
             }
             None => {
-                // should not push to resource_base_dirs as this is not a base resource directory
                 let resource = resource.into();
                 info!("Using platform diff resource: {}", resource.display());
                 self.platform_diff_resource = Some(resource);
@@ -421,15 +382,8 @@ impl ResourceConfig {
         self
     }
 
-    /// Get base resource directories
-    pub fn base_dirs(&self) -> &Vec<PathBuf> {
-        &self.resource_base_dirs
-    }
-
-    /// Get all resource directories, including global and platform diff resources
-    pub fn resource_dirs(&self) -> Vec<PathBuf> {
-        let base_dirs = self.base_dirs();
-        let mut resource_dirs = base_dirs.clone();
+    fn resource_dirs(&self, base_dirs: &[PathBuf]) -> Vec<PathBuf> {
+        let mut resource_dirs = base_dirs.to_vec();
         if let Some(global_resource) = self.global_resource.as_ref() {
             let global_resource_dir = join!("global", global_resource, "resource");
             let full_paths = maa_dirs::global_path(base_dirs, global_resource_dir);
@@ -455,9 +409,19 @@ impl ResourceConfig {
 
         resource_dirs
     }
+}
+
+impl ResourceSet {
+    pub fn use_global_resource(&mut self, resource: impl Into<PathBuf>) {
+        self.config.use_global_resource(resource);
+    }
+
+    pub fn base_dirs(&self) -> &[PathBuf] {
+        &self.base_dirs
+    }
 
     pub fn load(&self) -> Result<()> {
-        let resource_dirs = self.resource_dirs();
+        let resource_dirs = self.config.resource_dirs(&self.base_dirs);
         if resource_dirs.is_empty() {
             anyhow::bail!("No valid resource directory found");
         }
@@ -465,7 +429,11 @@ impl ResourceConfig {
         for resource_dir in resource_dirs {
             migrate_legacy_hot_update_tasks_json(&resource_dir)?;
             debug!("Loading resource from {}", resource_dir.display());
-            Assistant::load_resource(resource_dir.parent().unwrap())?;
+            Assistant::load_resource(
+                resource_dir
+                    .parent()
+                    .context("Resource path has no parent")?,
+            )?;
         }
 
         Ok(())
@@ -503,9 +471,6 @@ fn migrate_legacy_tasks_json(resource_dir: &Path, hot_update_root: &Path) -> Res
 
     Ok(())
 }
-fn push_user_resource(resource_dirs: &mut Vec<PathBuf>) -> &mut Vec<PathBuf> {
-    push_resource(resource_dirs, maa_dirs::config().join("resource"))
-}
 
 fn push_resource(resource_dirs: &mut Vec<PathBuf>, dir: impl Into<PathBuf>) -> &mut Vec<PathBuf> {
     let dir = dir.into();
@@ -516,20 +481,6 @@ fn push_resource(resource_dirs: &mut Vec<PathBuf>, dir: impl Into<PathBuf>) -> &
     }
 
     resource_dirs
-}
-
-trait PushIfExists {
-    fn push_if_exists(&mut self, dir: PathBuf);
-}
-
-impl PushIfExists for Vec<PathBuf> {
-    fn push_if_exists(&mut self, dir: PathBuf) {
-        if dir.exists() {
-            self.push(dir);
-        } else {
-            warn!("Resource directory {} not found, ignoring", dir.display(),);
-        }
-    }
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -659,8 +610,6 @@ impl Default for BehaviorConfig {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::sync::LazyLock;
-
     use super::*;
     use crate::assert_matches;
 
@@ -668,7 +617,10 @@ mod tests {
     fn selected_source_loads_hot_update_overlay() {
         // These unwraps construct isolated test fixtures, not user paths.
         if std::env::var_os("MAA_MIRROR_DIRS_CHILD").is_some() {
-            let dirs = default_resource_base_dirs();
+            let mut config = ResourceConfig::default();
+            config.use_user_resource();
+            let resources = config.resolve().unwrap();
+            let dirs = resources.base_dirs();
             let git = std::env::var_os("MAA_EXPECT_GIT_DIRS").is_some();
             let git_dir = maa_dirs::maa_resource().join("resource");
             let patch_dir = maa_dirs::hot_update_resource().to_path_buf();
@@ -683,6 +635,7 @@ mod tests {
             );
             assert_eq!(dirs.contains(&git_dir), git);
             assert!(dirs.contains(&patch_dir));
+            assert_eq!(dirs.last(), Some(&maa_dirs::config().join("resource")));
             let selected = if git {
                 git_dir
             } else {
@@ -707,6 +660,7 @@ mod tests {
                 "data/MaaResource/resource",
                 "data/MirrorChyan/MaaResource/resource",
                 "cache/resource",
+                "resource",
             ] {
                 std::fs::create_dir_all(tmp.path().join(path)).unwrap();
             }
@@ -731,24 +685,13 @@ mod tests {
         }
     }
 
-    static USER_RESOURCE_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
-        let user_resource_dir = maa_dirs::config().join("resource");
-        if !user_resource_dir.exists() {
-            std::fs::create_dir_all(&user_resource_dir).unwrap();
-        }
-        user_resource_dir
-    });
-
     mod serde {
         use serde_test::{Token, assert_de_tokens};
 
         use super::*;
 
         #[test]
-        #[ignore = "attempt to create a directory in user space"]
         fn deserialize_example() {
-            let user_resource_dir = USER_RESOURCE_DIR.clone();
-
             let config: AsstConfig = toml::from_str(
                 &std::fs::read_to_string("./config_examples/profiles/default.toml").unwrap(),
             )
@@ -762,11 +705,6 @@ mod tests {
                     config: Some(String::from("CompatMac")),
                 },
                 resource: ResourceConfig {
-                    resource_base_dirs: {
-                        let mut base_dirs = default_resource_base_dirs();
-                        base_dirs.push(user_resource_dir);
-                        base_dirs
-                    },
                     global_resource: Some(PathBuf::from("YoStarEN")),
                     platform_diff_resource: Some(PathBuf::from("iOS")),
                     user_resource: true,
@@ -857,11 +795,9 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "attempt to create a directory in user space"]
         fn resource_config() {
             assert_de_tokens(
                 &ResourceConfig {
-                    resource_base_dirs: default_resource_base_dirs(),
                     global_resource: None,
                     platform_diff_resource: None,
                     user_resource: false,
@@ -869,15 +805,8 @@ mod tests {
                 &[Token::Map { len: Some(0) }, Token::MapEnd],
             );
 
-            let user_resource_dir = USER_RESOURCE_DIR.clone();
-
             assert_de_tokens(
                 &ResourceConfig {
-                    resource_base_dirs: {
-                        let mut base_dirs = default_resource_base_dirs();
-                        base_dirs.push(user_resource_dir);
-                        base_dirs
-                    },
                     global_resource: Some(PathBuf::from("YoStarEN")),
                     platform_diff_resource: Some(PathBuf::from("iOS")),
                     user_resource: true,
@@ -999,7 +928,6 @@ mod tests {
                 &AsstConfig {
                     connection: ConnectionConfig::default(),
                     resource: ResourceConfig {
-                        resource_base_dirs: default_resource_base_dirs(),
                         global_resource: None,
                         platform_diff_resource: None,
                         user_resource: false,
@@ -1251,7 +1179,6 @@ mod tests {
         #[test]
         fn default() {
             assert_eq!(ResourceConfig::default(), ResourceConfig {
-                resource_base_dirs: default_resource_base_dirs(),
                 global_resource: None,
                 platform_diff_resource: None,
                 user_resource: false,
@@ -1259,18 +1186,10 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "attempt to create a directory in user space"]
         fn use_user_resource() {
-            let user_resource_dir = USER_RESOURCE_DIR.clone();
-
             assert_eq!(
                 *ResourceConfig::default().use_user_resource(),
                 ResourceConfig {
-                    resource_base_dirs: {
-                        let mut base_dirs = default_resource_base_dirs();
-                        base_dirs.push(user_resource_dir);
-                        base_dirs
-                    },
                     global_resource: None,
                     platform_diff_resource: None,
                     user_resource: true,
@@ -1283,7 +1202,6 @@ mod tests {
             assert_eq!(
                 *ResourceConfig::default().use_global_resource("YoStarEN"),
                 ResourceConfig {
-                    resource_base_dirs: default_resource_base_dirs(),
                     global_resource: Some(PathBuf::from("YoStarEN")),
                     platform_diff_resource: None,
                     user_resource: false,
@@ -1295,7 +1213,6 @@ mod tests {
                     .use_global_resource("YoStarEN")
                     .use_global_resource("YostarJP"),
                 ResourceConfig {
-                    resource_base_dirs: default_resource_base_dirs(),
                     global_resource: Some(PathBuf::from("YoStarEN")),
                     platform_diff_resource: None,
                     user_resource: false,
@@ -1327,14 +1244,12 @@ mod tests {
 
         #[test]
         fn base_dirs() {
-            assert_eq!(
-                *ResourceConfig {
-                    resource_base_dirs: vec![PathBuf::from("resource")],
-                    ..Default::default()
-                }
-                .base_dirs(),
-                [PathBuf::from("resource")]
-            );
+            let resources = ResourceSet {
+                config: ResourceConfig::default(),
+                base_dirs: vec![PathBuf::from("resource")],
+                _snapshot: None,
+            };
+            assert_eq!(resources.base_dirs(), [PathBuf::from("resource")]);
         }
 
         #[test]
@@ -1376,51 +1291,43 @@ mod tests {
             ios_dir.ensure().unwrap();
 
             assert_eq!(
-                ResourceConfig {
-                    resource_base_dirs: vec![resource_dir.clone()],
-                    ..Default::default()
-                }
-                .resource_dirs(),
+                ResourceConfig::default().resource_dirs(std::slice::from_ref(&resource_dir)),
                 std::slice::from_ref(&resource_dir)
             );
 
             assert_eq!(
                 ResourceConfig {
-                    resource_base_dirs: vec![resource_dir.clone()],
                     global_resource: Some(PathBuf::from("YoStarEN")),
                     ..Default::default()
                 }
-                .resource_dirs(),
+                .resource_dirs(std::slice::from_ref(&resource_dir)),
                 [resource_dir.clone(), yostar_en_dir.clone()]
             );
 
             assert_eq!(
                 ResourceConfig {
-                    resource_base_dirs: vec![resource_dir.clone()],
                     global_resource: Some(PathBuf::from("NotExists")),
                     ..Default::default()
                 }
-                .resource_dirs(),
+                .resource_dirs(std::slice::from_ref(&resource_dir)),
                 std::slice::from_ref(&resource_dir)
             );
 
             assert_eq!(
                 ResourceConfig {
-                    resource_base_dirs: vec![resource_dir.clone()],
                     platform_diff_resource: Some(PathBuf::from("iOS")),
                     ..Default::default()
                 }
-                .resource_dirs(),
+                .resource_dirs(std::slice::from_ref(&resource_dir)),
                 [resource_dir.clone(), ios_dir.clone()]
             );
 
             assert_eq!(
                 ResourceConfig {
-                    resource_base_dirs: vec![resource_dir.clone()],
                     platform_diff_resource: Some(PathBuf::from("NotExists")),
                     ..Default::default()
                 }
-                .resource_dirs(),
+                .resource_dirs(std::slice::from_ref(&resource_dir)),
                 std::slice::from_ref(&resource_dir)
             );
 

@@ -34,9 +34,9 @@
 
 ### 环境要求
 
-- **Rust 工具链**：需要 1.84 版本或更高。推荐使用 [rustup](https://rustup.rs/) 安装。
+- **Rust 工具链**：构建 maa-cli 需要 Rust 1.95 或更高版本。推荐使用 [rustup](https://rustup.rs/) 安装。
   - 安装 nightly 版本的 `rustfmt`：`rustup component add rustfmt --toolchain nightly`
-- **C 编译器**：如需在 Linux 上从源码编译 OpenSSL，或启用 `git2` 功能（默认启用）时需要。建议关闭 `git2` 功能以避免依赖 C 编译器和额外的 OpenSSL 库。待 gix 完全替代 git2 后，将移除该依赖。
+- **C 编译器**：默认启用的 `git2` 功能需要编译 libgit2，部分平台还需要 OpenSSL 开发库。如只需系统 Git 和 gix，可使用 `--no-default-features --features cli_installer,core_installer,gix`。
 
 ### Nix（可选）
 

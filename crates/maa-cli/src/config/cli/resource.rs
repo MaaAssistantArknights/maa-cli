@@ -12,6 +12,7 @@ use super::secret::Secret;
 pub struct Config {
     auto_update: bool,
     warn_on_update_failure: bool,
+    check_interval: Option<u64>,
     source: ResourceSource,
 }
 
@@ -22,6 +23,7 @@ struct RawResourceConfig {
     auto_update: bool,
     #[serde(default)]
     warn_on_update_failure: bool,
+    check_interval: Option<u64>,
     backend: Option<GitBackend>,
     remote: Option<Remote>,
     source: Option<ResourceSource>,
@@ -42,7 +44,13 @@ impl TryFrom<RawResourceConfig> for Config {
                 remote: raw.remote.unwrap_or_default(),
             })
         });
+        if raw.check_interval.is_some()
+            && matches!(&source, ResourceSource::MirrorChyan(m) if m.check_interval.is_some())
+        {
+            return Err("check_interval cannot be set in both resource and resource.source");
+        }
         Ok(Self {
+            check_interval: raw.check_interval,
             auto_update: raw.auto_update,
             warn_on_update_failure: raw.warn_on_update_failure,
             source,
@@ -57,6 +65,13 @@ impl Config {
 
     pub fn warn_on_update_failure(&self) -> bool {
         self.warn_on_update_failure
+    }
+
+    pub fn check_interval(&self) -> u64 {
+        self.check_interval.unwrap_or_else(|| match &self.source {
+            ResourceSource::Git(_) => 0,
+            ResourceSource::MirrorChyan(m) => m.check_interval.unwrap_or(600),
+        })
     }
 
     pub fn source(&self) -> &ResourceSource {
@@ -91,12 +106,7 @@ pub struct GitConfig {
 #[derive(Deserialize, Clone)]
 pub struct MirrorChyanConfig {
     pub cdk: Secret,
-    #[serde(default = "default_mirror_check_interval")]
-    pub check_interval: u64,
-}
-
-fn default_mirror_check_interval() -> u64 {
-    600
+    check_interval: Option<u64>,
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -104,12 +114,12 @@ fn default_mirror_check_interval() -> u64 {
 #[serde(rename_all = "kebab-case")]
 pub enum GitBackend {
     #[default]
+    Auto,
     Git,
+    #[cfg(feature = "gix")]
+    Gix,
     #[cfg(feature = "git2")]
     Libgit2,
-    // TODO: Backend gitoxide
-    // The gitoxide don't not support merge yet
-    // which is required to update resource
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -229,15 +239,13 @@ pub mod tests {
         Config {
             auto_update: true,
             warn_on_update_failure: true,
+            check_interval: None,
             source: ResourceSource::Git(GitConfig {
                 backend: GitBackend::Git,
                 remote: Remote {
                     url: String::from("https://github.com/MaaAssistantArknights/MaaResource.git"),
                     branch: Some(String::from("main")),
-                    certificate: Some(Certificate::SshKey {
-                        path: PathBuf::from("~/.ssh/id_ed25519"),
-                        passphrase: Secret::Plain(String::from("password")),
-                    }),
+                    certificate: None,
                 },
             }),
         }
@@ -257,7 +265,8 @@ pub mod tests {
         assert_eq!(config, Config::default());
         assert!(!config.auto_update());
         assert!(!config.warn_on_update_failure());
-        assert_eq!(git(&config).backend, GitBackend::Git);
+        assert_eq!(git(&config).backend, GitBackend::Auto);
+        assert_eq!(config.check_interval(), 0);
         assert_eq!(git(&config).remote, Remote::default());
         assert_eq!(
             toml::from_str::<Config>("[source]\ntype = 'git'").unwrap(),
@@ -272,7 +281,7 @@ pub mod tests {
             panic!("expected MirrorChyan source")
         };
         assert_eq!(mirror.cdk, Secret::None);
-        assert_eq!(mirror.check_interval, 600);
+        assert_eq!(config.check_interval(), 600);
         let config: Config = toml::from_str(
             r#"[source]
             type = "mirrorchyan"
@@ -280,9 +289,10 @@ pub mod tests {
             check_interval = 0"#,
         )
         .unwrap();
-        assert!(
-            matches!(config.source(), ResourceSource::MirrorChyan(mirror) if mirror.check_interval == 0)
-        );
+        assert_eq!(config.check_interval(), 0);
+        assert!(toml::from_str::<Config>(
+            "check_interval = 5\n[source]\ntype = 'mirrorchyan'\ncdk = false\ncheck_interval = 1"
+        ).is_err());
     }
 
     #[test]
@@ -332,11 +342,12 @@ pub mod tests {
             "[source]\ntype = 'mirrorchyan'\ncdk = false",
         ] {
             let config: Config = toml::from_str(&format!(
-                "auto_update = true\nwarn_on_update_failure = true\n{source}"
+                "auto_update = true\nwarn_on_update_failure = true\ncheck_interval = 42\n{source}"
             ))
             .unwrap();
             assert!(config.auto_update());
             assert!(config.warn_on_update_failure());
+            assert_eq!(config.check_interval(), 42);
         }
     }
 
@@ -360,7 +371,10 @@ pub mod tests {
                 Token::UnitVariant {
                     name: "GitBackend",
                     variant: match self {
+                        GitBackend::Auto => "auto",
                         GitBackend::Git => "git",
+                        #[cfg(feature = "gix")]
+                        GitBackend::Gix => "gix",
                         #[cfg(feature = "git2")]
                         GitBackend::Libgit2 => "libgit2",
                     },
@@ -370,6 +384,9 @@ pub mod tests {
 
         #[test]
         fn backend() {
+            assert_de_tokens(&GitBackend::Auto, &[GitBackend::Auto.to_token()]);
+            #[cfg(feature = "gix")]
+            assert_de_tokens(&GitBackend::Gix, &[GitBackend::Gix.to_token()]);
             assert_de_tokens(&GitBackend::Git, &[GitBackend::Git.to_token()]);
 
             #[cfg(feature = "git2")]
@@ -490,6 +507,7 @@ pub mod tests {
                 &Config {
                     auto_update: true,
                     warn_on_update_failure: true,
+                    check_interval: None,
                     source: ResourceSource::Git(GitConfig {
                         backend: GitBackend::Git,
                         remote: Remote {

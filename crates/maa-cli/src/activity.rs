@@ -6,7 +6,7 @@ use log::warn;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
-use crate::config::task::ClientType;
+use crate::config::{asst::ResourceConfig, task::ClientType};
 
 static STAGE_ACTIVITY: LazyLock<Option<StageActivityJson>> =
     LazyLock::new(|| load_stage_activity(maa_dirs::activity()).warn_err());
@@ -276,34 +276,25 @@ impl TimeInfo {
 }
 
 fn load_item_index(client: ClientType) -> Result<JsonValue> {
-    let maa_resource_dir = maa_dirs::maa_resource().join("resource");
-    let base_resource_dir = if maa_resource_dir.exists() {
-        maa_resource_dir.into()
-    } else if let Some(resource_dir) = maa_dirs::find_resource() {
-        resource_dir
-    } else {
-        bail!("Failed to find resource dir");
+    let resources = ResourceConfig::default().resolve()?;
+    let relative = match client.resource() {
+        Some(global) => join!("global", global, "resource", "item_index.json"),
+        None => "item_index.json".into(),
     };
 
-    let item_index_path = match client.resource() {
-        Some(global_resource) => join!(
-            base_resource_dir,
-            "global",
-            global_resource,
-            "resource",
-            "item_index.json"
-        ),
-        None => join!(base_resource_dir, "item_index.json"),
-    };
-
-    let file = std::fs::File::open(&item_index_path).with_context(|| {
-        format!(
-            "Failed to open item_index.json: {}",
-            item_index_path.display()
-        )
-    })?;
-
-    serde_json::from_reader(file).context("Failed to parse item_index.json")
+    for dir in resources.base_dirs().iter().rev() {
+        let path = dir.join(&relative);
+        let file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                return Err(err).with_context(|| format!("Failed to open {}", path.display()));
+            }
+        };
+        return serde_json::from_reader(file)
+            .with_context(|| format!("Failed to parse {}", path.display()));
+    }
+    bail!("Failed to find {}", relative.display())
 }
 
 pub trait WarnError<T> {
@@ -345,6 +336,54 @@ mod tests {
 
     mod stage_activity_json {
         use super::*;
+
+        #[test]
+        fn item_index_uses_selected_source() -> Result<()> {
+            if var_os("MAA_ITEM_INDEX_CHILD").is_some() {
+                assert_eq!(load_item_index(ClientType::Official)?["source"], "mirror");
+                assert_eq!(load_item_index(ClientType::YoStarEN)?["source"], "base");
+                assert!(load_item_index(ClientType::YoStarJP).is_err());
+                return Ok(());
+            }
+
+            let temp = tempfile::tempdir()?;
+            let root = temp.path();
+            std::fs::write(
+                root.join("cli.toml"),
+                "[resource.source]\ntype = 'mirrorchyan'\ncdk = false\n",
+            )?;
+            for (dir, content) in [
+                ("MaaResource/resource", r#"{"source":"old-git"}"#),
+                ("MirrorChyan/MaaResource/resource", r#"{"source":"mirror"}"#),
+                ("resource/global/YoStarEN/resource", r#"{"source":"base"}"#),
+                ("resource/global/YoStarJP/resource", r#"{"source":"base"}"#),
+                (
+                    "MirrorChyan/MaaResource/resource/global/YoStarJP/resource",
+                    "{",
+                ),
+            ] {
+                let dir = root.join("data").join(dir);
+                std::fs::create_dir_all(&dir)?;
+                std::fs::write(dir.join("item_index.json"), content)?;
+            }
+            let output = std::process::Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "activity::tests::stage_activity_json::item_index_uses_selected_source",
+                    "--nocapture",
+                ])
+                .env("MAA_ITEM_INDEX_CHILD", "1")
+                .env("MAA_CONFIG_DIR", root)
+                .env("MAA_DATA_DIR", root.join("data"))
+                .env("MAA_CACHE_DIR", root.join("cache"))
+                .output()?;
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            Ok(())
+        }
 
         #[test]
         fn test_parse_activity_fixture() {

@@ -207,7 +207,6 @@ impl IntoParameters for CopilotParams {
             .loop_times
             .unwrap_or_else(|| default.get_or("loop_times", 1));
         let loop_times = validate_loop_times(loop_times)?;
-        let base_dirs = context.config.resource.base_dirs();
 
         let copilot_files = resolve_copilot_uris(self.uri_list, dirs::copilot())?;
 
@@ -224,7 +223,7 @@ impl IntoParameters for CopilotParams {
         for (_, file, copilot_task) in copilot_files {
             let stage_id = &copilot_task.stage_name;
 
-            let stage_info = get_stage_info(stage_id, base_dirs.iter().map(|dir| dir.as_path()))?;
+            let stage_info = get_stage_info(stage_id, context.base_dirs)?;
             let stage_code = &stage_info.code;
 
             if !formation {
@@ -684,7 +683,7 @@ mod tests {
     use std::{env::temp_dir, fs, path::PathBuf, sync::Once, thread};
 
     use super::*;
-    use crate::config::asst::AsstConfig;
+    use crate::config::asst::ResourceConfig;
 
     const TEST_SERVER_PORT: u16 = 18080;
 
@@ -814,12 +813,12 @@ found"}"#,
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
             {
-                let config = AsstConfig::default();
+                let resources = ResourceConfig::default().resolve()?;
                 let command = crate::command::parse_from(args).command;
                 match command {
                     crate::Command::Copilot { params, .. } => params.into_parameters(TaskContext {
                         default,
-                        config: &config,
+                        base_dirs: resources.base_dirs(),
                     }),
                     _ => panic!("Not a Copilot command"),
                 }

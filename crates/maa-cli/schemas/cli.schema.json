@@ -38,13 +38,15 @@
       "not": {
         "anyOf": [
           { "required": ["source", "backend"] },
-          { "required": ["source", "remote"] }
+          { "required": ["source", "remote"] },
+          { "required": ["source", "check_interval"], "properties": { "source": { "required": ["check_interval"] } } }
         ]
       },
       "properties": {
         "auto_update": { "type": "boolean" },
+        "check_interval": { "type": "integer", "minimum": 0 },
         "warn_on_update_failure": { "type": "boolean" },
-        "backend": { "type": "string", "enum": ["git", "libgit2"], "description": "Legacy Git implementation; cannot be combined with source" },
+        "backend": { "type": "string", "enum": ["auto", "git", "gix", "libgit2"], "description": "Legacy Git implementation; cannot be combined with source" },
         "source": {
           "oneOf": [
             {
@@ -52,7 +54,7 @@
               "required": ["type"],
               "properties": {
                 "type": { "const": "git" },
-                "backend": { "type": "string", "enum": ["git", "libgit2"], "default": "git" },
+                "backend": { "type": "string", "enum": ["auto", "git", "gix", "libgit2"], "default": "auto" },
                 "branch": { "type": "string" },
                 "url": { "type": "string" },
                 "use_ssh_agent": { "type": "boolean" },

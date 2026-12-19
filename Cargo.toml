@@ -24,7 +24,7 @@ directories = "6"
 dunce = "1.0.4"
 env_logger = { version = "0.11", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-fs2 = "0.4"
+gix = { version = "0.91", default-features = false, features = ["sha1", "revision", "anyhow"] }
 git2 = { version = "0.21", features = ["https", "ssh"] }
 indexmap = "2.13.1"
 indicatif = "0.18"
@@ -48,6 +48,8 @@ proc-macro2 = "1"
 quote = "1"
 rayon = "1.11.0"
 regex = "1.10.2"
+rustix = { version = "1.1.6", features = ["fs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 schemars = "1.0"
 self-replace = "1.5.0"
 semver = { version = "1.0.19", features = ["serde"] }
@@ -63,6 +65,7 @@ thiserror = "2"
 tiny_http = "0.12"
 toml = "1"
 ureq = { version = "3" }
+webpki-roots = "1"
 windows-result = "0.101.0"
 windows-strings = "0.101.0"
 windows-sys = "0.101.0"
@@ -70,7 +73,7 @@ winreg = "0.56"
 x-lib = { path = "xtask/x-lib" }
 xflags = "0.3.2"
 yaml_serde = "0.10.7"
-zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9.2.2", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [
