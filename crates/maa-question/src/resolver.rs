@@ -97,7 +97,8 @@ impl<Q: Question> From<Result<Q::Answer, (Q, String)>> for PromptAction<Q> {
 /// A question that can be asked by [`IoResolver`].
 pub trait Prompt: Question {
     /// Writes text shown once before the first prompt.
-    fn write_preamble(&self, _: &mut dyn Write) -> io::Result<()> {
+    #[expect(unused_variables, reason = "No preamble by default")]
+    fn write_preamble(&self, writer: &mut dyn Write) -> io::Result<()> {
         Ok(())
     }
 
