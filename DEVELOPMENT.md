@@ -83,6 +83,7 @@ graph TD
         VALUE["maa-value"]
         VALMACRO["maa-value-macro"]
         QUESTION["maa-question"]
+        CONFIG["maa-cli-config"]
     end
 
     subgraph Core["Core / FFI"]
@@ -128,6 +129,8 @@ graph TD
     FFISTR --> STREXT
     VALUE --> STREXT
     VALUE --> VALMACRO
+    CONFIG --> VALUE
+    CONFIG --> QUESTION
     INSTALLER --> ATOMICFS
     
     BUILD --> XLIB
@@ -157,6 +160,7 @@ graph TD
 - `maa-value`：配置值模型，支持条件参数、用户输入和动态合并，主要服务于任务参数与配置系统。
 - `maa-value-macro`：`maa-value` 的 proc-macro 辅助 crate，用于更方便地在代码中构造复杂值。
 - `maa-question`：带类型的提问，以及交互、默认值和预设答案等回答方式。供配置 v2 使用，目前尚未接入 `maa-cli`。
+- `maa-cli-config`：配置 v2 的文件格式，目前只有任务参数，尚未接入 `maa-cli`。v1 仍由 `maa-cli` 和 `maa-value` 解析。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
 - `maa-version`：版本号与 manifest 解析、比较逻辑。

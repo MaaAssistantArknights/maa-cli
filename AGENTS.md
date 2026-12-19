@@ -22,6 +22,7 @@ graph TD
         VALUE["maa-value"]
         VALMACRO["maa-value-macro"]
         QUESTION["maa-question"]
+        CONFIG["maa-cli-config"]
     end
 
     subgraph Core["Core / FFI"]
@@ -67,6 +68,8 @@ graph TD
     FFISTR --> STREXT
     VALUE --> STREXT
     VALUE --> VALMACRO
+    CONFIG --> VALUE
+    CONFIG --> QUESTION
     INSTALLER --> ATOMICFS
     
     BUILD --> XLIB
@@ -103,6 +106,7 @@ graph TD
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
 - `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
 - `maa-question`: Typed questions and the resolvers that answer them. Not used by `maa-cli` yet; intended for config v2. **Use when**: Changing how v2 inputs are asked or answered.
+- `maa-cli-config`: File formats of config v2, currently only task parameters. Not used by `maa-cli` yet. **Use when**: Changing how v2 config files are parsed or resolved. Config v1 is still parsed by `maa-cli` and `maa-value`.
 
 **Utils Layer:**
 
