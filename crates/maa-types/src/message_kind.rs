@@ -1,6 +1,7 @@
 use maa_ffi_types::AsstMsgId;
 
 /// The kind of message received in the assistant callback.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageKind {
     /* Global Info */

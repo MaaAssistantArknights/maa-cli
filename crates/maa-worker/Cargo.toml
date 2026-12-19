@@ -1,0 +1,21 @@
+[package]
+name = "maa-worker"
+version = "0.1.0"
+edition.workspace = true
+description = "Run MaaCore in a separate worker process"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+log = { workspace = true }
+maa-core = { workspace = true, features = ["runtime"] }
+maa-types = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -239,6 +239,9 @@ pub(crate) enum Command {
     },
     /// Generate completion script for given shell
     Complete { shell: Shell },
+    /// Host MaaCore for another maa process, not intended to be used directly
+    #[command(hide = true)]
+    Worker,
     /// Generate man page
     Mangen {
         /// Path of the output file
@@ -759,6 +762,11 @@ mod test {
             parse_from(["maa", "complete", "bash"]).command,
             Command::Complete { shell: Shell::Bash }
         );
+    }
+
+    #[test]
+    fn worker() {
+        assert_matches!(parse_from(["maa", "worker"]).command, Command::Worker);
     }
 
     #[test]

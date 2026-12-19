@@ -11,7 +11,7 @@ clap = { workspace = true, optional = true }
 maa-ffi-string = { workspace = true, optional = true }
 maa-ffi-types = { workspace = true }
 schemars = { workspace = true, optional = true }
-serde = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive"], optional = true }
 
 [dev-dependencies]
 serde_test = { workspace = true }
