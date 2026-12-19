@@ -65,6 +65,21 @@ maa startup Official && maa fight BB-7 -m 3 && maa closedown
 
 Due to MAA's support for numerous tasks, maa-cli cannot provide predefined options for everything. Additionally, you may need to run multiple tasks as in the example above. To address this, maa-cli offers custom task functionality. Custom tasks can combine different tasks, providing finer control over parameters and execution order. They also support conditional execution based on specific criteria, automating your daily routines. Custom tasks are defined via configuration files—see the [Custom Task Documentation][custom-task] for details on location and format. After creating a configuration file, run your custom task with `maa run <task>`, where `<task>` is the filename without extension.
 
+### Migrate WPF GUI Tasks
+
+> **Experimental** — Migration results may be inaccurate. Review the generated configuration before running it, even if no issues were reported.
+
+```bash
+maa migrate wpf gui.json
+maa migrate wpf gui.json daily.yaml --profile-name Default
+```
+
+By default, the command writes a sibling file with the same name and a `.toml` extension (e.g. `gui.toml`). Supply a second path to choose the output file. Use `--profile-name` to select a configuration by name.
+
+Disabled tasks are kept with `enable = false`. Stage schedules assume the official Chinese server by default. Event dates come from the local activity data at migration time and do not update automatically. If that data is unreadable, affected stages use `Always`. Base schedule paths are copied verbatim, so check that they still resolve from the new location.
+
+See the [MAA integration guide](https://maa.plus/docs/en-us/protocol/integration.html) for task parameters.
+
 ### Task Summary
 
 Both predefined and custom tasks output summary information upon completion, including each subtask's runtime (start time, end time, duration). For certain tasks, result summaries include:
