@@ -1140,6 +1140,7 @@ dependencies = [
  "maa-types",
  "maa-value",
  "maa-version",
+ "maa-worker",
  "prettytable",
  "rayon",
  "regex",
@@ -1274,6 +1275,19 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_test",
+]
+
+[[package]]
+name = "maa-worker"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "maa-core",
+ "maa-types",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
