@@ -30,5 +30,6 @@ mod resolver;
 
 pub use question::{Choice, Confirm, Inquiry, Question, Select};
 pub use resolver::{
-    BatchResolver, IoResolver, NoDefault, PresetError, PresetResolver, Prompt, Resolve,
+    BatchResolver, IoResolver, NoDefault, PresetError, PresetResolver, Prompt, PromptAction,
+    Resolve,
 };
