@@ -75,6 +75,25 @@ impl<Q: Question, R: Resolve<Q>> Resolve<Q> for PresetResolver<R> {
     }
 }
 
+/// How [`IoResolver`] should proceed after reading a prompt.
+#[derive(Debug, PartialEq)]
+pub enum PromptAction<Q: Question> {
+    Answer(Q::Answer),
+    /// Show the error and repeat the prompt.
+    Retry(Q, String),
+    /// Read a literal answer, bypassing menu shortcuts even on retries.
+    Custom(Q),
+}
+
+impl<Q: Question> From<Result<Q::Answer, (Q, String)>> for PromptAction<Q> {
+    fn from(result: Result<Q::Answer, (Q, String)>) -> Self {
+        match result {
+            Ok(answer) => Self::Answer(answer),
+            Err((question, message)) => Self::Retry(question, message),
+        }
+    }
+}
+
 /// A question that can be asked by [`IoResolver`].
 pub trait Prompt: Question {
     /// Writes text shown once before the first prompt.
@@ -84,6 +103,11 @@ pub trait Prompt: Question {
 
     /// Writes the prompt, which is repeated until the question is answered.
     fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()>;
+
+    /// Interprets a non-empty line, including any terminal shortcuts.
+    fn interpret(self, input: &str) -> PromptAction<Self> {
+        self.interpret_value(input).into()
+    }
 }
 
 /// Asks questions on a reader and a writer.
@@ -116,8 +140,13 @@ impl<Q: Prompt, R: BufRead, W: Write> Resolve<Q> for IoResolver<R, W> {
     fn resolve(&mut self, mut question: Q) -> io::Result<Q::Answer> {
         question.write_preamble(&mut self.writer)?;
         let mut line = String::new();
+        let mut custom = false;
         loop {
-            question.write_prompt(&mut self.writer)?;
+            if custom {
+                write!(self.writer, "Please input a custom value")?;
+            } else {
+                question.write_prompt(&mut self.writer)?;
+            }
             write!(self.writer, ": ")?;
             self.writer.flush()?;
 
@@ -134,12 +163,19 @@ impl<Q: Prompt, R: BufRead, W: Write> Resolve<Q> for IoResolver<R, W> {
                 question
                     .default_answer()
                     .map_err(|question| (question, "An answer is required".to_owned()))
+                    .into()
+            } else if custom {
+                question.interpret_value(input).into()
             } else {
                 question.interpret(input)
             };
             match result {
-                Ok(answer) => return Ok(answer),
-                Err((returned, message)) => {
+                PromptAction::Answer(answer) => return Ok(answer),
+                PromptAction::Custom(returned) => {
+                    question = returned;
+                    custom = true;
+                }
+                PromptAction::Retry(returned, message) => {
                     writeln!(self.writer, "{message}")?;
                     question = returned;
                 }
@@ -263,6 +299,43 @@ mod tests {
              Please select a stage [default: CE-6]: Index 3 out of range (1 - 2)\n\
              Please select a stage [default: CE-6]: "
         );
+    }
+
+    #[test]
+    fn io_other_reads_a_literal_value() {
+        let question = stages().allow_custom();
+        let (answer, output) = ask(question.clone(), "3\n007\n");
+        assert_eq!(answer.unwrap(), "007");
+        assert_eq!(
+            output,
+            "1. CE-5\n\
+             2. CE-6 (LMB)\n\
+             3. Other...\n\
+             Please select one of the options: Please input a custom value: "
+        );
+        assert_eq!(ask(question.clone(), "2\n").0.unwrap(), "CE-6");
+        assert_eq!(ask(question.clone(), "1-7\n").0.unwrap(), "1-7");
+        let (answer, _) = ask(question, "3\n");
+        assert_eq!(answer.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn io_retries_custom_values_without_interpreting_indices() {
+        let question = Select::new([10, 20]).unwrap().allow_custom();
+        let (answer, output) = ask(question.clone(), "4\n3\n\nx\n2\n");
+        assert_eq!(answer.unwrap(), 2);
+        assert!(output.contains("Index 4 out of range (1 - 3)"));
+        assert!(output.contains("An answer is required"));
+        assert!(output.contains("Invalid value `x`"));
+        assert_eq!(output.matches("3. Other...").count(), 1);
+        assert_eq!(ask(question.clone(), "2\n").0.unwrap(), 20);
+        assert_eq!(
+            ask(question.clone().with_default(5).unwrap(), "3\n\n")
+                .0
+                .unwrap(),
+            5
+        );
+        assert_eq!(preset("n", "2").resolve(question.with_id("n")).unwrap(), 2);
     }
 
     #[test]
