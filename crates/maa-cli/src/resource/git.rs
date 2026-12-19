@@ -196,19 +196,32 @@ impl Fetched {
         }
     }
 
-    pub(super) fn materialize(self, dest: &Path) -> Result<()> {
-        let mut pending = vec![(self.tree, dest.to_owned())];
-        while let Some((id, dir)) = pending.pop() {
+    pub(super) fn materialize(self, dest: &Path, previous: Option<&Path>) -> Result<()> {
+        let mut pending = vec![(self.tree, dest.to_owned(), previous.map(Path::to_owned))];
+        while let Some((id, dir, old_dir)) = pending.pop() {
+            let old_dir = old_dir.filter(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()));
             for entry in self.repository.find_tree(id)?.iter() {
                 let entry = entry?;
-                let path = dir.join(super::validate::component(entry.filename())?);
+                let name = super::validate::component(entry.filename())?;
+                let path = dir.join(name);
+                let old = old_dir.as_ref().map(|dir| dir.join(name));
                 match entry.kind() {
                     EntryKind::Tree => {
                         fs::create_dir(&path)?;
-                        pending.push((entry.object_id(), path));
+                        pending.push((entry.object_id(), path, old));
                     }
                     EntryKind::Blob | EntryKind::BlobExecutable => {
-                        let blob = self.repository.find_blob(entry.object_id())?;
+                        let id = entry.object_id();
+                        if let Some(old) = old
+                            && try_reuse(&old, &path, id).unwrap_or(false)
+                        {
+                            ensure!(
+                                fs::symlink_metadata(&path)?.is_file(),
+                                "Invalid reused resource"
+                            );
+                            continue;
+                        }
+                        let blob = self.repository.find_blob(id)?;
                         fs::File::create_new(&path)?.write_all(&blob.data)?;
                     }
                     EntryKind::Link | EntryKind::Commit => {
@@ -219,6 +232,35 @@ impl Fetched {
         }
         Ok(())
     }
+}
+
+// Check the actual snapshot bytes without inflating an unchanged Git object.
+fn try_reuse(src: &Path, dest: &Path, id: ObjectId) -> Result<bool> {
+    let meta = fs::symlink_metadata(src)?;
+    if !meta.is_file() || meta.permissions().readonly() {
+        return Ok(false);
+    }
+    let mut file = fs::File::open(src)?;
+    let actual = gix::objs::compute_stream_hash(
+        id.kind(),
+        gix::objs::Kind::Blob,
+        &mut file,
+        meta.len(),
+        &mut gix::progress::Discard,
+        &Default::default(),
+    )?;
+    if actual != id || file.metadata()?.len() != meta.len() {
+        return Ok(false);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        use rustix::fs::{CWD, CloneFlags, fclonefileat};
+        fclonefileat(&file, CWD, dest, CloneFlags::empty())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    fs::hard_link(src, dest)?;
+    Ok(true)
 }
 
 #[cfg(test)]

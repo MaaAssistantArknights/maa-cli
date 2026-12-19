@@ -243,20 +243,27 @@ impl<'a> Manager<'a> {
             current.as_ref().map(|i| &i.revision),
         )?;
         let revision = fetched.revision();
-        if usable
+        let previous = if usable
             && let Some(mut installed) = current
             && let (Revision::Git { tree: old, .. }, Revision::Git { tree, .. }) =
                 (&installed.revision, &revision)
-            && old == tree
         {
-            if installed.revision == revision && self.config.check_interval() == 0 {
-                return Ok(());
+            if old == tree {
+                if installed.revision == revision && self.config.check_interval() == 0 {
+                    return Ok(());
+                }
+                installed.revision = revision;
+                return writer.record(&installed);
             }
-            installed.revision = revision;
-            return writer.record(&installed);
-        }
+            self.store.acquire()?
+        } else {
+            None
+        };
         let staging = writer.stage()?;
-        fetched.materialize(&staging.resource)?;
+        fetched.materialize(
+            &staging.resource,
+            previous.as_ref().map(Snapshot::resource_dir),
+        )?;
         writer.publish(staging.validate(revision, self.full())?)
     }
 

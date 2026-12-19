@@ -475,7 +475,9 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 
 Git backends share a cache and snapshots for each repository URL and branch. Updates must fast-forward from the published commit. Changes outside `resource/` keep the existing snapshot. Custom repositories can provide partial resources. Symlinks and submodules inside `resource/` are rejected. Run `maa hot-update` after switching repositories, branches or sources.
 
-maa-cli switches snapshots atomically after validation. Running tasks keep their original snapshot. Later updates remove unused snapshots. Existing Git checkouts and MirrorChyan resources remain readable and untouched. `maa dir hot-update` prints the current snapshot directory containing `resource/`, or the selected store before installation. The path can change on update. Avoid editing files there.
+To reduce disk writes, maa-cli tries to reuse files from the previous Git snapshot when both the path and contents match. It uses copy-on-write clones (`clonefile`) on macOS and hard links on other platforms. If reuse fails, maa-cli writes a separate file from the Git cache. Avoid editing snapshot files in place. Changes to a hard-linked file affect every snapshot that shares it.
+
+maa-cli switches snapshots atomically after validation. Running tasks keep their original snapshot. Later updates remove unused snapshots. Existing Git checkouts and MirrorChyan resources remain readable and untouched. `maa dir hot-update` prints the current snapshot directory containing `resource/`, or the selected store before installation. The path can change on update.
 
 ### Using MirrorChyan
 
