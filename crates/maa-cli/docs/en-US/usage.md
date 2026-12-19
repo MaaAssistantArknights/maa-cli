@@ -55,6 +55,8 @@ For common tasks, maa-cli provides several predefined options:
 
 These tasks accept various parameters. You can view the specific parameters with `maa <task> --help`.
 
+Use `maa copilot 'prts://s12345' --raid auto` to run each task in a set at its declared normal and/or raid difficulty. Tasks without a difficulty default to normal. Sets use multi-task mode and must start from the map for their shared area. The default remains `--raid normal`.
+
 For example, if you want to open the game, use 3 sanity potions to farm BB-7, and then close the game, you can run:
 
 ```bash
