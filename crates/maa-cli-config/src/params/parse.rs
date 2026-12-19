@@ -182,10 +182,6 @@ impl RawInput {
         if allow_custom && options.is_none() {
             return error(&path, "`allow_custom` requires `options`");
         }
-        // A number typed at the prompt is the index of an option.
-        if allow_custom && matches!(kind, Kind::Int | Kind::Float) {
-            return error(&path, "`allow_custom` is not supported for numbers");
-        }
 
         Ok(Self {
             kind,
@@ -502,8 +498,8 @@ mod tests {
                 "`allow_custom` requires `options`",
             ),
             (
-                "{ options: [1], allow_custom: true }",
-                "`allow_custom` is not supported for numbers",
+                "{ type: int, options: [1], default: 0.5, allow_custom: true }",
+                "expected int values, found float",
             ),
             (
                 "{ default: [1] }",

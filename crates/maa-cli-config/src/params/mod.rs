@@ -27,6 +27,11 @@
 //! `type` is `bool`, `int`, `float` or `string`. It can be omitted if `default` or `options` tells
 //! the type. Integers are accepted where a float is expected.
 //!
+//! With `options`, answers and defaults must match a listed value unless `allow_custom: true`
+//! is set. Custom values still follow the input type (`int`, `float` or `string`). In the
+//! terminal, choose Other to enter a value that looks like a menu index. Presets always use
+//! the value directly.
+//!
 //! The names of the parameters themselves are never treated as keys, so a parameter can be called
 //! `input` or `if`.
 
@@ -192,7 +197,7 @@ fn matches_value(actual: &MAAValue, expected: &MAAPrimitive) -> bool {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_question::{BatchResolver, PresetResolver};
+    use maa_question::{BatchResolver, IoResolver, PresetResolver};
     use maa_value::prelude::*;
 
     use super::*;
@@ -247,6 +252,45 @@ nested: { value: 1, default: 2, description: text }
         assert_eq!(
             resolve(FIGHT, &[("stage", "CE-5"), ("medicine", "1")]).unwrap(),
             object!("stage" => "CE-5", "series" => 0)
+        );
+    }
+
+    #[test]
+    fn custom_integers_are_distinct_from_menu_indices() {
+        let yaml = "times: { input: { id: times, options: [10, 20], allow_custom: true } }";
+        for (input, expected) in [("2\n", 20), ("3\n2\n", 2)] {
+            let mut resolver = IoResolver::new(input.as_bytes(), Vec::new());
+            assert_eq!(
+                parse(yaml).resolve(&mut resolver).unwrap(),
+                object!("times" => expected)
+            );
+        }
+        assert_eq!(
+            resolve(yaml, &[("times", "2")]).unwrap(),
+            object!("times" => 2)
+        );
+        assert!(matches!(
+            resolve(yaml, &[("times", "2.5")]),
+            Err(ResolveError::Input(_))
+        ));
+
+        let strict = "times: { input: { id: times, options: [10, 20] } }";
+        assert!(matches!(
+            resolve(strict, &[("times", "2")]),
+            Err(ResolveError::Input(_))
+        ));
+    }
+
+    #[test]
+    fn custom_floats_allow_presets_and_defaults_outside_the_options() {
+        let yaml = "
+ratio:
+  input: { id: ratio, type: float, options: [1, 2], default: 0.5, allow_custom: true }
+";
+        assert_eq!(resolve(yaml, &[]).unwrap(), object!("ratio" => 0.5));
+        assert_eq!(
+            resolve(yaml, &[("ratio", "2.5")]).unwrap(),
+            object!("ratio" => 2.5)
         );
     }
 
