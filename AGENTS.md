@@ -21,6 +21,7 @@ graph TD
         INSTALLER["maa-installer"]
         VALUE["maa-value"]
         VALMACRO["maa-value-macro"]
+        QUESTION["maa-question"]
     end
 
     subgraph Core["Core / FFI"]
@@ -101,6 +102,7 @@ graph TD
 - `maa-installer`: Download/extract/verify with manifest support. **Use when**: Adding update sources or improving download reliability.
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
 - `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
+- `maa-question`: Typed questions and the resolvers that answer them. Not used by `maa-cli` yet; intended for config v2. **Use when**: Changing how v2 inputs are asked or answered.
 
 **Utils Layer:**
 
