@@ -1,9 +1,9 @@
 use maa_question::{Choice, Confirm, Inquiry, Select};
-use maa_value::{map::StringMap, primitive::MAAPrimitive, value::MAAValue};
+use serde_json::{Map, Value};
 
 use super::{
     Field, ParamsTemplate, Template,
-    input::{Ask, Input},
+    input::{Ask, FiniteFloat, Input, Integer},
 };
 
 /// A parameter that does not follow the format.
@@ -23,10 +23,21 @@ fn error<T>(path: &str, message: impl Into<String>) -> Result<T> {
     })
 }
 
-impl TryFrom<StringMap<MAAValue>> for ParamsTemplate {
+impl TryFrom<Value> for ParamsTemplate {
     type Error = ParseError;
 
-    fn try_from(params: StringMap<MAAValue>) -> Result<Self> {
+    fn try_from(value: Value) -> Result<Self> {
+        match value {
+            Value::Object(map) => Self::try_from(map),
+            _ => error("params", "expected an object"),
+        }
+    }
+}
+
+impl TryFrom<Map<String, Value>> for ParamsTemplate {
+    type Error = ParseError;
+
+    fn try_from(params: Map<String, Value>) -> Result<Self> {
         params
             .into_iter()
             .map(|(name, value)| {
@@ -38,12 +49,12 @@ impl TryFrom<StringMap<MAAValue>> for ParamsTemplate {
     }
 }
 
-fn parse_field(path: &str, value: MAAValue) -> Result<Field> {
+fn parse_field(path: &str, value: Value) -> Result<Field> {
     let map = match value {
-        MAAValue::Object(map) if map.contains_key("if") => map,
+        Value::Object(map) if map.contains_key("if") => map,
         value => {
             return Ok(Field {
-                condition: StringMap::new(),
+                condition: Map::new(),
                 value: parse_template(path, value)?,
             });
         }
@@ -60,25 +71,29 @@ fn parse_field(path: &str, value: MAAValue) -> Result<Field> {
     Ok(Field { condition, value })
 }
 
-fn parse_template(path: &str, value: MAAValue) -> Result<Template> {
+// Deserializing non-finite YAML or TOML numbers into a JSON value also produces null.
+const INVALID_NULL: &str = "null and non-finite numbers are not supported";
+
+fn parse_template(path: &str, value: Value) -> Result<Template> {
     match value {
-        MAAValue::Primitive(value) => Ok(Template::Primitive(value)),
-        MAAValue::Array(items) => items
+        Value::Null => error(path, INVALID_NULL),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(Template::Primitive(value)),
+        Value::Array(items) => items
             .into_iter()
             .enumerate()
             .map(|(i, item)| parse_template(&format!("{path}[{i}]"), item))
             .collect::<Result<_>>()
             .map(Template::Array),
-        MAAValue::Object(map) if map.contains_key("if") => {
+        Value::Object(map) if map.contains_key("if") => {
             error(path, "`if` is only allowed on a named parameter")
         }
-        MAAValue::Object(map) if map.contains_key("input") => {
+        Value::Object(map) if map.contains_key("input") => {
             let mut keys = Keys::new(path, map);
             let input = keys.take_required("input")?;
             keys.finish()?;
             parse_input(path, input).map(Template::Input)
         }
-        MAAValue::Object(map) => map
+        Value::Object(map) => map
             .into_iter()
             .map(|(name, value)| {
                 let field = parse_field(&format!("{path}.{name}"), value)?;
@@ -98,12 +113,14 @@ enum Kind {
 }
 
 impl Kind {
-    fn of(value: &MAAPrimitive) -> Self {
+    fn of(value: &Value) -> Result<Self, &'static str> {
         match value {
-            MAAPrimitive::Bool(_) => Self::Bool,
-            MAAPrimitive::Int(_) => Self::Int,
-            MAAPrimitive::Float(_) => Self::Float,
-            MAAPrimitive::String(_) => Self::String,
+            Value::Bool(_) => Ok(Self::Bool),
+            Value::Number(n) if n.is_f64() => Ok(Self::Float),
+            Value::Number(_) => Ok(Self::Int),
+            Value::String(_) => Ok(Self::String),
+            Value::Null => Err(INVALID_NULL),
+            Value::Array(_) | Value::Object(_) => Err("expected a scalar value"),
         }
     }
 
@@ -118,7 +135,7 @@ impl Kind {
 }
 
 struct RawOption {
-    value: MAAPrimitive,
+    value: Value,
     description: Option<String>,
 }
 
@@ -127,12 +144,12 @@ struct RawInput {
     kind: Kind,
     id: Option<String>,
     description: String,
-    default: Option<MAAPrimitive>,
+    default: Option<Value>,
     options: Option<Vec<RawOption>>,
     allow_custom: bool,
 }
 
-fn parse_input(name: &str, value: MAAValue) -> Result<Input> {
+fn parse_input(name: &str, value: Value) -> Result<Input> {
     let raw = RawInput::parse(name, value)?;
     match raw.kind {
         Kind::Bool => raw.confirm().map(Input::Bool),
@@ -143,9 +160,9 @@ fn parse_input(name: &str, value: MAAValue) -> Result<Input> {
 }
 
 impl RawInput {
-    fn parse(name: &str, value: MAAValue) -> Result<Self> {
+    fn parse(name: &str, value: Value) -> Result<Self> {
         let path = format!("{name}.input");
-        let MAAValue::Object(map) = value else {
+        let Value::Object(map) = value else {
             return error(&path, "expected an object");
         };
 
@@ -251,9 +268,10 @@ impl RawInput {
     }
 }
 
-fn infer_kind<'a>(path: &str, values: impl Iterator<Item = &'a MAAPrimitive>) -> Result<Kind> {
+fn infer_kind<'a>(path: &str, values: impl Iterator<Item = &'a Value>) -> Result<Kind> {
     let mut inferred = None;
-    for kind in values.map(Kind::of) {
+    for value in values {
+        let kind = Kind::of(value).or_else(|message| error(path, message))?;
         inferred = match (inferred, kind) {
             (None, kind) => Some(kind),
             (Some(previous), kind) if previous == kind => Some(kind),
@@ -277,68 +295,62 @@ fn infer_kind<'a>(path: &str, values: impl Iterator<Item = &'a MAAPrimitive>) ->
 }
 
 trait Scalar: Sized {
-    const KIND: Kind;
-
-    fn from_primitive(value: MAAPrimitive) -> Option<Self>;
+    fn from_primitive(value: Value) -> Result<Self, String>;
 }
 
 macro_rules! impl_scalar {
-    ($type:ty, $kind:ident, $($pattern:pat => $value:expr),+) => {
+    ($type:ty, $kind:ident, $pattern:pat $(if $guard:expr)? => $value:expr) => {
         impl Scalar for $type {
-            const KIND: Kind = Kind::$kind;
-
-            fn from_primitive(value: MAAPrimitive) -> Option<Self> {
+            fn from_primitive(value: Value) -> Result<Self, String> {
                 match value {
-                    $($pattern => Some($value),)+
-                    _ => None,
+                    $pattern $(if $guard)? => Ok($value),
+                    other => {
+                        let expected = Kind::$kind.name();
+                        let actual = Kind::of(&other)?.name();
+                        Err(format!("expected {expected} values, found {actual}"))
+                    }
                 }
             }
         }
     };
 }
 
-impl_scalar!(bool, Bool, MAAPrimitive::Bool(v) => v);
-impl_scalar!(i32, Int, MAAPrimitive::Int(v) => v);
-impl_scalar!(f32, Float, MAAPrimitive::Float(v) => v, MAAPrimitive::Int(v) => v as f32);
-impl_scalar!(String, String, MAAPrimitive::String(v) => v);
+impl_scalar!(bool, Bool, Value::Bool(v) => v);
+impl_scalar!(Integer, Int, Value::Number(v) if !v.is_f64() => Integer(v));
+impl_scalar!(FiniteFloat, Float, Value::Number(v) => FiniteFloat::from_number(&v)?);
+impl_scalar!(String, String, Value::String(v) => v);
 
-fn convert<T: Scalar>(path: &str, value: MAAPrimitive) -> Result<T> {
-    let actual = Kind::of(&value).name();
-    match T::from_primitive(value) {
-        Some(value) => Ok(value),
-        None => error(
-            path,
-            format!("expected {} values, found {actual}", T::KIND.name()),
-        ),
-    }
+fn convert<T: Scalar>(path: &str, value: Value) -> Result<T> {
+    T::from_primitive(value).or_else(|message| error(path, message))
 }
 
 /// The keys of an object, which must all be known.
 struct Keys<'a> {
     path: &'a str,
-    map: StringMap<MAAValue>,
+    map: Map<String, Value>,
 }
 
 impl<'a> Keys<'a> {
-    fn new(path: &'a str, map: StringMap<MAAValue>) -> Self {
+    fn new(path: &'a str, map: Map<String, Value>) -> Self {
         Self { path, map }
     }
 
-    fn take(&mut self, key: &str) -> Option<MAAValue> {
+    fn take(&mut self, key: &str) -> Option<Value> {
         self.map.swap_remove(key)
     }
 
-    fn take_required(&mut self, key: &str) -> Result<MAAValue> {
+    fn take_required(&mut self, key: &str) -> Result<Value> {
         match self.take(key) {
             Some(value) => Ok(value),
             None => error(self.path, format!("missing field `{key}`")),
         }
     }
 
-    fn take_primitive(&mut self, key: &str) -> Result<Option<MAAPrimitive>> {
+    fn take_primitive(&mut self, key: &str) -> Result<Option<Value>> {
         match self.take(key) {
             None => Ok(None),
-            Some(MAAValue::Primitive(value)) => Ok(Some(value)),
+            Some(Value::Null) => error(self.path, INVALID_NULL),
+            Some(value @ (Value::Bool(_) | Value::Number(_) | Value::String(_))) => Ok(Some(value)),
             Some(_) => error(
                 self.path,
                 format!("`{key}` cannot be an array or an object"),
@@ -349,7 +361,7 @@ impl<'a> Keys<'a> {
     fn take_string(&mut self, key: &str) -> Result<Option<String>> {
         match self.take(key) {
             None => Ok(None),
-            Some(MAAValue::Primitive(MAAPrimitive::String(value))) => Ok(Some(value)),
+            Some(Value::String(value)) => Ok(Some(value)),
             Some(_) => error(self.path, format!("`{key}` must be a string")),
         }
     }
@@ -357,33 +369,37 @@ impl<'a> Keys<'a> {
     fn take_bool(&mut self, key: &str) -> Result<Option<bool>> {
         match self.take(key) {
             None => Ok(None),
-            Some(MAAValue::Primitive(MAAPrimitive::Bool(value))) => Ok(Some(value)),
+            Some(Value::Bool(value)) => Ok(Some(value)),
             Some(_) => error(self.path, format!("`{key}` must be a bool")),
         }
     }
 
-    fn take_condition(&mut self) -> Result<StringMap<MAAPrimitive>> {
-        let MAAValue::Object(map) = self.take_required("if")? else {
+    fn take_condition(&mut self) -> Result<Map<String, Value>> {
+        let Value::Object(map) = self.take_required("if")? else {
             return error(self.path, "`if` must map parameters to expected values");
         };
         if map.is_empty() {
             return error(self.path, "`if` cannot be empty");
         }
-        map.into_iter()
-            .map(|(name, value)| match value {
-                MAAValue::Primitive(value) => Ok((name, value)),
-                _ => error(
-                    self.path,
-                    format!("`if` cannot compare `{name}` with an array or an object"),
-                ),
-            })
-            .collect()
+        for (name, value) in &map {
+            match value {
+                Value::Null => return error(&format!("{}.if.{name}", self.path), INVALID_NULL),
+                Value::Array(_) | Value::Object(_) => {
+                    return error(
+                        self.path,
+                        format!("`if` cannot compare `{name}` with an array or an object"),
+                    );
+                }
+                _ => {}
+            }
+        }
+        Ok(map)
     }
 
     fn take_options(&mut self) -> Result<Option<Vec<RawOption>>> {
         let items = match self.take("options") {
             None => return Ok(None),
-            Some(MAAValue::Array(items)) => items,
+            Some(Value::Array(items)) => items,
             Some(_) => return error(self.path, "`options` must be an array"),
         };
         items
@@ -392,11 +408,14 @@ impl<'a> Keys<'a> {
             .map(|(i, item)| {
                 let path = format!("{}.options[{i}]", self.path);
                 match item {
-                    MAAValue::Primitive(value) => Ok(RawOption {
-                        value,
-                        description: None,
-                    }),
-                    MAAValue::Object(map) => {
+                    Value::Null => error(&path, INVALID_NULL),
+                    value @ (Value::Bool(_) | Value::Number(_) | Value::String(_)) => {
+                        Ok(RawOption {
+                            value,
+                            description: None,
+                        })
+                    }
+                    Value::Object(map) => {
                         let mut keys = Keys::new(&path, map);
                         let Some(value) = keys.take_primitive("value")? else {
                             return error(&path, "missing field `value`");
@@ -405,7 +424,7 @@ impl<'a> Keys<'a> {
                         keys.finish()?;
                         Ok(RawOption { value, description })
                     }
-                    MAAValue::Array(_) => error(&path, "an option cannot be an array"),
+                    Value::Array(_) => error(&path, "an option cannot be an array"),
                 }
             })
             .collect::<Result<_>>()
@@ -426,7 +445,7 @@ mod tests {
     use super::*;
 
     fn parse(yaml: &str) -> Result<Template> {
-        let params: StringMap<MAAValue> = yaml_serde::from_str(yaml).unwrap();
+        let params: Map<String, Value> = yaml_serde::from_str(yaml).unwrap();
         let mut params = ParamsTemplate::try_from(params)?;
         Ok(params.0.swap_remove("a").unwrap().value)
     }
@@ -487,6 +506,14 @@ mod tests {
                 "`default` is not one of the options",
             ),
             ("{ type: int, options: [] }", "`options` cannot be empty"),
+            (
+                "{ type: float, default: 9007199254740993 }",
+                "integer cannot be represented exactly as a float",
+            ),
+            (
+                "{ options: [0.5, 9007199254740993] }",
+                "integer cannot be represented exactly as a float",
+            ),
             ("{ options: [true] }", "`options` is not supported for bool"),
             (
                 "{ type: string, allow_custom: true }",
@@ -540,6 +567,33 @@ mod tests {
         ] {
             assert_error(yaml, expected);
         }
+    }
+
+    #[test]
+    fn null_and_non_finite_parameters_are_rejected() {
+        assert!(serde_json::from_str::<ParamsTemplate>("null").is_err());
+        for (yaml, path) in [
+            ("a: null", "a"),
+            ("a: { input: { default: null } }", "a.input"),
+            ("a: [{ b: .nan }]", "a[0].b"),
+            ("a: { if: { b: -.inf }, value: 1 }", "a.if.b"),
+            ("a: { input: { default: .inf } }", "a.input"),
+            (
+                "a: { input: { options: [0.5, .nan] } }",
+                "a.input.options[1]",
+            ),
+            (
+                "a: { input: { options: [{ value: -.inf }] } }",
+                "a.input.options[0]",
+            ),
+        ] {
+            assert_error(
+                yaml,
+                &format!("`{path}`: null and non-finite numbers are not supported"),
+            );
+        }
+        assert!(serde_json::from_str::<ParamsTemplate>(r#"{"a":1e999}"#).is_err());
+        assert!(toml::from_str::<ParamsTemplate>("a.input.default = nan").is_err());
     }
 
     #[test]

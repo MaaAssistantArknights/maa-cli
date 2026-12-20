@@ -1,20 +1,20 @@
 [package]
-name = "maa-cli-config"
+name = "maa-task-params"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "Config v2 file formats for maa-cli"
+description = "Task parameter templates for maa-cli config v2"
 repository.workspace = true
 license.workspace = true
 
 [dependencies]
+indexmap = { workspace = true }
 maa-question = { workspace = true }
-maa-value = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
 toml = { workspace = true }
 yaml_serde = { workspace = true }
 

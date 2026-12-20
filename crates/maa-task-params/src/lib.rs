@@ -1,3 +1,5 @@
+#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
+
 //! Task parameters that may ask for input or depend on each other.
 //!
 //! A parameter is plain data unless it is an object with one of these keys:
@@ -25,7 +27,10 @@
 //! ```
 //!
 //! `type` is `bool`, `int`, `float` or `string`. It can be omitted if `default` or `options` tells
-//! the type. Integers are accepted where a float is expected.
+//! the type. Integers use the JSON number range (`i64::MIN` through `u64::MAX`). Floats must be
+//! finite `f64` values. Integer options and defaults for a float input must be exactly
+//! representable as `f64`, as must integer answers in the same range. Parameters cannot contain
+//! `null`.
 //!
 //! With `options`, answers and defaults must match a listed value unless `allow_custom: true`
 //! is set. Custom values still follow the input type (`int`, `float` or `string`). In the
@@ -34,35 +39,52 @@
 //!
 //! The names of the parameters themselves are never treated as keys, so a parameter can be called
 //! `input` or `if`.
+//!
+//! ```
+//! use maa_question::BatchResolver;
+//! use maa_task_params::ParamsTemplate;
+//! use serde_json::{Map, Value, json};
+//!
+//! let template = ParamsTemplate::try_from(json!({
+//!     "stage": { "input": { "default": "CE-6" } },
+//!     "medicine": { "if": { "stage": "CE-6" }, "value": 3 }
+//! }))?;
+//! let params: Map<String, Value> = template.resolve(&mut BatchResolver)?;
+//! assert_eq!(params["medicine"], 3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 mod input;
 mod parse;
 
 use std::collections::BTreeSet;
 
-use input::Input;
+use indexmap::IndexMap;
+use input::{FiniteFloat, Input};
 use maa_question::Resolver;
-use maa_value::{map::StringMap, primitive::MAAPrimitive, value::MAAValue};
 pub use parse::ParseError;
 use serde::Deserialize;
+use serde_json::{Map, Value};
+
+type Fields = IndexMap<String, Field>;
 
 /// Parameters of a task before inputs and conditions are resolved.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(try_from = "StringMap<MAAValue>")]
-pub struct ParamsTemplate(StringMap<Field>);
+#[serde(try_from = "Value")]
+pub struct ParamsTemplate(Fields);
 
 #[derive(Debug, Clone, PartialEq)]
 struct Field {
     /// Expected values of sibling fields.
-    condition: StringMap<MAAPrimitive>,
+    condition: Map<String, Value>,
     value: Template,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 enum Template {
-    Primitive(MAAPrimitive),
+    Primitive(Value),
     Array(Vec<Template>),
-    Object(StringMap<Field>),
+    Object(Fields),
     Input(Input),
 }
 
@@ -76,6 +98,20 @@ pub enum ResolveError {
     Input(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+impl ResolveError {
+    fn prepend(mut self, prefix: &str) -> Self {
+        match &mut self {
+            Self::UnknownDependency { field, dependency } => {
+                field.insert_str(0, prefix);
+                dependency.insert_str(0, prefix);
+            }
+            Self::CircularDependency(field) => field.insert_str(0, prefix),
+            Self::Input(_) => {}
+        }
+        self
+    }
+}
+
 impl ParamsTemplate {
     /// Returns the ids of all inputs, including those in fields whose condition may not be met.
     pub fn input_ids(&self) -> BTreeSet<&str> {
@@ -84,16 +120,16 @@ impl ParamsTemplate {
         ids
     }
 
-    /// Asks for inputs and drops the fields whose condition is not met.
+    /// Resolves the template to a JSON object, omitting fields whose condition is not met.
     ///
     /// A field is resolved after the fields it depends on. A dropped field does not meet any
-    /// condition.
-    pub fn resolve(self, resolver: &mut impl Resolver) -> Result<MAAValue, ResolveError> {
+    /// condition. Dependency errors include the full path to each field, including array indices.
+    pub fn resolve(self, resolver: &mut impl Resolver) -> Result<Map<String, Value>, ResolveError> {
         resolve_fields(self.0, resolver)
     }
 }
 
-fn collect_ids<'a>(fields: &'a StringMap<Field>, ids: &mut BTreeSet<&'a str>) {
+fn collect_ids<'a>(fields: &'a Fields, ids: &mut BTreeSet<&'a str>) {
     fn visit<'a>(template: &'a Template, ids: &mut BTreeSet<&'a str>) {
         match template {
             Template::Primitive(_) => {}
@@ -107,28 +143,33 @@ fn collect_ids<'a>(fields: &'a StringMap<Field>, ids: &mut BTreeSet<&'a str>) {
 }
 
 impl Template {
-    fn resolve(self, resolver: &mut impl Resolver) -> Result<MAAValue, ResolveError> {
+    fn resolve(self, resolver: &mut impl Resolver) -> Result<Value, ResolveError> {
         match self {
-            Self::Primitive(value) => Ok(value.into()),
+            Self::Primitive(value) => Ok(value),
             Self::Array(items) => items
                 .into_iter()
-                .map(|item| item.resolve(resolver))
+                .enumerate()
+                .map(|(i, item)| {
+                    item.resolve(resolver)
+                        .map_err(|error| error.prepend(&format!("[{i}]")))
+                })
                 .collect::<Result<_, _>>()
-                .map(MAAValue::Array),
-            Self::Object(fields) => resolve_fields(fields, resolver),
+                .map(Value::Array),
+            Self::Object(fields) => resolve_fields(fields, resolver)
+                .map(Value::Object)
+                .map_err(|error| error.prepend(".")),
             Self::Input(input) => input
                 .resolve(resolver)
-                .map(MAAValue::Primitive)
                 .map_err(|error| ResolveError::Input(Box::new(error))),
         }
     }
 }
 
 fn resolve_fields(
-    mut fields: StringMap<Field>,
+    mut fields: Fields,
     resolver: &mut impl Resolver,
-) -> Result<MAAValue, ResolveError> {
-    let mut resolved = StringMap::new();
+) -> Result<Map<String, Value>, ResolveError> {
+    let mut resolved = Map::with_capacity(fields.len());
     for name in dependency_order(&fields)? {
         let Some(Field { condition, value }) = fields.swap_remove(&name) else {
             continue;
@@ -139,14 +180,17 @@ fn resolve_fields(
                 .is_some_and(|actual| matches_value(actual, expected))
         });
         if met {
-            resolved.insert(name, value.resolve(resolver)?);
+            let value = value
+                .resolve(resolver)
+                .map_err(|error| error.prepend(&name))?;
+            resolved.insert(name, value);
         }
     }
-    Ok(MAAValue::Object(resolved))
+    Ok(resolved)
 }
 
 /// Sorts fields so that each one comes after its dependencies.
-fn dependency_order(fields: &StringMap<Field>) -> Result<Vec<String>, ResolveError> {
+fn dependency_order(fields: &Fields) -> Result<Vec<String>, ResolveError> {
     enum Mark {
         Visiting,
         Visited,
@@ -155,8 +199,8 @@ fn dependency_order(fields: &StringMap<Field>) -> Result<Vec<String>, ResolveErr
     fn visit<'a>(
         name: &'a str,
         field: &'a Field,
-        fields: &'a StringMap<Field>,
-        marks: &mut StringMap<Mark>,
+        fields: &'a Fields,
+        marks: &mut IndexMap<String, Mark>,
         order: &mut Vec<String>,
     ) -> Result<(), ResolveError> {
         match marks.get(name) {
@@ -181,7 +225,7 @@ fn dependency_order(fields: &StringMap<Field>) -> Result<Vec<String>, ResolveErr
         Ok(())
     }
 
-    let mut marks = StringMap::new();
+    let mut marks = IndexMap::new();
     let mut order = Vec::with_capacity(fields.len());
     for (name, field) in fields {
         visit(name, field, fields, &mut marks, &mut order)?;
@@ -189,10 +233,12 @@ fn dependency_order(fields: &StringMap<Field>) -> Result<Vec<String>, ResolveErr
     Ok(order)
 }
 
-fn matches_value(actual: &MAAValue, expected: &MAAPrimitive) -> bool {
+fn matches_value(actual: &Value, expected: &Value) -> bool {
     match (actual, expected) {
-        (MAAValue::Primitive(MAAPrimitive::Float(a)), MAAPrimitive::Int(b)) => *a == *b as f32,
-        (MAAValue::Primitive(MAAPrimitive::Int(a)), MAAPrimitive::Float(b)) => *a as f32 == *b,
+        (Value::Number(a), Value::Number(b)) if a.is_f64() != b.is_f64() => matches!(
+            (FiniteFloat::from_number(a), FiniteFloat::from_number(b)),
+            (Ok(a), Ok(b)) if a == b
+        ),
         _ => actual == expected,
     }
 }
@@ -201,7 +247,7 @@ fn matches_value(actual: &MAAValue, expected: &MAAPrimitive) -> bool {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use maa_question::{BatchResolver, IoResolver, PresetResolver};
-    use maa_value::prelude::*;
+    use serde_json::json;
 
     use super::*;
 
@@ -209,12 +255,14 @@ mod tests {
         yaml_serde::from_str(yaml).unwrap()
     }
 
-    fn resolve(yaml: &str, answers: &[(&str, &str)]) -> Result<MAAValue, ResolveError> {
+    fn resolve(yaml: &str, answers: &[(&str, &str)]) -> Result<Value, ResolveError> {
         let answers = answers
             .iter()
             .map(|(id, answer)| (id.to_string(), answer.to_string()))
             .collect();
-        parse(yaml).resolve(&mut PresetResolver::new(answers, BatchResolver))
+        parse(yaml)
+            .resolve(&mut PresetResolver::new(answers, BatchResolver))
+            .map(Value::Object)
     }
 
     const FIGHT: &str = "
@@ -235,26 +283,76 @@ nested: { value: 1, default: 2, description: text }
 ";
         assert_eq!(
             resolve(yaml, &[]).unwrap(),
-            object!(
-                "stage" => "CE-6",
-                "select" => [4, 5],
-                "recruitment_time" => object!("3" => 540),
-                "input" => 1,
-                "if" => true,
-                "nested" => object!("value" => 1, "default" => 2, "description" => "text"),
-            )
+            json!({
+                "stage": "CE-6",
+                "select": [4, 5],
+                "recruitment_time": {"3": 540},
+                "input": 1,
+                "if": true,
+                "nested": {"value": 1, "default": 2, "description": "text"},
+            })
         );
+    }
+
+    #[test]
+    fn json_numbers_keep_their_precision() -> Result<(), Box<dyn std::error::Error>> {
+        let template: ParamsTemplate = serde_json::from_str(
+            r#"{
+            "large": 2147483649,
+            "nested": [18446744073709551615, 1e100],
+            "limit": {"input": {"options": [-9223372036854775808, 18446744073709551615],
+                                "default": 18446744073709551615}}
+        }"#,
+        )?;
+        let params = template.resolve(&mut BatchResolver)?;
+        assert_eq!(params["large"].as_u64(), Some(2_147_483_649));
+        assert_eq!(params["nested"][0].as_u64(), Some(u64::MAX));
+        assert_eq!(params["nested"][1].as_f64(), Some(1e100));
+        assert_eq!(params["limit"].as_u64(), Some(u64::MAX));
+        Ok(())
+    }
+
+    #[test]
+    fn integer_answers_use_the_json_integer_range() -> Result<(), ResolveError> {
+        let yaml = "a: { input: { id: a, type: int } }";
+        for value in [json!(i64::MIN), json!(u64::MAX)] {
+            assert_eq!(resolve(yaml, &[("a", &value.to_string())])?["a"], value);
+        }
+        for invalid in ["-9223372036854775809", "18446744073709551616"] {
+            assert!(matches!(
+                resolve(yaml, &[("a", invalid)]),
+                Err(ResolveError::Input(_))
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn independent_prompts_follow_source_order() -> Result<(), Box<dyn std::error::Error>> {
+        let template: ParamsTemplate = serde_json::from_str(
+            r#"{
+            "z": {"input": {"type": "int"}},
+            "a": [{"z": {"input": {"type": "int"}}, "a": {"input": {"type": "int"}}}]
+        }"#,
+        )?;
+        let mut resolver = IoResolver::new("1\n2\n3\n".as_bytes(), Vec::new());
+        let params = template.resolve(&mut resolver)?;
+        assert_eq!(
+            Value::Object(params),
+            json!({"z": 1, "a": [{"z": 2, "a": 3}]})
+        );
+        Ok(())
     }
 
     #[test]
     fn conditions_follow_answers() {
         assert_eq!(
             resolve(FIGHT, &[]).unwrap(),
-            object!("stage" => "CE-6", "medicine" => 3)
+            json!({"stage": "CE-6", "medicine": 3})
         );
         assert_eq!(
             resolve(FIGHT, &[("stage", "CE-5"), ("medicine", "1")]).unwrap(),
-            object!("stage" => "CE-5", "series" => 0)
+            json!({"stage": "CE-5", "series": 0})
         );
     }
 
@@ -264,8 +362,8 @@ nested: { value: 1, default: 2, description: text }
         let io = IoResolver::new("4\n".as_bytes(), Vec::new());
         let mut resolver = PresetResolver::new(answers, io);
         assert_eq!(
-            parse(FIGHT).resolve(&mut resolver)?,
-            object!("stage" => "CE-6", "medicine" => 4)
+            Value::Object(parse(FIGHT).resolve(&mut resolver)?),
+            json!({"stage": "CE-6", "medicine": 4})
         );
         Ok(())
     }
@@ -276,13 +374,13 @@ nested: { value: 1, default: 2, description: text }
         for (input, expected) in [("2\n", 20), ("3\n2\n", 2)] {
             let mut resolver = IoResolver::new(input.as_bytes(), Vec::new());
             assert_eq!(
-                parse(yaml).resolve(&mut resolver).unwrap(),
-                object!("times" => expected)
+                Value::Object(parse(yaml).resolve(&mut resolver).unwrap()),
+                json!({"times": expected})
             );
         }
         assert_eq!(
             resolve(yaml, &[("times", "2")]).unwrap(),
-            object!("times" => 2)
+            json!({"times": 2})
         );
         assert!(matches!(
             resolve(yaml, &[("times", "2.5")]),
@@ -302,11 +400,44 @@ nested: { value: 1, default: 2, description: text }
 ratio:
   input: { id: ratio, type: float, options: [1, 2], default: 0.5, allow_custom: true }
 ";
-        assert_eq!(resolve(yaml, &[]).unwrap(), object!("ratio" => 0.5));
+        assert_eq!(resolve(yaml, &[]).unwrap(), json!({"ratio": 0.5}));
         assert_eq!(
             resolve(yaml, &[("ratio", "2.5")]).unwrap(),
-            object!("ratio" => 2.5)
+            json!({"ratio": 2.5})
         );
+    }
+
+    #[test]
+    fn float_answers_reject_non_finite_values_and_lossy_integers() {
+        let yaml = "ratio: { input: { id: ratio, type: float, default: 1 } }";
+        for value in ["NaN", "inf", "-inf", "1e999", "9007199254740993"] {
+            assert!(
+                matches!(
+                    resolve(yaml, &[("ratio", value)]),
+                    Err(ResolveError::Input(_))
+                ),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_float_answers_retry_in_the_same_prompt() -> Result<(), ResolveError> {
+        for (yaml, input, expected) in [
+            ("ratio: { input: { type: float } }", "NaN\n0.5\n", 0.5_f64),
+            (
+                "ratio: { input: { type: float, options: [10], allow_custom: true } }",
+                "2\n1e999\n1\n",
+                1.0,
+            ),
+        ] {
+            let mut resolver = IoResolver::new(input.as_bytes(), Vec::new());
+            assert_eq!(
+                Value::Object(parse(yaml).resolve(&mut resolver)?),
+                json!({"ratio": expected})
+            );
+        }
+        Ok(())
     }
 
     #[test]
@@ -316,11 +447,8 @@ c: { if: { b: 1 }, value: 1 }
 b: { if: { a: 1 }, value: 1 }
 a: { input: { id: a, default: 1 } }
 ";
-        assert_eq!(
-            resolve(yaml, &[]).unwrap(),
-            object!("a" => 1, "b" => 1, "c" => 1)
-        );
-        assert_eq!(resolve(yaml, &[("a", "2")]).unwrap(), object!("a" => 2));
+        assert_eq!(resolve(yaml, &[]).unwrap(), json!({"a": 1, "b": 1, "c": 1}));
+        assert_eq!(resolve(yaml, &[("a", "2")]).unwrap(), json!({"a": 2}));
     }
 
     #[test]
@@ -329,10 +457,38 @@ a: { input: { id: a, default: 1 } }
 a: { input: { type: float, default: 1 } }
 b: { if: { a: 1 }, value: true }
 ";
+        assert_eq!(resolve(yaml, &[]).unwrap(), json!({"a": 1.0, "b": true}));
+    }
+
+    #[test]
+    fn numeric_conditions_do_not_round_integers() -> Result<(), ResolveError> {
+        let yaml = "
+integer: 9007199254740993
+float: 9007199254740992.0
+a: { if: { integer: 9007199254740992.0 }, value: true }
+b: { if: { float: 9007199254740993 }, value: true }
+c: { if: { float: 9007199254740992 }, value: true }
+";
         assert_eq!(
-            resolve(yaml, &[]).unwrap(),
-            object!("a" => 1.0, "b" => true)
+            resolve(yaml, &[])?,
+            json!({"integer": 9_007_199_254_740_993_u64, "float": 9_007_199_254_740_992.0, "c": true})
         );
+        Ok(())
+    }
+
+    #[test]
+    fn nested_dependency_errors_include_the_path() {
+        let missing = "base: { rooms: [{}, { medicine: { if: { stage: CE-6 }, value: 1 } }] }";
+        assert!(matches!(
+            resolve(missing, &[]),
+            Err(ResolveError::UnknownDependency { field, dependency })
+                if field == "base.rooms[1].medicine" && dependency == "base.rooms[1].stage"
+        ));
+        let cycle = "rooms: [{ a: { if: { b: 1 }, value: 1 }, b: { if: { a: 1 }, value: 1 } }]";
+        assert!(matches!(
+            resolve(cycle, &[]),
+            Err(ResolveError::CircularDependency(field)) if field == "rooms[0].a"
+        ));
     }
 
     #[test]
@@ -345,7 +501,7 @@ list: [{ input: { default: x } }, y]
 ";
         assert_eq!(
             resolve(yaml, &[]).unwrap(),
-            object!("outer" => object!("a" => true), "list" => ["x", "y"])
+            json!({"outer": {"a": true}, "list": ["x", "y"]})
         );
     }
 
@@ -376,7 +532,7 @@ list: [{ input: { default: x } }, y]
         );
         assert_eq!(
             resolve("medicine: { input: { type: int, id: m } }", &[("m", "3")]).unwrap(),
-            object!("medicine" => 3)
+            json!({"medicine": 3})
         );
     }
 
