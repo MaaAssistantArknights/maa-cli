@@ -3,13 +3,13 @@ use std::{
     io::{self, BufRead, StdinLock, StdoutLock, Write},
 };
 
-use crate::Question;
+use crate::{PromptAction, Question};
 
-/// A source of answers for questions of type `Q`.
-pub trait Resolve<Q: Question> {
+/// A source of answers for any [`Question`].
+pub trait Resolver {
     type Error: std::error::Error + Send + Sync + 'static;
 
-    fn resolve(&mut self, question: Q) -> Result<Q::Answer, Self::Error>;
+    fn resolve<Q: Question>(&mut self, question: Q) -> Result<Q::Answer, Self::Error>;
 }
 
 /// A question without a default answer was asked in batch mode.
@@ -21,11 +21,11 @@ pub struct NoDefault(String);
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BatchResolver;
 
-impl<Q: Question> Resolve<Q> for BatchResolver {
+impl Resolver for BatchResolver {
     type Error = NoDefault;
 
-    fn resolve(&mut self, question: Q) -> Result<Q::Answer, NoDefault> {
-        question.default_answer().map_err(|question| {
+    fn resolve<Q: Question>(&mut self, question: Q) -> Result<Q::Answer, NoDefault> {
+        question.default_answer().ok_or_else(|| {
             NoDefault(match (question.id(), question.description()) {
                 (Some(id), _) => format!("question `{id}`"),
                 (None, Some(description)) => format!("question `{description}`"),
@@ -56,10 +56,10 @@ impl<R> PresetResolver<R> {
     }
 }
 
-impl<Q: Question, R: Resolve<Q>> Resolve<Q> for PresetResolver<R> {
+impl<R: Resolver> Resolver for PresetResolver<R> {
     type Error = PresetError<R::Error>;
 
-    fn resolve(&mut self, question: Q) -> Result<Q::Answer, Self::Error> {
+    fn resolve<Q: Question>(&mut self, question: Q) -> Result<Q::Answer, Self::Error> {
         let Some((id, answer)) = question.id().and_then(|id| self.answers.get_key_value(id)) else {
             return self
                 .fallback
@@ -68,46 +68,10 @@ impl<Q: Question, R: Resolve<Q>> Resolve<Q> for PresetResolver<R> {
         };
         question
             .interpret_value(answer)
-            .map_err(|(_, message)| PresetError::InvalidAnswer {
+            .map_err(|message| PresetError::InvalidAnswer {
                 id: id.clone(),
                 message,
             })
-    }
-}
-
-/// How [`IoResolver`] should proceed after reading a prompt.
-#[derive(Debug, PartialEq)]
-pub enum PromptAction<Q: Question> {
-    Answer(Q::Answer),
-    /// Show the error and repeat the prompt.
-    Retry(Q, String),
-    /// Read a literal answer, bypassing menu shortcuts even on retries.
-    Custom(Q),
-}
-
-impl<Q: Question> From<Result<Q::Answer, (Q, String)>> for PromptAction<Q> {
-    fn from(result: Result<Q::Answer, (Q, String)>) -> Self {
-        match result {
-            Ok(answer) => Self::Answer(answer),
-            Err((question, message)) => Self::Retry(question, message),
-        }
-    }
-}
-
-/// A question that can be asked by [`IoResolver`].
-pub trait Prompt: Question {
-    /// Writes text shown once before the first prompt.
-    #[expect(unused_variables, reason = "No preamble by default")]
-    fn write_preamble(&self, writer: &mut dyn Write) -> io::Result<()> {
-        Ok(())
-    }
-
-    /// Writes the prompt, which is repeated until the question is answered.
-    fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()>;
-
-    /// Interprets a non-empty line, including any terminal shortcuts.
-    fn interpret(self, input: &str) -> PromptAction<Self> {
-        self.interpret_value(input).into()
     }
 }
 
@@ -135,10 +99,10 @@ impl IoResolver<StdinLock<'static>, StdoutLock<'static>> {
     }
 }
 
-impl<Q: Prompt, R: BufRead, W: Write> Resolve<Q> for IoResolver<R, W> {
+impl<R: BufRead, W: Write> Resolver for IoResolver<R, W> {
     type Error = io::Error;
 
-    fn resolve(&mut self, mut question: Q) -> io::Result<Q::Answer> {
+    fn resolve<Q: Question>(&mut self, question: Q) -> io::Result<Q::Answer> {
         question.write_preamble(&mut self.writer)?;
         let mut line = String::new();
         let mut custom = false;
@@ -163,7 +127,7 @@ impl<Q: Prompt, R: BufRead, W: Write> Resolve<Q> for IoResolver<R, W> {
             let result = if input.is_empty() {
                 question
                     .default_answer()
-                    .map_err(|question| (question, "An answer is required".to_owned()))
+                    .ok_or_else(|| "An answer is required".to_owned())
                     .into()
             } else if custom {
                 question.interpret_value(input).into()
@@ -172,14 +136,8 @@ impl<Q: Prompt, R: BufRead, W: Write> Resolve<Q> for IoResolver<R, W> {
             };
             match result {
                 PromptAction::Answer(answer) => return Ok(answer),
-                PromptAction::Custom(returned) => {
-                    question = returned;
-                    custom = true;
-                }
-                PromptAction::Retry(returned, message) => {
-                    writeln!(self.writer, "{message}")?;
-                    question = returned;
-                }
+                PromptAction::Custom => custom = true,
+                PromptAction::Retry(message) => writeln!(self.writer, "{message}")?,
             }
         }
     }
@@ -191,7 +149,7 @@ mod tests {
     use super::*;
     use crate::{Choice, Confirm, Inquiry, Select};
 
-    fn ask<Q: Prompt>(question: Q, input: &str) -> (io::Result<Q::Answer>, String) {
+    fn ask<Q: Question>(question: Q, input: &str) -> (io::Result<Q::Answer>, String) {
         let mut resolver = IoResolver::new(input.as_bytes(), Vec::new());
         let answer = resolver.resolve(question);
         (answer, String::from_utf8(resolver.writer).unwrap())
