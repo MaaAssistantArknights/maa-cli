@@ -80,10 +80,6 @@ macro_rules! question_methods {
         fn description(&self) -> Option<&str> {
             self.description.as_deref()
         }
-
-        fn default_answer(&self) -> Option<Self::Answer> {
-            self.default.clone()
-        }
     };
 }
 
@@ -112,6 +108,10 @@ impl Question for Confirm {
     type Answer = bool;
 
     question_methods!();
+
+    fn default_answer(&self) -> Option<bool> {
+        self.default
+    }
 
     fn interpret_value(&self, value: &str) -> Result<bool, String> {
         match value.to_ascii_lowercase().as_str() {
@@ -168,6 +168,10 @@ impl<T: Clone + Display + FromStr<Err: Display>> Question for Inquiry<T> {
 
     question_methods!();
 
+    fn default_answer(&self) -> Option<T> {
+        self.default.clone()
+    }
+
     fn interpret_value(&self, value: &str) -> Result<T, String> {
         value
             .parse()
@@ -221,12 +225,12 @@ impl<T> From<T> for Choice<T> {
 pub struct Select<T> {
     id: Option<CowStr>,
     description: Option<CowStr>,
-    default: Option<T>,
+    default_index: Option<usize>,
     choices: Vec<Choice<T>>,
     allow_custom: bool,
 }
 
-impl<T: PartialEq> Select<T> {
+impl<T> Select<T> {
     builder_methods!();
 
     /// Creates a question from its options, or returns `None` if there are none.
@@ -235,7 +239,7 @@ impl<T: PartialEq> Select<T> {
         (!choices.is_empty()).then_some(Self {
             id: None,
             description: None,
-            default: None,
+            default_index: None,
             choices,
             allow_custom: false,
         })
@@ -247,19 +251,15 @@ impl<T: PartialEq> Select<T> {
         self
     }
 
-    /// Sets the default answer.
+    /// Sets the default by its 1-based menu number.
     ///
-    /// Returns `None` if `default` is neither an option nor allowed as a custom value.
-    pub fn with_default(mut self, default: T) -> Option<Self> {
-        if !self.accepts(&default) {
+    /// Returns `None` for zero or an index outside the listed choices, including Other.
+    pub fn with_default_index(mut self, index: usize) -> Option<Self> {
+        if !(1..=self.choices.len()).contains(&index) {
             return None;
         }
-        self.default = Some(default);
+        self.default_index = Some(index - 1);
         Some(self)
-    }
-
-    fn accepts(&self, value: &T) -> bool {
-        self.allow_custom || self.choices.iter().any(|choice| choice.value == *value)
     }
 }
 
@@ -268,11 +268,18 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
 
     question_methods!();
 
+    fn default_answer(&self) -> Option<T> {
+        self.default_index.map(|i| self.choices[i].value.clone())
+    }
+
     fn interpret_value(&self, value: &str) -> Result<T, String> {
-        match value.parse() {
-            Ok(answer) if self.accepts(&answer) => Ok(answer),
-            Ok(_) => Err(format!("`{value}` is not one of the options")),
-            Err(e) => Err(format!("Invalid value `{value}`: {e}")),
+        let answer = value
+            .parse()
+            .map_err(|e| format!("Invalid value `{value}`: {e}"))?;
+        if self.allow_custom || self.choices.iter().any(|choice| choice.value == answer) {
+            Ok(answer)
+        } else {
+            Err(format!("`{value}` is not one of the options"))
         }
     }
 
@@ -296,7 +303,7 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
             if let Some(description) = &choice.description {
                 write!(writer, " ({description})")?;
             }
-            if self.default.as_ref() == Some(&choice.value) {
+            if self.default_index == Some(i) {
                 write!(writer, " [default]")?;
             }
             writeln!(writer)?;
@@ -310,8 +317,8 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
     fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()> {
         let description = self.description().unwrap_or("one of the options");
         write!(writer, "Please select {description} by number")?;
-        if let Some(default) = &self.default {
-            write!(writer, " [Enter for {default}]")?;
+        if let Some(i) = self.default_index {
+            write!(writer, " [Enter for option {}]", i + 1)?;
         }
         Ok(())
     }
@@ -395,12 +402,8 @@ mod tests {
     #[test]
     fn select_rejects_invalid_construction() {
         assert!(Select::<i32>::new([] as [i32; 0]).is_none());
-        assert!(stages().with_default("CE-7".to_owned()).is_none());
-        assert!(
-            stages()
-                .allow_custom()
-                .with_default("CE-7".to_owned())
-                .is_some()
-        );
+        assert!(stages().with_default_index(0).is_none());
+        assert!(stages().with_default_index(3).is_none());
+        assert!(stages().allow_custom().with_default_index(3).is_none());
     }
 }
