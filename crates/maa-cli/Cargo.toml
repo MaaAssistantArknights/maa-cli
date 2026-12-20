@@ -33,6 +33,7 @@ maa-value = { workspace = true }
 maa-version = { workspace = true, features = ["clap"], optional = true }
 prettytable = { workspace = true }
 rayon = { workspace = true }
+rpassword = { workspace = true }
 self-replace = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

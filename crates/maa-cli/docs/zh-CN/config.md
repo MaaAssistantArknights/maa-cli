@@ -427,8 +427,7 @@ ssh_key = "~/.ssh/id_ed25519" # ssh 密钥的路径
 # 如果你使用 git 后端且你的密钥受密码保护，请使用 ssh-agent 来管理你的密钥
 passphrase = "password"       # ssh 密钥的密码
 # 然而在配置文件中存储明文密码是不安全的，因此有一些方法可以避免这种情况
-# 1. 将 `passphrase` 设置为 true，然后 maa-cli 将每次提示你输入密码
-# 这种方法安全但是较为繁琐且无法在 batch 模式下使用
+# 1. 使用 libgit2 时，每次提示输入密码
 # passphrase = true
 # 2. 将 `passphrase` 设置为环境变量名，然后 maa-cli 将使用环境变量作为密码
 # 这种方法比明文密码更安全，但是仍然有一定的风险，因为环境变量可能被任何程序访问
@@ -458,6 +457,7 @@ passphrase = "password"       # ssh 密钥的密码
 - 资源热更新是通过 Git 来拉取远程仓库，如果后端 `resource.source.backend` 设置为 `git` 那么 `git` 命令行工具必须可用。
 - 如果你想要使用 SSH 协议来拉取远程仓库，你必须配置 `resource.source.ssh_key` 字段，这个字段应该是一个路径，指向你的 SSH 私钥。
 - 如果你的 SSH 私钥是受密码保护的，你需要提供密码来解密私钥，或者使用 ssh-agent 来管理你的密钥。
+- `passphrase = true`（libgit2）和 `cdk = true`（Mirror酱）供手动输入。maa-cli 在控制终端隐藏输入，不再从管道或重定向的标准输入读取凭据。使用 `--batch` 或没有控制终端时，提示会失败。自动化脚本请用 `env` 或 `cmd`，看到提示就立即向终端写入凭据可能导致明文回显。
 - 远程仓库的 `resource.source.url` 设置目前只对首次安装资源有效，如果你想要更改远程仓库的地址，你需要通过 `git` 命令行工具手动更改，或者删除对应的仓库。仓库所在位置可以通过 `maa dir hot-update` 获取。
 
 ### Mirror酱使用说明
