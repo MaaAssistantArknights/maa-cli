@@ -70,7 +70,7 @@ impl super::ToTaskType for FightParams {
 }
 
 impl super::IntoOverrides for FightParams {
-    fn into_overrides(self) -> anyhow::Result<MAAValue> {
+    fn into_overrides(self) -> anyhow::Result<Value> {
         if self.expiring_medicine.is_some() {
             log::warn!(
                 "--expiring-medicine is deprecated; use --medicine together with --medicine-expire-days instead"
@@ -95,7 +95,7 @@ impl super::IntoOverrides for FightParams {
         // Drops handling
         let drops = self.drops;
         if !drops.is_empty() {
-            let mut drop_map = maa_value::map::StringMap::new();
+            let mut drop_map = serde_json::Map::new();
 
             for drop in drops {
                 let mut parts = drop.split('=');
@@ -116,7 +116,7 @@ impl super::IntoOverrides for FightParams {
                 }
             }
 
-            insert!(params, "drops" => MAAValue::Object(drop_map));
+            insert!(params, "drops" => Value::Object(drop_map));
         }
 
         // Penguin Statistics reporting
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn parse_fight_params() {
-        fn parse<I, T>(args: I) -> anyhow::Result<MAAValue>
+        fn parse<I, T>(args: I) -> anyhow::Result<Value>
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,

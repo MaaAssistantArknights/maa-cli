@@ -140,14 +140,14 @@ struct StageOpts {
     is_raid: bool,
 }
 
-impl TryFrom<StageOpts> for MAAValue {
+impl maa_value::convert::TryIntoValue<Value> for StageOpts {
     type Error = maa_value::error::Error;
 
-    fn try_from(opts: StageOpts) -> Result<Self, Self::Error> {
+    fn try_into_value(self) -> Result<Value, Self::Error> {
         Ok(object!(
-            "filename" => opts.filename?,
-            "stage_name" => opts.stage_name,
-            "is_raid" => opts.is_raid,
+            "filename" => self.filename?,
+            "stage_name" => self.stage_name,
+            "is_raid" => self.is_raid,
         ))
     }
 }
@@ -195,7 +195,7 @@ impl ToTaskType for CopilotParams {
 }
 
 impl IntoParameters for CopilotParams {
-    fn into_parameters(self, context: TaskContext<'_>) -> Result<MAAValue> {
+    fn into_parameters(self, context: TaskContext<'_>) -> Result<Value> {
         let default = context.default;
         let loop_times = self
             .loop_times
@@ -317,7 +317,7 @@ impl ToTaskType for SSSCopilotParams {
 }
 
 impl IntoParameters for SSSCopilotParams {
-    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
         let params =
             self.into_parameters_with_cache(context.app.dirs().copilot(), context.app.http()?)?;
         context.default.merge(params);
@@ -326,11 +326,7 @@ impl IntoParameters for SSSCopilotParams {
 }
 
 impl SSSCopilotParams {
-    fn into_parameters_with_cache(
-        self,
-        copilot_dir: &Path,
-        agent: &ureq::Agent,
-    ) -> Result<MAAValue> {
+    fn into_parameters_with_cache(self, copilot_dir: &Path, agent: &ureq::Agent) -> Result<Value> {
         let copilot_dir = copilot_dir.ensure()?;
         let loop_times = validate_loop_times(self.loop_times)?;
 
@@ -671,7 +667,7 @@ impl ToTaskType for ParadoxCopilotParams {
 }
 
 impl IntoParameters for ParadoxCopilotParams {
-    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
         let params =
             self.into_parameters_with_cache(context.app.dirs().copilot(), context.app.http()?)?;
         context.default.merge(params);
@@ -680,11 +676,7 @@ impl IntoParameters for ParadoxCopilotParams {
 }
 
 impl ParadoxCopilotParams {
-    fn into_parameters_with_cache(
-        self,
-        copilot_dir: &Path,
-        agent: &ureq::Agent,
-    ) -> Result<MAAValue> {
+    fn into_parameters_with_cache(self, copilot_dir: &Path, agent: &ureq::Agent) -> Result<Value> {
         let copilot_files = resolve_copilot_uris(self.uri_list, copilot_dir, agent)?;
 
         let file_paths: Vec<PathBuf> = copilot_files.into_iter().map(|(_, file, _)| file).collect();
@@ -815,15 +807,15 @@ found"}"#,
         mod into_parameters {
             use super::*;
 
-            fn parse<I, T>(args: I) -> Result<MAAValue>
+            fn parse<I, T>(args: I) -> Result<Value>
             where
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
             {
-                parse_with_default(args, MAAValue::default())
+                parse_with_default(args, object!())
             }
 
-            fn parse_with_default<I, T>(args: I, default: MAAValue) -> Result<MAAValue>
+            fn parse_with_default<I, T>(args: I, default: Value) -> Result<Value>
             where
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
@@ -1432,7 +1424,7 @@ found"}"#,
         mod into_parameters {
             use super::*;
 
-            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<MAAValue>
+            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<Value>
             where
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
@@ -1945,7 +1937,7 @@ found"}"#,
         mod into_parameters {
             use super::*;
 
-            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<MAAValue>
+            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<Value>
             where
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,

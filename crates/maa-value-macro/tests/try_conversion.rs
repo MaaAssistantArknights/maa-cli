@@ -85,3 +85,11 @@ fn maybe_with_try_unwrap() {
     assert_eq!(obj.get("present").unwrap().as_str(), Some("/test/path"));
     assert!(obj.get("absent").is_none());
 }
+
+#[test]
+fn try_insert_path_list() -> Result<()> {
+    let paths = vec![PathBuf::from("alpha"), PathBuf::from("beta")];
+    let value = object!("paths" => paths?);
+    assert_eq!(value["paths"], Value::from(["alpha", "beta"]));
+    Ok(())
+}

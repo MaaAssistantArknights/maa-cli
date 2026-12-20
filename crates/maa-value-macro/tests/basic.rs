@@ -4,8 +4,8 @@ use maa_value::{prelude::*, primitive::Int};
 
 #[test]
 fn empty_object() {
-    let obj = object!();
-    assert_eq!(obj, MAAValue::default());
+    let obj: Value = object!();
+    assert_eq!(obj, Value::Object(Default::default()));
     assert!(obj.as_map().unwrap().is_empty());
 }
 
@@ -19,8 +19,8 @@ fn basic_insert() {
     );
 
     assert_eq!(obj.get("bool").unwrap().as_bool(), Some(true));
-    assert_eq!(obj.get("int").unwrap().as_int(), Some(1));
-    assert_eq!(obj.get("float").unwrap().as_float(), Some(1.0));
+    assert_eq!(obj.get("int").unwrap().as_i64(), Some(1));
+    assert_eq!(obj.get("float").unwrap().as_f64(), Some(1.0));
     assert_eq!(obj.get("string").unwrap().as_str(), Some("value"));
 }
 
@@ -47,16 +47,16 @@ fn arrays() {
         "strings" => ["a", "b", "c"]
     );
 
-    assert_eq!(obj.get("empty").unwrap(), &MAAValue::Array(vec![]));
+    assert_eq!(obj.get("empty").unwrap(), &Value::Array(vec![]));
 
     assert_eq!(
         obj.get("numbers").unwrap().as_slice().unwrap(),
-        &[1, 2, 3].map(MAAValue::from)
+        &[1, 2, 3].map(Value::from)
     );
 
     assert_eq!(
         obj.get("strings").unwrap().as_slice().unwrap(),
-        &["a", "b", "c"].map(MAAValue::from)
+        &["a", "b", "c"].map(Value::from)
     );
 }
 
@@ -109,12 +109,12 @@ fn variable_expressions() {
         "x" => x,
         "s" => s.clone(),
         "computed" => x * 2,
-        "arr" => MAAValue::try_from(arr).unwrap()
+        "arr" => arr
     );
 
-    assert_eq!(obj.get("x").unwrap().as_int(), Some(42));
+    assert_eq!(obj.get("x").unwrap().as_i64(), Some(42));
     assert_eq!(obj.get("s").unwrap().as_str(), Some("hello"));
-    assert_eq!(obj.get("computed").unwrap().as_int(), Some(84));
+    assert_eq!(obj.get("computed").unwrap().as_i64(), Some(84));
 }
 
 #[test]
@@ -136,11 +136,11 @@ fn special_characters_in_keys() {
         "key:with:colon" => 5
     );
 
-    assert_eq!(obj.get("key-with-dash").unwrap().as_int(), Some(1));
-    assert_eq!(obj.get("key.with.dot").unwrap().as_int(), Some(2));
-    assert_eq!(obj.get("key_with_underscore").unwrap().as_int(), Some(3));
-    assert_eq!(obj.get("key with spaces").unwrap().as_int(), Some(4));
-    assert_eq!(obj.get("key:with:colon").unwrap().as_int(), Some(5));
+    assert_eq!(obj.get("key-with-dash").unwrap().as_i64(), Some(1));
+    assert_eq!(obj.get("key.with.dot").unwrap().as_i64(), Some(2));
+    assert_eq!(obj.get("key_with_underscore").unwrap().as_i64(), Some(3));
+    assert_eq!(obj.get("key with spaces").unwrap().as_i64(), Some(4));
+    assert_eq!(obj.get("key:with:colon").unwrap().as_i64(), Some(5));
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn absolute_crate_path() {
     // so it works even when there are local variables with conflicting names
 
     #[allow(dead_code)]
-    struct MAAValue; // Shadow the type name
+    struct Value; // Shadow the type name
 
     let obj = object!(
         "key" => "value"

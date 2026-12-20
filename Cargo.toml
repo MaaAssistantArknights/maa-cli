@@ -40,8 +40,8 @@ maa-question = { path = "crates/maa-question", version = "0.1" }
 maa-str-ext = { path = "crates/maa-str-ext", version = "0.1" }
 maa-sys = { path = "crates/maa-sys", version = "0.10", default-features = false }
 maa-types = { path = "crates/maa-types", version = "0.3" }
-maa-value = { path = "crates/maa-value", version = "0.2" }
-maa-value-macro = { path = "crates/maa-value-macro", version = "0.1" }
+maa-value = { path = "crates/maa-value", version = "0.3" }
+maa-value-macro = { path = "crates/maa-value-macro", version = "0.2" }
 maa-version = { path = "crates/maa-version", version = "0.1" }
 once_cell = "1"
 prettytable = { version = "0.10.0", default-features = false }

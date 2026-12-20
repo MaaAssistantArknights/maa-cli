@@ -3,7 +3,7 @@ use maa_types::TaskType;
 use maa_value::prelude::*;
 
 use crate::config::{
-    FindFileOrDefault,
+    load_overlay,
     task::{ClientType, Task, TaskConfig},
 };
 
@@ -17,19 +17,19 @@ trait ToTaskType {
 
 struct TaskContext<'c> {
     app: &'c crate::App,
-    default: MAAValue,
+    default: Value,
 }
 
 trait IntoParameters {
-    fn into_parameters(self, context: TaskContext<'_>) -> Result<MAAValue>;
+    fn into_parameters(self, context: TaskContext<'_>) -> Result<Value>;
 }
 
 trait IntoOverrides {
-    fn into_overrides(self) -> Result<MAAValue>;
+    fn into_overrides(self) -> Result<Value>;
 }
 
 impl<T: IntoOverrides> IntoParameters for T {
-    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
         context.default.merge(self.into_overrides()?);
         Ok(context.default)
     }
@@ -45,10 +45,10 @@ where
 {
     fn into_task_config(self, app: &crate::App) -> Result<TaskConfig> {
         let task_type = self.to_task_type();
-        let default = MAAValue::find_file_or_default(default_file(app.dirs(), task_type))
+        let default = load_overlay(default_file(app.dirs(), task_type))
             .context("Failed to load default task config")?;
         let context = TaskContext { app, default };
-        let params: MAAValue = self.into_parameters(context)?;
+        let params = self.into_parameters(context)?;
         let task = Task::new(task_type, params);
         TaskConfig::new_with_task(task)
     }
@@ -68,8 +68,8 @@ impl ToTaskType for StartUpParams {
 }
 
 impl IntoOverrides for StartUpParams {
-    fn into_overrides(self) -> Result<MAAValue> {
-        let mut value = MAAValue::default();
+    fn into_overrides(self) -> Result<Value> {
+        let mut value = object!();
 
         if let Some(client_type) = self.client_type {
             insert!(value, "start_game_enabled" => true, "client_type" => client_type.to_str());
@@ -94,7 +94,7 @@ impl ToTaskType for CloseDownParams {
 }
 
 impl IntoOverrides for CloseDownParams {
-    fn into_overrides(self) -> Result<MAAValue> {
+    fn into_overrides(self) -> Result<Value> {
         Ok(object! { "client_type" => self.client.to_str() })
     }
 }
@@ -119,7 +119,7 @@ fn test_context() -> TaskContext<'static> {
 
     TaskContext {
         app: &APP,
-        default: MAAValue::default(),
+        default: object!(),
     }
 }
 
@@ -144,8 +144,8 @@ mod tests {
         }
 
         impl IntoOverrides for TestParams {
-            fn into_overrides(self) -> Result<MAAValue> {
-                let mut value = MAAValue::default();
+            fn into_overrides(self) -> Result<Value> {
+                let mut value = object!();
                 if let Some(bar) = self.bar {
                     insert!(value, "bar" => bar);
                 }
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn parse_startup_params() {
-        fn parse<I, T>(args: I) -> MAAValue
+        fn parse<I, T>(args: I) -> Value
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,
@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn parse_closedown_params() {
-        fn parse<I, T>(args: I) -> MAAValue
+        fn parse<I, T>(args: I) -> Value
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,

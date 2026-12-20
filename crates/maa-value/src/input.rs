@@ -242,10 +242,9 @@ mod tests {
     }
 
     #[test]
-    fn input_to_maa_value() {
+    fn input_to_template() {
         use std::num::NonZero;
 
-        // Test conversion from input types to MAAValue
         let input = BoolInput::new(Some(true));
         let value: MAAValueTemplate = input.clone().into();
         assert_eq!(value, MAAValueTemplate::Input(MAAInput::InputBool(input)));

@@ -8,8 +8,8 @@ use crate::parsing::{ConversionKind, InsertKind, InsertMacroInput, ObjectEntry, 
 
 /// The target value type to generate code for.
 pub enum TargetType {
-    /// Generate a `MAAValue` (concrete, resolved values only — no Input or Optional)
-    MAAValue,
+    /// Generate a `Value` (concrete, resolved values only — no Input or Optional)
+    Value,
     /// Generate a `MAAValueTemplate` (may contain Input and Optional variants)
     MAAValueTemplate,
 }
@@ -17,7 +17,7 @@ pub enum TargetType {
 impl TargetType {
     fn type_path(&self) -> TokenStream2 {
         match self {
-            Self::MAAValue => quote! { ::maa_value::value::MAAValue },
+            Self::Value => quote! { ::maa_value::value::Value },
             Self::MAAValueTemplate => quote! { ::maa_value::value::MAAValueTemplate },
         }
     }
@@ -28,7 +28,7 @@ impl ObjectMacroInput {
         let type_path = target.type_path();
 
         if self.entries.is_empty() {
-            return quote! { #type_path::default() };
+            return quote! { #type_path::Object(::core::default::Default::default()) };
         }
 
         let object_var = Ident::new("object", Span::mixed_site());
@@ -41,7 +41,7 @@ impl ObjectMacroInput {
 
         quote! {
             {
-                let mut #object_var = #type_path::default();
+                let mut #object_var = #type_path::Object(::core::default::Default::default());
                 let #object_ref_var = &mut #object_var;
                 #(#inserts)*
                 #object_var
@@ -75,7 +75,7 @@ impl ObjectEntry {
     pub fn generate(self, object_var: &Ident, target: &TargetType) -> TokenStream2 {
         match &self.conditions {
             Some(conditions) => match target {
-                TargetType::MAAValue => {
+                TargetType::Value => {
                     quote! {
                         compile_error!(
                             "conditional fields (`if` syntax) are not supported in `object!()`; \
@@ -173,9 +173,11 @@ impl ConversionKind {
     fn generate_conversion(self, tokens: impl quote::ToTokens) -> TokenStream2 {
         match self {
             ConversionKind::Into => quote! { ::core::convert::Into::into(#tokens) },
-            ConversionKind::TryInto => quote! { ::core::convert::TryInto::try_into(#tokens)? },
+            ConversionKind::TryInto => {
+                quote! { ::maa_value::convert::TryIntoValue::try_into_value(#tokens)? }
+            }
             ConversionKind::TryIntoUnwrap => {
-                quote! { ::core::result::Result::unwrap(::core::convert::TryInto::try_into(#tokens)) }
+                quote! { ::core::result::Result::unwrap(::maa_value::convert::TryIntoValue::try_into_value(#tokens)) }
             }
         }
     }

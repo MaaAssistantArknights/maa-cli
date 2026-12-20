@@ -13,8 +13,7 @@
 //!    - Conditional fields (`Optional`) that depend on other fields
 //!    - Regular values (primitives, arrays, objects)
 //!
-//! 2. **[`value::MAAValue`]**: Represents *resolved* configuration containing only concrete data
-//!    after all user inputs have been collected and conditions evaluated.
+//! 2. **[`serde_json::Value`]** holds the result after inputs and conditions have been resolved.
 //!
 //! The transformation from template to resolved value happens via
 //! [`value::MAAValueTemplate::resolve()`], which:
@@ -49,7 +48,7 @@
 //! ```
 //! use maa_value::prelude::*;
 //!
-//! let value = object!("name" => "my-app", "count" => 42);
+//! let value: serde_json::Value = object!("name" => "my-app", "count" => 42);
 //! assert_eq!(value.get("name").unwrap().as_str(), Some("my-app"));
 //! ```
 //!
@@ -94,7 +93,7 @@
 //! resolved value is expected:
 //!
 //! - **[`value::MAAValueTemplate`]**: Implements `Deserialize` (load from config files),
-//! - **[`value::MAAValue`]**: Implements `Serialize` and `Deserialize` (load and write a generic
+//! - **[`value::Value`]**: Implements `Serialize` and `Deserialize` (load and write a generic
 //!   value).
 //!
 //! This prevents bugs where templates might be used directly without resolution.
@@ -117,9 +116,9 @@
 //!          │ • Topological sort dependencies
 //!          ▼
 //! ┌──────────────┐
-//! │   MAAValue   │  ◄── Contains only concrete data
+//! │  JSON Value  │  ◄── Contains only concrete data
 //! └──────┬───────┘
-//!        │ Serialize / De-Deserialize
+//!        │ Serialize / Deserialize
 //!        ▼
 //! ┌──────────────┐
 //! │  JSON String │
@@ -129,8 +128,7 @@
 //!
 //! ## Module Organization
 //!
-//! - [`value`]: Core [`value::MAAValueTemplate`] and [`value::MAAValue`] types
-//! - [`de`]: Deserializer implementation for direct struct conversion
+//! - [`value`]: Core [`value::MAAValueTemplate`] and [`value::Value`] types
 //! - [`map`]: Map operations trait ([`MapOps`](map::MapOps))
 //! - [`mod@array`]: Array operations trait ([`ArrayOps`](array::ArrayOps))
 //! - [`convert`]: Type conversion traits ([`AsPrimitive`](convert::AsPrimitive),
@@ -150,7 +148,6 @@ extern crate self as maa_value;
 
 pub mod array;
 pub mod convert;
-pub mod de;
 pub mod error;
 pub mod input;
 pub mod map;
@@ -183,7 +180,7 @@ pub mod value;
 ///
 /// ## Macros
 ///
-/// - [`object!`](maa_value_macro::object): Create a concrete [`MAAValue`] object (no user inputs or
+/// - [`object!`](maa_value_macro::object): Create a concrete [`Value`] object (no user inputs or
 ///   conditional fields)
 /// - [`template!`](maa_value_macro::template): Create a [`MAAValueTemplate`] that may contain user
 ///   inputs and conditional fields
@@ -193,7 +190,7 @@ pub mod value;
 ///
 /// - [`MAAValueTemplate`]: Configuration templates that may contain user inputs and conditional
 ///   fields
-/// - [`MAAValue`]: Fully resolved values containing only concrete data
+/// - [`Value`]: Fully resolved values containing only concrete data
 /// - [`MAAPrimitive`](crate::primitive::MAAPrimitive): Primitive value types (bool, int, float,
 ///   string)
 /// - [`MAAInput`](crate::input::MAAInput): Input value definitions
@@ -215,7 +212,7 @@ pub mod value;
 /// - [`AsPrimitive`](crate::convert::AsPrimitive): Convert to primitive types
 /// - [`TryAs`](crate::convert::TryAs): Try to convert to a specific type
 ///
-/// [`MAAValue`]: crate::value::MAAValue
+/// [`Value`]: serde_json::Value
 /// [`MAAValueTemplate`]: crate::value::MAAValueTemplate
 pub mod prelude {
     pub use maa_value_macro::{insert, object, template};
@@ -227,7 +224,7 @@ pub mod prelude {
         map::MapOps,
         primitive::MAAPrimitive,
         userinput::{BoolInput, Input, Select, SelectD, Selectable, UserInput, ValueWithDesc},
-        value::{MAAValue, MAAValueTemplate},
+        value::{MAAValueTemplate, Value},
     };
 }
 

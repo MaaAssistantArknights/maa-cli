@@ -9,7 +9,7 @@ fn maybe_insert_some() {
         "present" =>? some_value
     );
 
-    assert_eq!(obj.get("present").unwrap().as_int(), Some(42));
+    assert_eq!(obj.get("present").unwrap().as_i64(), Some(42));
 }
 
 #[test]
@@ -35,9 +35,9 @@ fn maybe_insert_mixed() {
     );
 
     assert_eq!(obj.get("required").unwrap().as_str(), Some("always here"));
-    assert_eq!(obj.get("optional_present").unwrap().as_int(), Some(1));
+    assert_eq!(obj.get("optional_present").unwrap().as_i64(), Some(1));
     assert!(obj.get("optional_absent").is_none());
-    assert_eq!(obj.get("another_required").unwrap().as_int(), Some(99));
+    assert_eq!(obj.get("another_required").unwrap().as_i64(), Some(99));
 }
 
 #[test]
@@ -51,5 +51,5 @@ fn maybe_insert_in_nested() {
     );
 
     let outer = obj.get("outer").unwrap();
-    assert_eq!(outer.get("inner").unwrap().as_int(), Some(5));
+    assert_eq!(outer.get("inner").unwrap().as_i64(), Some(5));
 }

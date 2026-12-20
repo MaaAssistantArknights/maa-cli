@@ -1,6 +1,6 @@
 use crate::{
     Outcome,
-    value::{MAAValue, MAAValueTemplate},
+    value::{MAAValueTemplate, Value},
 };
 
 pub trait ArrayOps: Sized {
@@ -38,14 +38,13 @@ macro_rules! impl_array_ops {
     };
 }
 
-impl_array_ops!(MAAValue);
+impl_array_ops!(Value);
 impl_array_ops!(MAAValueTemplate);
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-    use crate::convert::AsPrimitive;
 
     #[test]
     fn into_vec() {
@@ -54,19 +53,19 @@ mod tests {
         use crate::Outcome;
 
         // Test with array - extracts owned Vec
-        let array_value = MAAValue::from([1, 2, 3]);
+        let array_value = Value::from([1, 2, 3]);
         match array_value.into_vec() {
             Outcome::Value(vec) => {
                 assert_eq!(vec.len(), 3);
-                assert_eq!(vec[0].as_int(), Some(1));
-                assert_eq!(vec[2].as_int(), Some(3));
+                assert_eq!(vec[0].as_i64(), Some(1));
+                assert_eq!(vec[2].as_i64(), Some(3));
             }
             Outcome::Original(_) => panic!("Expected Value, got Original"),
         }
 
         // Test with empty array
         let empty_array: [i32; 0] = [];
-        let empty_value = MAAValue::from(empty_array);
+        let empty_value = Value::from(empty_array);
         match empty_value.into_vec() {
             Outcome::Value(vec) => {
                 assert_eq!(vec.len(), 0);
@@ -75,7 +74,7 @@ mod tests {
         }
 
         // Test with non-array value - returns original
-        let non_array = MAAValue::from(42);
+        let non_array = Value::from(42);
         match non_array.clone().into_vec() {
             Outcome::Value(_) => panic!("Expected Original, got Value"),
             Outcome::Original(val) => {
@@ -107,24 +106,24 @@ mod tests {
         use maa_value_macro::object;
 
         // Test with array - returns correct slice
-        let array_value = MAAValue::from([1, 2, 3]);
+        let array_value = Value::from([1, 2, 3]);
         let slice = array_value.as_slice().unwrap();
         assert_eq!(slice.len(), 3);
-        assert_eq!(slice[0].as_int(), Some(1));
-        assert_eq!(slice[1].as_int(), Some(2));
-        assert_eq!(slice[2].as_int(), Some(3));
+        assert_eq!(slice[0].as_i64(), Some(1));
+        assert_eq!(slice[1].as_i64(), Some(2));
+        assert_eq!(slice[2].as_i64(), Some(3));
 
         // Test with empty array
         let empty_array: [i32; 0] = [];
-        let empty_value = MAAValue::from(empty_array);
+        let empty_value = Value::from(empty_array);
         let empty_slice = empty_value.as_slice().unwrap();
         assert_eq!(empty_slice.len(), 0);
 
         // Test with non-array values (should return None)
-        assert_eq!(MAAValue::from(1).as_slice(), None);
-        assert_eq!(MAAValue::from(true).as_slice(), None);
-        assert_eq!(MAAValue::from("string").as_slice(), None);
-        assert_eq!(MAAValue::default().as_slice(), None);
+        assert_eq!(Value::from(1).as_slice(), None);
+        assert_eq!(Value::from(true).as_slice(), None);
+        assert_eq!(Value::from("string").as_slice(), None);
+        assert_eq!(Value::default().as_slice(), None);
         assert_eq!(object!("key" => "value").as_slice(), None);
 
         // Test with MAAValueTemplate
@@ -137,10 +136,10 @@ mod tests {
         use maa_value_macro::object;
 
         // Test with array - returns mutable reference
-        let mut array_value = MAAValue::from([1, 2, 3]);
+        let mut array_value = Value::from([1, 2, 3]);
         let vec = array_value.as_mut_vec().unwrap();
         assert_eq!(vec.len(), 3);
-        assert_eq!(vec[0].as_int(), Some(1));
+        assert_eq!(vec[0].as_i64(), Some(1));
 
         // Test modifications persist through the reference
         vec[0] = 10.into();
@@ -149,22 +148,22 @@ mod tests {
         // Verify modifications persisted
         let slice = array_value.as_slice().unwrap();
         assert_eq!(slice.len(), 4);
-        assert_eq!(slice[0].as_int(), Some(10));
-        assert_eq!(slice[3].as_int(), Some(4));
+        assert_eq!(slice[0].as_i64(), Some(10));
+        assert_eq!(slice[3].as_i64(), Some(4));
 
         // Test with empty array
         let empty_array: [i32; 0] = [];
-        let mut empty_value = MAAValue::from(empty_array);
+        let mut empty_value = Value::from(empty_array);
         let vec = empty_value.as_mut_vec().unwrap();
         assert_eq!(vec.len(), 0);
         vec.push(1.into());
         assert_eq!(empty_value.as_slice().unwrap().len(), 1);
 
         // Test with non-array values (should return None)
-        assert_eq!(MAAValue::from(1).as_mut_vec(), None);
-        assert_eq!(MAAValue::from(true).as_mut_vec(), None);
-        assert_eq!(MAAValue::from("string").as_mut_vec(), None);
-        assert_eq!(MAAValue::default().as_mut_vec(), None);
+        assert_eq!(Value::from(1).as_mut_vec(), None);
+        assert_eq!(Value::from(true).as_mut_vec(), None);
+        assert_eq!(Value::from("string").as_mut_vec(), None);
+        assert_eq!(Value::default().as_mut_vec(), None);
         assert_eq!(object!("key" => "value").as_mut_vec(), None);
 
         // Test with MAAValueTemplate

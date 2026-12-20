@@ -22,7 +22,7 @@ fn mixed_insert_types() -> Result<()> {
     let initialized = obj.resolve()?;
     assert_eq!(initialized.get("regular").unwrap().as_str(), Some("normal"));
     assert_eq!(
-        initialized.get("optional_present").unwrap().as_int(),
+        initialized.get("optional_present").unwrap().as_i64(),
         Some(10)
     );
     assert!(initialized.get("optional_absent").is_none());
@@ -70,7 +70,7 @@ fn complex_nested_structure() -> Result<()> {
     let config = initialized.get("config").unwrap();
     assert_eq!(config.get("enabled").unwrap().as_bool(), Some(true));
     assert_eq!(config.get("path").unwrap().as_str(), Some("/config"));
-    assert_eq!(config.get("optional_setting").unwrap().as_int(), Some(100));
+    assert_eq!(config.get("optional_setting").unwrap().as_i64(), Some(100));
     assert_eq!(
         config.get("nested").unwrap().get("deep").unwrap().as_str(),
         Some("value")
@@ -104,7 +104,7 @@ fn all_insert_kinds_together() -> Result<()> {
         initialized.get("a_regular").unwrap().as_str(),
         Some("regular")
     );
-    assert_eq!(initialized.get("b_maybe").unwrap().as_int(), Some(1));
+    assert_eq!(initialized.get("b_maybe").unwrap().as_i64(), Some(1));
     assert_eq!(initialized.get("c_try").unwrap().as_str(), Some("/path"));
     assert_eq!(
         initialized.get("e_conditional").unwrap().as_str(),

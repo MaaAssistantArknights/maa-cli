@@ -1,6 +1,6 @@
 use crate::{
     primitive::{Float, Int, MAAPrimitive},
-    value::{MAAValue, MAAValueTemplate},
+    value::{MAAValueTemplate, Value},
 };
 
 pub trait TryAs<'a, V> {
@@ -58,12 +58,31 @@ impl AsPrimitive for MAAValueTemplate {
     }
 }
 
-impl AsPrimitive for MAAValue {
-    fn as_primitive(&self) -> Option<&MAAPrimitive> {
-        match self {
-            Self::Primitive(v) => Some(v),
-            _ => None,
+impl TryAs<'_, bool> for Value {
+    fn try_as(&self) -> Option<bool> {
+        self.as_bool()
+    }
+}
+
+impl TryAs<'_, Int> for Value {
+    fn try_as(&self) -> Option<Int> {
+        self.as_i64()?.try_into().ok()
+    }
+}
+
+impl TryAs<'_, Float> for Value {
+    fn try_as(&self) -> Option<Float> {
+        if !self.is_f64() {
+            return None;
         }
+        let float = self.as_f64()? as Float;
+        float.is_finite().then_some(float)
+    }
+}
+
+impl<'a> TryAs<'a, &'a str> for Value {
+    fn try_as(&'a self) -> Option<&'a str> {
+        self.as_str()
     }
 }
 
@@ -92,9 +111,9 @@ impl<'a, T: AsPrimitive> TryAs<'a, &'a str> for T {
 }
 
 macro_rules! impl_from_by_from_primitive {
-    ($t:path, $($p:ty),*) => {
+    ($($p:ty),*) => {
         $(
-            impl From<$p> for $t {
+            impl From<$p> for MAAValueTemplate {
                 fn from(v: $p) -> Self {
                     let primitive = $crate::primitive::MAAPrimitive::from(v);
                     Self::from(primitive)
@@ -105,9 +124,9 @@ macro_rules! impl_from_by_from_primitive {
 }
 
 macro_rules! impl_try_from_by_from_primitive {
-    ($t:path, $($p:ty),*) => {
+    ($($p:ty),*) => {
         $(
-            impl TryFrom<$p> for $t {
+            impl TryFrom<$p> for MAAValueTemplate {
                 type Error = $crate::error::Error;
 
                 fn try_from(v: $p) -> Result<Self, Self::Error> {
@@ -119,28 +138,46 @@ macro_rules! impl_try_from_by_from_primitive {
     };
 }
 
-macro_rules! impl_all_by_from_primitive {
-    ($t:path) => {
-        impl_from_by_from_primitive!(
-            $t,
-            bool,
-            $crate::primitive::Int,
-            $crate::primitive::Float,
-            &str,
-            String
-        );
-        impl_try_from_by_from_primitive!(
-            $t,
-            &std::path::Path,
-            std::path::PathBuf,
-            &std::ffi::OsStr,
-            std::ffi::OsString
-        );
-    };
+impl_from_by_from_primitive!(bool, Int, Float, &str, String);
+impl_try_from_by_from_primitive!(
+    &std::path::Path,
+    std::path::PathBuf,
+    &std::ffi::OsStr,
+    std::ffi::OsString
+);
+
+/// Fallible conversions used by the `?` and `??` forms of the value macros.
+pub trait TryIntoValue<V> {
+    type Error;
+    fn try_into_value(self) -> Result<V, Self::Error>;
 }
 
-impl_all_by_from_primitive!(crate::value::MAAValueTemplate);
-impl_all_by_from_primitive!(crate::value::MAAValue);
+impl<T: TryInto<MAAValueTemplate>> TryIntoValue<MAAValueTemplate> for T {
+    type Error = T::Error;
+
+    fn try_into_value(self) -> Result<MAAValueTemplate, Self::Error> {
+        self.try_into()
+    }
+}
+
+impl<T: TryInto<MAAPrimitive>> TryIntoValue<Value> for T {
+    type Error = T::Error;
+
+    fn try_into_value(self) -> Result<Value, Self::Error> {
+        self.try_into().map(Value::from)
+    }
+}
+
+impl<T: TryIntoValue<Value>> TryIntoValue<Value> for Vec<T> {
+    type Error = T::Error;
+
+    fn try_into_value(self) -> Result<Value, Self::Error> {
+        self.into_iter()
+            .map(TryIntoValue::try_into_value)
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array)
+    }
+}
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]

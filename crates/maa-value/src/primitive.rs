@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::Error,
-    value::{MAAValue, MAAValueTemplate},
+    value::{MAAValueTemplate, Value},
 };
 
 pub type Int = i32;
@@ -108,17 +108,18 @@ impl PartialEq<MAAPrimitive> for MAAValueTemplate {
         }
     }
 }
-impl From<MAAPrimitive> for MAAValue {
-    fn from(v: MAAPrimitive) -> Self {
-        Self::Primitive(v)
-    }
-}
 
-impl PartialEq<MAAPrimitive> for MAAValue {
-    fn eq(&self, other: &MAAPrimitive) -> bool {
-        match self {
-            Self::Primitive(v) => v == other,
-            _ => false,
+impl From<MAAPrimitive> for Value {
+    fn from(value: MAAPrimitive) -> Self {
+        match value {
+            MAAPrimitive::Bool(value) => Self::Bool(value),
+            MAAPrimitive::Int(value) => value.into(),
+            MAAPrimitive::String(value) => Self::String(value),
+            // Preserve the v1 decimal token instead of widening 0.1f32 to 0.10000000149011612.
+            // Serializing an f32 always produces a valid JSON number or null.
+            MAAPrimitive::Float(value) => serde_json::to_string(&value)
+                .and_then(|token| serde_json::from_str(&token))
+                .expect("serialized f32 must be a JSON value"),
         }
     }
 }
@@ -210,7 +211,7 @@ mod tests {
 
     #[test]
     fn to_maa_value() {
-        // Test conversion from primitives to MAAValue (via MAAPrimitive)
+        // Test conversion from primitives to MAAValueTemplate (via MAAPrimitive)
         let value: MAAValueTemplate = true.into();
         assert_eq!(value.as_bool(), Some(true));
 
@@ -229,7 +230,7 @@ mod tests {
 
     #[test]
     fn maa_value_eq_primitive() {
-        // Test PartialEq between MAAValue and MAAPrimitive
+        // Test PartialEq between MAAValueTemplate and MAAPrimitive
         assert_eq!(MAAValueTemplate::from(true), MAAPrimitive::Bool(true));
         assert_ne!(MAAValueTemplate::from(true), MAAPrimitive::Bool(false));
         assert_ne!(MAAValueTemplate::from(true), MAAPrimitive::Int(1));

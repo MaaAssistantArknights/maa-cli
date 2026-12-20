@@ -148,7 +148,7 @@ impl super::ToTaskType for RoguelikeParams {
 }
 
 impl super::IntoOverrides for RoguelikeParams {
-    fn into_overrides(self) -> anyhow::Result<MAAValue> {
+    fn into_overrides(self) -> anyhow::Result<Value> {
         let theme = self.theme;
         let mode = self.mode;
 
@@ -221,7 +221,7 @@ impl super::IntoOverrides for RoguelikeParams {
             Theme::Sami => {
                 value.insert("use_foldartal", self.use_foldartal.into());
                 if !self.start_foldartals.is_empty() {
-                    insert!(value, "start_foldartal_list" => self.start_foldartals?);
+                    insert!(value, "start_foldartal_list" => self.start_foldartals);
                 }
 
                 if mode == 5 {
@@ -233,7 +233,7 @@ impl super::IntoOverrides for RoguelikeParams {
                     insert!(value,
                         "check_collapsal_paradigms" => true,
                         "double_check_collapsal_paradigms" => true,
-                        "expected_collapsal_paradigms" => self.expected_collapsal_paradigms?,
+                        "expected_collapsal_paradigms" => self.expected_collapsal_paradigms,
 
                     );
                 }
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn parse_roguellike_params() {
-        fn parse<I, T>(args: I) -> Result<MAAValue, anyhow::Error>
+        fn parse<I, T>(args: I) -> Result<Value, anyhow::Error>
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,
@@ -457,9 +457,9 @@ mod tests {
             default_params.join(object!(
                 "theme" => "Sami",
                 "use_foldartal" => true,
-                "start_foldartal_list" => MAAValue::Array(vec![
-                    MAAValue::from("英雄"),
-                    MAAValue::from("大地"),
+                "start_foldartal_list" => Value::Array(vec![
+                    Value::from("英雄"),
+                    Value::from("大地"),
                 ]),
             )),
         );
@@ -480,9 +480,9 @@ mod tests {
                 "use_foldartal" => false,
                 "check_collapsal_paradigms" => true,
                 "double_check_collapsal_paradigms" => true,
-                "expected_collapsal_paradigms" => MAAValue::Array(vec![
-                    MAAValue::from("目空一些"),
-                    MAAValue::from("图像损坏"),
+                "expected_collapsal_paradigms" => Value::Array(vec![
+                    Value::from("目空一些"),
+                    Value::from("图像损坏"),
                 ]),
             )),
         );

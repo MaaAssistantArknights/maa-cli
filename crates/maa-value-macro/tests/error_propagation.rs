@@ -15,7 +15,7 @@ pub fn invalid_utf8_path() -> PathBuf {
 #[test]
 #[cfg(unix)]
 fn object_try_conversion_failure_early_return() {
-    fn create_object() -> Result<MAAValue> {
+    fn create_object() -> Result<Value> {
         let invalid_path = invalid_utf8_path();
 
         Ok(object!(
@@ -35,7 +35,7 @@ fn object_try_conversion_failure_early_return() {
 #[test]
 #[cfg(unix)]
 fn object_try_conversion_failure_multiple() {
-    fn create_object() -> Result<MAAValue> {
+    fn create_object() -> Result<Value> {
         let valid_path = PathBuf::from("/valid/path");
         let invalid_path = invalid_utf8_path();
 
@@ -56,7 +56,7 @@ fn object_try_conversion_failure_multiple() {
 #[test]
 #[cfg(unix)]
 fn object_maybe_try_conversion_failure_early_return() {
-    fn create_object() -> Result<MAAValue> {
+    fn create_object() -> Result<Value> {
         let some_invalid: Option<PathBuf> = Some(invalid_utf8_path());
 
         Ok(object!(
@@ -190,7 +190,7 @@ fn insert_conditional_try_conversion_failure() {
 #[test]
 #[cfg(unix)]
 fn mixed_success_and_failure() {
-    fn create_object() -> Result<MAAValue> {
+    fn create_object() -> Result<Value> {
         let valid1 = PathBuf::from("/valid/one");
         let valid2 = PathBuf::from("/valid/two");
         let invalid = invalid_utf8_path();
@@ -213,7 +213,7 @@ fn mixed_success_and_failure() {
 #[test]
 #[cfg(unix)]
 fn error_propagation_through_nested_objects() {
-    fn create_object() -> Result<MAAValue> {
+    fn create_object() -> Result<Value> {
         let invalid = invalid_utf8_path();
 
         Ok(object!(
@@ -305,4 +305,17 @@ fn insert_conditional_maybe_try_unwrap_success() {
         initialized.get("conditional").unwrap().as_str(),
         Some("/test")
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn invalid_path_in_list_is_an_error() {
+    fn create_object() -> Result<Value> {
+        let paths = vec![PathBuf::from("valid"), invalid_utf8_path()];
+        Ok(object!("paths" => paths?))
+    }
+    assert!(matches!(
+        create_object(),
+        Err(maa_value::error::Error::InvalidUtf8(_))
+    ));
 }

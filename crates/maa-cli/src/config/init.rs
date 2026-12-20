@@ -175,9 +175,9 @@ impl crate::App {
 
         // TODO: better logic to handle the template
         let asst_config = asst_config_template().resolve()?;
-        let mut asst_config_out = MAAValue::default();
+        let mut asst_config_out = object!();
         if let Some(obj) = asst_config.get("connection_config") {
-            let mut config = MAAValue::default();
+            let mut config = object!();
             insert!(config, "preset" => obj.get("preset").unwrap().to_owned());
 
             if let Some(adb_path) = obj.get("adb_path") {
@@ -205,7 +205,7 @@ impl crate::App {
         }
 
         if let Some(obj) = asst_config.get("resource_config") {
-            let mut config = MAAValue::default();
+            let mut config = object!();
             insert!(config, "user_resource" => obj.get("user_resource").unwrap().to_owned());
             match obj.get("global_resource").unwrap().as_str().unwrap() {
                 "None" => {}
@@ -219,7 +219,7 @@ impl crate::App {
         }
 
         if let Some(obj) = asst_config.get("static_options") {
-            let mut config = MAAValue::default();
+            let mut config = object!();
             insert!(config, "cpu_ocr" => obj.get("cpu_ocr").unwrap().to_owned());
             if let Some(gpu_ocr) = obj.get("gpu_ocr") {
                 config.insert("gpu_ocr", gpu_ocr.to_owned());

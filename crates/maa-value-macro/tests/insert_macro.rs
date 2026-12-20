@@ -22,8 +22,8 @@ fn insert_multiple() {
         "key4" => true
     );
 
-    assert_eq!(obj.get("key1").unwrap().as_int(), Some(1));
-    assert_eq!(obj.get("key2").unwrap().as_int(), Some(2));
+    assert_eq!(obj.get("key1").unwrap().as_i64(), Some(1));
+    assert_eq!(obj.get("key2").unwrap().as_i64(), Some(2));
     assert_eq!(obj.get("key3").unwrap().as_str(), Some("three"));
     assert_eq!(obj.get("key4").unwrap().as_bool(), Some(true));
 }
@@ -58,7 +58,7 @@ fn insert_maybe() {
         "none" =>? none_value
     );
 
-    assert_eq!(obj.get("some").unwrap().as_int(), Some(42));
+    assert_eq!(obj.get("some").unwrap().as_i64(), Some(42));
     assert!(obj.get("none").is_none());
 }
 
@@ -134,7 +134,7 @@ fn insert_mixed_operations() -> Result<()> {
 
     assert_eq!(obj.get("regular").unwrap().as_str(), Some("test"));
     assert_eq!(obj.get("try").unwrap().as_str(), Some("/path"));
-    assert_eq!(obj.get("maybe").unwrap().as_int(), Some(10));
+    assert_eq!(obj.get("maybe").unwrap().as_i64(), Some(10));
     assert_eq!(obj.get("try_unwrap").unwrap().as_str(), Some("/another"));
     Ok(())
 }

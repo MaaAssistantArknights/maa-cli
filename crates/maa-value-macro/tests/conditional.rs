@@ -83,9 +83,9 @@ fn chained_conditions() {
 
     let initialized = obj.resolve().unwrap();
     assert_eq!(initialized.get("base").unwrap().as_bool(), Some(true));
-    assert_eq!(initialized.get("level1").unwrap().as_int(), Some(1));
-    assert_eq!(initialized.get("level2").unwrap().as_int(), Some(2));
-    assert_eq!(initialized.get("level3").unwrap().as_int(), Some(3));
+    assert_eq!(initialized.get("level1").unwrap().as_i64(), Some(1));
+    assert_eq!(initialized.get("level2").unwrap().as_i64(), Some(2));
+    assert_eq!(initialized.get("level3").unwrap().as_i64(), Some(3));
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn chained_conditions_break() {
 fn conditional_with_nested_object() {
     let obj = template!(
         "enable_nested" => true,
-        "nested_obj" if "enable_nested" == true => object!(
+        "nested_obj" if "enable_nested" == true => template!(
             "key1" => "value1",
             "key2" => "value2"
         )
@@ -132,7 +132,7 @@ fn conditional_maybe_insert() {
     );
 
     let initialized = obj.resolve().unwrap();
-    assert_eq!(initialized.get("cond_some").unwrap().as_int(), Some(42));
+    assert_eq!(initialized.get("cond_some").unwrap().as_i64(), Some(42));
     assert!(initialized.get("cond_none").is_none());
 }
 
