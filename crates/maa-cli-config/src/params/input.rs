@@ -1,32 +1,5 @@
-use std::{fmt::Display, str::FromStr};
-
-use maa_question::{Confirm, Inquiry, Question, Resolve, Select};
+use maa_question::{Confirm, Inquiry, Question, Resolver, Select};
 use maa_value::primitive::MAAPrimitive;
-
-use super::ResolveError;
-
-/// A resolver that can answer every kind of input.
-pub trait InputResolver:
-    Resolve<Confirm>
-    + Resolve<Inquiry<i32>>
-    + Resolve<Inquiry<f32>>
-    + Resolve<Inquiry<String>>
-    + Resolve<Select<i32>>
-    + Resolve<Select<f32>>
-    + Resolve<Select<String>>
-{
-}
-
-impl<R> InputResolver for R where
-    R: Resolve<Confirm>
-        + Resolve<Inquiry<i32>>
-        + Resolve<Inquiry<f32>>
-        + Resolve<Inquiry<String>>
-        + Resolve<Select<i32>>
-        + Resolve<Select<f32>>
-        + Resolve<Select<String>>
-{
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Input {
@@ -52,20 +25,21 @@ impl Input {
         }
     }
 
-    pub(super) fn resolve(
-        self,
-        resolver: &mut impl InputResolver,
-    ) -> Result<MAAPrimitive, ResolveError> {
-        match self {
-            Self::Bool(question) => answer(question, resolver).map(Into::into),
-            Self::Int(ask) => ask.resolve(resolver).map(Into::into),
-            Self::Float(ask) => ask.resolve(resolver).map(Into::into),
-            Self::String(ask) => ask.resolve(resolver).map(Into::into),
-        }
+    pub(super) fn resolve<R: Resolver>(self, resolver: &mut R) -> Result<MAAPrimitive, R::Error> {
+        Ok(match self {
+            Self::Bool(question) => resolver.resolve(question)?.into(),
+            Self::Int(ask) => ask.resolve(resolver)?.into(),
+            Self::Float(ask) => ask.resolve(resolver)?.into(),
+            Self::String(ask) => ask.resolve(resolver)?.into(),
+        })
     }
 }
 
-impl<T: FromStr<Err: Display> + PartialEq> Ask<T> {
+impl<T> Ask<T>
+where
+    Inquiry<T>: Question<Answer = T>,
+    Select<T>: Question<Answer = T>,
+{
     fn id(&self) -> Option<&str> {
         match self {
             Self::Inquiry(question) => question.id(),
@@ -73,22 +47,10 @@ impl<T: FromStr<Err: Display> + PartialEq> Ask<T> {
         }
     }
 
-    fn resolve<R>(self, resolver: &mut R) -> Result<T, ResolveError>
-    where
-        R: Resolve<Inquiry<T>> + Resolve<Select<T>>,
-    {
+    fn resolve<R: Resolver>(self, resolver: &mut R) -> Result<T, R::Error> {
         match self {
-            Self::Inquiry(question) => answer(question, resolver),
-            Self::Select(question) => answer(question, resolver),
+            Self::Inquiry(question) => resolver.resolve(question),
+            Self::Select(question) => resolver.resolve(question),
         }
     }
-}
-
-fn answer<Q: Question, R: Resolve<Q>>(
-    question: Q,
-    resolver: &mut R,
-) -> Result<Q::Answer, ResolveError> {
-    resolver
-        .resolve(question)
-        .map_err(|error| ResolveError::Input(Box::new(error)))
 }

@@ -1,5 +1,3 @@
-use std::{fmt::Display, str::FromStr};
-
 use maa_question::{Choice, Confirm, Inquiry, Select};
 use maa_value::{map::StringMap, primitive::MAAPrimitive, value::MAAValue};
 
@@ -31,25 +29,25 @@ impl TryFrom<StringMap<MAAValue>> for ParamsTemplate {
     fn try_from(params: StringMap<MAAValue>) -> Result<Self> {
         params
             .into_iter()
-            .map(|(name, value)| Ok((name.clone(), parse_field(&name, value)?)))
+            .map(|(name, value)| {
+                let field = parse_field(&name, value)?;
+                Ok((name, field))
+            })
             .collect::<Result<_>>()
             .map(Self)
     }
 }
 
 fn parse_field(path: &str, value: MAAValue) -> Result<Field> {
-    let MAAValue::Object(map) = value else {
-        return Ok(Field {
-            condition: StringMap::new(),
-            value: parse_template(path, value)?,
-        });
+    let map = match value {
+        MAAValue::Object(map) if map.contains_key("if") => map,
+        value => {
+            return Ok(Field {
+                condition: StringMap::new(),
+                value: parse_template(path, value)?,
+            });
+        }
     };
-    if !map.contains_key("if") {
-        return Ok(Field {
-            condition: StringMap::new(),
-            value: parse_template(path, MAAValue::Object(map))?,
-        });
-    }
 
     let mut keys = Keys::new(path, map);
     let condition = keys.take_condition()?;
@@ -208,7 +206,7 @@ impl RawInput {
         Ok(question)
     }
 
-    fn ask<T: Scalar>(self) -> Result<Ask<T>> {
+    fn ask<T: Scalar + PartialEq>(self) -> Result<Ask<T>> {
         let path = &self.path;
         let default = self.default.map(|value| convert(path, value)).transpose()?;
 
@@ -278,7 +276,7 @@ fn infer_kind<'a>(path: &str, values: impl Iterator<Item = &'a MAAPrimitive>) ->
     }
 }
 
-trait Scalar: FromStr<Err: Display> + PartialEq {
+trait Scalar: Sized {
     const KIND: Kind;
 
     fn from_primitive(value: MAAPrimitive) -> Option<Self>;
@@ -467,10 +465,7 @@ mod tests {
     fn invalid_inputs() {
         for (input, expected) in [
             ("3", "expected an object"),
-            (
-                "{ default: 1, desciption: x }",
-                "unknown field `desciption`",
-            ),
+            ("{ default: 1, label: x }", "unknown field `label`"),
             (
                 "{ description: x }",
                 "`type` is required without `default` or `options`",

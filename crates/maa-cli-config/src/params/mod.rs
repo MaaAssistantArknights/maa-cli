@@ -41,7 +41,7 @@ mod parse;
 use std::collections::BTreeSet;
 
 use input::Input;
-pub use input::InputResolver;
+use maa_question::Resolver;
 use maa_value::{map::StringMap, primitive::MAAPrimitive, value::MAAValue};
 pub use parse::ParseError;
 use serde::Deserialize;
@@ -88,7 +88,7 @@ impl ParamsTemplate {
     ///
     /// A field is resolved after the fields it depends on. A dropped field does not meet any
     /// condition.
-    pub fn resolve(self, resolver: &mut impl InputResolver) -> Result<MAAValue, ResolveError> {
+    pub fn resolve(self, resolver: &mut impl Resolver) -> Result<MAAValue, ResolveError> {
         resolve_fields(self.0, resolver)
     }
 }
@@ -107,7 +107,7 @@ fn collect_ids<'a>(fields: &'a StringMap<Field>, ids: &mut BTreeSet<&'a str>) {
 }
 
 impl Template {
-    fn resolve(self, resolver: &mut impl InputResolver) -> Result<MAAValue, ResolveError> {
+    fn resolve(self, resolver: &mut impl Resolver) -> Result<MAAValue, ResolveError> {
         match self {
             Self::Primitive(value) => Ok(value.into()),
             Self::Array(items) => items
@@ -116,14 +116,17 @@ impl Template {
                 .collect::<Result<_, _>>()
                 .map(MAAValue::Array),
             Self::Object(fields) => resolve_fields(fields, resolver),
-            Self::Input(input) => Ok(input.resolve(resolver)?.into()),
+            Self::Input(input) => input
+                .resolve(resolver)
+                .map(MAAValue::Primitive)
+                .map_err(|error| ResolveError::Input(Box::new(error))),
         }
     }
 }
 
 fn resolve_fields(
     mut fields: StringMap<Field>,
-    resolver: &mut impl InputResolver,
+    resolver: &mut impl Resolver,
 ) -> Result<MAAValue, ResolveError> {
     let mut resolved = StringMap::new();
     for name in dependency_order(&fields)? {
@@ -253,6 +256,18 @@ nested: { value: 1, default: 2, description: text }
             resolve(FIGHT, &[("stage", "CE-5"), ("medicine", "1")]).unwrap(),
             object!("stage" => "CE-5", "series" => 0)
         );
+    }
+
+    #[test]
+    fn preset_selection_can_enable_an_interactive_question() -> Result<(), ResolveError> {
+        let answers = [("stage".to_owned(), "CE-6".to_owned())].into();
+        let io = IoResolver::new("4\n".as_bytes(), Vec::new());
+        let mut resolver = PresetResolver::new(answers, io);
+        assert_eq!(
+            parse(FIGHT).resolve(&mut resolver)?,
+            object!("stage" => "CE-6", "medicine" => 4)
+        );
+        Ok(())
     }
 
     #[test]
