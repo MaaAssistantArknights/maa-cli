@@ -1,120 +1,124 @@
 use std::{
     collections::HashMap,
-    io::{self, BufRead, StdinLock, StdoutLock, Write},
+    fmt::Display,
+    io::{self, BufRead, Write},
 };
 
-use crate::{PromptAction, Question};
+use crate::question::Question;
 
-/// A source of answers for any [`Question`].
-pub trait Resolver {
-    type Error: std::error::Error + Send + Sync + 'static;
-
-    fn resolve<Q: Question>(&mut self, question: Q) -> Result<Q::Answer, Self::Error>;
-}
-
-/// A question without a default answer was asked in batch mode.
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
-#[error("No default answer for {0}")]
-pub struct NoDefault(String);
-
-/// Answers every question with its default.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct BatchResolver;
-
-impl Resolver for BatchResolver {
-    type Error = NoDefault;
-
-    fn resolve<Q: Question>(&mut self, question: Q) -> Result<Q::Answer, NoDefault> {
-        question.default_answer().ok_or_else(|| {
-            NoDefault(match (question.id(), question.description()) {
-                (Some(id), _) => format!("question `{id}`"),
-                (None, Some(description)) => format!("question `{description}`"),
-                (None, None) => "an unnamed question".to_owned(),
-            })
-        })
-    }
-}
-
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
-pub enum PresetError<E: std::error::Error + 'static> {
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("No default answer for {0}")]
+    NoDefault(String),
     #[error("Invalid answer for question `{id}`: {message}")]
-    InvalidAnswer { id: String, message: String },
+    InvalidPreset { id: String, message: String },
     #[error(transparent)]
-    Fallback(E),
+    Io(#[from] io::Error),
 }
 
-/// Answers questions by id and forwards the others to `fallback`.
+/// Answers questions from a single set of presets and a fallback mode.
 ///
-/// Preset answers are trimmed and interpreted as literal values.
-#[derive(Debug, Clone)]
-pub struct PresetResolver<R> {
-    answers: HashMap<String, String>,
-    fallback: R,
+/// Interactive input is trimmed. Empty input selects the default or repeats the question
+/// if there is no default. End of input returns [`io::ErrorKind::UnexpectedEof`] even when
+/// a default is available.
+pub struct Resolver<'a> {
+    presets: HashMap<String, String>,
+    fallback: Fallback<'a>,
 }
 
-impl<R> PresetResolver<R> {
-    pub fn new(answers: HashMap<String, String>, fallback: R) -> Self {
-        Self { answers, fallback }
+enum Fallback<'a> {
+    Batch,
+    Terminal,
+    Io(TerminalIo<'a>),
+}
+
+impl<'a> Resolver<'a> {
+    fn new(fallback: Fallback<'a>) -> Self {
+        Self {
+            presets: HashMap::new(),
+            fallback,
+        }
     }
-}
 
-impl<R: Resolver> Resolver for PresetResolver<R> {
-    type Error = PresetError<R::Error>;
-
-    fn resolve<Q: Question>(&mut self, question: Q) -> Result<Q::Answer, Self::Error> {
-        let Some((id, answer)) = question.id().and_then(|id| self.answers.get_key_value(id)) else {
-            return self
-                .fallback
-                .resolve(question)
-                .map_err(PresetError::Fallback);
-        };
-        question
-            .interpret_value(answer.trim())
-            .map_err(|message| PresetError::InvalidAnswer {
-                id: id.clone(),
-                message,
-            })
+    /// Use default answers for missing presets, or return [`Error::NoDefault`].
+    pub fn batch() -> Self {
+        Self::new(Fallback::Batch)
     }
-}
 
-/// Asks questions on a reader and a writer.
-///
-/// Input is trimmed before parsing. Empty input selects the default answer or repeats the
-/// question if there is no default. End of input returns
-/// [`UnexpectedEof`](io::ErrorKind::UnexpectedEof) even when a default is available.
-#[derive(Debug)]
-pub struct IoResolver<R, W> {
-    reader: R,
-    writer: W,
-}
-
-impl<R: BufRead, W: Write> IoResolver<R, W> {
-    pub fn new(reader: R, writer: W) -> Self {
-        Self { reader, writer }
-    }
-}
-
-impl IoResolver<StdinLock<'static>, StdoutLock<'static>> {
-    /// Asks on the standard streams, which stay locked while the resolver is alive.
+    /// Prompt on the standard streams. Standard input is locked only while asking a question.
     pub fn stdio() -> Self {
-        Self::new(io::stdin().lock(), io::stdout().lock())
+        Self::new(Fallback::Terminal)
+    }
+
+    /// Prompt on a supplied reader and writer.
+    pub fn io(reader: &'a mut dyn BufRead, writer: &'a mut dyn Write) -> Self {
+        Self::new(Fallback::Io(TerminalIo { reader, writer }))
+    }
+
+    /// Replace the preset answers, keyed by question ID.
+    ///
+    /// Presets are trimmed and parsed as literal values each time a question is resolved.
+    /// An invalid preset returns [`Error::InvalidPreset`] without trying the fallback.
+    pub fn with_presets(mut self, presets: HashMap<String, String>) -> Self {
+        self.presets = presets;
+        self
+    }
+
+    pub(crate) fn resolve<Q: Question>(&mut self, question: &Q) -> Result<Q::Answer, Error> {
+        if let Some(id) = question.id()
+            && let Some(answer) = self.presets.get(id)
+        {
+            return question
+                .parse_literal(answer.trim())
+                .map_err(|message| Error::InvalidPreset {
+                    id: id.to_owned(),
+                    message,
+                });
+        }
+
+        match &mut self.fallback {
+            Fallback::Batch => question.default_answer().ok_or_else(|| {
+                Error::NoDefault(match question.id().or_else(|| question.description()) {
+                    Some(name) => format!("question `{name}`"),
+                    None => "an unnamed question".to_owned(),
+                })
+            }),
+            Fallback::Terminal => Ok(question.ask(&mut TerminalIo {
+                reader: &mut io::stdin().lock(),
+                writer: &mut io::stdout(),
+            })?),
+            Fallback::Io(terminal) => Ok(question.ask(terminal)?),
+        }
     }
 }
 
-impl<R: BufRead, W: Write> Resolver for IoResolver<R, W> {
-    type Error = io::Error;
+pub(crate) struct TerminalIo<'a> {
+    reader: &'a mut dyn BufRead,
+    pub(crate) writer: &'a mut dyn Write,
+}
 
-    fn resolve<Q: Question>(&mut self, question: Q) -> io::Result<Q::Answer> {
-        question.write_preamble(&mut self.writer)?;
+impl TerminalIo<'_> {
+    pub(crate) fn read_literal<Q: Question>(
+        &mut self,
+        prompt: impl Display,
+        question: &Q,
+    ) -> io::Result<Q::Answer> {
+        self.read(
+            prompt,
+            || question.default_answer(),
+            |input| question.parse_literal(input),
+        )
+    }
+
+    pub(crate) fn read<T>(
+        &mut self,
+        prompt: impl Display,
+        default: impl Fn() -> Option<T>,
+        parse: impl Fn(&str) -> Result<T, String>,
+    ) -> io::Result<T> {
         let mut line = String::new();
-        let mut custom = false;
         loop {
-            if custom {
-                write!(self.writer, "Please input a custom value")?;
-            } else {
-                question.write_prompt(&mut self.writer)?;
-            }
-            write!(self.writer, ": ")?;
+            write!(self.writer, "{prompt}: ")?;
             self.writer.flush()?;
 
             line.clear();
@@ -125,21 +129,13 @@ impl<R: BufRead, W: Write> Resolver for IoResolver<R, W> {
                 ));
             }
 
-            let input = line.trim();
-            let result = if input.is_empty() {
-                question
-                    .default_answer()
-                    .ok_or_else(|| "An answer is required".to_owned())
-                    .into()
-            } else if custom {
-                question.interpret_value(input).into()
-            } else {
-                question.interpret(input)
+            let answer = match line.trim() {
+                "" => default().ok_or_else(|| "An answer is required".to_owned()),
+                input => parse(input),
             };
-            match result {
-                PromptAction::Answer(answer) => return Ok(answer),
-                PromptAction::Custom => custom = true,
-                PromptAction::Retry(message) => writeln!(self.writer, "{message}")?,
+            match answer {
+                Ok(answer) => return Ok(answer),
+                Err(message) => writeln!(self.writer, "{message}")?,
             }
         }
     }
@@ -151,10 +147,11 @@ mod tests {
     use super::*;
     use crate::{Choice, Confirm, Inquiry, Select};
 
-    fn ask<Q: Question>(question: Q, input: &str) -> (io::Result<Q::Answer>, String) {
-        let mut resolver = IoResolver::new(input.as_bytes(), Vec::new());
-        let answer = resolver.resolve(question);
-        (answer, String::from_utf8(resolver.writer).unwrap())
+    fn ask<Q: Question>(question: &Q, input: &str) -> (Result<Q::Answer, Error>, String) {
+        let mut output = Vec::new();
+        let answer = Resolver::io(&mut input.as_bytes(), &mut output).resolve(question);
+        // Prompts and error messages are UTF-8.
+        (answer, String::from_utf8(output).unwrap())
     }
 
     fn stages() -> Select<String> {
@@ -165,15 +162,16 @@ mod tests {
         .unwrap()
     }
 
-    fn preset(id: &str, answer: &str) -> PresetResolver<BatchResolver> {
-        PresetResolver::new([(id.to_owned(), answer.to_owned())].into(), BatchResolver)
+    fn preset(id: &str, answer: &str) -> Resolver<'static> {
+        Resolver::batch().with_presets([(id.to_owned(), answer.to_owned())].into())
     }
 
     #[test]
-    fn batch_requires_default() {
-        assert_eq!(
-            BatchResolver.resolve(Confirm::new().with_default(true)),
-            Ok(true)
+    fn batch_requires_default() -> Result<(), Error> {
+        assert!(
+            Confirm::new()
+                .with_default(true)
+                .resolve(&mut Resolver::batch())?
         );
         for (question, expected) in [
             (
@@ -186,59 +184,78 @@ mod tests {
             ),
             (Confirm::new(), "No default answer for an unnamed question"),
         ] {
-            let error = BatchResolver.resolve(question).unwrap_err();
+            let error = question.resolve(&mut Resolver::batch()).unwrap_err();
             assert_eq!(error.to_string(), expected);
         }
-    }
-
-    #[test]
-    fn preset_answers_by_value() {
-        let question = || stages().with_id("stage");
-        assert_eq!(preset("stage", "CE-6").resolve(question()).unwrap(), "CE-6");
-        assert_eq!(
-            preset("stage", "2")
-                .resolve(question())
-                .unwrap_err()
-                .to_string(),
-            "Invalid answer for question `stage`: `2` is not one of the options"
-        );
-    }
-
-    #[test]
-    fn resolvers_trim_input_but_preserve_defaults() -> Result<(), Box<dyn std::error::Error>> {
-        let question = Inquiry::new()
-            .with_id("name")
-            .with_default(" default ".to_owned());
-        let input = "  A B\t";
-        assert_eq!(ask(question.clone(), input).0?, "A B");
-        assert_eq!(preset("name", input).resolve(question.clone())?, "A B");
-        assert_eq!(ask(question, "  \n").0?, " default ");
         Ok(())
     }
 
     #[test]
-    fn preset_forwards_other_questions() {
+    fn presets_are_reusable_literal_answers() -> Result<(), Error> {
+        let question = stages().with_id("stage");
         let mut resolver = preset("stage", "CE-6");
+        assert_eq!(question.resolve(&mut resolver)?, "CE-6");
+        let inquiry = Inquiry::<String>::new().with_id("stage");
+        assert_eq!(inquiry.resolve(&mut resolver)?, "CE-6");
+        let error = question.resolve(&mut preset("stage", "2")).unwrap_err();
         assert_eq!(
-            resolver.resolve(Inquiry::new().with_id("times").with_default(1)),
-            Ok(1)
+            error.to_string(),
+            "Invalid answer for question `stage`: `2` is not one of the options"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_preset_skips_prompt_and_default() {
+        let question = Inquiry::new().with_id("n").with_default(42);
+        let mut reader = "3\n".as_bytes();
+        let mut output = Vec::new();
+        let mut resolver = Resolver::io(&mut reader, &mut output)
+            .with_presets([("n".to_owned(), "bad".to_owned())].into());
         assert!(matches!(
-            resolver.resolve(Inquiry::<i32>::new()),
-            Err(PresetError::Fallback(NoDefault(_)))
+            question.resolve(&mut resolver),
+            Err(Error::InvalidPreset { id, .. }) if id == "n"
+        ));
+        assert_eq!(reader, b"3\n");
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn trims_input_but_preserves_defaults() -> Result<(), Error> {
+        let question = Inquiry::new()
+            .with_id("name")
+            .with_default(" default ".to_owned());
+        let input = "  A B\t";
+        assert_eq!(ask(&question, input).0?, "A B");
+        assert_eq!(question.resolve(&mut preset("name", input))?, "A B");
+        assert_eq!(ask(&question, "  \n").0?, " default ");
+        Ok(())
+    }
+
+    #[test]
+    fn missing_presets_use_the_selected_fallback() -> Result<(), Error> {
+        let mut resolver = preset("stage", "CE-6");
+        let times = Inquiry::new().with_id("times").with_default(1);
+        assert_eq!(times.resolve(&mut resolver)?, 1);
+        assert!(matches!(
+            Inquiry::<i32>::new().resolve(&mut resolver),
+            Err(Error::NoDefault(_))
         ));
 
-        let io = IoResolver::new("3\n".as_bytes(), Vec::new());
-        let mut resolver = PresetResolver::new([("a".to_owned(), "1".to_owned())].into(), io);
+        let mut input = "3\n".as_bytes();
+        let mut output = Vec::new();
+        let mut resolver = Resolver::io(&mut input, &mut output)
+            .with_presets([("a".to_owned(), "1".to_owned())].into());
         let question = Inquiry::<i32>::new;
-        assert_eq!(resolver.resolve(question().with_id("a")).unwrap(), 1);
-        assert_eq!(resolver.resolve(question().with_id("b")).unwrap(), 3);
+        assert_eq!(question().with_id("a").resolve(&mut resolver)?, 1);
+        assert_eq!(question().with_id("b").resolve(&mut resolver)?, 3);
+        Ok(())
     }
 
     #[test]
     fn io_uses_default_on_empty_input() {
         let (answer, output) = ask(
-            Confirm::new().with_description("test").with_default(true),
+            &Confirm::new().with_description("test").with_default(true),
             "\n",
         );
         assert!(answer.unwrap());
@@ -247,7 +264,7 @@ mod tests {
 
     #[test]
     fn io_asks_again_without_valid_answer() {
-        let (answer, output) = ask(Inquiry::<i32>::new().with_description("times"), "\nx\n3\n");
+        let (answer, output) = ask(&Inquiry::<i32>::new().with_description("times"), "\nx\n3\n");
         assert_eq!(answer.unwrap(), 3);
         assert_eq!(
             output,
@@ -263,7 +280,7 @@ mod tests {
             .with_description("a stage")
             .with_default_index(2)
             .unwrap();
-        let (answer, output) = ask(question, "3\n1\n");
+        let (answer, output) = ask(&question, "3\n1\n");
         assert_eq!(answer.unwrap(), "CE-5");
         assert_eq!(
             output,
@@ -275,30 +292,30 @@ mod tests {
     }
 
     #[test]
-    fn select_default_uses_the_same_number_as_the_menu() -> io::Result<()> {
+    fn select_default_uses_the_same_number_as_the_menu() -> Result<(), Error> {
         // The menu has two options, so index 1 is valid.
         let question = Select::new([2, 3])
             .unwrap()
             .with_description("medicine")
             .with_default_index(1)
             .unwrap();
-        let (answer, output) = ask(question.clone(), "\n");
+        let (answer, output) = ask(&question, "\n");
         assert_eq!(answer?, 2);
         assert!(output.ends_with("Please select medicine by number [Enter for option 1]: "));
-        assert_eq!(BatchResolver.resolve(question.clone()), Ok(2));
-        assert_eq!(ask(question.clone(), "1\n").0?, 2);
-        assert_eq!(ask(question, "2\n").0?, 3);
+        assert_eq!(question.resolve(&mut Resolver::batch())?, 2);
+        assert_eq!(ask(&question, "1\n").0?, 2);
+        assert_eq!(ask(&question, "2\n").0?, 3);
         Ok(())
     }
 
     #[test]
-    fn only_the_selected_default_is_marked_for_duplicate_values() -> io::Result<()> {
+    fn only_the_selected_default_is_marked_for_duplicate_values() -> Result<(), Error> {
         // Both choices exist and only the second is the default.
         let question = Select::new([10, 10])
             .unwrap()
             .with_default_index(2)
             .unwrap();
-        let (answer, output) = ask(question, "\n");
+        let (answer, output) = ask(&question, "\n");
         assert_eq!(answer?, 10);
         assert!(output.starts_with("1. 10\n2. 10 [default]\n"));
         Ok(())
@@ -307,7 +324,7 @@ mod tests {
     #[test]
     fn io_other_reads_a_literal_value() {
         let question = stages().allow_custom();
-        let (answer, output) = ask(question.clone(), "3\n007\n");
+        let (answer, output) = ask(&question, "3\n007\n");
         assert_eq!(answer.unwrap(), "007");
         assert_eq!(
             output,
@@ -316,34 +333,44 @@ mod tests {
              3. Other...\n\
              Please select one of the options by number: Please input a custom value: "
         );
-        assert_eq!(ask(question.clone(), "2\n").0.unwrap(), "CE-6");
-        assert_eq!(ask(question.clone(), "1-7\n").0.unwrap(), "1-7");
-        let (answer, _) = ask(question, "3\n");
-        assert_eq!(answer.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(ask(&question, "2\n").0.unwrap(), "CE-6");
+        assert_eq!(ask(&question, "1-7\n").0.unwrap(), "1-7");
+        let (answer, _) = ask(&question, "3\n");
+        assert!(
+            matches!(answer, Err(Error::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof)
+        );
     }
 
     #[test]
     fn io_retries_custom_values_without_interpreting_indices() {
         let question = Select::new([10, 20]).unwrap().allow_custom();
-        let (answer, output) = ask(question.clone(), "4\n3\n\nx\n2\n");
+        let (answer, output) = ask(&question, "4\n3\n\nx\n2\n");
         assert_eq!(answer.unwrap(), 2);
         assert!(output.contains("Index 4 out of range (1 - 3)"));
         assert!(output.contains("An answer is required"));
         assert!(output.contains("Invalid value `x`"));
         assert_eq!(output.matches("3. Other...").count(), 1);
-        assert_eq!(ask(question.clone(), "2\n").0.unwrap(), 20);
+        assert_eq!(ask(&question, "2\n").0.unwrap(), 20);
         assert_eq!(
-            ask(question.clone().with_default_index(2).unwrap(), "3\n\n")
+            ask(&question.clone().with_default_index(2).unwrap(), "3\n\n")
                 .0
                 .unwrap(),
             20
         );
-        assert_eq!(preset("n", "2").resolve(question.with_id("n")).unwrap(), 2);
+        assert_eq!(
+            question
+                .with_id("n")
+                .resolve(&mut preset("n", "2"))
+                .unwrap(),
+            2
+        );
     }
 
     #[test]
     fn io_rejects_end_of_input() {
-        let (answer, _) = ask(Confirm::new().with_default(true), "");
-        assert_eq!(answer.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        let (answer, _) = ask(&Confirm::new().with_default(true), "");
+        assert!(
+            matches!(answer, Err(Error::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof)
+        );
     }
 }
