@@ -6,7 +6,6 @@ default-members = ["crates/maa-cli"]
 [workspace.package]
 edition = "2024"
 rust-version = "1.88"
-homepage = "https://github.com/MaaAssistantArknights/maa-cli"
 repository = "https://github.com/MaaAssistantArknights/maa-cli"
 license = "AGPL-3.0-only"
 
