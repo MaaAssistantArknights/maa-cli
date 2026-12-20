@@ -1,10 +1,8 @@
-//! Error propagation tests (? operator early return on conversion failure)
+//! Error propagation from `@try_into` conversions.
 
 use std::path::PathBuf;
 
-#[cfg(unix)]
-use maa_value::error::Result;
-use maa_value::prelude::*;
+use maa_value::{error::Result, prelude::*};
 
 #[cfg(unix)]
 pub fn invalid_utf8_path() -> PathBuf {
@@ -20,7 +18,7 @@ fn object_try_conversion_failure_early_return() {
 
         Ok(object!(
             "before" => "this should not be present",
-            "invalid" => invalid_path?,
+            "invalid" => @try_into invalid_path,
             "after" => "this should not be present either"
         ))
     }
@@ -40,8 +38,8 @@ fn object_try_conversion_failure_multiple() {
         let invalid_path = invalid_utf8_path();
 
         Ok(object!(
-            "valid" => valid_path?,
-            "invalid" => invalid_path?,
+            "valid" => @try_into valid_path,
+            "invalid" => @try_into invalid_path,
             "after" => "should not reach here"
         ))
     }
@@ -61,7 +59,7 @@ fn object_maybe_try_conversion_failure_early_return() {
 
         Ok(object!(
             "before" => "should not be present",
-            "invalid" =>? some_invalid?,
+            "invalid" =>? @try_into some_invalid,
             "after" => "should not be present"
         ))
     }
@@ -82,7 +80,7 @@ fn object_conditional_try_conversion_failure() {
         Ok(template!(
             "flag" => true,
             "before" => "should not be present",
-            "conditional" if "flag" == true => invalid_path?,
+            "conditional" if "flag" == true => @try_into invalid_path,
             "after" => "should not be present"
         ))
     }
@@ -103,7 +101,7 @@ fn object_conditional_maybe_try_conversion_failure() {
         Ok(template!(
             "flag" => true,
             "before" => "should not be present",
-            "conditional" if "flag" == true =>? some_invalid?,
+            "conditional" if "flag" == true =>? @try_into some_invalid,
             "after" => "should not be present"
         ))
     }
@@ -124,7 +122,7 @@ fn insert_try_conversion_failure_early_return() {
 
         insert!(obj,
             "before" => "should not be inserted",
-            "invalid" => invalid_path?,
+            "invalid" => @try_into invalid_path,
             "after" => "should not be inserted"
         );
 
@@ -147,7 +145,7 @@ fn insert_maybe_try_conversion_failure() {
 
         insert!(obj,
             "before" => "should not be inserted",
-            "invalid" =>? some_invalid?,
+            "invalid" =>? @try_into some_invalid,
             "after" => "should not be inserted"
         );
 
@@ -173,7 +171,7 @@ fn insert_conditional_try_conversion_failure() {
 
         insert!(obj,
             "before" => "should not be inserted",
-            "conditional" if "flag" == true => invalid_path?,
+            "conditional" if "flag" == true => @try_into invalid_path,
             "after" => "should not be inserted"
         );
 
@@ -196,9 +194,9 @@ fn mixed_success_and_failure() {
         let invalid = invalid_utf8_path();
 
         Ok(object!(
-            "first" => valid1?,
-            "second" => valid2?,
-            "third" => invalid?,
+            "first" => @try_into valid1,
+            "second" => @try_into valid2,
+            "third" => @try_into invalid,
             "fourth" => "should never reach"
         ))
     }
@@ -219,7 +217,7 @@ fn error_propagation_through_nested_objects() {
         Ok(object!(
             "outer" => object!(
                 "inner" => object!(
-                    "invalid" => invalid?
+                    "invalid" => @try_into invalid
                 )
             )
         ))
@@ -233,78 +231,39 @@ fn error_propagation_through_nested_objects() {
 }
 
 #[test]
-#[cfg(unix)]
-#[should_panic(expected = "called `Result::unwrap()` on an `Err` value")]
-fn object_conditional_maybe_try_unwrap_conversion_failure() {
-    let some_invalid: Option<PathBuf> = Some(invalid_utf8_path());
-
-    let _obj = template!(
-        "flag" => true,
-        "conditional" if "flag" == true =>? some_invalid??
-    );
-}
-
-#[test]
-fn object_conditional_maybe_try_unwrap_success() {
-    let some_valid: Option<PathBuf> = Some(PathBuf::from("/valid/path"));
-
-    let obj = template!(
-        "flag" => true,
-        "conditional" if "flag" == true =>? some_valid??
-    );
-
-    let initialized = obj.resolve().unwrap();
-    assert_eq!(
-        initialized.get("conditional").unwrap().as_str(),
-        Some("/valid/path")
-    );
-}
-
-#[test]
-fn object_conditional_maybe_try_unwrap_none() {
-    let none_value: Option<PathBuf> = None;
-
-    let obj = template!(
-        "flag" => true,
-        "conditional" if "flag" == true =>? none_value??
-    );
-
-    let initialized = obj.resolve().unwrap();
-    assert!(initialized.get("conditional").is_none());
-}
-
-#[test]
-#[cfg(unix)]
-#[should_panic(expected = "called `Result::unwrap()` on an `Err` value")]
-fn insert_conditional_maybe_try_unwrap_conversion_failure() {
+fn conditional_optional_paths() -> Result<()> {
     let mut obj = template!(
         "flag" => true,
-        "base" => "value"
+        "present" if "flag" == true =>? @try_into Some(PathBuf::from("first")),
+        "absent" if "flag" == true =>? @try_into None::<PathBuf>,
     );
-    let some_invalid: Option<PathBuf> = Some(invalid_utf8_path());
-
     insert!(obj,
-        "conditional" if "flag" == true =>? some_invalid??
+        "inserted" if "flag" == true =>? @try_into Some(PathBuf::from("second")),
     );
+
+    let resolved = obj.resolve()?;
+    assert_eq!(resolved["present"], "first");
+    assert!(resolved.get("absent").is_none());
+    assert_eq!(resolved["inserted"], "second");
+    Ok(())
 }
 
+#[cfg(unix)]
 #[test]
-fn insert_conditional_maybe_try_unwrap_success() {
-    let mut obj = template!(
-        "flag" => true,
-        "base" => "value"
-    );
-    let some_valid: Option<PathBuf> = Some(PathBuf::from("/test"));
+fn insert_conditional_maybe_try_conversion_failure() {
+    fn insert_path(obj: &mut MAAValueTemplate) -> Result<()> {
+        insert!(*obj,
+            "conditional" if "flag" == true =>? @try_into Some(invalid_utf8_path()),
+        );
+        Ok(())
+    }
 
-    insert!(obj,
-        "conditional" if "flag" == true =>? some_valid??
-    );
-
-    let initialized = obj.resolve().unwrap();
-    assert_eq!(
-        initialized.get("conditional").unwrap().as_str(),
-        Some("/test")
-    );
+    let mut obj = template!("flag" => true);
+    assert!(matches!(
+        insert_path(&mut obj),
+        Err(maa_value::error::Error::InvalidUtf8(_))
+    ));
+    assert!(obj.get("conditional").is_none());
 }
 
 #[cfg(unix)]
@@ -312,7 +271,7 @@ fn insert_conditional_maybe_try_unwrap_success() {
 fn invalid_path_in_list_is_an_error() {
     fn create_object() -> Result<Value> {
         let paths = vec![PathBuf::from("valid"), invalid_utf8_path()];
-        Ok(object!("paths" => paths?))
+        Ok(object!("paths" => @try_into paths))
     }
     assert!(matches!(
         create_object(),

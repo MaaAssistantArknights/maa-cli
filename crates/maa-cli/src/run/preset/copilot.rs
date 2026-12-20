@@ -145,7 +145,7 @@ impl maa_value::convert::TryIntoValue<Value> for StageOpts {
 
     fn try_into_value(self) -> Result<Value, Self::Error> {
         Ok(object!(
-            "filename" => self.filename?,
+            "filename" => @try_into self.filename,
             "stage_name" => self.stage_name,
             "is_raid" => self.is_raid,
         ))
@@ -258,7 +258,10 @@ impl IntoParameters for CopilotParams {
                 .into_iter()
                 .next()
                 .expect("single-file mode requires exactly one copilot stage");
-            insert!(params, "filename" => stage_opt.filename?, "loop_times" => loop_times);
+            insert!(params,
+                "filename" => @try_into stage_opt.filename,
+                "loop_times" => loop_times,
+            );
         } else {
             if let Some(map) = params.as_mut_map() {
                 if loop_times != 1 {
@@ -266,7 +269,7 @@ impl IntoParameters for CopilotParams {
                 }
                 map.swap_remove("loop_times");
             }
-            insert!(params, "copilot_list" => stage_list?);
+            insert!(params, "copilot_list" => @try_into stage_list);
         }
 
         Ok(params)
@@ -371,7 +374,7 @@ impl SSSCopilotParams {
         }
 
         let value = object!(
-            "filename" => file?,
+            "filename" => @try_into file,
             "loop_times" => loop_times,
         );
 
@@ -681,7 +684,7 @@ impl ParadoxCopilotParams {
 
         let file_paths: Vec<PathBuf> = copilot_files.into_iter().map(|(_, file, _)| file).collect();
 
-        Ok(object!("list" => file_paths?))
+        Ok(object!("list" => @try_into file_paths))
     }
 }
 
@@ -1463,7 +1466,10 @@ found"}"#,
 
                 assert_eq!(
                     params,
-                    object!("filename" => copilot_dir.join("40451.json")?, "loop_times" => 1)
+                    object!(
+                        "filename" => @try_into copilot_dir.join("40451.json"),
+                        "loop_times" => 1,
+                    )
                 );
                 assert!(copilot_dir.join("40451.json").is_file());
                 Ok(())
@@ -1481,7 +1487,10 @@ found"}"#,
 
                 assert_eq!(
                     params,
-                    object!("filename" => cache.path().join("40451.json")?, "loop_times" => 2)
+                    object!(
+                        "filename" => @try_into cache.path().join("40451.json"),
+                        "loop_times" => 2,
+                    )
                 );
                 Ok(())
             }
@@ -1961,7 +1970,7 @@ found"}"#,
 
                 assert_eq!(
                     params,
-                    object!("list" => vec![copilot_dir.join("63896.json")]?)
+                    object!("list" => @try_into vec![copilot_dir.join("63896.json")])
                 );
                 assert!(copilot_dir.join("63896.json").is_file());
                 Ok(())

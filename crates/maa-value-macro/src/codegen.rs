@@ -176,9 +176,6 @@ impl ConversionKind {
             ConversionKind::TryInto => {
                 quote! { ::maa_value::convert::TryIntoValue::try_into_value(#tokens)? }
             }
-            ConversionKind::TryIntoUnwrap => {
-                quote! { ::core::result::Result::unwrap(::maa_value::convert::TryIntoValue::try_into_value(#tokens)) }
-            }
         }
     }
 

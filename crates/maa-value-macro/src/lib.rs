@@ -10,19 +10,18 @@ use parsing::{InsertMacroInput, ObjectMacroInput};
 /// A convenient macro to create a `serde_json::Value` object.
 ///
 /// Builds an empty object when called without arguments. Use [`template!`] for inputs and
-/// conditional fields. A trailing `?` or `??` uses `maa_value::convert::TryIntoValue`
-/// for fallible values such as paths or lists of paths.
+/// conditional fields. Prefix a value with `@try_into` to call
+/// `maa_value::convert::TryIntoValue::try_into_value` and propagate conversion errors.
+/// A trailing `?` on the expression retains its usual Rust meaning.
 ///
 /// # Syntax
 ///
 /// ```ignore
 /// object!(
-///     "key" => value,           // insert(key, value)
-///     "key" => value?,          // convert and insert or return the error
-///     "key" => value??,         // convert and insert or panic
-///     "key" =>? value,          // maybe_insert(key, value.map(Into::into))
-///     "key" =>? value?,         // maybe_insert with conversion, propagates error
-///     "key" =>? value??,        // maybe_insert with conversion, panics on error
+///     "key" => value,                  // insert using Into
+///     "key" => @try_into value,        // convert or return the error
+///     "key" =>? value,                 // skip None
+///     "key" =>? @try_into value,       // convert only Some, propagating errors
 /// )
 /// ```
 ///
@@ -63,7 +62,7 @@ use parsing::{InsertMacroInput, ObjectMacroInput};
 ///
 /// fn example(some_path: &std::path::Path) -> Result<Value> {
 ///     Ok(object!(
-///         "path" => some_path?,
+///         "path" => @try_into some_path,
 ///     ))
 /// }
 /// ```
@@ -83,12 +82,10 @@ pub fn object(input: TokenStream) -> TokenStream {
 ///
 /// ```ignore
 /// template!(
-///     "key" => value,                              // insert(key, value)
-///     "key" => value?,                             // convert and insert or return the error
-///     "key" => value??,                            // convert and insert or panic
-///     "key" =>? value,                             // maybe_insert(key, value.map(Into::into))
-///     "key" =>? value?,                            // maybe_insert with conversion, propagates error
-///     "key" =>? value??,                           // maybe_insert with conversion, panics on error
+///     "key" => value,                           // insert using Into
+///     "key" => @try_into value,                 // convert or return the error
+///     "key" =>? value,                          // skip None
+///     "key" =>? @try_into value,                // convert only Some, propagating errors
 ///     "key" if "cond" == expected => value,        // conditional (Optional variant)
 ///     "key" if "c1" == e1 && "c2" == e2 => value, // multiple conditions
 /// )
@@ -133,7 +130,7 @@ pub fn object(input: TokenStream) -> TokenStream {
 ///
 /// fn example(path: &std::path::Path) -> Result<MAAValueTemplate> {
 ///     Ok(template!(
-///         "path" => path?,
+///         "path" => @try_into path,
 ///         "debug" if "path" == "/debug" => true,
 ///     ))
 /// }
@@ -154,12 +151,10 @@ pub fn template(input: TokenStream) -> TokenStream {
 ///
 /// ```ignore
 /// insert!(object_expr,
-///     "key" => value,                              // insert(key, value)
-///     "key" => value?,                             // convert and insert or return the error
-///     "key" => value??,                            // convert and insert or panic
-///     "key" =>? value,                             // maybe_insert(key, value.map(Into::into))
-///     "key" =>? value?,                            // maybe_insert with conversion, propagates error
-///     "key" =>? value??,                           // maybe_insert with conversion, panics on error
+///     "key" => value,                           // insert using Into
+///     "key" => @try_into value,                 // convert or return the error
+///     "key" =>? value,                          // skip None
+///     "key" =>? @try_into value,                // convert only Some, propagating errors
 ///     "key" if "cond" == expected => value,        // conditional (Optional variant)
 ///     "key" if "c1" == e1 && "c2" == e2 => value, // multiple conditions
 /// )

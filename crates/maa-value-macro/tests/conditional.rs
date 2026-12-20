@@ -142,7 +142,7 @@ fn conditional_try_insert() -> Result<()> {
 
     let obj = template!(
         "flag" => true,
-        "cond_path" if "flag" == true => path?
+        "cond_path" if "flag" == true => @try_into path
     );
 
     let initialized = obj.resolve()?;
@@ -161,8 +161,8 @@ fn conditional_try_insert_multiple() -> Result<()> {
     let obj = template!(
         "flag1" => true,
         "flag2" => false,
-        "cond_path1" if "flag1" == true => path1?,
-        "cond_path2" if "flag2" == true => path2?
+        "cond_path1" if "flag1" == true => @try_into path1,
+        "cond_path2" if "flag2" == true => @try_into path2
     );
 
     let initialized = obj.resolve()?;

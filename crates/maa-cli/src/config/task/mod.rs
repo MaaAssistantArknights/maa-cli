@@ -675,7 +675,7 @@ mod tests {
         }
 
         #[test]
-        fn init() {
+        fn init() -> Result<()> {
             use ClientType::*;
 
             // Default client type is Official
@@ -1078,12 +1078,15 @@ mod tests {
                     tasks: vec![
                         Task::new(
                             Infrast,
-                            object!("filename" => dirs::abs_config("daily.json", Some("infrast")).unwrap()??),
+                            object!(
+                                "filename" => @try_into dirs::config().join("infrast/daily.json")
+                            ),
                         ),
                         Task::new(Infrast, object!("filename" => "/tmp/daily.json"))
                     ]
                 }
             );
+            Ok(())
         }
 
         #[test]
@@ -1169,7 +1172,7 @@ mod tests {
         }
 
         #[test]
-        fn new_task_config() {
+        fn new_task_config() -> Result<()> {
             fn assert_new_task_config(
                 task_type: TaskType,
                 params: Value,
@@ -1255,7 +1258,7 @@ mod tests {
                     .tasks[0]
                     .params,
                 object!(
-                    "filename" => dirs::abs_config("daily.json", Some("infrast")).unwrap()??
+                    "filename" => @try_into dirs::config().join("infrast/daily.json")
                 )
             );
 
@@ -1297,6 +1300,7 @@ mod tests {
                 ))
                 .is_err()
             );
+            Ok(())
         }
     }
 }

@@ -14,7 +14,7 @@ fn mixed_insert_types() -> Result<()> {
         "regular" => "normal",
         "optional_present" =>? some_value,
         "optional_absent" =>? none_value,
-        "fallible" => path?,
+        "fallible" => @try_into path,
         "flag" => true,
         "conditional" if "flag" == true => "depends on flag"
     );
@@ -46,7 +46,7 @@ fn complex_nested_structure() -> Result<()> {
         ),
         "config" => template!(
             "enabled" => true,
-            "path" => path?,
+            "path" => @try_into path,
             "optional_setting" =>? some_val,
             "nested" => template!(
                 "deep" => "value"
@@ -94,7 +94,7 @@ fn all_insert_kinds_together() -> Result<()> {
     let obj = template!(
         "a_regular" => regular,
         "b_maybe" =>? maybe_val,
-        "c_try" => try_val?,
+        "c_try" => @try_into try_val,
         "d_flag" => true,
         "e_conditional" if "d_flag" == true => "conditional"
     );

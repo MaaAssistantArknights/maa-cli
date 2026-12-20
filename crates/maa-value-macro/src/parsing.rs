@@ -7,38 +7,17 @@ use syn::{
     punctuated::Punctuated,
 };
 
+mod kw {
+    syn::custom_keyword!(try_into);
+}
+
 /// The type of value conversion
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ConversionKind {
     /// Regular conversion: `value.into()`
     Into,
-    /// Try conversion: `value.try_into()?`
+    /// Fallible conversion: `TryIntoValue::try_into_value(value)?`
     TryInto,
-    /// Try conversion with unwrap: `value.try_into().unwrap()`
-    TryIntoUnwrap,
-}
-
-struct Convertsion {
-    expr: Expr,
-    kind: ConversionKind,
-}
-
-impl Parse for Convertsion {
-    fn parse(input: ParseStream) -> syn::Result<Self> {
-        let mut expr: Expr = input.parse()?;
-        let mut num_try_suffix = 0u8;
-        while let Expr::Try(try_expr) = expr {
-            num_try_suffix += 1;
-            expr = *try_expr.expr;
-        }
-        let kind = match num_try_suffix {
-            0 => ConversionKind::Into,
-            1 => ConversionKind::TryInto,
-            2 => ConversionKind::TryIntoUnwrap,
-            _ => return Err(syn::Error::new(input.span(), "more than two ?")),
-        };
-        Ok(Self { expr, kind })
-    }
 }
 
 /// The type of insert operation
@@ -96,14 +75,20 @@ impl Parse for ObjectEntry {
             InsertKind::Insert
         };
 
-        let Convertsion { expr, kind } = input.parse()?;
+        let conversion_kind = if input.peek(Token![@]) {
+            input.parse::<Token![@]>()?;
+            input.parse::<kw::try_into>()?;
+            ConversionKind::TryInto
+        } else {
+            ConversionKind::Into
+        };
 
         Ok(ObjectEntry {
             key,
             conditions,
-            value: expr,
+            value: input.parse()?,
             insert_kind,
-            conversion_kind: kind,
+            conversion_kind,
         })
     }
 }

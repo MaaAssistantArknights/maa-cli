@@ -146,7 +146,7 @@ impl_try_from_by_from_primitive!(
     std::ffi::OsString
 );
 
-/// Fallible conversions used by the `?` and `??` forms of the value macros.
+/// Fallible conversions used by `@try_into` in the value macros.
 pub trait TryIntoValue<V> {
     type Error;
     fn try_into_value(self) -> Result<V, Self::Error>;

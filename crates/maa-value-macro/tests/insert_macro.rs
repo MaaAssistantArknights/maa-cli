@@ -32,19 +32,10 @@ fn insert_multiple() {
 fn insert_with_try() -> Result<()> {
     let mut obj = object!("base" => "value");
     let path = PathBuf::from("/test/path");
-    insert!(obj, "path" => path?);
+    insert!(obj, "path" => @try_into path);
 
     assert_eq!(obj.get("path").unwrap().as_str(), Some("/test/path"));
     Ok(())
-}
-
-#[test]
-fn insert_with_try_unwrap() {
-    let mut obj = object!("base" => "value");
-    let path = PathBuf::from("/test/path");
-    insert!(obj, "path" => path??);
-
-    assert_eq!(obj.get("path").unwrap().as_str(), Some("/test/path"));
 }
 
 #[test]
@@ -69,8 +60,8 @@ fn insert_maybe_with_try() -> Result<()> {
     let none_path: Option<PathBuf> = None;
 
     insert!(obj,
-        "present" =>? some_path?,
-        "absent" =>? none_path?
+        "present" =>? @try_into some_path,
+        "absent" =>? @try_into none_path
     );
 
     assert_eq!(obj.get("present").unwrap().as_str(), Some("/test"));
@@ -127,14 +118,14 @@ fn insert_mixed_operations() -> Result<()> {
 
     insert!(obj,
         "regular" => "test",
-        "try" => path?,
+        "try" => @try_into path,
         "maybe" =>? optional,
-        "try_unwrap" => PathBuf::from("/another")??,
+        "base" =>? @try_into None::<PathBuf>,
     );
 
     assert_eq!(obj.get("regular").unwrap().as_str(), Some("test"));
     assert_eq!(obj.get("try").unwrap().as_str(), Some("/path"));
     assert_eq!(obj.get("maybe").unwrap().as_i64(), Some(10));
-    assert_eq!(obj.get("try_unwrap").unwrap().as_str(), Some("/another"));
+    assert_eq!(obj["base"], "value");
     Ok(())
 }
