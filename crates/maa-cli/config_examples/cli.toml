@@ -59,8 +59,7 @@ ssh_key = "~/.ssh/id_ed25519"  # Path of ssh key
 # A Passphrase is needed if the ssh key is encrypted
 passphrase = "password"  # Passphrase of ssh key
 # Store plain text password in configuration file is unsafe, so there are some ways to avoid it
-# 1. With libgit2, set `passphrase` to true to enter it manually in the terminal.
-# For scripts or --batch, use env or cmd below.
+# 1. set `passphrase` to true, then maa-cli will prompt you to input passphrase each time
 # passphrase = true
 # 2. set `passphrase` to a environment variable, then maa-cli will use the environment variable as passphrase
 # passphrase = { env = "MAA_SSH_PASSPHRASE" }

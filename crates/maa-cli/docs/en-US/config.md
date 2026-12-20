@@ -445,7 +445,7 @@ ssh_key = "~/.ssh/id_ed25519" # Path to SSH key
 # If your key is password-protected:
 passphrase = "password" # Passphrase for SSH key
 # Storing plaintext passwords is insecure. Alternatives:
-# 1. Prompt each time when using libgit2
+# 1. Set passphrase to true to be prompted each time
 # passphrase = true
 # 2. Use an environment variable
 # passphrase = { env = "MAA_SSH_PASSPHRASE" }
@@ -467,7 +467,7 @@ passphrase = "password" # Passphrase for SSH key
 - Hot update resources require the basic resources installed with MaaCore
 - Using the `git` backend requires the `git` command to be available
 - SSH authentication requires either `resource.source.ssh_key` configuration or `ssh-agent`
-- Use `passphrase = true` (libgit2) or `cdk = true` (MirrorChyan) for manual entry. maa-cli hides input on the controlling terminal and no longer reads these secrets from piped or redirected stdin. Prompts fail with `--batch` or without a controlling terminal. For automation, use `env` or `cmd`. A script that writes to the terminal as soon as the prompt appears may expose the secret before echo is disabled.
+- Use `passphrase = true` (libgit2) or `cdk = true` (MirrorChyan) for manual entry. maa-cli hides input on the controlling terminal and no longer reads these secrets from piped or redirected stdin. Prompts fail with `--batch` or without a controlling terminal. For automation, use `env` or `cmd`.
 - The `resource.source.url` only affects first installation; to change it later, modify it manually or delete and reinstall resources. Get the repository location with `maa dir hot-update`.
 
 - If the default GitHub API and download URLs are slow or unavailable, set `api_url` and `download_url` to use mirrors. For MaaResource updates, you can also configure a [MirrorChyan](https://mirrorchyan.com/zh/projects?rid=MAA) CDK to download through its high-speed CDN; see the configuration instructions below.
