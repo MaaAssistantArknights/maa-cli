@@ -5,12 +5,10 @@ use std::{
     str::FromStr,
 };
 
-use crate::{Prompt, PromptAction};
-
 type CowStr = Cow<'static, str>;
 
-/// A question whose answer is decided at runtime.
-pub trait Question: Sized {
+/// A CLI question with a typed answer.
+pub trait Question {
     type Answer;
 
     /// Identifier used to look up a preset answer.
@@ -19,13 +17,44 @@ pub trait Question: Sized {
     /// Text describing what is asked.
     fn description(&self) -> Option<&str>;
 
-    /// Returns the default answer, or the question itself if it has none.
-    fn default_answer(self) -> Result<Self::Answer, Self>;
+    /// Returns the default answer if one is available.
+    fn default_answer(&self) -> Option<Self::Answer>;
 
-    /// Reads a literal answer. Menu indices are handled by [`Prompt`].
-    ///
-    /// Returns the question and an error message if the value is invalid.
-    fn interpret_value(self, value: &str) -> Result<Self::Answer, (Self, String)>;
+    /// Reads a literal answer, ignoring terminal shortcuts such as menu indices.
+    fn interpret_value(&self, value: &str) -> Result<Self::Answer, String>;
+
+    /// Writes text shown once before the first prompt.
+    #[expect(unused_variables, reason = "No preamble by default")]
+    fn write_preamble(&self, writer: &mut dyn Write) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Writes the prompt, which is repeated until the question is answered.
+    fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()>;
+
+    /// Interprets a non-empty line, including any terminal shortcuts.
+    fn interpret(&self, input: &str) -> PromptAction<Self::Answer> {
+        self.interpret_value(input).into()
+    }
+}
+
+/// How to proceed after reading a line of terminal input.
+#[derive(Debug, PartialEq)]
+pub enum PromptAction<T> {
+    Answer(T),
+    /// Show the error and repeat the prompt.
+    Retry(String),
+    /// Read a literal answer, bypassing menu shortcuts even on retries.
+    Custom,
+}
+
+impl<T> From<Result<T, String>> for PromptAction<T> {
+    fn from(result: Result<T, String>) -> Self {
+        match result {
+            Ok(answer) => Self::Answer(answer),
+            Err(message) => Self::Retry(message),
+        }
+    }
 }
 
 macro_rules! builder_methods {
@@ -52,8 +81,8 @@ macro_rules! question_methods {
             self.description.as_deref()
         }
 
-        fn default_answer(mut self) -> Result<Self::Answer, Self> {
-            self.default.take().ok_or(self)
+        fn default_answer(&self) -> Option<Self::Answer> {
+            self.default.clone()
         }
     };
 }
@@ -84,16 +113,14 @@ impl Question for Confirm {
 
     question_methods!();
 
-    fn interpret_value(self, value: &str) -> Result<bool, (Self, String)> {
+    fn interpret_value(&self, value: &str) -> Result<bool, String> {
         match value.to_ascii_lowercase().as_str() {
             "y" | "yes" | "true" => Ok(true),
             "n" | "no" | "false" => Ok(false),
-            _ => Err((self, format!("Invalid value `{value}`, expected yes or no"))),
+            _ => Err(format!("Invalid value `{value}`, expected yes or no")),
         }
     }
-}
 
-impl Prompt for Confirm {
     fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()> {
         let description = self.description().unwrap_or("do something");
         let hint = match self.default {
@@ -136,19 +163,17 @@ impl<T> Inquiry<T> {
     }
 }
 
-impl<T: FromStr<Err: Display>> Question for Inquiry<T> {
+impl<T: Clone + Display + FromStr<Err: Display>> Question for Inquiry<T> {
     type Answer = T;
 
     question_methods!();
 
-    fn interpret_value(self, value: &str) -> Result<T, (Self, String)> {
+    fn interpret_value(&self, value: &str) -> Result<T, String> {
         value
             .parse()
-            .map_err(|e| (self, format!("Invalid value `{value}`: {e}")))
+            .map_err(|e| format!("Invalid value `{value}`: {e}"))
     }
-}
 
-impl<T: FromStr<Err: Display> + Display> Prompt for Inquiry<T> {
     fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()> {
         let description = self.description().unwrap_or("a value");
         write!(writer, "Please input {description}")?;
@@ -238,33 +263,31 @@ impl<T: PartialEq> Select<T> {
     }
 }
 
-impl<T: FromStr<Err: Display> + PartialEq> Question for Select<T> {
+impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select<T> {
     type Answer = T;
 
     question_methods!();
 
-    fn interpret_value(self, value: &str) -> Result<T, (Self, String)> {
+    fn interpret_value(&self, value: &str) -> Result<T, String> {
         match value.parse() {
             Ok(answer) if self.accepts(&answer) => Ok(answer),
-            Ok(_) => Err((self, format!("`{value}` is not one of the options"))),
-            Err(e) => Err((self, format!("Invalid value `{value}`: {e}"))),
+            Ok(_) => Err(format!("`{value}` is not one of the options")),
+            Err(e) => Err(format!("Invalid value `{value}`: {e}")),
         }
     }
-}
 
-impl<T: FromStr<Err: Display> + Display + PartialEq> Prompt for Select<T> {
-    fn interpret(mut self, input: &str) -> PromptAction<Self> {
+    fn interpret(&self, input: &str) -> PromptAction<T> {
         let Ok(index) = input.parse::<usize>() else {
             return self.interpret_value(input).into();
         };
         let len = self.choices.len() + usize::from(self.allow_custom);
         if !(1..=len).contains(&index) {
-            return PromptAction::Retry(self, format!("Index {index} out of range (1 - {len})"));
+            return PromptAction::Retry(format!("Index {index} out of range (1 - {len})"));
         }
         if index > self.choices.len() {
-            return PromptAction::Custom(self);
+            return PromptAction::Custom;
         }
-        PromptAction::Answer(self.choices.swap_remove(index - 1).value)
+        PromptAction::Answer(self.choices[index - 1].value.clone())
     }
 
     fn write_preamble(&self, writer: &mut dyn Write) -> io::Result<()> {
@@ -307,12 +330,10 @@ mod tests {
     fn default_is_optional() {
         assert_eq!(
             Confirm::new().with_default(false).default_answer(),
-            Ok(false)
+            Some(false)
         );
-        assert_eq!(Inquiry::new().with_default(1).default_answer(), Ok(1));
-
-        let question = Inquiry::<i32>::new().with_id("times");
-        assert_eq!(question.clone().default_answer(), Err(question));
+        assert_eq!(Inquiry::new().with_default(1).default_answer(), Some(1));
+        assert_eq!(Inquiry::<i32>::new().default_answer(), None);
     }
 
     #[test]
@@ -327,31 +348,35 @@ mod tests {
     }
 
     #[test]
-    fn inquiry_returns_the_question_on_invalid_value() {
-        assert_eq!(Inquiry::<i32>::new().interpret_value("42"), Ok(42));
-
+    fn inquiry_can_be_retried_after_invalid_input() {
         let question = Inquiry::<i32>::new().with_default(1);
-        let (returned, message) = question.clone().interpret_value("x").unwrap_err();
-        assert_eq!(returned, question);
-        assert_eq!(message, "Invalid value `x`: invalid digit found in string");
+        assert_eq!(
+            question.interpret_value("x"),
+            Err("Invalid value `x`: invalid digit found in string".to_owned())
+        );
+        assert_eq!(question.interpret_value("42"), Ok(42));
+        assert_eq!(question.default_answer(), Some(1));
     }
 
     #[test]
     fn select_prompt_accepts_index_and_value() {
+        let question = stages();
         for input in ["2", "CE-6"] {
             assert_eq!(
-                stages().interpret(input),
+                question.interpret(input),
                 PromptAction::Answer("CE-6".to_owned())
             );
         }
         for input in ["0", "3", "CE-7"] {
             assert!(
-                matches!(stages().interpret(input), PromptAction::Retry(_, _)),
+                matches!(question.interpret(input), PromptAction::Retry(_)),
                 "{input}"
             );
         }
+        let question = question.allow_custom();
+        assert_eq!(question.interpret("3"), PromptAction::Custom);
         assert_eq!(
-            stages().allow_custom().interpret("CE-7"),
+            question.interpret("CE-7"),
             PromptAction::Answer("CE-7".to_owned())
         );
     }
@@ -362,8 +387,8 @@ mod tests {
         assert!(stages().interpret_value("2").is_err());
 
         let numbers = Select::new([10, 20]).unwrap();
-        assert_eq!(numbers.clone().interpret_value("20"), Ok(20));
-        assert!(numbers.clone().interpret_value("2").is_err());
+        assert_eq!(numbers.interpret_value("20"), Ok(20));
+        assert!(numbers.interpret_value("2").is_err());
         assert_eq!(numbers.interpret("2"), PromptAction::Answer(20));
     }
 
