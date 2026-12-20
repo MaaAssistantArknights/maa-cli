@@ -4,7 +4,6 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Typed questions answered interactively, by default, or from preset values"
-homepage.workspace = true
 repository.workspace = true
 license.workspace = true
 
