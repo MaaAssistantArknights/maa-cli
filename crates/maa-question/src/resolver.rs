@@ -261,7 +261,7 @@ mod tests {
     fn io_lists_options_once() {
         let question = stages()
             .with_description("a stage")
-            .with_default("CE-6".to_owned())
+            .with_default_index(2)
             .unwrap();
         let (answer, output) = ask(question, "3\n1\n");
         assert_eq!(answer.unwrap(), "CE-5");
@@ -269,23 +269,38 @@ mod tests {
             output,
             "1. CE-5\n\
              2. CE-6 (LMB) [default]\n\
-             Please select a stage by number [Enter for CE-6]: Index 3 out of range (1 - 2)\n\
-             Please select a stage by number [Enter for CE-6]: "
+             Please select a stage by number [Enter for option 2]: Index 3 out of range (1 - 2)\n\
+             Please select a stage by number [Enter for option 2]: "
         );
     }
 
     #[test]
-    fn io_distinguishes_menu_numbers_from_default_values() -> io::Result<()> {
-        // The list is nonempty and contains the default.
+    fn select_default_uses_the_same_number_as_the_menu() -> io::Result<()> {
+        // The menu has two options, so index 1 is valid.
         let question = Select::new([2, 3])
             .unwrap()
             .with_description("medicine")
-            .with_default(2)
+            .with_default_index(1)
             .unwrap();
         let (answer, output) = ask(question.clone(), "\n");
         assert_eq!(answer?, 2);
-        assert!(output.ends_with("Please select medicine by number [Enter for 2]: "));
+        assert!(output.ends_with("Please select medicine by number [Enter for option 1]: "));
+        assert_eq!(BatchResolver.resolve(question.clone()), Ok(2));
+        assert_eq!(ask(question.clone(), "1\n").0?, 2);
         assert_eq!(ask(question, "2\n").0?, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_selected_default_is_marked_for_duplicate_values() -> io::Result<()> {
+        // Both choices exist and only the second is the default.
+        let question = Select::new([10, 10])
+            .unwrap()
+            .with_default_index(2)
+            .unwrap();
+        let (answer, output) = ask(question, "\n");
+        assert_eq!(answer?, 10);
+        assert!(output.starts_with("1. 10\n2. 10 [default]\n"));
         Ok(())
     }
 
@@ -318,10 +333,10 @@ mod tests {
         assert_eq!(output.matches("3. Other...").count(), 1);
         assert_eq!(ask(question.clone(), "2\n").0.unwrap(), 20);
         assert_eq!(
-            ask(question.clone().with_default(5).unwrap(), "3\n\n")
+            ask(question.clone().with_default_index(2).unwrap(), "3\n\n")
                 .0
                 .unwrap(),
-            5
+            20
         );
         assert_eq!(preset("n", "2").resolve(question.with_id("n")).unwrap(), 2);
     }
