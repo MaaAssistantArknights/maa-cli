@@ -1,7 +1,7 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, io};
 
 use anyhow::{Context, anyhow};
-use maa_value::userinput::{Input, UserInput};
+use maa_value::{error::Error, userinput::is_batch_mode};
 use serde::Deserialize;
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -113,6 +113,22 @@ impl<'de> Deserialize<'de> for Secret {
     }
 }
 
+fn prompt_secret(
+    batch: bool,
+    mut read: impl FnMut() -> io::Result<String>,
+) -> maa_value::error::Result<String> {
+    if batch {
+        return Err(Error::NoDefaultInBatchMode);
+    }
+
+    loop {
+        let secret = read()?;
+        if !secret.is_empty() {
+            return Ok(secret);
+        }
+    }
+}
+
 impl Secret {
     pub fn get_with_desc(&self, description: &'static str) -> anyhow::Result<Option<Cow<'_, str>>> {
         fn some_owned(value: String) -> Option<Cow<'static, str>> {
@@ -121,11 +137,11 @@ impl Secret {
 
         match self {
             Secret::None => Ok(None),
-            Secret::Prompt => Input::<String>::new(None)
-                .with_description(description)
-                .value()
-                .map(some_owned)
-                .with_context(|| format!("Failed to get {description} from user input")),
+            Secret::Prompt => prompt_secret(is_batch_mode(), || {
+                rpassword::prompt_password(format!("Please input {description}: "))
+            })
+            .map(some_owned)
+            .with_context(|| format!("Failed to get {description} from user input")),
             Secret::Plain(value) => Ok(Some(Cow::Borrowed(value))),
             Secret::Env(name) => std::env::var(name)
                 .map(some_owned)
@@ -225,6 +241,43 @@ mod tests {
         #[test]
         fn none() {
             assert_eq!(Secret::None.get_with_desc("token").unwrap(), None);
+        }
+
+        #[test]
+        fn prompt_respects_batch_mode() {
+            let Err(error) = Secret::Prompt.get_with_desc("token") else {
+                panic!("a prompt has no default in batch mode");
+            };
+            assert!(matches!(
+                error.downcast_ref::<Error>(),
+                Some(Error::NoDefaultInBatchMode)
+            ));
+        }
+
+        #[test]
+        fn prompt_retries_empty_input_and_preserves_spaces() -> anyhow::Result<()> {
+            let mut inputs = ["", " secret "].into_iter();
+            let secret = prompt_secret(false, || {
+                Ok(inputs
+                    .next()
+                    .ok_or(io::ErrorKind::UnexpectedEof)?
+                    .to_owned())
+            })?;
+            assert_eq!(secret, " secret ");
+            Ok(())
+        }
+
+        #[test]
+        fn prompt_stops_on_read_error() {
+            for kind in [io::ErrorKind::Interrupted, io::ErrorKind::UnexpectedEof] {
+                let mut called = false;
+                let result = prompt_secret(false, || {
+                    assert!(!called, "must not retry after a read error");
+                    called = true;
+                    Err(kind.into())
+                });
+                assert!(matches!(result, Err(Error::Io(e)) if e.kind() == kind));
+            }
         }
 
         #[test]

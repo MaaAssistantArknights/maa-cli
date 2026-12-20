@@ -47,6 +47,7 @@ proc-macro2 = "1"
 quote = "1"
 rayon = "1.11.0"
 regex = "1.10.2"
+rpassword = "7.5.5"
 schemars = "1.0"
 self-replace = "1.5.0"
 semver = { version = "1.0.19", features = ["serde"] }
