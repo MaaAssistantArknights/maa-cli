@@ -44,7 +44,7 @@
 //! `input` or `if`.
 //!
 //! ```
-//! use maa_question::BatchResolver;
+//! use maa_question::Resolver;
 //! use maa_task_params::ParamsTemplate;
 //! use serde_json::{Map, Value, json};
 //!
@@ -52,7 +52,7 @@
 //!     "stage": { "input": { "options": ["CE-5", "CE-6"], "default_index": 2 } },
 //!     "medicine": { "if": { "stage": "CE-6" }, "value": 3 }
 //! }))?;
-//! let params: Map<String, Value> = template.resolve(&mut BatchResolver)?;
+//! let params: Map<String, Value> = template.resolve(&mut Resolver::batch())?;
 //! assert_eq!(params["medicine"], 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -98,7 +98,7 @@ pub enum ResolveError {
     #[error("`{0}` depends on itself")]
     CircularDependency(String),
     #[error("Failed to get an input value")]
-    Input(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Input(#[from] maa_question::Error),
 }
 
 impl ResolveError {
@@ -125,10 +125,11 @@ impl ParamsTemplate {
 
     /// Resolves the template to a JSON object, omitting fields whose condition is not met.
     ///
+    /// Each call evaluates the template independently using the supplied resolver.
     /// A field is resolved after the fields it depends on. A dropped field does not meet any
     /// condition. Dependency errors include the full path to each field, including array indices.
-    pub fn resolve(self, resolver: &mut impl Resolver) -> Result<Map<String, Value>, ResolveError> {
-        resolve_fields(self.0, resolver)
+    pub fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Map<String, Value>, ResolveError> {
+        resolve_fields(&self.0, resolver)
     }
 }
 
@@ -146,11 +147,11 @@ fn collect_ids<'a>(fields: &'a Fields, ids: &mut BTreeSet<&'a str>) {
 }
 
 impl Template {
-    fn resolve(self, resolver: &mut impl Resolver) -> Result<Value, ResolveError> {
+    fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Value, ResolveError> {
         match self {
-            Self::Primitive(value) => Ok(value),
+            Self::Primitive(value) => Ok(value.clone()),
             Self::Array(items) => items
-                .into_iter()
+                .iter()
                 .enumerate()
                 .map(|(i, item)| {
                     item.resolve(resolver)
@@ -161,22 +162,17 @@ impl Template {
             Self::Object(fields) => resolve_fields(fields, resolver)
                 .map(Value::Object)
                 .map_err(|error| error.prepend(".")),
-            Self::Input(input) => input
-                .resolve(resolver)
-                .map_err(|error| ResolveError::Input(Box::new(error))),
+            Self::Input(input) => Ok(input.resolve(resolver)?),
         }
     }
 }
 
 fn resolve_fields(
-    mut fields: Fields,
-    resolver: &mut impl Resolver,
+    fields: &Fields,
+    resolver: &mut Resolver<'_>,
 ) -> Result<Map<String, Value>, ResolveError> {
     let mut resolved = Map::with_capacity(fields.len());
-    for name in dependency_order(&fields)? {
-        let Some(Field { condition, value }) = fields.swap_remove(&name) else {
-            continue;
-        };
+    for (name, Field { condition, value }) in dependency_order(fields)? {
         let met = condition.iter().all(|(dependency, expected)| {
             resolved
                 .get(dependency)
@@ -185,15 +181,15 @@ fn resolve_fields(
         if met {
             let value = value
                 .resolve(resolver)
-                .map_err(|error| error.prepend(&name))?;
-            resolved.insert(name, value);
+                .map_err(|error| error.prepend(name))?;
+            resolved.insert(name.to_owned(), value);
         }
     }
     Ok(resolved)
 }
 
 /// Sorts fields so that each one comes after its dependencies.
-fn dependency_order(fields: &Fields) -> Result<Vec<String>, ResolveError> {
+fn dependency_order(fields: &Fields) -> Result<Vec<(&str, &Field)>, ResolveError> {
     enum Mark {
         Visiting,
         Visited,
@@ -203,8 +199,8 @@ fn dependency_order(fields: &Fields) -> Result<Vec<String>, ResolveError> {
         name: &'a str,
         field: &'a Field,
         fields: &'a Fields,
-        marks: &mut IndexMap<String, Mark>,
-        order: &mut Vec<String>,
+        marks: &mut IndexMap<&'a str, Mark>,
+        order: &mut Vec<(&'a str, &'a Field)>,
     ) -> Result<(), ResolveError> {
         match marks.get(name) {
             Some(Mark::Visited) => return Ok(()),
@@ -213,7 +209,7 @@ fn dependency_order(fields: &Fields) -> Result<Vec<String>, ResolveError> {
             }
             None => {}
         }
-        marks.insert(name.to_owned(), Mark::Visiting);
+        marks.insert(name, Mark::Visiting);
         for dependency in field.condition.keys() {
             let Some(next) = fields.get(dependency) else {
                 return Err(ResolveError::UnknownDependency {
@@ -223,8 +219,8 @@ fn dependency_order(fields: &Fields) -> Result<Vec<String>, ResolveError> {
             };
             visit(dependency, next, fields, marks, order)?;
         }
-        marks.insert(name.to_owned(), Mark::Visited);
-        order.push(name.to_owned());
+        marks.insert(name, Mark::Visited);
+        order.push((name, field));
         Ok(())
     }
 
@@ -249,7 +245,8 @@ fn matches_value(actual: &Value, expected: &Value) -> bool {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_question::{BatchResolver, IoResolver, PresetResolver};
+    use std::io;
+
     use serde_json::json;
 
     use super::*;
@@ -258,13 +255,21 @@ mod tests {
         yaml_serde::from_str(yaml).unwrap()
     }
 
-    fn resolve(yaml: &str, answers: &[(&str, &str)]) -> Result<Value, ResolveError> {
+    fn batch(answers: &[(&str, &str)]) -> Resolver<'static> {
         let answers = answers
             .iter()
             .map(|(id, answer)| (id.to_string(), answer.to_string()))
             .collect();
-        parse(yaml)
-            .resolve(&mut PresetResolver::new(answers, BatchResolver))
+        Resolver::batch().with_presets(answers)
+    }
+
+    fn resolve(yaml: &str, answers: &[(&str, &str)]) -> Result<Value, ResolveError> {
+        parse(yaml).resolve(&mut batch(answers)).map(Value::Object)
+    }
+
+    fn prompt(template: &ParamsTemplate, input: &str) -> Result<Value, ResolveError> {
+        template
+            .resolve(&mut Resolver::io(&mut input.as_bytes(), &mut io::sink()))
             .map(Value::Object)
     }
 
@@ -307,7 +312,7 @@ nested: { value: 1, default: 2, description: text }
                                 "default_index": 2}}
         }"#,
         )?;
-        let params = template.resolve(&mut BatchResolver)?;
+        let params = template.resolve(&mut Resolver::batch())?;
         assert_eq!(params["large"].as_u64(), Some(2_147_483_649));
         assert_eq!(params["nested"][0].as_u64(), Some(u64::MAX));
         assert_eq!(params["nested"][1].as_f64(), Some(1e100));
@@ -338,10 +343,8 @@ nested: { value: 1, default: 2, description: text }
             "a": [{"z": {"input": {"type": "int"}}, "a": {"input": {"type": "int"}}}]
         }"#,
         )?;
-        let mut resolver = IoResolver::new("1\n2\n3\n".as_bytes(), Vec::new());
-        let params = template.resolve(&mut resolver)?;
         assert_eq!(
-            Value::Object(params),
+            prompt(&template, "1\n2\n3\n")?,
             json!({"z": 1, "a": [{"z": 2, "a": 3}]})
         );
         Ok(())
@@ -360,10 +363,28 @@ nested: { value: 1, default: 2, description: text }
     }
 
     #[test]
+    fn shared_template_resolves_independently_for_each_preset_map() -> Result<(), ResolveError> {
+        let template = parse(FIGHT);
+        let mut first = batch(&[("stage", "CE-5"), ("medicine", "unused")]);
+        let mut second = batch(&[("stage", "CE-6"), ("medicine", "4")]);
+
+        assert_eq!(
+            Value::Object(template.resolve(&mut first)?),
+            json!({"stage": "CE-5", "series": 0})
+        );
+        assert_eq!(
+            Value::Object(template.resolve(&mut second)?),
+            json!({"stage": "CE-6", "medicine": 4})
+        );
+        Ok(())
+    }
+
+    #[test]
     fn preset_selection_can_enable_an_interactive_question() -> Result<(), ResolveError> {
         let answers = [("stage".to_owned(), "CE-6".to_owned())].into();
-        let io = IoResolver::new("4\n".as_bytes(), Vec::new());
-        let mut resolver = PresetResolver::new(answers, io);
+        let mut input = "4\n".as_bytes();
+        let mut output = io::sink();
+        let mut resolver = Resolver::io(&mut input, &mut output).with_presets(answers);
         assert_eq!(
             Value::Object(parse(FIGHT).resolve(&mut resolver)?),
             json!({"stage": "CE-6", "medicine": 4})
@@ -372,19 +393,13 @@ nested: { value: 1, default: 2, description: text }
     }
 
     #[test]
-    fn custom_integers_are_distinct_from_menu_indices() {
+    fn custom_integers_are_distinct_from_menu_indices() -> Result<(), ResolveError> {
         let yaml = "times: { input: { id: times, options: [10, 20], allow_custom: true } }";
+        let template = parse(yaml);
         for (input, expected) in [("2\n", 20), ("3\n2\n", 2)] {
-            let mut resolver = IoResolver::new(input.as_bytes(), Vec::new());
-            assert_eq!(
-                Value::Object(parse(yaml).resolve(&mut resolver).unwrap()),
-                json!({"times": expected})
-            );
+            assert_eq!(prompt(&template, input)?, json!({"times": expected}));
         }
-        assert_eq!(
-            resolve(yaml, &[("times", "2")]).unwrap(),
-            json!({"times": 2})
-        );
+        assert_eq!(resolve(yaml, &[("times", "2")])?, json!({"times": 2}));
         assert!(matches!(
             resolve(yaml, &[("times", "2.5")]),
             Err(ResolveError::Input(_))
@@ -394,16 +409,16 @@ nested: { value: 1, default: 2, description: text }
         assert!(matches!(resolve(strict, &[]), Err(ResolveError::Input(_))));
         assert!(matches!(
             resolve(strict, &[("times", "2")]),
-            Err(ResolveError::Input(_))
+            Err(ResolveError::Input(maa_question::Error::InvalidPreset { id, .. })) if id == "times"
         ));
+        Ok(())
     }
 
     #[test]
     fn default_index_and_preset_values_are_independent() -> Result<(), ResolveError> {
         let yaml = "n: { input: { id: n, options: [2, 3], default_index: 2 } }";
         assert_eq!(resolve(yaml, &[])?["n"], 3);
-        let mut resolver = IoResolver::new("\n".as_bytes(), Vec::new());
-        assert_eq!(parse(yaml).resolve(&mut resolver)?["n"], 3);
+        assert_eq!(prompt(&parse(yaml), "\n")?["n"], 3);
         assert_eq!(resolve(yaml, &[("n", "2")])?["n"], 2);
         Ok(())
     }
@@ -444,11 +459,7 @@ ratio:
                 1.0,
             ),
         ] {
-            let mut resolver = IoResolver::new(input.as_bytes(), Vec::new());
-            assert_eq!(
-                Value::Object(parse(yaml).resolve(&mut resolver)?),
-                json!({"ratio": expected})
-            );
+            assert_eq!(prompt(&parse(yaml), input)?, json!({"ratio": expected}));
         }
         Ok(())
     }

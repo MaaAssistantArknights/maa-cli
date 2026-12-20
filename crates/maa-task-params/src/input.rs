@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use maa_question::{Confirm, Inquiry, Question, Resolver, Select};
+use maa_question::{Confirm, Error, Inquiry, Resolver, Select};
 use serde_json::{Number, Value};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,9 +85,9 @@ impl Input {
         }
     }
 
-    pub(super) fn resolve<R: Resolver>(self, resolver: &mut R) -> Result<Value, R::Error> {
+    pub(super) fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Value, Error> {
         Ok(match self {
-            Self::Bool(question) => resolver.resolve(question)?.into(),
+            Self::Bool(question) => question.resolve(resolver)?.into(),
             Self::Int(ask) => Value::Number(ask.resolve(resolver)?.0),
             Self::Float(ask) => ask.resolve(resolver)?.0.into(),
             Self::String(ask) => ask.resolve(resolver)?.into(),
@@ -95,11 +95,7 @@ impl Input {
     }
 }
 
-impl<T> Ask<T>
-where
-    Inquiry<T>: Question<Answer = T>,
-    Select<T>: Question<Answer = T>,
-{
+impl<T> Ask<T> {
     fn id(&self) -> Option<&str> {
         match self {
             Self::Inquiry(question) => question.id(),
@@ -107,10 +103,13 @@ where
         }
     }
 
-    fn resolve<R: Resolver>(self, resolver: &mut R) -> Result<T, R::Error> {
+    fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<T, Error>
+    where
+        T: Clone + fmt::Display + FromStr<Err: fmt::Display> + PartialEq,
+    {
         match self {
-            Self::Inquiry(question) => resolver.resolve(question),
-            Self::Select(question) => resolver.resolve(question),
+            Self::Inquiry(question) => question.resolve(resolver),
+            Self::Select(question) => question.resolve(resolver),
         }
     }
 }
