@@ -20,7 +20,6 @@ graph TD
         VERSION["maa-version"]
         INSTALLER["maa-installer"]
         VALUE["maa-value"]
-        VALMACRO["maa-value-macro"]
         QUESTION["maa-question"]
         PARAMS["maa-task-params"]
     end
@@ -34,6 +33,7 @@ graph TD
     end
 
     subgraph Utils
+        JSON["maa-json-ext"]
         STREXT["maa-str-ext"]
         ATOMICFS["maa-atomic-fs"]
     end
@@ -53,7 +53,8 @@ graph TD
     CLI --> INSTALLER
     CLI --> TYPES
     CLI --> VALUE
-    CLI --> VALMACRO
+    CLI --> JSON
+    CLI --> QUESTION
     CLI --> VERSION
     CLI --> ATOMICFS
 
@@ -67,7 +68,8 @@ graph TD
 
     FFISTR --> STREXT
     VALUE --> STREXT
-    VALUE --> VALMACRO
+    VALUE --> JSON
+    JSON --> STREXT
     PARAMS --> QUESTION
     INSTALLER --> ATOMICFS
     
@@ -103,8 +105,8 @@ graph TD
 - `maa-dirs`: OS-specific path resolution with XDG support. **Use when**: Accessing config/cache/state/resource directories or finding the MaaCore library.
 - `maa-installer`: Download/extract/verify with manifest support. **Use when**: Adding update sources or improving download reliability.
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
-- `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
-- `maa-question`: Typed questions and the resolvers that answer them. Not used by `maa-cli` yet; intended for config v2. **Use when**: Changing how v2 inputs are asked or answered.
+- `maa-json-ext` provides ordered JSON construction, field conversion and merging with `object!`, `insert!` and `MapOps`.
+- `maa-question`: Typed questions and resolvers used by `maa init` and config v2. **Use when**: Changing CLI questions or answer resolution.
 - `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `input` and `if` or resolving task parameters to JSON. Config v1 still uses `maa-value`.
 
 **Utils Layer:**

@@ -2,10 +2,8 @@
 
 use std::path::PathBuf;
 
-use maa_value::{
-    error::{Error, Result},
-    prelude::*,
-};
+use maa_json_ext::{Value, object};
+use maa_str_ext::Result;
 
 #[test]
 fn try_insert_success() -> Result<()> {
@@ -47,29 +45,10 @@ fn question_mark_propagates_expression_errors() -> Result<()> {
     assert_eq!(value["count"], 2);
     assert_eq!(value["path"], "daily.json");
 
-    assert!(matches!(
-        build(Err(Error::NoDefaultInBatchMode), Ok(PathBuf::new())),
-        Err(Error::NoDefaultInBatchMode)
-    ));
-    assert!(matches!(
-        build(Ok(1), Err(Error::EmptyInput)),
-        Err(Error::EmptyInput)
-    ));
-    Ok(())
-}
-
-#[test]
-fn maybe_with_try() -> Result<()> {
-    let some_path: Option<PathBuf> = Some(PathBuf::from("/test/path"));
-    let none_path: Option<PathBuf> = None;
-
-    let obj = object!(
-        "present" =>? @try_into some_path,
-        "absent" =>? @try_into none_path
-    );
-
-    assert_eq!(obj.get("present").unwrap().as_str(), Some("/test/path"));
-    assert!(obj.get("absent").is_none());
+    // A lone 0xff byte is invalid UTF-8.
+    let invalid = || maa_str_ext::ToUtf8String::to_utf8_string(vec![0xff]).unwrap_err();
+    assert!(build(Err(invalid()), Ok(PathBuf::new())).is_err());
+    assert!(build(Ok(1), Err(invalid())).is_err());
     Ok(())
 }
 
@@ -78,5 +57,16 @@ fn try_insert_path_list() -> Result<()> {
     let paths = vec![PathBuf::from("alpha"), PathBuf::from("beta")];
     let value = object!("paths" => @try_into paths);
     assert_eq!(value["paths"], Value::from(["alpha", "beta"]));
+    Ok(())
+}
+
+#[test]
+fn os_strings_use_their_utf8_contents() -> Result<()> {
+    let name = std::ffi::OsString::from("明日方舟");
+    let obj = object!("borrowed" => @try_into name.as_os_str(), "owned" => @try_into name);
+    assert_eq!(
+        obj,
+        serde_json::json!({"borrowed": "明日方舟", "owned": "明日方舟"})
+    );
     Ok(())
 }

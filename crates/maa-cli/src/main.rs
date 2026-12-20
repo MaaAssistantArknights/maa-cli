@@ -18,6 +18,7 @@ mod tasks;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
+use maa_question::Resolver;
 use once_cell::sync::OnceCell;
 
 use crate::{
@@ -94,6 +95,14 @@ impl App {
         Self {
             config: CLIConfig::default().into(),
             ..Self::new(true)
+        }
+    }
+
+    fn resolver(&self) -> Resolver<'static> {
+        if self.batch {
+            Resolver::batch()
+        } else {
+            Resolver::stdio()
         }
     }
 

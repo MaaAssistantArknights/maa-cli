@@ -1,5 +1,5 @@
 use color_print::cstr;
-use maa_value::prelude::*;
+use maa_json_ext::{Value, insert, object};
 
 #[repr(u8)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -94,6 +94,8 @@ impl super::IntoOverrides for ReclamationParams {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use maa_json_ext::MapOps;
+
     use super::*;
 
     mod theme {

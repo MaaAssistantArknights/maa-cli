@@ -6,8 +6,9 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use log::{debug, trace, warn};
+use maa_json_ext::{MapOps, Value, insert, object};
 use maa_types::TaskType;
-use maa_value::prelude::*;
+use maa_value::userinput::{BoolInput, UserInput};
 use prettytable::{Table, format, row};
 use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 use ureq::http::StatusCode;
@@ -140,8 +141,8 @@ struct StageOpts {
     is_raid: bool,
 }
 
-impl maa_value::convert::TryIntoValue<Value> for StageOpts {
-    type Error = maa_value::error::Error;
+impl maa_json_ext::TryIntoValue for StageOpts {
+    type Error = maa_str_ext::Error;
 
     fn try_into_value(self) -> Result<Value, Self::Error> {
         Ok(object!(
@@ -247,9 +248,9 @@ impl IntoParameters for CopilotParams {
             "use_sanity_potion" => use_sanity_potion,
             "add_trust" => add_trust,
             "ignore_requirements" => ignore_requirements,
-            "formation_index" =>? self.formation_index,
-            "support_unit_usage" =>? self.support_unit_usage,
-            "support_unit_name" =>? self.support_unit_name
+            "formation_index" => @if_some self.formation_index,
+            "support_unit_usage" => @if_some self.support_unit_usage,
+            "support_unit_name" => @if_some self.support_unit_name
         );
 
         // Use single file mode when there's only one stage in the list

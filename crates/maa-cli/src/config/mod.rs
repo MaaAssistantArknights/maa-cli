@@ -240,7 +240,7 @@ mod tests {
     }
 
     mod filetype {
-        use maa_value::prelude::*;
+        use maa_json_ext::object;
 
         use super::super::*;
         use crate::assert_matches;
@@ -367,7 +367,7 @@ mod tests {
     }
 
     mod convert {
-        use maa_value::prelude::*;
+        use maa_json_ext::{MapOps, object};
 
         use super::super::*;
 

@@ -17,10 +17,12 @@ pub enum Error {
     /// ```
     /// use maa_value::prelude::*;
     ///
-    /// template!(
-    ///     "field_a" if "field_b" == 1 => 1,
-    ///     "field_b" if "field_a" == 1 => 1,
-    /// );
+    /// let config: MAAValueTemplate = serde_json::from_value(serde_json::json!({
+    ///     "a": {"deps": {"b": true}, "default": true},
+    ///     "b": {"deps": {"a": true}, "default": true}
+    /// }))?;
+    /// assert!(matches!(config.resolve(), Err(maa_value::error::Error::CircularDependency)));
+    /// # Ok::<(), serde_json::Error>(())
     /// ```
     #[error("Circular dependency detected among optional fields")]
     CircularDependency,

@@ -37,6 +37,8 @@ maa init
 
 With this command, you can interactively configure [MaaCore-related settings][config-core].
 
+Press Enter to accept a prompt’s default. If input ends before you finish, the command reports an error and leaves any existing profile unchanged. Run `maa init --batch` to use all defaults.
+
 ## Run Tasks
 
 After installing and configuring MaaCore, you can run tasks. maa-cli supports two types of tasks: predefined tasks and custom tasks.

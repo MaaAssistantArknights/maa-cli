@@ -1,11 +1,9 @@
+pub use maa_json_ext::TryAs;
+
 use crate::{
     primitive::{Float, Int, MAAPrimitive},
-    value::{MAAValueTemplate, Value},
+    value::MAAValueTemplate,
 };
-
-pub trait TryAs<'a, V> {
-    fn try_as(&'a self) -> Option<V>;
-}
 
 pub trait AsPrimitive {
     /// Get the value if the value is primitive
@@ -58,57 +56,36 @@ impl AsPrimitive for MAAValueTemplate {
     }
 }
 
-impl TryAs<'_, bool> for Value {
-    fn try_as(&self) -> Option<bool> {
-        self.as_bool()
-    }
-}
-
-impl TryAs<'_, Int> for Value {
-    fn try_as(&self) -> Option<Int> {
-        self.as_i64()?.try_into().ok()
-    }
-}
-
-impl TryAs<'_, Float> for Value {
-    fn try_as(&self) -> Option<Float> {
-        if !self.is_f64() {
-            return None;
+macro_rules! impl_try_as {
+    ($ty:ty) => {
+        impl TryAs<'_, bool> for $ty {
+            fn try_as(&self) -> Option<bool> {
+                self.as_bool()
+            }
         }
-        let float = self.as_f64()? as Float;
-        float.is_finite().then_some(float)
-    }
+
+        impl TryAs<'_, Int> for $ty {
+            fn try_as(&self) -> Option<Int> {
+                self.as_int()
+            }
+        }
+
+        impl TryAs<'_, Float> for $ty {
+            fn try_as(&self) -> Option<Float> {
+                self.as_float()
+            }
+        }
+
+        impl<'a> TryAs<'a, &'a str> for $ty {
+            fn try_as(&'a self) -> Option<&'a str> {
+                self.as_str()
+            }
+        }
+    };
 }
 
-impl<'a> TryAs<'a, &'a str> for Value {
-    fn try_as(&'a self) -> Option<&'a str> {
-        self.as_str()
-    }
-}
-
-impl<T: AsPrimitive> TryAs<'_, bool> for T {
-    fn try_as(&self) -> Option<bool> {
-        self.as_bool()
-    }
-}
-
-impl<T: AsPrimitive> TryAs<'_, Int> for T {
-    fn try_as(&self) -> Option<Int> {
-        self.as_int()
-    }
-}
-
-impl<T: AsPrimitive> TryAs<'_, Float> for T {
-    fn try_as(&self) -> Option<Float> {
-        self.as_float()
-    }
-}
-
-impl<'a, T: AsPrimitive> TryAs<'a, &'a str> for T {
-    fn try_as(&'a self) -> Option<&'a str> {
-        self.as_str()
-    }
-}
+impl_try_as!(MAAPrimitive);
+impl_try_as!(MAAValueTemplate);
 
 macro_rules! impl_from_by_from_primitive {
     ($($p:ty),*) => {
@@ -145,39 +122,6 @@ impl_try_from_by_from_primitive!(
     &std::ffi::OsStr,
     std::ffi::OsString
 );
-
-/// Fallible conversions used by `@try_into` in the value macros.
-pub trait TryIntoValue<V> {
-    type Error;
-    fn try_into_value(self) -> Result<V, Self::Error>;
-}
-
-impl<T: TryInto<MAAValueTemplate>> TryIntoValue<MAAValueTemplate> for T {
-    type Error = T::Error;
-
-    fn try_into_value(self) -> Result<MAAValueTemplate, Self::Error> {
-        self.try_into()
-    }
-}
-
-impl<T: TryInto<MAAPrimitive>> TryIntoValue<Value> for T {
-    type Error = T::Error;
-
-    fn try_into_value(self) -> Result<Value, Self::Error> {
-        self.try_into().map(Value::from)
-    }
-}
-
-impl<T: TryIntoValue<Value>> TryIntoValue<Value> for Vec<T> {
-    type Error = T::Error;
-
-    fn try_into_value(self) -> Result<Value, Self::Error> {
-        self.into_iter()
-            .map(TryIntoValue::try_into_value)
-            .collect::<Result<Vec<_>, _>>()
-            .map(Value::Array)
-    }
-}
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]

@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use maa_value::{error::Result, prelude::*};
+use maa_json_ext::{insert, object};
+use maa_str_ext::Result;
 
 #[test]
 fn insert_basic() {
@@ -45,61 +46,12 @@ fn insert_maybe() {
     let none_value: Option<i32> = None;
 
     insert!(obj,
-        "some" =>? some_value,
-        "none" =>? none_value
+        "some" => @if_some some_value,
+        "none" => @if_some none_value
     );
 
     assert_eq!(obj.get("some").unwrap().as_i64(), Some(42));
     assert!(obj.get("none").is_none());
-}
-
-#[test]
-fn insert_maybe_with_try() -> Result<()> {
-    let mut obj = object!("base" => "value");
-    let some_path: Option<PathBuf> = Some(PathBuf::from("/test"));
-    let none_path: Option<PathBuf> = None;
-
-    insert!(obj,
-        "present" =>? @try_into some_path,
-        "absent" =>? @try_into none_path
-    );
-
-    assert_eq!(obj.get("present").unwrap().as_str(), Some("/test"));
-    assert!(obj.get("absent").is_none());
-    Ok(())
-}
-
-#[test]
-fn insert_conditional() {
-    let mut obj = template!(
-        "flag" => true,
-        "base" => "value"
-    );
-
-    insert!(obj, "conditional" if "flag" == true => "inserted");
-
-    let initialized = obj.resolve().unwrap();
-    assert_eq!(
-        initialized.get("conditional").unwrap().as_str(),
-        Some("inserted")
-    );
-}
-
-#[test]
-fn insert_conditional_multiple_conditions() {
-    let mut obj = template!(
-        "flag1" => true,
-        "flag2" => "yes",
-        "base" => "value"
-    );
-
-    insert!(obj, "conditional" if "flag1" == true && "flag2" == "yes" => "both satisfied");
-
-    let initialized = obj.resolve().unwrap();
-    assert_eq!(
-        initialized.get("conditional").unwrap().as_str(),
-        Some("both satisfied")
-    );
 }
 
 #[test]
@@ -119,8 +71,8 @@ fn insert_mixed_operations() -> Result<()> {
     insert!(obj,
         "regular" => "test",
         "try" => @try_into path,
-        "maybe" =>? optional,
-        "base" =>? @try_into None::<PathBuf>,
+        "maybe" => @if_some optional,
+        "base" => @if_some None::<String>,
     );
 
     assert_eq!(obj.get("regular").unwrap().as_str(), Some("test"));
@@ -128,4 +80,23 @@ fn insert_mixed_operations() -> Result<()> {
     assert_eq!(obj.get("maybe").unwrap().as_i64(), Some(10));
     assert_eq!(obj["base"], "value");
     Ok(())
+}
+
+#[test]
+fn evaluate_destination_and_fields_once_in_order() {
+    let mut values = [object!()];
+    let mut index = 0;
+    let mut fields = [Some(1), None, Some(3)].into_iter().flatten();
+    insert!(values[{ index += 1; index - 1 }],
+        "first" => @if_some fields.next(),
+        "second" => @if_some fields.next(),
+        "zero" => @if_some Some(0),
+        "disabled" => @if_some Some(false),
+        "base" => @if_some None::<i32>,
+    );
+    assert_eq!(index, 1);
+    assert_eq!(
+        values[0].to_string(),
+        r#"{"first":1,"second":3,"zero":0,"disabled":false}"#
+    );
 }

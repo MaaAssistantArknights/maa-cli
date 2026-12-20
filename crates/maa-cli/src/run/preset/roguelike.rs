@@ -1,6 +1,6 @@
 use anyhow::bail;
 use clap::ValueEnum;
-use maa_value::prelude::*;
+use maa_json_ext::{MapOps, Value, insert, object};
 
 #[repr(i8)]
 #[cfg_attr(test, derive(PartialEq, Debug))]
@@ -166,10 +166,10 @@ impl super::IntoOverrides for RoguelikeParams {
         let mut value = object!(
             "theme" => self.theme.to_str(),
             "mode" => self.mode,
-            "squad" =>? self.squad,
-            "roles" =>? self.roles,
-            "core_char" =>? self.core_char,
-            "starts_count" =>? self.starts_count,
+            "squad" => @if_some self.squad,
+            "roles" => @if_some self.roles,
+            "core_char" => @if_some self.core_char,
+            "starts_count" => @if_some self.starts_count,
             "stop_at_final_boss" => self.stop_at_final_boss,
         );
 
@@ -179,7 +179,7 @@ impl super::IntoOverrides for RoguelikeParams {
                 log::warn!("Difficulty is not valid for Phantom theme, ignored");
             }
         } else {
-            insert!(value, "difficulty" =>? self.difficulty);
+            insert!(value, "difficulty" => @if_some self.difficulty);
         }
 
         // Investment mode settings
@@ -188,7 +188,7 @@ impl super::IntoOverrides for RoguelikeParams {
         } else {
             insert!(value,
                 "investment_enabled" => true,
-                "investments_count" =>? self.investments_count,
+                "investments_count" => @if_some self.investments_count,
                 "investment_with_more_score" => self.investment_with_more_score,
                 "stop_when_investment_full" => !self.no_stop_when_investment_full,
             );
@@ -239,7 +239,7 @@ impl super::IntoOverrides for RoguelikeParams {
                 }
             }
             Theme::Sarkaz if mode == 1 => {
-                insert!(value, "start_with_seed" =>? self.start_with_seed);
+                insert!(value, "start_with_seed" => @if_some self.start_with_seed);
             }
             _ => {}
         }

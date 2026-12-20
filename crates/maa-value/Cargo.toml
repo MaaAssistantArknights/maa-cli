@@ -10,8 +10,8 @@ license.workspace = true
 [dependencies]
 indexmap = { workspace = true, features = ["serde"] }
 log = { workspace = true }
+maa-json-ext = { workspace = true }
 maa-str-ext = { workspace = true }
-maa-value-macro = { workspace = true }
 schemars = { workspace = true, optional = true, features = ["indexmap2"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }

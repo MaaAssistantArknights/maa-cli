@@ -25,67 +25,43 @@
 //!
 //! ```
 //! use maa_value::prelude::*;
+//! use serde_json::json;
 //!
-//! // Create a configuration template with user input and a conditional field
-//! let config = template!(
-//!     "name" => "my-app",
-//!     "debug" => BoolInput::new(Some(false)),  // User input with default
-//!     "log_level" if "debug" == true => "verbose"  // Conditional field
-//! );
+//! let config: MAAValueTemplate = serde_json::from_value(json!({
+//!     "name": "my-app",
+//!     "debug": false,
+//!     "logging": {"deps": {"debug": true}, "level": "verbose"}
+//! }))?;
 //!
-//! // Resolve it (uses defaults in batch mode without prompting)
-//! let resolved = config.resolve().unwrap();
-//!
-//! // Access resolved values
-//! assert_eq!(resolved.get("name").unwrap().as_str(), Some("my-app"));
-//! assert_eq!(resolved.get("debug").unwrap().as_bool(), Some(false));
-//! assert!(resolved.get("log_level").is_none());  // Not included (debug is false)
-//! ```
-//!
-//! For simple concrete objects without user inputs or conditionals, use
-//! [`object!`](`maa_value_macro::object`) directly:
-//!
-//! ```
-//! use maa_value::prelude::*;
-//!
-//! let value: serde_json::Value = object!("name" => "my-app", "count" => 42);
-//! assert_eq!(value.get("name").unwrap().as_str(), Some("my-app"));
+//! let resolved = config.resolve()?;
+//! assert_eq!(resolved, json!({"name": "my-app", "debug": false}));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Key Concepts
 //!
 //! ### User Inputs
 //!
-//! Templates can include fields that should be filled by user input:
+//! A field can ask for a value when the template is resolved. In batch mode the default
+//! is used. A missing default produces an error.
 //!
 //! ```
 //! use maa_value::prelude::*;
+//! use serde_json::json;
 //!
-//! let config = template!(
-//!     "username" => Input::new(Some("admin".to_string())),
-//!     "auto_update" => BoolInput::new(Some(true)),
-//!     "theme" => SelectD::<String>::from_iter(["light", "dark"], 1.try_into().ok()).unwrap()
-//! );
+//! let config: MAAValueTemplate = serde_json::from_value(json!({
+//!     "username": {"default": "admin"},
+//!     "auto_update": {"default": true},
+//!     "theme": {"alternatives": ["light", "dark"], "default_index": 1}
+//! }))?;
+//! assert!(matches!(config.get("username"), Some(MAAValueTemplate::Input(_))));
+//! # Ok::<(), serde_json::Error>(())
 //! ```
-//!
-//! When [`value::MAAValueTemplate::resolve()`] is called, these inputs use their default
-//! values in batch mode or prompt the user in interactive mode.
 //!
 //! ### Conditional Fields
 //!
-//! Fields can be conditionally included based on the values of other fields:
-//!
-//! ```
-//! use maa_value::prelude::*;
-//!
-//! let config = template!(
-//!     "mode" => "production",
-//!     "debug_port" if "mode" == "development" => 9229  // Only included if mode is development
-//! );
-//!
-//! let resolved = config.resolve().unwrap();
-//! assert!(resolved.get("debug_port").is_none());  // Not included
-//! ```
+//! `deps` compares sibling fields against literal values. Every condition must hold
+//! before an input is requested.
 //!
 //! ### Type Safety
 //!
@@ -143,8 +119,7 @@
 //!
 //! - `schema`: Enable JSON schema generation support via `schemars`
 
-// Allow the proc-macro to reference types via `maa_value::` path even inside this crate
-extern crate self as maa_value;
+pub use maa_json_ext::Outcome;
 
 pub mod array;
 pub mod convert;
@@ -167,24 +142,12 @@ pub mod value;
 /// use maa_value::prelude::*;
 ///
 /// // Now you have access to all the common types and traits
-/// let config = object!(
-///     "name" => "example",
-///     "count" => 42,
-///     "enabled" => true
-/// );
-///
-/// assert_eq!(config.get("name").unwrap().as_str(), Some("example"));
+/// let config: MAAValueTemplate = serde_json::from_str(r#"{"count":42}"#)?;
+/// assert_eq!(config.get_typed::<i32>("count"), Some(42));
+/// # Ok::<(), serde_json::Error>(())
 /// ```
 ///
 /// # Exports
-///
-/// ## Macros
-///
-/// - [`object!`](maa_value_macro::object): Create a concrete [`Value`] object (no user inputs or
-///   conditional fields)
-/// - [`template!`](maa_value_macro::template): Create a [`MAAValueTemplate`] that may contain user
-///   inputs and conditional fields
-/// - [`insert!`](maa_value_macro::insert): Insert entries into an existing object
 ///
 /// ## Core Types
 ///
@@ -215,8 +178,6 @@ pub mod value;
 /// [`Value`]: serde_json::Value
 /// [`MAAValueTemplate`]: crate::value::MAAValueTemplate
 pub mod prelude {
-    pub use maa_value_macro::{insert, object, template};
-
     pub use crate::{
         array::ArrayOps,
         convert::{AsPrimitive, TryAs},
@@ -226,24 +187,4 @@ pub mod prelude {
         userinput::{BoolInput, Input, Select, SelectD, Selectable, UserInput, ValueWithDesc},
         value::{MAAValueTemplate, Value},
     };
-}
-
-/// Represents the result of attempting to convert or extract a value.
-///
-/// This enum is similar to [`Result`] but used when the operation isn't truly an error case—
-/// instead, it represents whether a conversion succeeded or whether the original value should
-/// be preserved. This is commonly used in methods that attempt to extract inner values from
-/// wrapper types.
-///
-/// # Variants
-///
-/// - [`Value(V)`](Outcome::Value): The operation succeeded and produced a value of type `V`.
-/// - [`Original(O)`](Outcome::Original): The operation couldn't proceed (e.g., wrong variant), so
-///   the original value of type `O` is returned unchanged.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Outcome<V, O> {
-    /// The operation succeeded, producing a value of type `V`.
-    Value(V),
-    /// The operation couldn't proceed; the original value of type `O` is returned.
-    Original(O),
 }

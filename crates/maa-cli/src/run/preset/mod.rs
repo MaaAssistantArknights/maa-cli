@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
+use maa_json_ext::{MapOps, Value, insert, object};
 use maa_types::TaskType;
-use maa_value::prelude::*;
 
 use crate::config::{
     load_overlay,
@@ -75,7 +75,7 @@ impl IntoOverrides for StartUpParams {
             insert!(value, "start_game_enabled" => true, "client_type" => client_type.to_str());
         }
 
-        insert!(value, "account_name" =>? self.account_name);
+        insert!(value, "account_name" => @if_some self.account_name);
 
         Ok(value)
     }

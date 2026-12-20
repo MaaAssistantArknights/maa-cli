@@ -1,12 +1,12 @@
 //! Basic object! macro functionality tests
 
-use maa_value::{prelude::*, primitive::Int};
+use maa_json_ext::{ArrayOps, Value, object};
 
 #[test]
 fn empty_object() {
     let obj: Value = object!();
     assert_eq!(obj, Value::Object(Default::default()));
-    assert!(obj.as_map().unwrap().is_empty());
+    assert!(obj.as_object().unwrap().is_empty());
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn nested_objects() {
 
 #[test]
 fn arrays() {
-    let empty_array: [Int; 0] = [];
+    let empty_array: [i32; 0] = [];
     let obj = object!(
         "empty" => empty_array,
         "numbers" => [1, 2, 3],
@@ -145,12 +145,8 @@ fn special_characters_in_keys() {
 
 #[test]
 fn absolute_crate_path() {
-    // This test verifies that the macro uses absolute paths (::maa_value)
-    // so it works even when there are local variables with conflicting names
-
-    #[allow(dead_code)]
-    struct Value; // Shadow the type name
-
+    struct Value;
+    let _ = Value;
     let obj = object!(
         "key" => "value"
     );

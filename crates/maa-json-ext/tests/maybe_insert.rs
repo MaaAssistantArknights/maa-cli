@@ -1,12 +1,12 @@
-//! Maybe insert tests (=>? operator)
+//! Maybe insert tests (=> @if_some operator)
 
-use maa_value::prelude::*;
+use maa_json_ext::object;
 
 #[test]
 fn maybe_insert_some() {
     let some_value: Option<i32> = Some(42);
     let obj = object!(
-        "present" =>? some_value
+        "present" => @if_some some_value
     );
 
     assert_eq!(obj.get("present").unwrap().as_i64(), Some(42));
@@ -16,7 +16,7 @@ fn maybe_insert_some() {
 fn maybe_insert_none() {
     let none_value: Option<i32> = None;
     let obj = object!(
-        "absent" =>? none_value
+        "absent" => @if_some none_value
     );
 
     assert!(obj.get("absent").is_none());
@@ -29,8 +29,8 @@ fn maybe_insert_mixed() {
 
     let obj = object!(
         "required" => "always here",
-        "optional_present" =>? some_value,
-        "optional_absent" =>? none_value,
+        "optional_present" => @if_some some_value,
+        "optional_absent" => @if_some none_value,
         "another_required" => 99
     );
 
@@ -46,7 +46,7 @@ fn maybe_insert_in_nested() {
 
     let obj = object!(
         "outer" => object!(
-            "inner" =>? opt
+            "inner" => @if_some opt
         )
     );
 
