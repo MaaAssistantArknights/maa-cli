@@ -146,6 +146,7 @@ struct RawInput {
     description: String,
     default: Option<Value>,
     options: Option<Vec<RawOption>>,
+    default_index: Option<usize>,
     allow_custom: bool,
 }
 
@@ -172,6 +173,24 @@ impl RawInput {
         let description = keys.take_string("description")?;
         let default = keys.take_primitive("default")?;
         let options = keys.take_options()?;
+        if options.is_some() && default.is_some() {
+            return error(
+                &path,
+                "use `default_index` instead of `default` with `options`",
+            );
+        }
+        let default_index = match keys.take("default_index") {
+            None => None,
+            Some(_) if options.is_none() => {
+                return error(&path, "`default_index` requires `options`");
+            }
+            Some(value) => {
+                let Some(index) = value.as_u64().and_then(|n| usize::try_from(n).ok()) else {
+                    return error(&path, "`default_index` must be a positive integer");
+                };
+                Some(index)
+            }
+        };
         let allow_custom = keys.take_bool("allow_custom")?.unwrap_or(false);
         keys.finish()?;
 
@@ -204,6 +223,7 @@ impl RawInput {
             description: description.unwrap_or_else(|| name.to_owned()),
             default,
             options,
+            default_index,
             allow_custom,
             path,
         })
@@ -223,21 +243,20 @@ impl RawInput {
         Ok(question)
     }
 
-    fn ask<T: Scalar + PartialEq>(self) -> Result<Ask<T>> {
+    fn ask<T: Scalar>(self) -> Result<Ask<T>> {
         let path = &self.path;
-        let default = self.default.map(|value| convert(path, value)).transpose()?;
-
         let Some(options) = self.options else {
             let mut question = Inquiry::new().with_description(self.description);
             if let Some(id) = self.id {
                 question = question.with_id(id);
             }
-            if let Some(default) = default {
-                question = question.with_default(default);
+            if let Some(default) = self.default {
+                question = question.with_default(convert(path, default)?);
             }
             return Ok(Ask::Inquiry(question));
         };
 
+        let count = options.len();
         let choices = options
             .into_iter()
             .map(|RawOption { value, description }| {
@@ -258,11 +277,14 @@ impl RawInput {
         if self.allow_custom {
             question = question.allow_custom();
         }
-        if let Some(default) = default {
-            question = match question.with_default(default) {
-                Some(question) => question,
-                None => return error(path, "`default` is not one of the options"),
+        if let Some(index) = self.default_index {
+            let Some(selected) = question.with_default_index(index) else {
+                return error(
+                    path,
+                    format!("`default_index` must be between 1 and {count}"),
+                );
             };
+            question = selected;
         }
         Ok(Ask::Select(question))
     }
@@ -279,11 +301,7 @@ fn infer_kind<'a>(path: &str, values: impl Iterator<Item = &'a Value>) -> Result
             (Some(previous), kind) => {
                 return error(
                     path,
-                    format!(
-                        "`default` and `options` mix {} and {}",
-                        previous.name(),
-                        kind.name()
-                    ),
+                    format!("`options` mix {} and {}", previous.name(), kind.name()),
                 );
             }
         };
@@ -464,6 +482,7 @@ mod tests {
             ("{ default: x }", Kind::String),
             ("{ options: [1, 2] }", Kind::Int),
             ("{ options: [1, 0.5] }", Kind::Float),
+            ("{ options: [CE-5, CE-6], default_index: 2 }", Kind::String),
             ("{ type: float, default: 1 }", Kind::Float),
             ("{ type: string }", Kind::String),
         ] {
@@ -497,14 +516,7 @@ mod tests {
                 "{ type: int, default: x }",
                 "expected int values, found string",
             ),
-            (
-                "{ default: 1, options: [x] }",
-                "`default` and `options` mix int and string",
-            ),
-            (
-                "{ default: CE-7, options: [CE-5, CE-6] }",
-                "`default` is not one of the options",
-            ),
+            ("{ options: [1, x] }", "`options` mix int and string"),
             ("{ type: int, options: [] }", "`options` cannot be empty"),
             (
                 "{ type: float, default: 9007199254740993 }",
@@ -520,7 +532,7 @@ mod tests {
                 "`allow_custom` requires `options`",
             ),
             (
-                "{ type: int, options: [1], default: 0.5, allow_custom: true }",
+                "{ type: int, options: [1, 0.5], allow_custom: true }",
                 "expected int values, found float",
             ),
             (
@@ -532,6 +544,38 @@ mod tests {
             assert_error(
                 &format!("a: {{ input: {input} }}"),
                 &format!("`a.input`: {expected}"),
+            );
+        }
+    }
+
+    #[test]
+    fn select_defaults_must_refer_to_listed_options() {
+        for input in [
+            "options: [1, 2], default: 2",
+            "options: [1, 2], default: 3, allow_custom: true",
+            "options: [1, 2], default: 1, default_index: 1",
+        ] {
+            assert_error(
+                &format!("a: {{ input: {{ {input} }} }}"),
+                "`a.input`: use `default_index` instead of `default` with `options`",
+            );
+        }
+        assert_error(
+            "a: { input: { type: bool, default_index: 1 } }",
+            "`a.input`: `default_index` requires `options`",
+        );
+        for index in ["-1", "1.0", "'1'", "true", "null"] {
+            assert_error(
+                &format!("a: {{ input: {{ options: [10, 20], default_index: {index} }} }}"),
+                "`a.input`: `default_index` must be a positive integer",
+            );
+        }
+        for index in [0, 3] {
+            assert_error(
+                &format!(
+                    "a: {{ input: {{ options: [10, 20], default_index: {index}, allow_custom: true }} }}"
+                ),
+                "`a.input`: `default_index` must be between 1 and 2",
             );
         }
     }

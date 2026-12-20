@@ -16,7 +16,7 @@
 //!     options:
 //!       - CE-5
 //!       - { value: CE-6, description: LMB }
-//!     default: CE-6
+//!     default_index: 2          # CE-6
 //!     allow_custom: true
 //! medicine:
 //!   if: { stage: CE-6 }
@@ -32,10 +32,13 @@
 //! representable as `f64`, as must integer answers in the same range. Parameters cannot contain
 //! `null`.
 //!
-//! With `options`, answers and defaults must match a listed value unless `allow_custom: true`
-//! is set. Custom values still follow the input type (`int`, `float` or `string`). In the
-//! terminal, choose Other to enter a value that looks like a menu index. Presets always use
-//! the value directly.
+//! Use `default` for a plain input. With `options`, use `default_index` instead. It counts
+//! from 1 and must refer to a listed option. Reordering options can change the default.
+//! Omitting the default makes an answer required.
+//!
+//! Presets always use the value directly. The value must match a listed option unless
+//! `allow_custom: true` is set. In the terminal, choose Other to enter a custom value
+//! that looks like a menu index. Other cannot be the default.
 //!
 //! The names of the parameters themselves are never treated as keys, so a parameter can be called
 //! `input` or `if`.
@@ -46,7 +49,7 @@
 //! use serde_json::{Map, Value, json};
 //!
 //! let template = ParamsTemplate::try_from(json!({
-//!     "stage": { "input": { "default": "CE-6" } },
+//!     "stage": { "input": { "options": ["CE-5", "CE-6"], "default_index": 2 } },
 //!     "medicine": { "if": { "stage": "CE-6" }, "value": 3 }
 //! }))?;
 //! let params: Map<String, Value> = template.resolve(&mut BatchResolver)?;
@@ -266,7 +269,7 @@ mod tests {
     }
 
     const FIGHT: &str = "
-stage: { input: { id: stage, options: [CE-5, CE-6], default: CE-6 } }
+stage: { input: { id: stage, options: [CE-5, CE-6], default_index: 2 } }
 medicine: { if: { stage: CE-6 }, input: { id: medicine, default: 3 } }
 series: { if: { stage: CE-5 }, value: 0 }
 ";
@@ -301,7 +304,7 @@ nested: { value: 1, default: 2, description: text }
             "large": 2147483649,
             "nested": [18446744073709551615, 1e100],
             "limit": {"input": {"options": [-9223372036854775808, 18446744073709551615],
-                                "default": 18446744073709551615}}
+                                "default_index": 2}}
         }"#,
         )?;
         let params = template.resolve(&mut BatchResolver)?;
@@ -388,6 +391,7 @@ nested: { value: 1, default: 2, description: text }
         ));
 
         let strict = "times: { input: { id: times, options: [10, 20] } }";
+        assert!(matches!(resolve(strict, &[]), Err(ResolveError::Input(_))));
         assert!(matches!(
             resolve(strict, &[("times", "2")]),
             Err(ResolveError::Input(_))
@@ -395,16 +399,25 @@ nested: { value: 1, default: 2, description: text }
     }
 
     #[test]
-    fn custom_floats_allow_presets_and_defaults_outside_the_options() {
+    fn default_index_and_preset_values_are_independent() -> Result<(), ResolveError> {
+        let yaml = "n: { input: { id: n, options: [2, 3], default_index: 2 } }";
+        assert_eq!(resolve(yaml, &[])?["n"], 3);
+        let mut resolver = IoResolver::new("\n".as_bytes(), Vec::new());
+        assert_eq!(parse(yaml).resolve(&mut resolver)?["n"], 3);
+        assert_eq!(resolve(yaml, &[("n", "2")])?["n"], 2);
+        Ok(())
+    }
+
+    #[test]
+    fn float_selection_uses_a_listed_default_and_accepts_custom_presets() -> Result<(), ResolveError>
+    {
         let yaml = "
 ratio:
-  input: { id: ratio, type: float, options: [1, 2], default: 0.5, allow_custom: true }
+  input: { id: ratio, type: float, options: [0.5, 1], default_index: 1, allow_custom: true }
 ";
-        assert_eq!(resolve(yaml, &[]).unwrap(), json!({"ratio": 0.5}));
-        assert_eq!(
-            resolve(yaml, &[("ratio", "2.5")]).unwrap(),
-            json!({"ratio": 2.5})
-        );
+        assert_eq!(resolve(yaml, &[])?, json!({"ratio": 0.5}));
+        assert_eq!(resolve(yaml, &[("ratio", "2.5")])?, json!({"ratio": 2.5}));
+        Ok(())
     }
 
     #[test]
@@ -550,12 +563,12 @@ e: { input: { default: 1 } }
     #[test]
     fn formats_are_equivalent() {
         let toml = r#"
-stage.input = { id = "stage", options = ["CE-5", "CE-6"], default = "CE-6" }
+stage.input = { id = "stage", options = ["CE-5", "CE-6"], default_index = 2 }
 medicine = { if = { stage = "CE-6" }, input = { id = "medicine", default = 3 } }
 series = { if = { stage = "CE-5" }, value = 0 }
 "#;
         let json = r#"{
-  "stage": { "input": { "id": "stage", "options": ["CE-5", "CE-6"], "default": "CE-6" } },
+  "stage": { "input": { "id": "stage", "options": ["CE-5", "CE-6"], "default_index": 2 } },
   "medicine": { "if": { "stage": "CE-6" }, "input": { "id": "medicine", "default": 3 } },
   "series": { "if": { "stage": "CE-5" }, "value": 0 }
 }"#;
