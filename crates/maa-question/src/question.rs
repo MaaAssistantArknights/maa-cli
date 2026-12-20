@@ -1,64 +1,26 @@
-use std::{
-    borrow::Cow,
-    fmt::Display,
-    io::{self, Write},
-    str::FromStr,
-};
+use std::{borrow::Cow, fmt::Display, io, str::FromStr};
+
+use crate::{Error, Resolver, resolver::TerminalIo};
 
 type CowStr = Cow<'static, str>;
 
-/// A CLI question with a typed answer.
-pub trait Question {
+pub(crate) trait Question {
     type Answer;
 
-    /// Identifier used to look up a preset answer.
     fn id(&self) -> Option<&str>;
-
-    /// Text describing what is asked.
     fn description(&self) -> Option<&str>;
-
-    /// Returns the default answer if one is available.
     fn default_answer(&self) -> Option<Self::Answer>;
-
-    /// Reads a literal answer, ignoring terminal shortcuts such as menu indices.
-    fn interpret_value(&self, value: &str) -> Result<Self::Answer, String>;
-
-    /// Writes text shown once before the first prompt.
-    #[expect(unused_variables, reason = "No preamble by default")]
-    fn write_preamble(&self, writer: &mut dyn Write) -> io::Result<()> {
-        Ok(())
-    }
-
-    /// Writes the prompt, which is repeated until the question is answered.
-    fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()>;
-
-    /// Interprets a non-empty line, including any terminal shortcuts.
-    fn interpret(&self, input: &str) -> PromptAction<Self::Answer> {
-        self.interpret_value(input).into()
-    }
-}
-
-/// How to proceed after reading a line of terminal input.
-#[derive(Debug, PartialEq)]
-pub enum PromptAction<T> {
-    Answer(T),
-    /// Show the error and repeat the prompt.
-    Retry(String),
-    /// Read a literal answer, bypassing menu shortcuts even on retries.
-    Custom,
-}
-
-impl<T> From<Result<T, String>> for PromptAction<T> {
-    fn from(result: Result<T, String>) -> Self {
-        match result {
-            Ok(answer) => Self::Answer(answer),
-            Err(message) => Self::Retry(message),
-        }
-    }
+    fn parse_literal(&self, value: &str) -> Result<Self::Answer, String>;
+    fn ask(&self, terminal: &mut TerminalIo<'_>) -> io::Result<Self::Answer>;
 }
 
 macro_rules! builder_methods {
     () => {
+        /// Identifier used to look up a preset answer.
+        pub fn id(&self) -> Option<&str> {
+            self.id.as_deref()
+        }
+
         pub fn with_id(mut self, id: impl Into<CowStr>) -> Self {
             self.id = Some(id.into());
             self
@@ -74,7 +36,7 @@ macro_rules! builder_methods {
 macro_rules! question_methods {
     () => {
         fn id(&self) -> Option<&str> {
-            self.id.as_deref()
+            Self::id(self)
         }
 
         fn description(&self) -> Option<&str> {
@@ -102,6 +64,10 @@ impl Confirm {
         self.default = Some(default);
         self
     }
+
+    pub fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<bool, Error> {
+        resolver.resolve(self)
+    }
 }
 
 impl Question for Confirm {
@@ -113,7 +79,7 @@ impl Question for Confirm {
         self.default
     }
 
-    fn interpret_value(&self, value: &str) -> Result<bool, String> {
+    fn parse_literal(&self, value: &str) -> Result<bool, String> {
         match value.to_ascii_lowercase().as_str() {
             "y" | "yes" | "true" => Ok(true),
             "n" | "no" | "false" => Ok(false),
@@ -121,14 +87,14 @@ impl Question for Confirm {
         }
     }
 
-    fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()> {
+    fn ask(&self, terminal: &mut TerminalIo<'_>) -> io::Result<bool> {
         let description = self.description().unwrap_or("do something");
         let hint = match self.default {
             Some(true) => "Y/n",
             Some(false) => "y/N",
             None => "y/n",
         };
-        write!(writer, "Whether to {description} [{hint}]")
+        terminal.read_literal(format_args!("Whether to {description} [{hint}]"), self)
     }
 }
 
@@ -161,6 +127,13 @@ impl<T> Inquiry<T> {
         self.default = Some(default);
         self
     }
+
+    pub fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<T, Error>
+    where
+        T: Clone + Display + FromStr<Err: Display>,
+    {
+        resolver.resolve(self)
+    }
 }
 
 impl<T: Clone + Display + FromStr<Err: Display>> Question for Inquiry<T> {
@@ -172,19 +145,19 @@ impl<T: Clone + Display + FromStr<Err: Display>> Question for Inquiry<T> {
         self.default.clone()
     }
 
-    fn interpret_value(&self, value: &str) -> Result<T, String> {
+    fn parse_literal(&self, value: &str) -> Result<T, String> {
         value
             .parse()
             .map_err(|e| format!("Invalid value `{value}`: {e}"))
     }
 
-    fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()> {
+    fn ask(&self, terminal: &mut TerminalIo<'_>) -> io::Result<T> {
         let description = self.description().unwrap_or("a value");
-        write!(writer, "Please input {description}")?;
-        if let Some(default) = &self.default {
-            write!(writer, " [default: {default}]")?;
-        }
-        Ok(())
+        let prompt = match &self.default {
+            Some(default) => format!("Please input {description} [default: {default}]"),
+            None => format!("Please input {description}"),
+        };
+        terminal.read_literal(prompt, self)
     }
 }
 
@@ -263,6 +236,32 @@ impl<T> Select<T> {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum Selection<T> {
+    Value(T),
+    Other,
+}
+
+impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Select<T> {
+    pub fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<T, Error> {
+        resolver.resolve(self)
+    }
+
+    fn parse_selection(&self, input: &str) -> Result<Selection<T>, String> {
+        let Ok(index) = input.parse::<usize>() else {
+            return self.parse_literal(input).map(Selection::Value);
+        };
+        let len = self.choices.len() + usize::from(self.allow_custom);
+        if !(1..=len).contains(&index) {
+            return Err(format!("Index {index} out of range (1 - {len})"));
+        }
+        if index > self.choices.len() {
+            return Ok(Selection::Other);
+        }
+        Ok(Selection::Value(self.choices[index - 1].value.clone()))
+    }
+}
+
 impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select<T> {
     type Answer = T;
 
@@ -272,7 +271,7 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
         self.default_index.map(|i| self.choices[i].value.clone())
     }
 
-    fn interpret_value(&self, value: &str) -> Result<T, String> {
+    fn parse_literal(&self, value: &str) -> Result<T, String> {
         let answer = value
             .parse()
             .map_err(|e| format!("Invalid value `{value}`: {e}"))?;
@@ -283,21 +282,8 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
         }
     }
 
-    fn interpret(&self, input: &str) -> PromptAction<T> {
-        let Ok(index) = input.parse::<usize>() else {
-            return self.interpret_value(input).into();
-        };
-        let len = self.choices.len() + usize::from(self.allow_custom);
-        if !(1..=len).contains(&index) {
-            return PromptAction::Retry(format!("Index {index} out of range (1 - {len})"));
-        }
-        if index > self.choices.len() {
-            return PromptAction::Custom;
-        }
-        PromptAction::Answer(self.choices[index - 1].value.clone())
-    }
-
-    fn write_preamble(&self, writer: &mut dyn Write) -> io::Result<()> {
+    fn ask(&self, terminal: &mut TerminalIo<'_>) -> io::Result<T> {
+        let writer = &mut *terminal.writer;
         for (i, choice) in self.choices.iter().enumerate() {
             write!(writer, "{}. {}", i + 1, choice.value)?;
             if let Some(description) = &choice.description {
@@ -311,16 +297,24 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
         if self.allow_custom {
             writeln!(writer, "{}. Other...", self.choices.len() + 1)?;
         }
-        Ok(())
-    }
 
-    fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()> {
         let description = self.description().unwrap_or("one of the options");
-        write!(writer, "Please select {description} by number")?;
-        if let Some(i) = self.default_index {
-            write!(writer, " [Enter for option {}]", i + 1)?;
+        let prompt = match self.default_index {
+            Some(i) => format!(
+                "Please select {description} by number [Enter for option {}]",
+                i + 1
+            ),
+            None => format!("Please select {description} by number"),
+        };
+        let selection = terminal.read(
+            prompt,
+            || self.default_answer().map(Selection::Value),
+            |input| self.parse_selection(input),
+        )?;
+        match selection {
+            Selection::Value(value) => Ok(value),
+            Selection::Other => terminal.read_literal("Please input a custom value", self),
         }
-        Ok(())
     }
 }
 
@@ -346,22 +340,22 @@ mod tests {
     #[test]
     fn confirm_values() {
         for value in ["y", "Yes", "TRUE"] {
-            assert_eq!(Confirm::new().interpret_value(value), Ok(true));
+            assert_eq!(Confirm::new().parse_literal(value), Ok(true));
         }
         for value in ["n", "No", "FALSE"] {
-            assert_eq!(Confirm::new().interpret_value(value), Ok(false));
+            assert_eq!(Confirm::new().parse_literal(value), Ok(false));
         }
-        assert!(Confirm::new().interpret_value("maybe").is_err());
+        assert!(Confirm::new().parse_literal("maybe").is_err());
     }
 
     #[test]
     fn inquiry_can_be_retried_after_invalid_input() {
         let question = Inquiry::<i32>::new().with_default(1);
         assert_eq!(
-            question.interpret_value("x"),
+            question.parse_literal("x"),
             Err("Invalid value `x`: invalid digit found in string".to_owned())
         );
-        assert_eq!(question.interpret_value("42"), Ok(42));
+        assert_eq!(question.parse_literal("42"), Ok(42));
         assert_eq!(question.default_answer(), Some(1));
     }
 
@@ -370,33 +364,30 @@ mod tests {
         let question = stages();
         for input in ["2", "CE-6"] {
             assert_eq!(
-                question.interpret(input),
-                PromptAction::Answer("CE-6".to_owned())
+                question.parse_selection(input),
+                Ok(Selection::Value("CE-6".to_owned()))
             );
         }
         for input in ["0", "3", "CE-7"] {
-            assert!(
-                matches!(question.interpret(input), PromptAction::Retry(_)),
-                "{input}"
-            );
+            assert!(question.parse_selection(input).is_err(), "{input}");
         }
         let question = question.allow_custom();
-        assert_eq!(question.interpret("3"), PromptAction::Custom);
+        assert_eq!(question.parse_selection("3"), Ok(Selection::Other));
         assert_eq!(
-            question.interpret("CE-7"),
-            PromptAction::Answer("CE-7".to_owned())
+            question.parse_selection("CE-7"),
+            Ok(Selection::Value("CE-7".to_owned()))
         );
     }
 
     #[test]
     fn select_preset_accepts_value_only() {
-        assert_eq!(stages().interpret_value("CE-6").unwrap(), "CE-6");
-        assert!(stages().interpret_value("2").is_err());
+        assert_eq!(stages().parse_literal("CE-6").unwrap(), "CE-6");
+        assert!(stages().parse_literal("2").is_err());
 
         let numbers = Select::new([10, 20]).unwrap();
-        assert_eq!(numbers.interpret_value("20"), Ok(20));
-        assert!(numbers.interpret_value("2").is_err());
-        assert_eq!(numbers.interpret("2"), PromptAction::Answer(20));
+        assert_eq!(numbers.parse_literal("20"), Ok(20));
+        assert!(numbers.parse_literal("2").is_err());
+        assert_eq!(numbers.parse_selection("2"), Ok(Selection::Value(20)));
     }
 
     #[test]
