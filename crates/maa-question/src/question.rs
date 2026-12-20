@@ -309,9 +309,9 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
 
     fn write_prompt(&self, writer: &mut dyn Write) -> io::Result<()> {
         let description = self.description().unwrap_or("one of the options");
-        write!(writer, "Please select {description}")?;
+        write!(writer, "Please select {description} by number")?;
         if let Some(default) = &self.default {
-            write!(writer, " [default: {default}]")?;
+            write!(writer, " [Enter for {default}]")?;
         }
         Ok(())
     }

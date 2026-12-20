@@ -44,6 +44,8 @@ pub enum PresetError<E: std::error::Error + 'static> {
 }
 
 /// Answers questions by id and forwards the others to `fallback`.
+///
+/// Preset answers are trimmed and interpreted as literal values.
 #[derive(Debug, Clone)]
 pub struct PresetResolver<R> {
     answers: HashMap<String, String>,
@@ -67,7 +69,7 @@ impl<R: Resolver> Resolver for PresetResolver<R> {
                 .map_err(PresetError::Fallback);
         };
         question
-            .interpret_value(answer)
+            .interpret_value(answer.trim())
             .map_err(|message| PresetError::InvalidAnswer {
                 id: id.clone(),
                 message,
@@ -77,9 +79,9 @@ impl<R: Resolver> Resolver for PresetResolver<R> {
 
 /// Asks questions on a reader and a writer.
 ///
-/// Empty input selects the default answer. Questions without one are asked again. Reaching the end
-/// of input is an [`UnexpectedEof`](io::ErrorKind::UnexpectedEof) error, even if there is a
-/// default.
+/// Input is trimmed before parsing. Empty input selects the default answer or repeats the
+/// question if there is no default. End of input returns
+/// [`UnexpectedEof`](io::ErrorKind::UnexpectedEof) even when a default is available.
 #[derive(Debug)]
 pub struct IoResolver<R, W> {
     reader: R,
@@ -203,6 +205,18 @@ mod tests {
     }
 
     #[test]
+    fn resolvers_trim_input_but_preserve_defaults() -> Result<(), Box<dyn std::error::Error>> {
+        let question = Inquiry::new()
+            .with_id("name")
+            .with_default(" default ".to_owned());
+        let input = "  A B\t";
+        assert_eq!(ask(question.clone(), input).0?, "A B");
+        assert_eq!(preset("name", input).resolve(question.clone())?, "A B");
+        assert_eq!(ask(question, "  \n").0?, " default ");
+        Ok(())
+    }
+
+    #[test]
     fn preset_forwards_other_questions() {
         let mut resolver = preset("stage", "CE-6");
         assert_eq!(
@@ -255,9 +269,24 @@ mod tests {
             output,
             "1. CE-5\n\
              2. CE-6 (LMB) [default]\n\
-             Please select a stage [default: CE-6]: Index 3 out of range (1 - 2)\n\
-             Please select a stage [default: CE-6]: "
+             Please select a stage by number [Enter for CE-6]: Index 3 out of range (1 - 2)\n\
+             Please select a stage by number [Enter for CE-6]: "
         );
+    }
+
+    #[test]
+    fn io_distinguishes_menu_numbers_from_default_values() -> io::Result<()> {
+        // The list is nonempty and contains the default.
+        let question = Select::new([2, 3])
+            .unwrap()
+            .with_description("medicine")
+            .with_default(2)
+            .unwrap();
+        let (answer, output) = ask(question.clone(), "\n");
+        assert_eq!(answer?, 2);
+        assert!(output.ends_with("Please select medicine by number [Enter for 2]: "));
+        assert_eq!(ask(question, "2\n").0?, 3);
+        Ok(())
     }
 
     #[test]
@@ -270,7 +299,7 @@ mod tests {
             "1. CE-5\n\
              2. CE-6 (LMB)\n\
              3. Other...\n\
-             Please select one of the options: Please input a custom value: "
+             Please select one of the options by number: Please input a custom value: "
         );
         assert_eq!(ask(question.clone(), "2\n").0.unwrap(), "CE-6");
         assert_eq!(ask(question.clone(), "1-7\n").0.unwrap(), "1-7");
