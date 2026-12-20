@@ -8,8 +8,8 @@ use anyhow::{Context, Result};
 pub use condition::{Condition, TimeOffset, remainder_of_day_mod};
 use maa_json_ext::{MapOps, Value, insert, object};
 use maa_str_ext::ToUtf8String;
+use maa_task_params_v1::value::MAAValueTemplate;
 use maa_types::TaskType;
-use maa_value::value::MAAValueTemplate;
 use serde::Deserialize;
 
 use crate::dirs;
@@ -535,7 +535,7 @@ mod tests {
         mod serde {
             use condition::TimeOffset;
             use jiff::civil::{Weekday, date, time};
-            use maa_value::userinput::{BoolInput, Input, SelectD};
+            use maa_task_params_v1::userinput::{BoolInput, Input, SelectD};
 
             use super::*;
 

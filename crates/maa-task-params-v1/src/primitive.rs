@@ -210,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn to_maa_value() {
+    fn to_template() {
         // Test conversion from primitives to MAAValueTemplate (via MAAPrimitive)
         let value: MAAValueTemplate = true.into();
         assert_eq!(value.as_bool(), Some(true));
@@ -229,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn maa_value_eq_primitive() {
+    fn template_eq_primitive() {
         // Test PartialEq between MAAValueTemplate and MAAPrimitive
         assert_eq!(MAAValueTemplate::from(true), MAAPrimitive::Bool(true));
         assert_ne!(MAAValueTemplate::from(true), MAAPrimitive::Bool(false));

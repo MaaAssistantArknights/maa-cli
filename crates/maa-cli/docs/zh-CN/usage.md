@@ -57,11 +57,13 @@ maa init
 - `maa closedown [client]`: 关闭游戏客户端，`[client]` 是客户端类型，默认为 `Official`。
 - `maa fight [stage]`: 运行战斗任务，`[stage]` 是关卡名称，例如 `1-7`；留空选择上次或者当前关卡。
 - `maa copilot <maa_uri>...`: 自动抄作业，其中 `<maa_uri>` 是作业的 URI，多个 URI 会依次执行，`maa_uri` 可以是 `maa://1234` 或者 本地文件路径 `./1234.json`。
-- `maa sscopilot <maa_uri>`: 自动保全派驻，其中 `<maa_uri>` 是保全派驻作业的 URI。
+- `maa ssscopilot <maa_uri>`: 自动保全派驻，其中 `<maa_uri>` 是保全派驻作业的 URI。
 - `maa roguelike <theme>`: 自动集成战略，`<theme>` 是集成战略的主题，可选值为 `Phantom`，`Mizuki`，`Sami`，`Sarkaz` 以及 `JieGarden`.
 - `maa reclamation <theme>`: 自动生息演算，`<theme>` 是生息演算的主题，目前仅 `Tales` 主题可用。
 
 上述任务接受一些参数，你可以通过 `maa <task> --help` 来查看具体的参数。
+
+`maa copilot` 和 `maa ssscopilot` 等待确认时，按回车继续，输入 `n` 会再次询问。输入提前结束时，命令会报错并停止运行任务。
 
 对于官服玩家，如果你想要打开游戏，使用 3 个理智药刷 BB-7，然后关闭游戏，你可以运行以下命令：
 
@@ -83,6 +85,8 @@ maa migrate wpf gui.json daily.yaml --profile-name Default
 ```
 
 默认在输入文件旁生成同名的 `.toml` 文件（如 `gui.toml`）。第二个参数可指定输出文件，`--profile-name` 可在多个配置中按名称选择。
+
+选择配置时，按回车或使用 `--batch` 会采用 GUI 的当前配置。当前配置不存在时默认选第一项。输入提前结束时不会写入输出文件。
 
 关闭的任务会保留并带有 `enable = false`。关卡开放时间默认按官服处理，活动时间取自迁移时的本地活动表，不会自动更新。无法读取活动表时，对应关卡会使用 `Always`。基建排班文件路径原样写入，请检查新位置能否访问该文件。
 
@@ -118,7 +122,7 @@ maa-cli 默认会向标准误 (stderr) 输出日志。`--log-file` 选项可以�
 - `maa convert <input> [output]`: 将 `JSON`，`YAML` 或者 `TOML` 格式的文件转换为其他格式;
 - `maa complete <shell>`: 生成自动补全脚本;
 - `maa activity [client]`: 获取游戏的当前活动信息，`client` 是客户端类型，默认为 `Official`。
-- `maa cleanup`: 清除 `maa-cli` 和 `MaaCore` 的缓存。
+- `maa cleanup`: 清除 `maa-cli` 和 `MaaCore` 的缓存。按回车或使用 `--batch` 会确认删除列出的文件，输入 `n` 或提前结束输入会保留文件。
 - `maa import <file> [-t <type>]:` 导入配置文件，`file` 是配置文件的路径。`-t` 选项可以指定配置文件的类型，如 `cli`, `profile`, `infrast` 等。
 
 更多命令的使用方法可以通过 `maa help` 查看，具体命令的使用方法可以 通过 `maa help <command>` 查看。

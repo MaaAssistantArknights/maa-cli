@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Result, bail};
-use maa_value::userinput::{BoolInput, UserInput};
+use maa_question::{Confirm, Resolver};
 
 use crate::{App, dirs::Dirs};
 
@@ -111,7 +111,7 @@ impl App {
     where
         T: PathProvider,
     {
-        remove(collect(targets, self.dirs()))
+        remove(collect(targets, self.dirs()), &mut self.resolver())
     }
 }
 
@@ -142,7 +142,7 @@ where
 }
 
 /// List the paths, ask for confirmation and delete them
-fn remove(target_paths: Vec<PathBuf>) -> Result<()> {
+fn remove(target_paths: Vec<PathBuf>, resolver: &mut Resolver<'_>) -> Result<()> {
     if target_paths.is_empty() {
         println!("No files or directories to clean up.");
         return Ok(());
@@ -152,9 +152,10 @@ fn remove(target_paths: Vec<PathBuf>) -> Result<()> {
         println!("{}. {}", i + 1, p.display());
     }
 
-    if !BoolInput::new(Some(true))
+    if !Confirm::new()
         .with_description("clear files or folders mentioned above")
-        .value()?
+        .with_default(true)
+        .resolve(resolver)?
     {
         println!("Canceled.");
         return Ok(());
@@ -312,6 +313,30 @@ mod tests {
 
             std::fs::remove_dir(&test_root).unwrap();
         }
+    }
+
+    #[test]
+    fn remove_preserves_files_on_eof() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("cache");
+        std::fs::write(&path, "data")?;
+        let ask = |mut input: &[u8]| {
+            remove(
+                vec![path.clone()],
+                &mut Resolver::io(&mut input, &mut Vec::new()),
+            )
+        };
+        ask(b"n\n")?;
+        assert!(path.exists());
+        let error = ask(b"").expect_err("end of input cannot confirm deletion");
+        assert!(matches!(
+            error.downcast_ref::<maa_question::Error>(),
+            Some(maa_question::Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof
+        ));
+        assert_eq!(std::fs::read(&path)?, b"data");
+        ask(b"\n")?;
+        assert!(!path.exists());
+        Ok(())
     }
 
     #[test]

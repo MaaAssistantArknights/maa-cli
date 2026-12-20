@@ -7,8 +7,8 @@ use std::{
 use anyhow::{Context, Result, bail};
 use log::{debug, trace, warn};
 use maa_json_ext::{MapOps, Value, insert, object};
+use maa_question::{Confirm, Resolver};
 use maa_types::TaskType;
-use maa_value::userinput::{BoolInput, UserInput};
 use prettytable::{Table, format, row};
 use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 use ureq::http::StatusCode;
@@ -195,6 +195,16 @@ impl ToTaskType for CopilotParams {
     }
 }
 
+fn wait_for_confirmation(resolver: &mut Resolver<'_>, action: &str) -> Result<()> {
+    let question = Confirm::new()
+        .with_description("continue")
+        .with_default(true);
+    while !question.resolve(resolver)? {
+        println!("Please confirm you have {action}");
+    }
+    Ok(())
+}
+
 impl IntoParameters for CopilotParams {
     fn into_parameters(self, context: TaskContext<'_>) -> Result<Value> {
         let default = context.default;
@@ -229,12 +239,7 @@ impl IntoParameters for CopilotParams {
             if !formation {
                 println!("Operators:\n{}", operator_table(&copilot_task)?);
                 println!("Please set up your formation manually");
-                while !BoolInput::new(Some(true))
-                    .with_description("continue")
-                    .value()?
-                {
-                    println!("Please confirm you have set up your formation");
-                }
+                wait_for_confirmation(&mut context.app.resolver(), "set up your formation")?;
             }
 
             self.raid
@@ -322,15 +327,23 @@ impl ToTaskType for SSSCopilotParams {
 
 impl IntoParameters for SSSCopilotParams {
     fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
-        let params =
-            self.into_parameters_with_cache(context.app.dirs().copilot(), context.app.http()?)?;
+        let params = self.into_parameters_with_cache(
+            context.app.dirs().copilot(),
+            context.app.http()?,
+            &mut context.app.resolver(),
+        )?;
         context.default.merge(params);
         Ok(context.default)
     }
 }
 
 impl SSSCopilotParams {
-    fn into_parameters_with_cache(self, copilot_dir: &Path, agent: &ureq::Agent) -> Result<Value> {
+    fn into_parameters_with_cache(
+        self,
+        copilot_dir: &Path,
+        agent: &ureq::Agent,
+        resolver: &mut Resolver<'_>,
+    ) -> Result<Value> {
         let copilot_dir = copilot_dir.ensure()?;
         let loop_times = validate_loop_times(self.loop_times)?;
 
@@ -351,28 +364,19 @@ impl SSSCopilotParams {
         let stage_name = &task.stage_name;
 
         println!("Fight Stage: {stage_name}, please navigate to the stage manually");
-        while !BoolInput::new(Some(true))
-            .with_description("continue")
-            .value()?
-        {
-            println!("Please confirm you have navigated to the stage");
-        }
+        wait_for_confirmation(resolver, "navigated to the stage")?;
         println!("Core Operators:\n{}", operator_table(&task)?);
         // TODO: equipment, support unit, toolmans
         if let Some(doc) = &task.doc
-            && BoolInput::new(Some(false))
+            && Confirm::new()
                 .with_description("show doc")
-                .value()?
+                .with_default(false)
+                .resolve(resolver)?
         {
             println!("{}", doc.details);
         }
 
-        while !BoolInput::new(Some(true))
-            .with_description("continue")
-            .value()?
-        {
-            println!("Please confirm you have set up your formation");
-        }
+        wait_for_confirmation(resolver, "set up your formation")?;
 
         let value = object!(
             "filename" => @try_into file,
@@ -1435,11 +1439,47 @@ found"}"#,
             {
                 let command = crate::command::parse_from(args).command;
                 match command {
-                    crate::Command::SSSCopilot { params, .. } => {
-                        params.into_parameters_with_cache(copilot_dir, &AGENT)
-                    }
+                    crate::Command::SSSCopilot { params, .. } => params.into_parameters_with_cache(
+                        copilot_dir,
+                        &AGENT,
+                        &mut Resolver::batch(),
+                    ),
                     _ => panic!("Not a SSSCopilot command"),
                 }
+            }
+
+            #[test]
+            fn confirms_stage_and_formation_before_returning_params() -> Result<()> {
+                let cache = tempfile::tempdir()?;
+                let file = cache.path().join("sss.json");
+                fs::write(
+                    &file,
+                    r#"{"type":"SSS","stage_name":"test","doc":{"details":"read me"}}"#,
+                )?;
+                let ask = |mut input: &[u8], output: &mut Vec<u8>| {
+                    SSSCopilotParams {
+                        uri: file.to_string_lossy().into_owned(),
+                        loop_times: 1,
+                    }
+                    .into_parameters_with_cache(
+                        cache.path(),
+                        &AGENT,
+                        &mut Resolver::io(&mut input, output),
+                    )
+                };
+                let mut output = Vec::new();
+                let params = ask(b"n\ny\n\n\n", &mut output)?;
+                assert_eq!(params["loop_times"], 1);
+                let prompts = String::from_utf8(output)?;
+                assert_eq!(prompts.matches("continue").count(), 3);
+                assert_eq!(prompts.matches("show doc").count(), 1);
+                let error =
+                    ask(b"y\nn\n", &mut Vec::new()).expect_err("missing formation confirmation");
+                assert!(matches!(
+                    error.downcast_ref::<maa_question::Error>(),
+                    Some(maa_question::Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof
+                ));
+                Ok(())
             }
 
             #[test]

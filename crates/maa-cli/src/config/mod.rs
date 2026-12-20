@@ -4,7 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use maa_value::{map::StringMap, primitive::MAAPrimitive};
+use maa_task_params_v1::{map::StringMap, primitive::MAAPrimitive};
 use serde_json::Value;
 
 // Raw v1 files contain literals only. Never interpret input-shaped data during conversion or

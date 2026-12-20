@@ -1,5 +1,5 @@
 [package]
-name = "maa-value"
+name = "maa-task-params-v1"
 version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true

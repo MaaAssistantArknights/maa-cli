@@ -1,8 +1,7 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
-//! # maa-value
+//! # maa-task-params-v1
 //!
-//! A type-safe value system for configuration templates with user input support and
-//! conditional fields.
+//! Task parameter templates for configuration v1, including user input and conditional fields.
 //!
 //! ## Overview
 //!
@@ -24,7 +23,7 @@
 //! ## Quick Start
 //!
 //! ```
-//! use maa_value::prelude::*;
+//! use maa_task_params_v1::prelude::*;
 //! use serde_json::json;
 //!
 //! let config: MAAValueTemplate = serde_json::from_value(json!({
@@ -46,7 +45,7 @@
 //! is used. A missing default produces an error.
 //!
 //! ```
-//! use maa_value::prelude::*;
+//! use maa_task_params_v1::prelude::*;
 //! use serde_json::json;
 //!
 //! let config: MAAValueTemplate = serde_json::from_value(json!({
@@ -133,13 +132,13 @@ pub mod value;
 /// Convenience re-exports for common types and traits.
 ///
 /// This module provides a single import point for the most commonly used items from the
-/// `maa-value` crate. Import this module to quickly get started without having to enumerate
-/// individual imports.
+/// `maa-task-params-v1` crate. Import this module to quickly get started without having to
+/// enumerate individual imports.
 ///
 /// # Usage
 ///
 /// ```
-/// use maa_value::prelude::*;
+/// use maa_task_params_v1::prelude::*;
 ///
 /// // Now you have access to all the common types and traits
 /// let config: MAAValueTemplate = serde_json::from_str(r#"{"count":42}"#)?;

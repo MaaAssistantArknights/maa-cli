@@ -40,8 +40,8 @@ maa-json-ext = { path = "crates/maa-json-ext", version = "0.1" }
 maa-question = { path = "crates/maa-question", version = "0.1" }
 maa-str-ext = { path = "crates/maa-str-ext", version = "0.1" }
 maa-sys = { path = "crates/maa-sys", version = "0.10", default-features = false }
+maa-task-params-v1 = { path = "crates/maa-task-params-v1", version = "0.3" }
 maa-types = { path = "crates/maa-types", version = "0.3" }
-maa-value = { path = "crates/maa-value", version = "0.3" }
 maa-version = { path = "crates/maa-version", version = "0.1" }
 once_cell = "1"
 prettytable = { version = "0.10.0", default-features = false }

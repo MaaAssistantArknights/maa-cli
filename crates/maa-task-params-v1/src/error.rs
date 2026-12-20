@@ -1,6 +1,6 @@
 use std::io;
 
-/// Error type for the maa-value crate.
+/// Error type for v1 task parameter templates.
 ///
 /// Represents various errors that can occur during value resolution, user input processing,
 /// and I/O operations.
@@ -15,13 +15,13 @@ pub enum Error {
     /// # Example
     ///
     /// ```
-    /// use maa_value::prelude::*;
+    /// use maa_task_params_v1::prelude::*;
     ///
     /// let config: MAAValueTemplate = serde_json::from_value(serde_json::json!({
     ///     "a": {"deps": {"b": true}, "default": true},
     ///     "b": {"deps": {"a": true}, "default": true}
     /// }))?;
-    /// assert!(matches!(config.resolve(), Err(maa_value::error::Error::CircularDependency)));
+    /// assert!(matches!(config.resolve(), Err(maa_task_params_v1::error::Error::CircularDependency)));
     /// # Ok::<(), serde_json::Error>(())
     /// ```
     #[error("Circular dependency detected among optional fields")]
@@ -74,7 +74,7 @@ pub enum Error {
     Io(#[from] io::Error),
 }
 
-/// Result type alias for maa-value operations
+/// Result type alias for v1 task parameter operations
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[cfg(test)]

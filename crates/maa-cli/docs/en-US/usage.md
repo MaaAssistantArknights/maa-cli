@@ -51,11 +51,13 @@ For common tasks, maa-cli provides several predefined options:
 - `maa closedown [client]`: Close the game client. `[client]` is the client type, defaulting to `Official`.
 - `maa fight [stage]`: Run a combat task. `[stage]` is the stage name like `1-7`; leave empty to select the last or current stage.
 - `maa copilot <maa_uri>...`: Auto-run copilot tasks. `<maa_uri>` is the task URI, multiple URIs will execute in sequence. `maa_uri` can be `maa://1234` or a local file path like `./1234.json`.
-- `maa sscopilot <maa_uri>`: Auto-run Stationary Security Service tasks. `<maa_uri>` is the task URI.
+- `maa ssscopilot <maa_uri>`: Auto-run Stationary Security Service tasks. `<maa_uri>` is the task URI.
 - `maa roguelike <theme>`: Auto-run Integrated Strategy. `<theme>` is the theme, with options including `Phantom`, `Mizuki`, `Sami`, `Sarkaz`, and `JieGarden`.
 - `maa reclamation <theme>`: Auto-run Reclamation Algorithm. `<theme>` is the theme, currently only `Tales` is available.
 
 These tasks accept various parameters. You can view the specific parameters with `maa <task> --help`.
+
+When `maa copilot` or `maa ssscopilot` asks you to continue, press Enter to proceed or enter `n` to be asked again. If input ends before you answer, the command reports an error and the task does not start.
 
 For example, if you want to open the game, use 3 sanity potions to farm BB-7, and then close the game, you can run:
 
@@ -77,6 +79,8 @@ maa migrate wpf gui.json daily.yaml --profile-name Default
 ```
 
 By default, the command writes a sibling file with the same name and a `.toml` extension (e.g. `gui.toml`). Supply a second path to choose the output file. Use `--profile-name` to select a configuration by name.
+
+At the selection prompt, pressing Enter or using `--batch` selects the current GUI configuration, or the first entry if the current one is unavailable. If input ends before you answer, the command leaves the output file untouched.
 
 Disabled tasks are kept with `enable = false`. Stage schedules assume the official Chinese server by default. Event dates come from the local activity data at migration time and do not update automatically. If that data is unreadable, affected stages use `Always`. Base schedule paths are copied verbatim, so check that they still resolve from the new location.
 
@@ -111,7 +115,7 @@ Besides the above commands, maa-cli provides additional subcommands:
 - `maa convert <input> [output]`: Convert between `JSON`, `YAML`, or `TOML` format files
 - `maa complete <shell>`: Generate auto-completion scripts
 - `maa activity [client]`: Get current in-game activity information, with `[client]` defaulting to `Official`
-- `maa cleanup`: Clean `maa-cli` and `MaaCore` caches
+- `maa cleanup`: Clean the `maa-cli` and `MaaCore` caches. Pressing Enter or using `--batch` confirms deletion of the listed files. Entering `n` or reaching the end of input leaves them intact.
 - `maa import <file> [-t <type>]`: Import a configuration file, with `-t` specifying the type (e.g., `cli`, `profile`, `infrast`)
 
 For more command information, use `maa help`. For specific command details, use `maa help <command>`.

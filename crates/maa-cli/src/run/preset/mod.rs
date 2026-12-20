@@ -132,6 +132,22 @@ mod tests {
     use crate::command::{Command, parse_from};
 
     #[test]
+    fn omitted_arguments_keep_overlay_values() -> Result<()> {
+        let mut context = test_context();
+        context.default = object!("times" => 5, "medicine" => 3, "drops" => object!("30012" => 1));
+        let Command::Fight { params, .. } =
+            parse_from(["maa", "fight", "1-7", "--medicine", "0", "-D30011=2"]).command
+        else {
+            unreachable!("parsed a fight command");
+        };
+        let params = params.into_parameters(context)?;
+        assert_eq!(params["times"], 5);
+        assert_eq!(params["medicine"], 0);
+        assert_eq!(params["drops"], object!("30012" => 1, "30011" => 2));
+        Ok(())
+    }
+
+    #[test]
     fn into_task_config() -> Result<()> {
         struct TestParams {
             bar: Option<i32>,

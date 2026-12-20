@@ -102,7 +102,7 @@ impl MAAValueTemplate {
     ///
     /// **Example:**
     /// ```
-    /// use maa_value::prelude::*;
+    /// use maa_task_params_v1::prelude::*;
     ///
     /// let value: MAAValueTemplate = serde_json::from_value(serde_json::json!({
     ///     "enabled": true,
@@ -143,7 +143,7 @@ impl MAAValueTemplate {
     /// # Examples
     ///
     /// ```
-    /// use maa_value::prelude::*;
+    /// use maa_task_params_v1::prelude::*;
     ///
     /// // Resolving a simple template with primitives
     /// let value: MAAValueTemplate = serde_json::from_str(r#"{"key":"value","count":42}"#)?;

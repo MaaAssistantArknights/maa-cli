@@ -107,9 +107,6 @@ impl App {
     }
 
     fn run(self, command: Command) -> Result<()> {
-        if self.batch {
-            maa_value::userinput::enable_batch_mode();
-        }
         match command {
             #[cfg(feature = "core_installer")]
             Command::Install { force, common } => {
@@ -175,7 +172,12 @@ impl App {
                     _ => {}
                 }
             }
-            Command::Run { task, common } => self.run_custom(task, common)?,
+            Command::Run { task, common } => {
+                if self.batch {
+                    maa_task_params_v1::userinput::enable_batch_mode();
+                }
+                self.run_custom(task, common)?
+            }
             Command::StartUp { params, common } => self.run_preset(params, common)?,
             Command::CloseDown { params, common } => self.run_preset(params, common)?,
             Command::Fight { params, common } => self.run_preset(params, common)?,
@@ -194,7 +196,7 @@ impl App {
                 output,
                 profile_name,
                 custom_schedule,
-            }) => config::migrate::wpf(
+            }) => self.migrate_wpf(
                 &input,
                 output.as_deref(),
                 profile_name,

@@ -1135,6 +1135,7 @@ dependencies = [
  "env_logger",
  "fs2",
  "git2",
+ "indexmap",
  "indicatif",
  "jiff",
  "log",
@@ -1145,8 +1146,8 @@ dependencies = [
  "maa-json-ext",
  "maa-question",
  "maa-str-ext",
+ "maa-task-params-v1",
  "maa-types",
- "maa-value",
  "maa-version",
  "once_cell",
  "prettytable",
@@ -1267,19 +1268,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "maa-types"
-version = "0.3.2"
-dependencies = [
- "clap",
- "maa-ffi-string",
- "maa-ffi-types",
- "schemars",
- "serde",
- "serde_test",
-]
-
-[[package]]
-name = "maa-value"
+name = "maa-task-params-v1"
 version = "0.3.0"
 dependencies = [
  "indexmap",
@@ -1291,6 +1280,18 @@ dependencies = [
  "serde_json",
  "serde_test",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "maa-types"
+version = "0.3.2"
+dependencies = [
+ "clap",
+ "maa-ffi-string",
+ "maa-ffi-types",
+ "schemars",
+ "serde",
+ "serde_test",
 ]
 
 [[package]]
