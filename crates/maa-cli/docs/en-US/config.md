@@ -348,7 +348,7 @@ There are two special presets: `PlayCover` (macOS) and `Waydroid` (Linux)
    In this case, `adb_path` is ignored and `address` is the address of `PlayTools`.
    See [PlayCover documentation][playcover-doc] for details.
 
-- On Linux, the `Waydroid` preset starts a stopped session only when the task requests app startup. If the container is frozen, maa-cli requests a thaw via `dbus-send`. It waits up to 60 seconds for the container to run, Android to finish booting and a valid IP address to become available. MaaCore connects to that address using the ADB executable specified by `adb_path`. On first connection, verify the fingerprint and allow debugging in Android. See the [Waydroid documentation][waydroid-doc].
+- Use `Waydroid` to connect to games running in Waydroid on Linux. maa-cli manages the session and detects the device address automatically. MaaCore uses `adb` by default. To use a different executable, set `adb_path`. See the [Waydroid documentation][waydroid-doc].
 
 ### Resource
 
