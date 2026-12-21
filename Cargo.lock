@@ -1178,12 +1178,16 @@ dependencies = [
  "jiff",
  "log",
  "maa-daemon",
+ "maa-dirs",
  "maa-question",
+ "maa-str-ext",
  "maa-task-params",
  "maa-types",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "toml",
+ "yaml_serde",
 ]
 
 [[package]]

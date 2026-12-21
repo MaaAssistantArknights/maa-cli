@@ -18,6 +18,17 @@ pub struct Report {
     pub id: Option<String>,
 }
 
+/// Parameters filled by [`TaskContext::fill`], which cannot be written in a task file.
+pub(crate) const PROFILE_PARAMS: [&str; 7] = [
+    "client_type",
+    "server",
+    "report_to_penguin",
+    "penguin_id",
+    "report_to_yituliu",
+    "yituliu_id",
+    "account_name",
+];
+
 impl TaskContext {
     /// Sets the parameters that the task type takes from the profile, replacing existing values.
     ///
@@ -136,5 +147,20 @@ mod tests {
             json!({ "client_type": "txwy" })
         );
         assert_eq!(filled(&context, TaskType::Recruit), json!({}));
+    }
+
+    #[test]
+    fn every_filled_parameter_is_reserved() {
+        let context = context(ClientType::Official);
+        let mut context_with_ids = context.clone();
+        context_with_ids.yituliu = context.penguin.clone();
+        let mut params = Map::new();
+        context_with_ids.fill(TaskType::StartUp, &mut params);
+        context_with_ids.fill(TaskType::Fight, &mut params);
+        let mut filled: Vec<_> = params.keys().map(String::as_str).collect();
+        let mut reserved = PROFILE_PARAMS.to_vec();
+        filled.sort_unstable();
+        reserved.sort_unstable();
+        assert_eq!(filled, reserved);
     }
 }
