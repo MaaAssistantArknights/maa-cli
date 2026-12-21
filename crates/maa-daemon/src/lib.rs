@@ -2,11 +2,12 @@
 //!
 //! A frontend describes a run with a [`RunPlan`]. The daemon executes it and feeds the callbacks of
 //! MaaCore to a [`RunTracker`], which keeps the [`RunStatus`] and produces the [`Event`]s sent to
-//! subscribers.
+//! subscribers. A [`Reporter`] sends the statistics that MaaCore asks to be reported.
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
 mod detail;
 mod plan;
+mod report;
 mod spec;
 mod status;
 mod tracker;
@@ -17,6 +18,7 @@ pub use detail::{
 };
 pub use maa_worker::{CoreSpec, InstanceOptions, OcrDevice};
 pub use plan::{Finish, RunPlan, SessionPlan, TaskPlan};
+pub use report::Reporter;
 pub use spec::{ConnectionPlan, DeviceId, DeviceSpec};
 pub use status::{
     Event, EventBody, Outcome, RunState, RunStatus, SessionStatus, TaskPosition, TaskState,

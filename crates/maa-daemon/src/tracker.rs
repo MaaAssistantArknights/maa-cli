@@ -100,7 +100,8 @@ impl RunTracker {
     /// Update the status with a callback of MaaCore.
     ///
     /// Two kinds are dropped: `AsyncCallInfo` only matters to the caller of an asynchronous call,
-    /// and `ReportRequest` contains the user IDs for the statistics sites.
+    /// and `ReportRequest`, which belongs to a [`Reporter`](crate::Reporter), contains the user IDs
+    /// for the statistics sites.
     pub fn handle_callback(&mut self, kind: MessageKind, details: Value) -> Vec<Event> {
         if matches!(
             kind,

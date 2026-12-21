@@ -13,6 +13,10 @@ maa-types = { workspace = true, features = ["serde"] }
 maa-worker = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+ureq = { workspace = true }
+
+[dev-dependencies]
+tiny_http = { workspace = true }
 
 [lints]
 workspace = true
