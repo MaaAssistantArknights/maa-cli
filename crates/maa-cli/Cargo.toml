@@ -35,6 +35,7 @@ maa-task-params-v1 = { workspace = true }
 maa-types = { workspace = true, features = ["serde"] }
 maa-version = { workspace = true, features = ["clap"], optional = true }
 once_cell = { workspace = true }
+maa-worker = { workspace = true }
 prettytable = { workspace = true }
 rayon = { workspace = true }
 rpassword = { workspace = true }

@@ -226,6 +226,7 @@ impl App {
                 format,
                 force,
             } => self.init(name.as_deref(), format, force)?,
+            Command::Worker => maa_worker::serve()?,
             Command::Mangen { path } => {
                 clap_mangen::generate_to(Cli::command(), path)?;
             }

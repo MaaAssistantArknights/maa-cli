@@ -1149,6 +1149,7 @@ dependencies = [
  "maa-task-params-v1",
  "maa-types",
  "maa-version",
+ "maa-worker",
  "once_cell",
  "prettytable",
  "rayon",
@@ -1303,6 +1304,19 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_test",
+]
+
+[[package]]
+name = "maa-worker"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "maa-core",
+ "maa-types",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
