@@ -15,7 +15,11 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
+ureq = { workspace = true }
 uuid = { workspace = true }
+
+[dev-dependencies]
+tiny_http = { workspace = true }
 
 [lints]
 workspace = true
