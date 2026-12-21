@@ -1,0 +1,17 @@
+//! Types shared by the frontends and the daemon of maa-cli.
+//!
+//! A frontend describes a run with a [`RunPlan`]. The daemon executes it and feeds the callbacks of
+//! MaaCore to a [`RunTracker`], which keeps the [`RunStatus`] and produces the [`Event`]s sent to
+//! subscribers.
+#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
+
+mod plan;
+mod status;
+mod tracker;
+
+pub use plan::{Finish, RunPlan, SessionPlan, TaskPlan};
+pub use status::{
+    Event, EventBody, Outcome, RunState, RunStatus, SessionStatus, TaskPosition, TaskState,
+    TaskStatus,
+};
+pub use tracker::RunTracker;

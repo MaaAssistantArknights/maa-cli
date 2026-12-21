@@ -83,6 +83,9 @@ graph TD
         PARAMS_V1["maa-task-params-v1"]
         QUESTION["maa-question"]
         PARAMS["maa-task-params"]
+        VALUE["maa-value"]
+        VALMACRO["maa-value-macro"]
+        DAEMON["maa-daemon"]
     end
 
     subgraph Core["Core / FFI"]
@@ -123,6 +126,7 @@ graph TD
 
     WORKER --> CORE
     WORKER --> TYPES
+    DAEMON --> TYPES
 
     CORE --> SYS
     CORE --> TYPES
@@ -168,6 +172,9 @@ graph TD
 - `maa-json-ext` 提供 `object!` 和 `insert!` 声明式宏，支持 JSON 对象构造、字段转换和递归合并。
 - `maa-question`：为 `init`、`cleanup`、`copilot`、`ssscopilot`、`migrate wpf` 和配置 v2 提供交互、默认值和预设答案。凭据输入单独使用 `rpassword`。
 - `maa-task-params`：解析配置 v2 的任务参数模板，通过 `maa-question` 获取输入并求值，生成 JSON 参数对象。尚未接入 `maa-cli`。
+- `maa-value`：配置值模型，支持条件参数、用户输入和动态合并，主要服务于任务参数与配置系统。
+- `maa-value-macro`：`maa-value` 的 proc-macro 辅助 crate，用于更方便地在代码中构造复杂值。
+- `maa-daemon`：前端提交的运行计划（`RunPlan`），以及根据 MaaCore 回调更新的运行状态。`maa-cli` 尚未使用，供 config v2 和 daemon 使用。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
 - `maa-version`：版本号与 manifest 解析、比较逻辑。

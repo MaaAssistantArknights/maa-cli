@@ -1187,6 +1187,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-daemon"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "maa-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "maa-dirs"
 version = "0.3.0"
 dependencies = [
