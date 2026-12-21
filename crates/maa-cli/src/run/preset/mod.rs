@@ -4,7 +4,6 @@ use maa_value::prelude::*;
 
 use crate::config::{
     FindFileOrDefault,
-    asst::AsstConfig,
     task::{ClientType, Task, TaskConfig},
 };
 
@@ -19,7 +18,6 @@ trait ToTaskType {
 struct TaskContext<'c> {
     app: &'c crate::App,
     default: MAAValue,
-    config: &'c AsstConfig,
 }
 
 trait IntoParameters {
@@ -38,22 +36,18 @@ impl<T: IntoOverrides> IntoParameters for T {
 }
 
 pub trait IntoTaskConfig {
-    fn into_task_config(self, app: &crate::App, config: &AsstConfig) -> Result<TaskConfig>;
+    fn into_task_config(self, app: &crate::App) -> Result<TaskConfig>;
 }
 
 impl<T> IntoTaskConfig for T
 where
     T: ToTaskType + IntoParameters,
 {
-    fn into_task_config(self, app: &crate::App, config: &AsstConfig) -> Result<TaskConfig> {
+    fn into_task_config(self, app: &crate::App) -> Result<TaskConfig> {
         let task_type = self.to_task_type();
-        let default = MAAValue::find_file_or_default(default_file(&app.dirs, task_type))
+        let default = MAAValue::find_file_or_default(default_file(app.dirs(), task_type))
             .context("Failed to load default task config")?;
-        let context = TaskContext {
-            app,
-            default,
-            config,
-        };
+        let context = TaskContext { app, default };
         let params: MAAValue = self.into_parameters(context)?;
         let task = Task::new(task_type, params);
         TaskConfig::new_with_task(task)
@@ -122,12 +116,10 @@ fn test_context() -> TaskContext<'static> {
     use std::sync::LazyLock;
 
     static APP: LazyLock<crate::App> = LazyLock::new(crate::App::for_test);
-    static TEST_ASST_CONFIG: LazyLock<AsstConfig> = LazyLock::new(AsstConfig::default);
 
     TaskContext {
         app: &APP,
         default: MAAValue::default(),
-        config: &TEST_ASST_CONFIG,
     }
 }
 
@@ -161,14 +153,13 @@ mod tests {
             }
         }
 
-        let config = AsstConfig::default();
         let tmp = tempfile::tempdir()?;
         let app = crate::App::for_test_at(tmp.path());
-        let default = default_file(&app.dirs, TaskType::Custom).with_extension("toml");
+        let default = default_file(app.dirs(), TaskType::Custom).with_extension("toml");
 
         // Test without overlay file and without CLI args
         let task_config = TestParams { bar: None }
-            .into_task_config(&app, &config)
+            .into_task_config(&app)
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);
@@ -184,7 +175,7 @@ mod tests {
 
         // Test with overlay file but without CLI args - should use overlay values
         let task_config = TestParams { bar: None }
-            .into_task_config(&app, &config)
+            .into_task_config(&app)
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);
@@ -198,7 +189,7 @@ mod tests {
         drop(file);
 
         let task_config = TestParams { bar: Some(200) }
-            .into_task_config(&app, &config)
+            .into_task_config(&app)
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);

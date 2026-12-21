@@ -1146,6 +1146,7 @@ dependencies = [
  "maa-types",
  "maa-value",
  "maa-version",
+ "once_cell",
  "prettytable",
  "rayon",
  "regex",

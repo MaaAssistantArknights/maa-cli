@@ -147,7 +147,7 @@ impl crate::App {
     ) -> Result<()> {
         let name = name.unwrap_or_else(|| Path::new("default"));
         let filetype = filetype.unwrap_or(super::Filetype::Json);
-        let profile_dir = join!(self.dirs.config(), "profiles");
+        let profile_dir = join!(self.dirs().config(), "profiles");
         let dest = join!(&profile_dir, &name; filetype.to_str());
 
         // check if profiles with same name already exists
@@ -247,7 +247,7 @@ mod test {
     fn test_init() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let app = crate::App::for_test_at(tmp.path());
-        let profile_dir = app.dirs.config().join("profiles");
+        let profile_dir = app.dirs().config().join("profiles");
         let name = Path::new("__test__");
 
         // First time init

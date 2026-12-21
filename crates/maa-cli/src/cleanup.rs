@@ -111,7 +111,7 @@ impl App {
     where
         T: PathProvider,
     {
-        remove(collect(targets, &self.dirs))
+        remove(collect(targets, self.dirs()))
     }
 }
 

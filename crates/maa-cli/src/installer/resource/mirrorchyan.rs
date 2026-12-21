@@ -320,9 +320,10 @@ fn acquire_lock(parent: &Path) -> Result<UpdateLock> {
 }
 
 pub fn update(app: &App, config: &MirrorChyanConfig, is_auto: bool) -> Result<()> {
+    let http = app.http()?;
     let agent = Agent::config_builder()
-        .tls_config(app.http.config().tls_config().clone())
-        .user_agent(app.http.config().user_agent().clone())
+        .tls_config(http.config().tls_config().clone())
+        .user_agent(http.config().user_agent().clone())
         .https_only(true)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(600)))
@@ -331,7 +332,7 @@ pub fn update(app: &App, config: &MirrorChyanConfig, is_auto: bool) -> Result<()
     update_at(
         config,
         is_auto,
-        &snapshot_root(app.dirs.data()),
+        &snapshot_root(app.dirs().data()),
         &agent,
         ENDPOINT,
         app.batch,

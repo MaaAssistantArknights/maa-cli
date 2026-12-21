@@ -77,7 +77,7 @@ fn update_core(
     branch: Option<&str>,
     cert: Option<&Certificate>,
 ) -> Result<()> {
-    let dest = app.dirs.maa_resource();
+    let dest = app.dirs().maa_resource();
     if dest.exists() {
         debug!("Fetching resource repository...");
         match backend {
@@ -342,7 +342,7 @@ mod tests {
         let url = source.to_str().unwrap();
         for (index, backend) in backends.iter().enumerate() {
             let app = App::for_test_at(&tmp.path().join(format!("checkout-{index}")));
-            let dest = app.dirs.maa_resource();
+            let dest = app.dirs().maa_resource();
             update_core(&app, *backend, url, Some("resource-test"), None).unwrap();
             assert_eq!(std::fs::read_to_string(dest.join("data")).unwrap(), "v1");
         }
@@ -350,7 +350,7 @@ mod tests {
         commit();
         for (index, backend) in backends.iter().enumerate() {
             let app = App::for_test_at(&tmp.path().join(format!("checkout-{index}")));
-            let dest = app.dirs.maa_resource();
+            let dest = app.dirs().maa_resource();
             update_core(&app, *backend, url, Some("resource-test"), None).unwrap();
             assert_eq!(std::fs::read_to_string(dest.join("data")).unwrap(), "v2");
         }

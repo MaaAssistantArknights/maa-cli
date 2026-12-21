@@ -18,17 +18,21 @@ mod tasks;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
+use once_cell::sync::OnceCell;
 
 use crate::{
     command::{Cli, Command, Component, Dir},
-    config::{FindFileOrDefault, cli::CLIConfig},
+    config::{FindFileOrDefault, asst::ResolvedProfile, cli::CLIConfig},
 };
 
+#[derive(Default)]
 struct App {
-    dirs: dirs::Dirs,
-    config: CLIConfig,
-    http: ureq::Agent,
     batch: bool,
+    run_args: run::CommonArgs,
+    dirs: OnceCell<dirs::Dirs>,
+    config: OnceCell<CLIConfig>,
+    http: OnceCell<ureq::Agent>,
+    profile: OnceCell<ResolvedProfile>,
 }
 
 fn main() -> Result<()> {
@@ -40,36 +44,31 @@ fn main() -> Result<()> {
 
     cli.log.init_logger()?;
 
-    let app = App::new(dirs::Dirs::default(), cli.batch, &cli.command)?;
-    app.run(cli.command)
+    App::new(cli.batch).run(cli.command)
 }
 
 impl App {
-    fn new(dirs: dirs::Dirs, batch: bool, command: &Command) -> Result<Self> {
-        let load = || CLIConfig::find_file_or_default(dirs.config().join("cli"));
-        let config = match command {
-            Command::Dir { .. }
-            | Command::Version { .. }
-            | Command::Init { .. }
-            | Command::Cleanup { .. }
-            | Command::Convert { .. }
-            | Command::List
-            | Command::Activity { .. }
-            | Command::Remainder { .. }
-            | Command::Migrate(_)
-            | Command::Complete { .. }
-            | Command::Mangen { .. } => CLIConfig::default(),
-            // Import must also work when replacing a broken CLI config.
-            Command::Import(_) => load().unwrap_or_default(),
-            _ => load().context("Failed to load CLI config")?,
-        };
-        let http = state::http_agent(config.github_proxy());
-        Ok(Self {
-            dirs,
-            config,
-            http,
+    fn new(batch: bool) -> Self {
+        Self {
             batch,
+            ..Self::default()
+        }
+    }
+
+    fn dirs(&self) -> &dirs::Dirs {
+        self.dirs.get_or_init(dirs::Dirs::default)
+    }
+
+    fn config(&self) -> Result<&CLIConfig> {
+        self.config.get_or_try_init(|| {
+            CLIConfig::find_file_or_default(self.dirs().config().join("cli"))
+                .context("Failed to load CLI config")
         })
+    }
+
+    fn http(&self) -> Result<&ureq::Agent> {
+        self.http
+            .get_or_try_init(|| Ok(state::http_agent(self.config()?.github_proxy())))
     }
 
     #[cfg(test)]
@@ -85,22 +84,20 @@ impl App {
     #[cfg(test)]
     fn for_test_at(root: &std::path::Path) -> Self {
         Self {
-            dirs: Self::test_dirs(root),
-            ..Self::for_test()
+            dirs: Self::test_dirs(root).into(),
+            ..Self::new(true)
         }
     }
 
     #[cfg(test)]
     fn for_test() -> Self {
         Self {
-            dirs: dirs::Dirs::default(),
-            config: CLIConfig::default(),
-            http: state::http_agent(None),
-            batch: true,
+            config: CLIConfig::default().into(),
+            ..Self::new(true)
         }
     }
 
-    fn run(&self, command: Command) -> Result<()> {
+    fn run(self, command: Command) -> Result<()> {
         if self.batch {
             maa_value::userinput::enable_batch_mode();
         }
@@ -128,12 +125,12 @@ impl App {
                 self.update_resources(false)?;
             }
             Command::Dir { dir } => match dir {
-                Dir::Data => println!("{}", self.dirs.data().display()),
+                Dir::Data => println!("{}", self.dirs().data().display()),
                 Dir::Library => {
                     println!(
                         "{}",
-                        self.dirs
-                            .find_library(&std::env::current_exe()?)
+                        self.dirs()
+                            .installed_library()
                             .context("Library not found")?
                             .display()
                     )
@@ -141,16 +138,16 @@ impl App {
                 Dir::Resource => {
                     println!(
                         "{}",
-                        self.dirs
-                            .find_resource(&std::env::current_exe()?)
+                        self.dirs()
+                            .installed_resource()
                             .context("Resource not found")?
                             .display()
                     )
                 }
-                Dir::HotUpdate => println!("{}", self.dirs.maa_resource().display()),
-                Dir::Config => println!("{}", self.dirs.config().display()),
-                Dir::Cache => println!("{}", self.dirs.cache().display()),
-                Dir::Log => println!("{}", self.dirs.log().display()),
+                Dir::HotUpdate => println!("{}", self.dirs().maa_resource().display()),
+                Dir::Config => println!("{}", self.dirs().config().display()),
+                Dir::Cache => println!("{}", self.dirs().cache().display()),
+                Dir::Log => println!("{}", self.dirs().log().display()),
             },
             Command::Version { component } => {
                 match component {
@@ -207,7 +204,7 @@ impl App {
             }
             Command::Cleanup { targets } => self.cleanup(&targets)?,
             Command::List => {
-                print!("{}", tasks::Tasks::new_with(self.dirs.config())?)
+                print!("{}", tasks::Tasks::new_with(self.dirs().config())?)
             }
             Command::Import(opts) => self.import(opts)?,
             Command::Complete { shell } => {
@@ -236,21 +233,44 @@ mod tests {
     #[test]
     fn each_app_uses_its_own_config_snapshot() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let dirs = || App::test_dirs(tmp.path());
-        fs::create_dir_all(dirs().config())?;
-        let path = dirs().config().join("cli.toml");
+        let first = App::for_test_at(tmp.path());
+        let path = tmp.path().join("config/cli.toml");
+        fs::create_dir_all(tmp.path().join("config"))?;
         fs::write(&path, "github_proxy = 'https://proxy.example/'")?;
-        let first = App::new(dirs(), true, &Command::HotUpdate)?;
+        let first_http = first.http()?;
         fs::write(&path, "")?;
-        let second = App::new(dirs(), false, &Command::HotUpdate)?;
+        let second = App {
+            batch: false,
+            ..App::for_test_at(tmp.path())
+        };
 
         assert_eq!(
-            first.config.github_proxy().as_deref(),
+            first.config()?.github_proxy().as_deref(),
             Some("https://proxy.example")
         );
-        assert_eq!(second.config.github_proxy(), None);
+        assert_eq!(second.config()?.github_proxy(), None);
+        assert!(std::ptr::eq(first_http, first.http()?));
         assert!(first.batch);
         assert!(!second.batch);
+        Ok(())
+    }
+
+    #[test]
+    fn app_initializes_only_requested_dependencies() -> Result<()> {
+        let app = App::new(false);
+        assert!(app.dirs.get().is_none());
+        assert!(app.config.get().is_none());
+        assert!(app.http.get().is_none());
+        assert!(app.profile.get().is_none());
+        app.dirs();
+        assert!(app.config.get().is_none());
+
+        let tmp = tempfile::tempdir()?;
+        let app = App::for_test_at(tmp.path());
+        app.config()?;
+        assert!(app.http.get().is_none());
+        app.http()?;
+        assert!(app.profile.get().is_none());
         Ok(())
     }
 }

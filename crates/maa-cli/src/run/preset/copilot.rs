@@ -201,10 +201,13 @@ impl IntoParameters for CopilotParams {
             .loop_times
             .unwrap_or_else(|| default.get_or("loop_times", 1));
         let loop_times = validate_loop_times(loop_times)?;
-        let base_dirs = context.config.resource.base_dirs();
+        let base_dirs = context.app.profile()?.resources.base_dirs();
 
-        let copilot_files =
-            resolve_copilot_uris(self.uri_list, context.app.dirs.copilot(), &context.app.http)?;
+        let copilot_files = resolve_copilot_uris(
+            self.uri_list,
+            context.app.dirs().copilot(),
+            context.app.http()?,
+        )?;
 
         let is_task_list = copilot_files.len() > 1;
         let formation = self.formation || is_task_list || default.get_or("formation", false);
@@ -316,7 +319,7 @@ impl ToTaskType for SSSCopilotParams {
 impl IntoParameters for SSSCopilotParams {
     fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
         let params =
-            self.into_parameters_with_cache(context.app.dirs.copilot(), &context.app.http)?;
+            self.into_parameters_with_cache(context.app.dirs().copilot(), context.app.http()?)?;
         context.default.merge(params);
         Ok(context.default)
     }
@@ -670,7 +673,7 @@ impl ToTaskType for ParadoxCopilotParams {
 impl IntoParameters for ParadoxCopilotParams {
     fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
         let params =
-            self.into_parameters_with_cache(context.app.dirs.copilot(), &context.app.http)?;
+            self.into_parameters_with_cache(context.app.dirs().copilot(), context.app.http()?)?;
         context.default.merge(params);
         Ok(context.default)
     }
@@ -696,7 +699,6 @@ mod tests {
     use std::{env::temp_dir, fs, path::PathBuf, sync::Once, thread};
 
     use super::*;
-    use crate::config::asst::AsstConfig;
 
     const TEST_SERVER_PORT: u16 = 18080;
 
@@ -826,15 +828,11 @@ found"}"#,
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
             {
-                let app = crate::App::for_test();
-                let mut config = AsstConfig::default();
-                config.resource.prepare(&app)?;
                 let command = crate::command::parse_from(args).command;
                 match command {
                     crate::Command::Copilot { params, .. } => params.into_parameters(TaskContext {
-                        app: &app,
                         default,
-                        config: &config,
+                        ..crate::run::preset::test_context()
                     }),
                     _ => panic!("Not a Copilot command"),
                 }

@@ -83,7 +83,7 @@ impl Asset for AssetWithBaseUrl<'_> {
 
 impl App {
     pub(crate) fn update_cli(&self, args: &CommonArgs, force: bool) -> Result<()> {
-        let config = self.config.cli_config().with_args(args);
+        let config = self.config()?.cli_config().with_args(args);
 
         // Check if binary component should be installed
         if !config.components().binary {
@@ -98,7 +98,7 @@ impl App {
         let tmp_exe = tmp_dir.path().join(MAA_CLI_EXE);
 
         let installer = maa_installer::installer::Installer::new(
-            self.http.clone(),
+            self.http()?.clone(),
             config.api_url(),
             |file| {
                 use maa_installer::error::{Error, ErrorKind};
@@ -130,7 +130,7 @@ impl App {
 
         installer
             .exec(
-                self.dirs.cache().ensure()?,
+                self.dirs().cache().ensure()?,
                 &format!("cli-manifest-{}.json", config.channel()),
             )
             .context("Failed to install maa-cli")?;

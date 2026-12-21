@@ -22,7 +22,7 @@ use crate::{
     App,
     config::{
         FindFile,
-        asst::AsstConfig,
+        asst::{AsstConfig, ResolvedProfile},
         task::{TaskConfig, TaskConfigTemplate},
     },
 };
@@ -93,7 +93,7 @@ pub struct CommonArgs {
 }
 
 impl CommonArgs {
-    pub fn apply_to(&self, config: &mut AsstConfig) {
+    fn apply_to(&self, config: &mut AsstConfig) {
         if let Some(addr) = self.addr.as_ref() {
             config.connection.set_address(addr);
         }
@@ -101,6 +101,7 @@ impl CommonArgs {
         if self.user_resource {
             config.resource.use_user_resource();
         }
+        config.behavior.auto_reconnect &= !self.no_auto_reconnect;
     }
 }
 
@@ -122,28 +123,31 @@ fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstCon
     }
 }
 
-fn run_core<F>(app: &App, f: F, args: CommonArgs) -> Result<()>
+impl App {
+    pub(crate) fn profile(&self) -> Result<&ResolvedProfile> {
+        self.profile.get_or_try_init(|| {
+            let mut config = find_profile(self.dirs().config(), self.run_args.profile.as_deref())?;
+            self.run_args.apply_to(&mut config);
+            config.resolve(self)
+        })
+    }
+}
+
+fn run_core<F>(app: &App, f: F) -> Result<()>
 where
-    F: FnOnce(&AsstConfig) -> Result<TaskConfig>,
+    F: FnOnce(&App) -> Result<TaskConfig>,
 {
     // Auto update hot update resource
     app.hot_update()?;
     app.update_resources(true)?;
 
-    // Load asst config
-    let mut asst_config = find_profile(app.dirs.config(), args.profile.as_deref())?;
-
-    args.apply_to(&mut asst_config);
-    asst_config.resource.prepare(app)?;
-
-    let task_config = f(&asst_config)?;
-    if let Some(resource) = task_config.client_type.resource() {
-        asst_config.resource.use_global_resource(resource);
-    }
+    let args = &app.run_args;
+    let profile = app.profile()?;
+    let task_config = f(app)?;
 
     // Load and setup MaaCore
-    load_core(&app.dirs).context("Failed to load MaaCore!")?;
-    setup_core(&asst_config, &app.dirs)?;
+    load_core(app.dirs()).context("Failed to load MaaCore!")?;
+    setup_core(profile, app.dirs(), task_config.client_type.resource())?;
 
     // Register signal handlers
     let stop_bool = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -155,11 +159,11 @@ where
     }
 
     // Create and setup Assistant
-    let auto_reconnect = asst_config.behavior.auto_reconnect && !args.no_auto_reconnect;
-    let (maa_callback, offline_stop) = callback::MaaCallback::new(auto_reconnect, app.http.clone());
+    let (maa_callback, offline_stop) =
+        callback::MaaCallback::new(profile.behavior.auto_reconnect, app.http()?.clone());
     let asst = Assistant::new_with_callback(maa_callback)
         .context("Failed to create Assistant: resources may not be loaded")?;
-    asst_config.instance_options.apply_to(&asst)?;
+    profile.instance_options.apply_to(&asst)?;
     debug!("Setting client type to {}", task_config.client_type);
     asst.set_instance_option(
         InstanceOptionKey::ClientType,
@@ -195,10 +199,10 @@ where
 
     if !args.dry_run {
         // Prepare connection
-        let (adb_path, address, config) = asst_config.connection.connect_args();
+        let (adb_path, address, config) = profile.connection.connect_args();
 
         // Launch external apps
-        let app: Option<Box<dyn external::ExternalApp>> = match asst_config.connection.preset() {
+        let app: Option<Box<dyn external::ExternalApp>> = match profile.connection.preset() {
             #[cfg(target_os = "macos")]
             crate::config::asst::Preset::PlayCover => Some(Box::new(external::PlayCoverApp::new(
                 task_config.client_type,
@@ -253,11 +257,12 @@ where
 // Wrapper for run_core, always try to display summary even if error occurred
 // It's safe to display summary even if summary is not initialized
 impl App {
-    fn run_tasks<F>(&self, f: F, args: CommonArgs) -> Result<()>
+    fn run_tasks<F>(mut self, f: F, args: CommonArgs) -> Result<()>
     where
-        F: FnOnce(&AsstConfig) -> Result<TaskConfig>,
+        F: FnOnce(&App) -> Result<TaskConfig>,
     {
-        let ret = run_core(self, f, args);
+        self.run_args = args;
+        let ret = run_core(&self, f);
 
         summary::display();
 
@@ -271,18 +276,18 @@ impl App {
     }
 
     pub(crate) fn run_preset(
-        &self,
+        self,
         params: impl preset::IntoTaskConfig,
         args: CommonArgs,
     ) -> Result<()> {
-        self.run_tasks(|config| params.into_task_config(self, config), args)
+        self.run_tasks(|app| params.into_task_config(app), args)
     }
 
-    pub(crate) fn run_custom(&self, path: impl AsRef<Path>, args: CommonArgs) -> Result<()> {
+    pub(crate) fn run_custom(self, path: impl AsRef<Path>, args: CommonArgs) -> Result<()> {
         self.run_tasks(
-            |_| {
+            |app| {
                 let path = path.as_ref();
-                let config = if let Some(abs_path) = self.dirs.abs_config(path, Some("tasks")) {
+                let config = if let Some(abs_path) = app.dirs().abs_config(path, Some("tasks")) {
                     TaskConfigTemplate::find_file(abs_path)
                 } else {
                     TaskConfigTemplate::find_file(path)
@@ -312,7 +317,7 @@ fn load_core(dirs: &dirs::Dirs) -> Result<()> {
         return Ok(());
     }
 
-    if let Some(lib_dir) = dirs.find_library(&std::env::current_exe()?) {
+    if let Some(lib_dir) = dirs.installed_library() {
         debug!("Loading MaaCore from: {}", lib_dir.display());
         Assistant::load(lib_dir.join(MAA_CORE_LIB))
     } else {
@@ -324,12 +329,18 @@ fn load_core(dirs: &dirs::Dirs) -> Result<()> {
     Ok(())
 }
 
-fn setup_core(config: &AsstConfig, dirs: &dirs::Dirs) -> Result<()> {
+fn setup_core(
+    profile: &ResolvedProfile,
+    dirs: &dirs::Dirs,
+    client_resource: Option<&str>,
+) -> Result<()> {
     debug!("Setting user directory: {}", dirs.state().display());
     Assistant::set_user_dir(dirs.state().ensure()?).context("Failed to set user directory!")?;
 
-    config.static_options.apply()?;
-    config.resource.load(dirs.hot_update_resource())?;
+    profile.static_options.apply()?;
+    profile
+        .resources
+        .load(dirs.hot_update_resource(), client_resource)?;
 
     Ok(())
 }

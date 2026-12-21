@@ -7,18 +7,18 @@ use crate::App;
 
 impl App {
     pub(crate) fn hot_update(&self) -> Result<()> {
-        let config = self.config.hot_update_config();
+        let config = self.config()?.hot_update_config();
 
         info!("Updating hot update files...");
 
-        let downloads = rayon::iter::once((self.dirs.activity().to_owned(), config.activity_url()))
-            .chain(
+        let downloads =
+            rayon::iter::once((self.dirs().activity().to_owned(), config.activity_url())).chain(
                 config
-                    .resource_files(self.dirs.hot_update_resource())
+                    .resource_files(self.dirs().hot_update_resource())
                     .zip(config.resource_urls()),
             );
 
-        download_with_etag(&self.http, downloads, config.check_interval())?;
+        download_with_etag(self.http()?, downloads, config.check_interval())?;
 
         info!("Hot update completed successfully");
 

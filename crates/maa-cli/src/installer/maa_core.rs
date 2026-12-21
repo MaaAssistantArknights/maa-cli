@@ -163,13 +163,13 @@ impl App {
         args: &CommonArgs,
         current_version: Option<&Version>,
     ) -> Result<()> {
-        let config = self.config.core_config().apply_args(args);
-        let lib_dir = self.dirs.library();
-        let resource_dir = self.dirs.resource();
+        let config = self.config()?.core_config().apply_args(args);
+        let lib_dir = self.dirs().library();
+        let resource_dir = self.dirs().resource();
         let components = config.components();
 
         let installer = maa_installer::installer::Installer::new(
-            self.http.clone(),
+            self.http()?.clone(),
             config.api_url(),
             CoreManifest::from_reader,
             |src| extract_mapper(src, lib_dir, resource_dir, components),
@@ -193,7 +193,7 @@ impl App {
 
         installer
             .exec(
-                self.dirs.cache().ensure()?,
+                self.dirs().cache().ensure()?,
                 &format!("core-manifest-{}.json", config.channel()),
             )
             .context("Failed to install MaaCore")?;
@@ -202,7 +202,7 @@ impl App {
     }
 
     pub(crate) fn install_core(&self, force: bool, args: &CommonArgs) -> Result<()> {
-        let lib_dir = self.dirs.library();
+        let lib_dir = self.dirs().library();
         let lib_name = MAA_CORE_LIB;
 
         if lib_dir.join(lib_name).exists() && !force {
@@ -215,7 +215,7 @@ impl App {
     }
 
     pub(crate) fn update_core(&self, args: &CommonArgs) -> Result<()> {
-        let config = self.config.core_config().apply_args(args);
+        let config = self.config()?.core_config().apply_args(args);
 
         let components = config.components();
         // Check if any component is specified
@@ -223,10 +223,10 @@ impl App {
             bail!("No component specified, aborting");
         }
         // Check if MaaCore is installed and installed by maa
-        let lib_dir = self.dirs.library();
-        let resource_dir = self.dirs.resource();
+        let lib_dir = self.dirs().library();
+        let resource_dir = self.dirs().resource();
         if components.library
-            && let Some(dir) = self.dirs.find_library(&std::env::current_exe()?)
+            && let Some(dir) = self.dirs().installed_library()
             && dir != lib_dir
         {
             bail!(
@@ -235,7 +235,7 @@ impl App {
             )
         }
         if components.resource
-            && let Some(dir) = self.dirs.find_resource(&std::env::current_exe()?)
+            && let Some(dir) = self.dirs().installed_resource()
             && dir != resource_dir
         {
             bail!(

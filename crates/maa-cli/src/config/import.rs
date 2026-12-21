@@ -61,9 +61,14 @@ impl<'a> ImportSource<'a> {
     }
 
     /// Copy the source to the target path
-    fn copy_to(self, target: &Path, agent: &ureq::Agent) -> Result<u64> {
+    fn copy_to(self, target: &Path, app: &App) -> Result<u64> {
         match self {
             ImportSource::Remote(url) => {
+                // A remote import can repair a broken CLI configuration.
+                let agent = app
+                    .http()
+                    .cloned()
+                    .unwrap_or_else(|_| crate::state::http_agent(None));
                 let response = agent.get(url).call()?;
                 maa_atomic_fs::write_from(target, &mut response.into_body().as_reader())
                     .with_context(|| {
@@ -158,16 +163,18 @@ impl ConfigType {
         }
     }
 
-    fn clear_duplicate(self, filename: &Path) -> std::io::Result<()> {
+    fn remove_other_formats(self, filename: &Path) -> std::io::Result<()> {
         if self.read_by_cli() {
             for ext in SUPPORTED_EXTENSION {
                 let path = filename.with_extension(ext);
-                if path.exists() {
+                if !filename
+                    .extension()
+                    .is_some_and(|current| current.eq_ignore_ascii_case(ext))
+                    && path.exists()
+                {
                     fs::remove_file(path)?;
                 }
             }
-        } else if filename.exists() {
-            fs::remove_file(filename)?;
         }
         Ok(())
     }
@@ -223,60 +230,53 @@ fn validate_filename(filename: &str) -> Result<()> {
 
 impl App {
     pub(crate) fn import(&self, opts: ImportOptions) -> Result<()> {
-        import_to(opts, self.dirs.config(), &self.http)
+        let ImportOptions {
+            src,
+            name,
+            force,
+            config_type,
+        } = opts;
+
+        // Parse the source
+        let source = ImportSource::from_str(&src)?;
+
+        // Determine the filename
+        let filename = match name {
+            Some(ref n) => n.as_str(),
+            None => source.filename()?,
+        };
+
+        // Validate the filename
+        validate_filename(filename)?;
+
+        let file = Path::new(filename);
+
+        // Validate the file for this config type
+        config_type.validate_file(file)?;
+
+        // Determine the target directory
+        let target_dir = config_type.config_dir(self.dirs().config());
+
+        // Ensure directory exists
+        target_dir.ensure()?;
+
+        let dest = target_dir.join(file);
+
+        // Check for duplicates
+        if !force && config_type.check_duplication(&dest) {
+            bail!(
+                "Configuration file {} already exists, use --force to overwrite",
+                dest.display()
+            );
+        }
+
+        source.copy_to(&dest, self)?;
+        if force {
+            config_type.remove_other_formats(&dest)?;
+        }
+
+        Ok(())
     }
-}
-
-fn import_to(opts: ImportOptions, dir: &Path, agent: &ureq::Agent) -> Result<()> {
-    let ImportOptions {
-        src,
-        name,
-        force,
-        config_type,
-    } = opts;
-
-    // Parse the source
-    let source = ImportSource::from_str(&src)?;
-
-    // Determine the filename
-    let filename = match name {
-        Some(ref n) => n.as_str(),
-        None => source.filename()?,
-    };
-
-    // Validate the filename
-    validate_filename(filename)?;
-
-    let file = Path::new(filename);
-
-    // Validate the file for this config type
-    config_type.validate_file(file)?;
-
-    // Determine the target directory
-    let target_dir = config_type.config_dir(dir);
-
-    // Ensure directory exists
-    target_dir.ensure()?;
-
-    let dest = target_dir.join(file);
-
-    // Check for duplicates
-    if !force && config_type.check_duplication(&dest) {
-        bail!(
-            "Configuration file {} already exists, use --force to overwrite",
-            dest.display()
-        );
-    }
-
-    // Clear duplicates if force is enabled
-    if force {
-        config_type.clear_duplicate(&dest)?;
-    }
-
-    // Copy the file
-    source.copy_to(&dest, agent)?;
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -502,11 +502,11 @@ mod tests {
             }
         }
 
-        mod clear_duplicate {
+        mod remove_other_formats {
             use super::*;
 
             #[test]
-            fn removes_file_and_all_extensions_for_cli_read_types() {
+            fn keeps_new_file_and_removes_other_formats_for_cli_read_types() {
                 let tmp_dir = tempfile::tempdir().unwrap();
                 let json_file = tmp_dir.path().join("test.json");
                 let toml_file = tmp_dir.path().join("test.toml");
@@ -516,15 +516,15 @@ mod tests {
                 fs::write(&toml_file, "").unwrap();
                 fs::write(&yml_file, "").unwrap();
 
-                ConfigType::Task.clear_duplicate(&json_file).unwrap();
+                ConfigType::Task.remove_other_formats(&json_file).unwrap();
 
-                assert!(!json_file.exists());
+                assert!(json_file.exists());
                 assert!(!toml_file.exists());
                 assert!(!yml_file.exists());
             }
 
             #[test]
-            fn removes_only_exact_file_for_non_cli_read_types() {
+            fn leaves_non_cli_read_types_alone() {
                 let tmp_dir = tempfile::tempdir().unwrap();
                 let json_file = tmp_dir.path().join("plan.json");
                 let toml_file = tmp_dir.path().join("plan.toml");
@@ -532,9 +532,11 @@ mod tests {
                 fs::write(&json_file, "{}").unwrap();
                 fs::write(&toml_file, "").unwrap();
 
-                ConfigType::Infrast.clear_duplicate(&json_file).unwrap();
+                ConfigType::Infrast
+                    .remove_other_formats(&json_file)
+                    .unwrap();
 
-                assert!(!json_file.exists());
+                assert!(json_file.exists());
                 assert!(toml_file.exists()); // Should not be deleted
             }
         }
@@ -546,7 +548,9 @@ mod tests {
         use super::*;
 
         fn import_to(opts: ImportOptions, dir: &Path) -> Result<()> {
-            super::import_to(opts, dir, &ureq::Agent::new_with_defaults())
+            let app = App::for_test_at(dir.parent().context("Missing test root")?);
+            assert_eq!(app.dirs().config(), dir);
+            app.import(opts)
         }
 
         fn setup() -> (tempfile::TempDir, PathBuf) {
@@ -818,6 +822,8 @@ mod tests {
             let app = App::for_test_at(tmp_dir.path());
             let src = tmp_dir.path().join("test.json");
             fs::write(&src, "{}")?;
+            fs::create_dir_all(app.dirs().config())?;
+            fs::write(app.dirs().config().join("cli.toml"), "[")?;
             app.import(ImportOptions {
                 src: src.to_utf8_string()?,
                 name: None,
@@ -825,8 +831,10 @@ mod tests {
                 config_type: ConfigType::Test,
             })?;
 
+            assert!(app.config.get().is_none());
+            assert!(app.http.get().is_none());
             assert_eq!(
-                fs::read_to_string(app.dirs.config().join("__test__/test.json"))?,
+                fs::read_to_string(app.dirs().config().join("__test__/test.json"))?,
                 "{}"
             );
             Ok(())
@@ -1175,11 +1183,54 @@ mod tests {
                 fs::write(&src, r#"{"test": "data"}"#).unwrap();
 
                 let source = ImportSource::Local(&src);
-                source
-                    .copy_to(&dest, &ureq::Agent::new_with_defaults())
-                    .unwrap();
+                source.copy_to(&dest, &App::for_test()).unwrap();
 
                 assert_eq!(fs::read_to_string(&dest).unwrap(), r#"{"test": "data"}"#);
+            }
+
+            #[test]
+            fn remote_import_can_replace_a_broken_config() -> Result<()> {
+                ensure_test_server();
+                let tmp = tempfile::tempdir()?;
+                let app = App::for_test_at(tmp.path());
+                fs::create_dir_all(app.dirs().config())?;
+                let config = app.dirs().config().join("cli.toml");
+                fs::write(&config, "[")?;
+                app.import(ImportOptions {
+                    src: format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/cli.toml"),
+                    name: None,
+                    force: true,
+                    config_type: ConfigType::Cli,
+                })?;
+                assert!(app.http.get().is_none());
+                assert!(fs::read_to_string(config)?.contains("user_resource = true"));
+                app.http()?;
+                Ok(())
+            }
+
+            #[test]
+            fn remote_import_preserves_previous_config_on_error() -> Result<()> {
+                ensure_test_server();
+                let tmp = tempfile::tempdir()?;
+                let app = App::for_test_at(tmp.path());
+                fs::create_dir_all(app.dirs().config())?;
+                let config = app.dirs().config().join("cli.toml");
+                let original = "github_proxy = 'https://proxy.example'";
+                fs::write(&config, original)?;
+                let result = app.import(ImportOptions {
+                    src: format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/notfound.json"),
+                    name: Some("cli.toml".into()),
+                    force: true,
+                    config_type: ConfigType::Cli,
+                });
+                assert!(result.is_err());
+                assert!(app.http.get().is_some());
+                assert_eq!(
+                    app.config()?.github_proxy().as_deref(),
+                    Some("https://proxy.example")
+                );
+                assert_eq!(fs::read_to_string(config)?, original);
+                Ok(())
             }
 
             #[test]
@@ -1191,9 +1242,7 @@ mod tests {
 
                 let url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/task.json");
                 let source = ImportSource::Remote(&url);
-                source
-                    .copy_to(&dest, &ureq::Agent::new_with_defaults())
-                    .unwrap();
+                source.copy_to(&dest, &App::for_test()).unwrap();
 
                 assert_eq!(
                     fs::read_to_string(&dest).unwrap(),
@@ -1211,7 +1260,7 @@ mod tests {
                 let toml_dest = tmp_dir.path().join("cli.toml");
                 let toml_url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/cli.toml");
                 ImportSource::Remote(&toml_url)
-                    .copy_to(&toml_dest, &ureq::Agent::new_with_defaults())
+                    .copy_to(&toml_dest, &App::for_test())
                     .unwrap();
                 assert!(
                     fs::read_to_string(&toml_dest)
@@ -1223,7 +1272,7 @@ mod tests {
                 let yaml_dest = tmp_dir.path().join("test.yml");
                 let yaml_url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/test.yml");
                 ImportSource::Remote(&yaml_url)
-                    .copy_to(&yaml_dest, &ureq::Agent::new_with_defaults())
+                    .copy_to(&yaml_dest, &App::for_test())
                     .unwrap();
                 assert_eq!(fs::read_to_string(&yaml_dest).unwrap(), "key: value");
             }
@@ -1238,11 +1287,7 @@ mod tests {
                 let url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/notfound.json");
                 let source = ImportSource::Remote(&url);
 
-                assert!(
-                    source
-                        .copy_to(&dest, &ureq::Agent::new_with_defaults())
-                        .is_err()
-                );
+                assert!(source.copy_to(&dest, &App::for_test()).is_err());
             }
 
             #[test]
@@ -1254,11 +1299,7 @@ mod tests {
                     "http://invalid.test.domain.that.does.not.exist/file.json",
                 );
 
-                assert!(
-                    source
-                        .copy_to(&dest, &ureq::Agent::new_with_defaults())
-                        .is_err()
-                );
+                assert!(source.copy_to(&dest, &App::for_test()).is_err());
             }
 
             #[test]
@@ -1268,7 +1309,7 @@ mod tests {
                 let dest = tmp_dir.path().join("dest.json");
 
                 let source = ImportSource::Local(&src);
-                let result = source.copy_to(&dest, &ureq::Agent::new_with_defaults());
+                let result = source.copy_to(&dest, &App::for_test());
 
                 assert!(result.is_err());
             }

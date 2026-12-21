@@ -10,7 +10,7 @@ mod mirrorchyan;
 
 impl App {
     pub(crate) fn update_resources(&self, is_auto: bool) -> Result<()> {
-        let config = self.config.resource_config();
+        let config = self.config()?.resource_config();
         if is_auto && !config.auto_update() {
             return Ok(());
         }
@@ -21,20 +21,23 @@ impl App {
             ResourceSource::MirrorChyan(mirror) => mirror_result(
                 mirrorchyan::update(self, mirror, is_auto),
                 config.warn_on_update_failure(),
-                mirrorchyan::usable_snapshot(self.dirs.data()),
+                mirrorchyan::usable_snapshot(self.dirs().data()),
             ),
         }
     }
 
     /// The resource layer owns source selection and the order of overlays.
-    pub(crate) fn resource_overlays(&self) -> [PathBuf; 2] {
-        let resource_dir = match self.config.resource_config().source() {
-            ResourceSource::Git(_) => self.dirs.maa_resource().join("resource"),
+    pub(crate) fn resource_overlays(&self) -> Result<[PathBuf; 2]> {
+        let resource_dir = match self.config()?.resource_config().source() {
+            ResourceSource::Git(_) => self.dirs().maa_resource().join("resource"),
             ResourceSource::MirrorChyan(_) => {
-                mirrorchyan::resource_dir(self.dirs.data()).join("resource")
+                mirrorchyan::resource_dir(self.dirs().data()).join("resource")
             }
         };
-        [resource_dir, self.dirs.hot_update_resource().to_path_buf()]
+        Ok([
+            resource_dir,
+            self.dirs().hot_update_resource().to_path_buf(),
+        ])
     }
 }
 
