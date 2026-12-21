@@ -27,7 +27,27 @@ pub struct Profile {
     user_resource: bool,
 }
 
+/// Command line options that take precedence over the profile.
+#[derive(Clone, Debug, Default)]
+pub struct Overrides {
+    pub address: Option<String>,
+    /// Load the resources of the user even if the profile does not.
+    pub user_resource: bool,
+    /// Do not reconnect even if the profile does.
+    pub no_auto_reconnect: bool,
+}
+
 impl Profile {
+    /// Fails if an address is given for Waydroid, which never uses a configured one.
+    pub fn apply(&mut self, overrides: Overrides) -> Result<(), Error> {
+        if let Some(address) = overrides.address {
+            self.connection.set_address(address)?;
+        }
+        self.user_resource |= overrides.user_resource;
+        self.behavior.auto_reconnect &= !overrides.no_auto_reconnect;
+        Ok(())
+    }
+
     /// Whether a run may start the external environment.
     pub fn start_env(&self) -> bool {
         self.connection.lifecycle() != Some(Lifecycle::Manual)
@@ -457,6 +477,79 @@ mod tests {
             let spec = profile.device_spec(&installation).unwrap();
             assert_eq!(spec.core.ocr, Some(expected));
         }
+    }
+
+    #[test]
+    fn overrides_take_precedence() {
+        let (root, installation) = installation(&[
+            "data/resource/global/YoStarEN/resource",
+            "config/resource/global/YoStarEN/resource",
+        ]);
+        let mut profile = parse(
+            r#"
+            version = 2
+            client_type = "YoStarEN"
+            connection = { type = "ADB", address = "original" }
+            "#,
+        );
+
+        profile.apply(Overrides::default()).unwrap();
+        let spec = profile.device_spec(&installation).unwrap();
+        assert!(spec.auto_reconnect);
+        assert!(
+            matches!(spec.connection, ConnectionPlan::Adb { address, .. } if address == "original")
+        );
+
+        profile
+            .apply(Overrides {
+                address: Some("custom".to_owned()),
+                user_resource: true,
+                no_auto_reconnect: true,
+            })
+            .unwrap();
+        let spec = profile.device_spec(&installation).unwrap();
+        assert!(!spec.auto_reconnect);
+        assert_eq!(resources(root.path(), &spec), [
+            "data",
+            "config",
+            "data/resource/global/YoStarEN",
+            "config/resource/global/YoStarEN",
+        ]);
+        assert!(
+            matches!(spec.connection, ConnectionPlan::Adb { address, .. } if address == "custom")
+        );
+    }
+
+    #[test]
+    fn overrides_never_undo_the_profile() {
+        let (root, installation) = installation(&["data/resource", "config/resource"]);
+        let mut profile = parse(
+            r#"
+            version = 2
+            connection.type = "Waydroid"
+            behavior.auto_reconnect = false
+            advanced.user_resource = true
+            "#,
+        );
+        profile.apply(Overrides::default()).unwrap();
+        let spec = profile.device_spec(&installation).unwrap();
+        assert!(!spec.auto_reconnect);
+        assert_eq!(resources(root.path(), &spec), ["data", "config"]);
+    }
+
+    #[test]
+    fn waydroid_rejects_an_address_from_the_command_line() {
+        let error = with_connection("{ type = 'Waydroid' }")
+            .apply(Overrides {
+                address: Some("127.0.0.1:5555".to_owned()),
+                ..Default::default()
+            })
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "cannot use the address `127.0.0.1:5555`: connection type `Waydroid` gets the address \
+             from the running session"
+        );
     }
 
     #[test]

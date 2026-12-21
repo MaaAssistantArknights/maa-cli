@@ -7,7 +7,7 @@ use serde::{
     de::{Error as _, IgnoredAny, MapAccess, Visitor},
 };
 
-use super::{adb, error::Result};
+use super::{Error, adb, error::Result};
 
 const MUMU_PRO_ADB: &str =
     "/Applications/MuMuPlayer.app/Contents/MacOS/MuMuEmulator.app/Contents/MacOS/tools/adb";
@@ -67,6 +67,19 @@ pub(super) enum ScreencapMode {
 }
 
 impl Connection {
+    pub(super) fn set_address(&mut self, new: String) -> Result<()> {
+        match self {
+            Self::Adb { address, .. }
+            | Self::MuMuPro { address, .. }
+            | Self::Androws { address, .. }
+            | Self::PlayCover { address, .. } => {
+                *address = Some(new);
+                Ok(())
+            }
+            Self::Waydroid { .. } => Err(Error::WaydroidAddress(new)),
+        }
+    }
+
     /// `None` if there is no environment apart from the game that could be started or stopped.
     pub(super) fn lifecycle(&self) -> Option<Lifecycle> {
         match self {
@@ -300,7 +313,7 @@ impl<'de> Visitor<'de> for ConnectionVisitor {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::{super::Error, *};
+    use super::*;
 
     fn parse(connection: &str) -> Connection {
         toml::from_str(connection).unwrap()
