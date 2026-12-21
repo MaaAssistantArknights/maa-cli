@@ -33,6 +33,20 @@ static AGENT: std::sync::LazyLock<ureq::Agent> =
 
 static LEGACY_URI_WARNING: Once = Once::new();
 
+#[derive(Debug, Default, Copy, Clone, serde::Deserialize)]
+#[serde(transparent)]
+struct Difficulty(u8);
+
+impl Difficulty {
+    fn normal(self) -> bool {
+        self.0 == 0 || self.0 & 1 != 0
+    }
+
+    fn raid(self) -> bool {
+        self.0 & 2 != 0
+    }
+}
+
 /// Raid mode for copilot stages.
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy, Default, clap::ValueEnum)]
@@ -48,7 +62,6 @@ enum RaidMode {
     #[value(alias = "2")]
     Both,
     /// Use the difficulty declared by each copilot task.
-    #[value(alias = "3")]
     Auto,
 }
 
@@ -58,8 +71,8 @@ impl RaidMode {
         stage_list: &mut Vec<StageOpts>,
         filename: &Path,
         stage_name: &str,
-        difficulty: Option<&serde_json::Value>,
-    ) -> Result<()> {
+        difficulty: Difficulty,
+    ) {
         let mut push_stage = |is_raid| {
             stage_list.push(StageOpts {
                 filename: filename.to_path_buf(),
@@ -76,24 +89,22 @@ impl RaidMode {
                 push_stage(true);
             }
             Self::Auto => {
-                let flags = match difficulty {
-                    None | Some(serde_json::Value::Null) => 0,
-                    Some(value) => value
-                        .as_u64()
-                        .context("Copilot difficulty must be a non-negative integer")?,
-                };
-                if flags == 0 || flags & 1 != 0 {
+                let normal = difficulty.normal();
+                let raid = difficulty.raid();
+                if normal {
                     push_stage(false);
                 }
-                if flags & 2 != 0 {
+                if raid {
                     push_stage(true);
                 }
-                if flags != 0 && flags & 3 == 0 {
-                    warn!("Skipping {stage_name}: unsupported copilot difficulty {flags}");
+                if !normal && !raid {
+                    warn!(
+                        "Skipping {stage_name}: unsupported copilot difficulty {}",
+                        difficulty.0
+                    );
                 }
             }
         }
-        Ok(())
     }
 }
 
@@ -144,7 +155,7 @@ pub struct CopilotParams {
     /// `normal` for normal, `raid` for raid, `both` to run twice for both modes,
     /// or `auto` to use each task's declared difficulty.
     ///
-    /// Also accepts numeric values `0`, `1`, `2`, and `3`.
+    /// Also accepts legacy values `0`, `1`, and `2`.
     #[arg(long, default_value = "normal")]
     raid: RaidMode,
     /// Enable auto formation
@@ -231,7 +242,7 @@ struct CopilotDoc {
 struct CopilotTask {
     stage_name: String,
     #[serde(default)]
-    difficulty: Option<serde_json::Value>,
+    difficulty: Difficulty,
     #[serde(default)]
     opers: Vec<CopilotOperator>,
     #[serde(default)]
@@ -279,17 +290,11 @@ impl CopilotParams {
             .unwrap_or_else(|| default.get_or("loop_times", 1));
         let loop_times = validate_loop_times(loop_times)?;
 
-        let contains_set = if matches!(self.raid, RaidMode::Auto) {
-            self.uri_list
-                .iter()
-                .map(|uri| CopilotFile::from_uri(uri))
-                .collect::<Result<Vec<_>>>()?
-                .iter()
-                .any(|file| matches!(file, CopilotFile::RemoteSet(_)))
-        } else {
-            false
-        };
-        let copilot_files = resolve_copilot_uris(self.uri_list, copilot_dir)?;
+        let files = parse_copilot_uris(&self.uri_list)?;
+        let contains_set = files
+            .iter()
+            .any(|file| matches!(file, CopilotFile::RemoteSet(_)));
+        let copilot_files = resolve_copilot_files(files, copilot_dir)?;
 
         let use_sanity_potion =
             self.use_sanity_potion || default.get_or("use_sanity_potion", false);
@@ -308,8 +313,8 @@ impl CopilotParams {
                 &mut stage_list,
                 file.as_path(),
                 stage_code,
-                copilot_task.difficulty.as_ref(),
-            )?;
+                copilot_task.difficulty,
+            );
         }
 
         if matches!(self.raid, RaidMode::Auto) {
@@ -690,26 +695,26 @@ fn operator_table(task: &CopilotTask) -> Result<Table> {
     Ok(table)
 }
 
-/// Resolve a list of URIs into local copilot file paths.
+fn parse_copilot_uris(uris: &[String]) -> Result<Vec<CopilotFile>> {
+    uris.iter().map(|uri| CopilotFile::from_uri(uri)).collect()
+}
+
+/// Resolve parsed copilot files into local paths.
 ///
 /// This function handles downloading remote files, expanding task sets,
 /// and resolving local file paths. The returned list is sorted by the
 /// original URI index to preserve order.
-fn resolve_copilot_uris(
-    uri_list: Vec<String>,
+fn resolve_copilot_files(
+    files: Vec<CopilotFile>,
     copilot_dir: &Path,
 ) -> Result<Vec<(usize, PathBuf, CopilotTask)>> {
     let copilot_dir = copilot_dir.ensure()?;
 
-    let mut copilot_files = uri_list
+    let mut copilot_files = files
         .into_par_iter()
         .enumerate()
-        .try_fold(Vec::new, |mut files, (index, uri)| {
-            CopilotFile::from_uri(&uri)?.push_path_into::<CopilotTask>(
-                index,
-                copilot_dir,
-                &mut files,
-            )?;
+        .try_fold(Vec::new, |mut files, (index, file)| {
+            file.push_path_into::<CopilotTask>(index, copilot_dir, &mut files)?;
             Ok::<_, anyhow::Error>(files)
         })
         .try_reduce(Vec::new, |mut a, b| {
@@ -747,7 +752,8 @@ impl IntoParameters for ParadoxCopilotParams {
 
 impl ParadoxCopilotParams {
     fn into_parameters_with_cache(self, copilot_dir: &Path) -> Result<MAAValue> {
-        let copilot_files = resolve_copilot_uris(self.uri_list, copilot_dir)?;
+        let files = parse_copilot_uris(&self.uri_list)?;
+        let copilot_files = resolve_copilot_files(files, copilot_dir)?;
 
         let file_paths: Vec<PathBuf> = copilot_files.into_iter().map(|(_, file, _)| file).collect();
 
@@ -866,27 +872,25 @@ found"}"#,
         use super::*;
 
         #[test]
-        fn auto_expands_declared_difficulty_in_gui_order() -> Result<()> {
+        fn auto_expands_declared_difficulty_in_gui_order() {
             for (difficulty, expected) in [
-                (None, vec![false]),
-                (Some(serde_json::json!(null)), vec![false]),
-                (Some(serde_json::json!(0)), vec![false]),
-                (Some(serde_json::json!(1)), vec![false]),
-                (Some(serde_json::json!(2)), vec![true]),
-                (Some(serde_json::json!(3)), vec![false, true]),
-                (Some(serde_json::json!(4)), vec![]),
-                (Some(serde_json::json!(5)), vec![false]),
-                (Some(serde_json::json!(6)), vec![true]),
-                (Some(serde_json::json!(7)), vec![false, true]),
-                (Some(serde_json::json!(8)), vec![]),
+                (0, vec![false]),
+                (1, vec![false]),
+                (2, vec![true]),
+                (3, vec![false, true]),
+                (4, vec![]),
+                (5, vec![false]),
+                (6, vec![true]),
+                (7, vec![false, true]),
+                (8, vec![]),
             ] {
                 let mut stages = Vec::new();
                 RaidMode::Auto.extend_stage_list(
                     &mut stages,
                     Path::new("task.json"),
                     "EX-1",
-                    difficulty.as_ref(),
-                )?;
+                    Difficulty(difficulty),
+                );
 
                 assert_eq!(
                     stages.iter().map(|stage| stage.is_raid).collect::<Vec<_>>(),
@@ -897,19 +901,18 @@ found"}"#,
                     stage.filename == Path::new("task.json") && stage.stage_name == "EX-1"
                 }));
             }
-            Ok(())
         }
 
         #[test]
-        fn auto_preserves_order_of_mixed_difficulties() -> Result<()> {
+        fn auto_preserves_order_of_mixed_difficulties() {
             let mut stages = Vec::new();
             for (name, difficulty) in [("EX-1", 1), ("EX-4", 4), ("EX-2", 3), ("EX-3", 2)] {
                 RaidMode::Auto.extend_stage_list(
                     &mut stages,
                     Path::new("task.json"),
                     name,
-                    Some(&serde_json::json!(difficulty)),
-                )?;
+                    Difficulty(difficulty),
+                );
             }
 
             assert_eq!(
@@ -924,43 +927,32 @@ found"}"#,
                     ("EX-3", true)
                 ]
             );
-            Ok(())
         }
 
         #[test]
-        fn explicit_raid_modes_ignore_declared_difficulty() -> Result<()> {
+        fn explicit_raid_modes_ignore_declared_difficulty() {
             for (mode, expected) in [
                 (RaidMode::Normal, vec![false]),
                 (RaidMode::Raid, vec![true]),
                 (RaidMode::Both, vec![false, true]),
             ] {
                 let mut stages = Vec::new();
-                mode.extend_stage_list(
-                    &mut stages,
-                    Path::new("task.json"),
-                    "EX-1",
-                    Some(&serde_json::json!("legacy value")),
-                )?;
+                mode.extend_stage_list(&mut stages, Path::new("task.json"), "EX-1", Difficulty(2));
                 assert_eq!(
                     stages.iter().map(|stage| stage.is_raid).collect::<Vec<_>>(),
                     expected
                 );
             }
-            Ok(())
         }
 
         #[test]
-        fn auto_rejects_unusable_difficulty() {
-            for difficulty in [serde_json::json!("invalid"), serde_json::json!(-1)] {
-                let mut stages = Vec::new();
-                let result = RaidMode::Auto.extend_stage_list(
-                    &mut stages,
-                    Path::new("task.json"),
-                    "EX-1",
-                    Some(&difficulty),
+        fn rejects_invalid_difficulty_during_deserialization() {
+            for difficulty in ["null", r#""2""#, "-1", "256"] {
+                let json = format!(r#"{{"stage_name":"act01_ex01","difficulty":{difficulty}}}"#);
+                assert!(
+                    serde_json::from_str::<CopilotTask>(&json).is_err(),
+                    "{json}"
                 );
-                assert!(result.is_err(), "difficulty: {difficulty}");
-                assert!(stages.is_empty());
             }
         }
 
@@ -981,8 +973,8 @@ found"}"#,
                 &mut stages,
                 Path::new("task.json"),
                 "EX-1",
-                task.difficulty.as_ref(),
-            )?;
+                task.difficulty,
+            );
             let list_mode = use_copilot_list(RaidMode::Auto, true, stages.len());
             let params = append_copilot_params(object!("formation" => true), stages, list_mode, 1)?;
 
@@ -1008,8 +1000,8 @@ found"}"#,
                 &mut stages,
                 Path::new("task.json"),
                 "EX-1",
-                task.difficulty.as_ref(),
-            )?;
+                task.difficulty,
+            );
             assert_eq!(stages.len(), 1);
             assert!(!stages[0].is_raid);
             Ok(())
@@ -1360,12 +1352,11 @@ found"}"#,
             }
 
             #[test]
-            fn parse_raid_mode_accepts_named_and_numeric_values() {
+            fn parse_raid_mode_accepts_named_and_legacy_values() {
                 for (mode, name, num) in [
                     (RaidMode::Normal, "normal", "0"),
                     (RaidMode::Raid, "raid", "1"),
                     (RaidMode::Both, "both", "2"),
-                    (RaidMode::Auto, "auto", "3"),
                 ] {
                     let raid_mode =
                         parse_raid_mode(["maa", "copilot", "maa://40051", "--raid", name]).unwrap();
@@ -1420,14 +1411,14 @@ found"}"#,
 
             #[test]
             fn parse_raid_mode_rejects_invalid_value() {
-                let result = parse_raid_mode(["maa", "copilot", "maa://40051", "--raid", "4"]);
+                let result = parse_raid_mode(["maa", "copilot", "maa://40051", "--raid", "3"]);
 
                 assert!(result.is_err());
                 assert!(
                     result
                         .expect_err("invalid raid mode should fail in clap")
                         .to_string()
-                        .contains("invalid value '4'")
+                        .contains("invalid value '3'")
                 );
             }
 
