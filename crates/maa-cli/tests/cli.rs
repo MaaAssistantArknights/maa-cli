@@ -79,6 +79,31 @@ fn dir() {
 }
 
 #[test]
+fn broken_cli_config_only_blocks_commands_that_require_it() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    fs::create_dir_all(sandbox.dir("config"))?;
+    fs::write(sandbox.dir("config/cli.toml"), "[invalid")?;
+
+    sandbox.run(&["dir", "config"]);
+    sandbox.run(&["version", "cli"]);
+    sandbox.run(&["init"]);
+
+    let output = sandbox.maa(&["run", "daily", "--dry-run"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("Failed to load CLI config"), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+
+    fs::write(sandbox.dir("cli.toml"), "github_proxy = ''")?;
+    sandbox.run(&["import", "cli.toml", "-t", "cli", "--force"]);
+    assert_eq!(
+        fs::read_to_string(sandbox.dir("config/cli.toml"))?,
+        "github_proxy = ''"
+    );
+    Ok(())
+}
+
+#[test]
 fn cleanup() {
     let sandbox = Sandbox::new();
     let cli_cache = sandbox.dir("cache").join("foo.zip");

@@ -15,10 +15,7 @@ use semver::Version;
 use sha2::Sha256;
 
 // use super::reporter::StepReporter;
-use crate::{
-    config::cli::{CLI_CONFIG, maa_cli::CommonArgs},
-    state::{AGENT, CLI_VERSION},
-};
+use crate::{App, config::cli::maa_cli::CommonArgs, state::CLI_VERSION};
 
 const PLATFORM: &str = env!("TARGET");
 
@@ -84,60 +81,62 @@ impl Asset for AssetWithBaseUrl<'_> {
     }
 }
 
-pub fn update(args: &CommonArgs, force: bool) -> Result<()> {
-    let config = CLI_CONFIG.cli_config().with_args(args);
+impl App {
+    pub(crate) fn update_cli(&self, args: &CommonArgs, force: bool) -> Result<()> {
+        let config = self.config.cli_config().with_args(args);
 
-    // Check if binary component should be installed
-    if !config.components().binary {
-        println!("Binary component is disabled, skipping update");
-        return Ok(());
-    }
+        // Check if binary component should be installed
+        if !config.components().binary {
+            println!("Binary component is disabled, skipping update");
+            return Ok(());
+        }
 
-    let url = config.download_url();
+        let url = config.download_url();
 
-    // Create a temp directory for extraction
-    let tmp_dir = tempfile::tempdir().context("Failed to create temp directory")?;
-    let tmp_exe = tmp_dir.path().join(MAA_CLI_EXE);
+        // Create a temp directory for extraction
+        let tmp_dir = tempfile::tempdir().context("Failed to create temp directory")?;
+        let tmp_exe = tmp_dir.path().join(MAA_CLI_EXE);
 
-    let installer = maa_installer::installer::Installer::new(
-        AGENT.clone(),
-        config.api_url(),
-        |file| {
-            use maa_installer::error::{Error, ErrorKind};
-            let manifest: VersionManifest<Details> =
-                serde_json::from_reader(file).map_err(|e| {
-                    Error::new(ErrorKind::Other)
-                        .with_source(e)
-                        .with_desc("Failed to parse manifest")
-                })?;
-            Ok(ManifestWithBaseUrl { manifest, url })
-        },
-        |src| {
-            // Extract mapper for maa-cli binary to temp directory
-            let file_name = src.file_name()?;
-            if file_name == MAA_CLI_EXE {
-                Some(tmp_exe.clone())
-            } else {
-                None
-            }
-        },
-    )
-    .with_current_version(&CLI_VERSION)
-    .with_allow_downgrade(force)
-    .with_post_install_hook(|| {
-        check_binary(&tmp_exe)?;
-        // Perform self-replacement
-        self_replace::self_replace(&tmp_exe).with_desc("Failed to replace maa-cli binary")
-    });
-
-    installer
-        .exec(
-            maa_dirs::cache().ensure()?,
-            &format!("cli-manifest-{}.json", config.channel()),
+        let installer = maa_installer::installer::Installer::new(
+            self.http.clone(),
+            config.api_url(),
+            |file| {
+                use maa_installer::error::{Error, ErrorKind};
+                let manifest: VersionManifest<Details> =
+                    serde_json::from_reader(file).map_err(|e| {
+                        Error::new(ErrorKind::Other)
+                            .with_source(e)
+                            .with_desc("Failed to parse manifest")
+                    })?;
+                Ok(ManifestWithBaseUrl { manifest, url })
+            },
+            |src| {
+                // Extract mapper for maa-cli binary to temp directory
+                let file_name = src.file_name()?;
+                if file_name == MAA_CLI_EXE {
+                    Some(tmp_exe.clone())
+                } else {
+                    None
+                }
+            },
         )
-        .context("Failed to install maa-cli")?;
+        .with_current_version(&CLI_VERSION)
+        .with_allow_downgrade(force)
+        .with_post_install_hook(|| {
+            check_binary(&tmp_exe)?;
+            // Perform self-replacement
+            self_replace::self_replace(&tmp_exe).with_desc("Failed to replace maa-cli binary")
+        });
 
-    Ok(())
+        installer
+            .exec(
+                self.dirs.cache().ensure()?,
+                &format!("cli-manifest-{}.json", config.channel()),
+            )
+            .context("Failed to install maa-cli")?;
+
+        Ok(())
+    }
 }
 
 fn check_binary(binary: &Path) -> maa_installer::error::Result<()> {

@@ -73,8 +73,8 @@ impl super::ToTaskType for ReclamationParams {
     }
 }
 
-impl super::IntoParameters for ReclamationParams {
-    fn into_parameters_no_context(self) -> anyhow::Result<MAAValue> {
+impl super::IntoOverrides for ReclamationParams {
+    fn into_overrides(self) -> anyhow::Result<MAAValue> {
         let mut value = object! {
             "theme" => self.theme.to_str(),
             "mode" => self.mode,
@@ -132,9 +132,9 @@ mod tests {
             let command = crate::command::parse_from(args).command;
             match command {
                 crate::Command::Reclamation { params, .. } => {
-                    use super::super::{IntoParameters, TaskType, ToTaskType};
+                    use super::super::{IntoOverrides, TaskType, ToTaskType};
                     assert_eq!(params.to_task_type(), TaskType::Reclamation);
-                    params.into_parameters_no_context().unwrap()
+                    params.into_overrides().unwrap()
                 }
                 _ => panic!("Not a Reclamation command"),
             }

@@ -3,33 +3,39 @@ use std::path::PathBuf;
 use anyhow::Result;
 use log::warn;
 
-use crate::config::cli::{CLI_CONFIG, resource::ResourceSource};
+use crate::{App, config::cli::resource::ResourceSource};
 
 mod git;
 mod mirrorchyan;
 
-pub fn update(is_auto: bool) -> Result<()> {
-    let config = CLI_CONFIG.resource_config();
-    if is_auto && !config.auto_update() {
-        return Ok(());
+impl App {
+    pub(crate) fn update_resources(&self, is_auto: bool) -> Result<()> {
+        let config = self.config.resource_config();
+        if is_auto && !config.auto_update() {
+            return Ok(());
+        }
+        match config.source() {
+            ResourceSource::Git(git) => {
+                self::git::update(self, git, config.warn_on_update_failure())
+            }
+            ResourceSource::MirrorChyan(mirror) => mirror_result(
+                mirrorchyan::update(self, mirror, is_auto),
+                config.warn_on_update_failure(),
+                mirrorchyan::usable_snapshot(self.dirs.data()),
+            ),
+        }
     }
-    match config.source() {
-        ResourceSource::Git(git) => self::git::update(git, config.warn_on_update_failure()),
-        ResourceSource::MirrorChyan(mirror) => mirror_result(
-            mirrorchyan::update(mirror, is_auto),
-            config.warn_on_update_failure(),
-            mirrorchyan::usable_snapshot(),
-        ),
-    }
-}
 
-/// The resource layer owns source selection and the order of overlays.
-pub fn resource_dirs() -> Vec<PathBuf> {
-    let resource_dir = match CLI_CONFIG.resource_config().source() {
-        ResourceSource::Git(_) => maa_dirs::maa_resource().join("resource"),
-        ResourceSource::MirrorChyan(_) => mirrorchyan::resource_dir().join("resource"),
-    };
-    vec![resource_dir, maa_dirs::hot_update_resource().to_path_buf()]
+    /// The resource layer owns source selection and the order of overlays.
+    pub(crate) fn resource_overlays(&self) -> [PathBuf; 2] {
+        let resource_dir = match self.config.resource_config().source() {
+            ResourceSource::Git(_) => self.dirs.maa_resource().join("resource"),
+            ResourceSource::MirrorChyan(_) => {
+                mirrorchyan::resource_dir(self.dirs.data()).join("resource")
+            }
+        };
+        [resource_dir, self.dirs.hot_update_resource().to_path_buf()]
+    }
 }
 
 fn mirror_result(result: Result<()>, warn_only: bool, usable: bool) -> Result<()> {

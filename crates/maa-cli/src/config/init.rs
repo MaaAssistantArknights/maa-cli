@@ -138,97 +138,104 @@ fn asst_config_template() -> MAAValueTemplate {
     )
 }
 
-pub fn init(name: Option<&Path>, filetype: Option<super::Filetype>, force: bool) -> Result<()> {
-    let name = name.unwrap_or_else(|| Path::new("default"));
-    let filetype = filetype.unwrap_or(super::Filetype::Json);
-    let profile_dir = join!(crate::dirs::config(), "profiles");
-    let dest = join!(&profile_dir, &name; filetype.to_str());
+impl crate::App {
+    pub(crate) fn init(
+        &self,
+        name: Option<&Path>,
+        filetype: Option<super::Filetype>,
+        force: bool,
+    ) -> Result<()> {
+        let name = name.unwrap_or_else(|| Path::new("default"));
+        let filetype = filetype.unwrap_or(super::Filetype::Json);
+        let profile_dir = join!(self.dirs.config(), "profiles");
+        let dest = join!(&profile_dir, &name; filetype.to_str());
 
-    // check if profiles with same name already exists
-    let mut tobe_removed = Vec::new();
+        // check if profiles with same name already exists
+        let mut tobe_removed = Vec::new();
 
-    if profile_dir.exists() {
-        for ext in super::SUPPORTED_EXTENSION.iter() {
-            let path = dest.with_extension(ext);
-            if path.exists() {
-                if force {
-                    if path != dest {
-                        tobe_removed.push(path);
+        if profile_dir.exists() {
+            for ext in super::SUPPORTED_EXTENSION.iter() {
+                let path = dest.with_extension(ext);
+                if path.exists() {
+                    if force {
+                        if path != dest {
+                            tobe_removed.push(path);
+                        }
+                    } else {
+                        bail!(
+                            "profile `{}` already exists or use another name to create a new profile or use --force to overwrite the existing profile.",
+                            name.display()
+                        );
                     }
-                } else {
-                    bail!(
-                        "profile `{}` already exists or use another name to create a new profile or use --force to overwrite the existing profile.",
-                        name.display()
-                    );
                 }
             }
+        } else {
+            std::fs::create_dir_all(&profile_dir)?;
         }
-    } else {
-        std::fs::create_dir_all(&profile_dir)?;
-    }
 
-    // TODO: better logic to handle the template
-    let asst_config = asst_config_template().resolve()?;
-    let mut asst_config_out = MAAValue::default();
-    if let Some(obj) = asst_config.get("connection_config") {
-        let mut config = MAAValue::default();
-        insert!(config, "preset" => obj.get("preset").unwrap().to_owned());
+        // TODO: better logic to handle the template
+        let asst_config = asst_config_template().resolve()?;
+        let mut asst_config_out = MAAValue::default();
+        if let Some(obj) = asst_config.get("connection_config") {
+            let mut config = MAAValue::default();
+            insert!(config, "preset" => obj.get("preset").unwrap().to_owned());
 
-        if let Some(adb_path) = obj.get("adb_path") {
-            let adb_path = adb_path.as_str().unwrap();
-            match adb_path {
-                "adb" => {} // default value
-                x => insert!(config, "adb_path" => x),
+            if let Some(adb_path) = obj.get("adb_path") {
+                let adb_path = adb_path.as_str().unwrap();
+                match adb_path {
+                    "adb" => {} // default value
+                    x => insert!(config, "adb_path" => x),
+                };
+            }
+
+            match obj.get("address").unwrap().as_str().unwrap() {
+                "auto" => {}
+                x => insert!(config, "address" => x),
             };
+            match obj.get("config").unwrap().as_str().unwrap() {
+                "auto" => {}
+                x => insert!(config, "config" => x),
+            };
+            insert!(asst_config_out, "connection" => config);
         }
 
-        match obj.get("address").unwrap().as_str().unwrap() {
-            "auto" => {}
-            x => insert!(config, "address" => x),
-        };
-        match obj.get("config").unwrap().as_str().unwrap() {
-            "auto" => {}
-            x => insert!(config, "config" => x),
-        };
-        insert!(asst_config_out, "connection" => config);
-    }
-
-    // no additional processing needed
-    if let Some(obj) = asst_config.get("instance_options") {
-        asst_config_out.insert("instance_options", obj.to_owned());
-    }
-
-    if let Some(obj) = asst_config.get("resource_config") {
-        let mut config = MAAValue::default();
-        insert!(config, "user_resource" => obj.get("user_resource").unwrap().to_owned());
-        match obj.get("global_resource").unwrap().as_str().unwrap() {
-            "None" => {}
-            x => insert!(config, "global_resource" => x),
-        };
-        match obj.get("platform_diff_resource").unwrap().as_str().unwrap() {
-            "None" => {}
-            x => insert!(config, "platform_diff_resource" => x),
-        };
-        asst_config_out.insert("resource", config);
-    }
-
-    if let Some(obj) = asst_config.get("static_options") {
-        let mut config = MAAValue::default();
-        insert!(config, "cpu_ocr" => obj.get("cpu_ocr").unwrap().to_owned());
-        if let Some(gpu_ocr) = obj.get("gpu_ocr") {
-            config.insert("gpu_ocr", gpu_ocr.to_owned());
+        // no additional processing needed
+        if let Some(obj) = asst_config.get("instance_options") {
+            asst_config_out.insert("instance_options", obj.to_owned());
         }
-        asst_config_out.insert("static_options", config);
+
+        if let Some(obj) = asst_config.get("resource_config") {
+            let mut config = MAAValue::default();
+            insert!(config, "user_resource" => obj.get("user_resource").unwrap().to_owned());
+            match obj.get("global_resource").unwrap().as_str().unwrap() {
+                "None" => {}
+                x => insert!(config, "global_resource" => x),
+            };
+            match obj.get("platform_diff_resource").unwrap().as_str().unwrap() {
+                "None" => {}
+                x => insert!(config, "platform_diff_resource" => x),
+            };
+            asst_config_out.insert("resource", config);
+        }
+
+        if let Some(obj) = asst_config.get("static_options") {
+            let mut config = MAAValue::default();
+            insert!(config, "cpu_ocr" => obj.get("cpu_ocr").unwrap().to_owned());
+            if let Some(gpu_ocr) = obj.get("gpu_ocr") {
+                config.insert("gpu_ocr", gpu_ocr.to_owned());
+            }
+            asst_config_out.insert("static_options", config);
+        }
+
+        filetype.write(&dest, &asst_config_out)?;
+
+        // remove same name profiles
+        for path in tobe_removed {
+            std::fs::remove_file(path)?;
+        }
+
+        Ok(())
     }
-
-    filetype.write(&dest, &asst_config_out)?;
-
-    // remove same name profiles
-    for path in tobe_removed {
-        std::fs::remove_file(path)?;
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -237,23 +244,23 @@ mod test {
     use super::{super::Filetype, *};
 
     #[test]
-    #[ignore = "write to user's config directory"]
-    fn test_init() {
-        let profile_dir = maa_dirs::config().join("profiles");
+    fn test_init() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let app = crate::App::for_test_at(tmp.path());
+        let profile_dir = app.dirs.config().join("profiles");
         let name = Path::new("__test__");
 
         // First time init
-        init(Some(name), None, false).expect("failed to init profile");
+        app.init(Some(name), None, false)?;
         assert!(profile_dir.join("__test__.json").exists());
 
         // Second time init, same name
-        assert!(init(Some(name), None, false).is_err());
+        assert!(app.init(Some(name), None, false).is_err());
 
         // Third time init, same name, force write
-        init(Some(name), Some(Filetype::Toml), true).expect("failed to init profile");
+        app.init(Some(name), Some(Filetype::Toml), true)?;
         assert!(profile_dir.join("__test__.toml").exists());
 
-        // cleanup
-        let _ = std::fs::remove_file(profile_dir.join("__test__.toml"));
+        Ok(())
     }
 }

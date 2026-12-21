@@ -19,12 +19,12 @@ use maa_types::InstanceOptionKey;
 use signal_hook::consts::TERM_SIGNALS;
 
 use crate::{
+    App,
     config::{
         FindFile,
         asst::AsstConfig,
         task::{TaskConfig, TaskConfigTemplate},
     },
-    installer,
 };
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -122,18 +122,19 @@ fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstCon
     }
 }
 
-fn run_core<F>(f: F, args: CommonArgs) -> Result<()>
+fn run_core<F>(app: &App, f: F, args: CommonArgs) -> Result<()>
 where
     F: FnOnce(&AsstConfig) -> Result<TaskConfig>,
 {
     // Auto update hot update resource
-    installer::hot_update::update()?;
-    installer::resource::update(true)?;
+    app.hot_update()?;
+    app.update_resources(true)?;
 
     // Load asst config
-    let mut asst_config = find_profile(dirs::config(), args.profile.as_deref())?;
+    let mut asst_config = find_profile(app.dirs.config(), args.profile.as_deref())?;
 
     args.apply_to(&mut asst_config);
+    asst_config.resource.prepare(app)?;
 
     let task_config = f(&asst_config)?;
     if let Some(resource) = task_config.client_type.resource() {
@@ -141,8 +142,8 @@ where
     }
 
     // Load and setup MaaCore
-    load_core().context("Failed to load MaaCore!")?;
-    setup_core(&asst_config)?;
+    load_core(&app.dirs).context("Failed to load MaaCore!")?;
+    setup_core(&asst_config, &app.dirs)?;
 
     // Register signal handlers
     let stop_bool = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -155,7 +156,7 @@ where
 
     // Create and setup Assistant
     let auto_reconnect = asst_config.behavior.auto_reconnect && !args.no_auto_reconnect;
-    let (maa_callback, offline_stop) = callback::MaaCallback::new(auto_reconnect);
+    let (maa_callback, offline_stop) = callback::MaaCallback::new(auto_reconnect, app.http.clone());
     let asst = Assistant::new_with_callback(maa_callback)
         .context("Failed to create Assistant: resources may not be loaded")?;
     asst_config.instance_options.apply_to(&asst)?;
@@ -251,46 +252,52 @@ where
 
 // Wrapper for run_core, always try to display summary even if error occurred
 // It's safe to display summary even if summary is not initialized
-pub fn run<F>(f: F, args: CommonArgs) -> Result<()>
-where
-    F: FnOnce(&AsstConfig) -> Result<TaskConfig>,
-{
-    let ret = run_core(f, args);
+impl App {
+    fn run_tasks<F>(&self, f: F, args: CommonArgs) -> Result<()>
+    where
+        F: FnOnce(&AsstConfig) -> Result<TaskConfig>,
+    {
+        let ret = run_core(self, f, args);
 
-    summary::display();
+        summary::display();
 
-    ret?;
+        ret?;
 
-    if callback::MAA_CORE_ERRORED.load(atomic::Ordering::Relaxed) {
-        bail!("Some error occurred during running task!");
+        if callback::MAA_CORE_ERRORED.load(atomic::Ordering::Relaxed) {
+            bail!("Some error occurred during running task!");
+        }
+
+        Ok(())
     }
 
-    Ok(())
-}
+    pub(crate) fn run_preset(
+        &self,
+        params: impl preset::IntoTaskConfig,
+        args: CommonArgs,
+    ) -> Result<()> {
+        self.run_tasks(|config| params.into_task_config(self, config), args)
+    }
 
-pub fn run_preset(params: impl preset::IntoTaskConfig, args: CommonArgs) -> Result<()> {
-    run(|config| params.into_task_config(config), args)
-}
+    pub(crate) fn run_custom(&self, path: impl AsRef<Path>, args: CommonArgs) -> Result<()> {
+        self.run_tasks(
+            |_| {
+                let path = path.as_ref();
+                let config = if let Some(abs_path) = self.dirs.abs_config(path, Some("tasks")) {
+                    TaskConfigTemplate::find_file(abs_path)
+                } else {
+                    TaskConfigTemplate::find_file(path)
+                }
+                .context("Failed to find task file!")?;
 
-pub fn run_custom(path: impl AsRef<Path>, args: CommonArgs) -> Result<()> {
-    run(
-        |_| {
-            let path = path.as_ref();
-            let config = if let Some(abs_path) = dirs::abs_config(path, Some("tasks")) {
-                TaskConfigTemplate::find_file(abs_path)
-            } else {
-                TaskConfigTemplate::find_file(path)
-            }
-            .context("Failed to find task file!")?;
-
-            config.init().context("Failed to initialize task config!")
-        },
-        args,
-    )
+                config.init().context("Failed to initialize task config!")
+            },
+            args,
+        )
+    }
 }
 
 pub fn core_version() -> Result<String> {
-    load_core()?;
+    load_core(&dirs::Dirs::default())?;
 
     let v_str = Assistant::get_version().context("Failed to get MaaCore version!")?;
 
@@ -299,13 +306,13 @@ pub fn core_version() -> Result<String> {
     Ok(v_str)
 }
 
-fn load_core() -> Result<()> {
+fn load_core(dirs: &dirs::Dirs) -> Result<()> {
     if Assistant::loaded() {
         debug!("MaaCore already loaded");
         return Ok(());
     }
 
-    if let Some(lib_dir) = dirs::find_library() {
+    if let Some(lib_dir) = dirs.find_library(&std::env::current_exe()?) {
         debug!("Loading MaaCore from: {}", lib_dir.display());
         Assistant::load(lib_dir.join(MAA_CORE_LIB))
     } else {
@@ -317,12 +324,12 @@ fn load_core() -> Result<()> {
     Ok(())
 }
 
-fn setup_core(config: &AsstConfig) -> Result<()> {
-    debug!("Setting user directory: {}", dirs::state().display());
-    Assistant::set_user_dir(dirs::state().ensure()?).context("Failed to set user directory!")?;
+fn setup_core(config: &AsstConfig, dirs: &dirs::Dirs) -> Result<()> {
+    debug!("Setting user directory: {}", dirs.state().display());
+    Assistant::set_user_dir(dirs.state().ensure()?).context("Failed to set user directory!")?;
 
     config.static_options.apply()?;
-    config.resource.load()?;
+    config.resource.load(dirs.hot_update_resource())?;
 
     Ok(())
 }
@@ -343,9 +350,9 @@ mod tests {
         core_version().unwrap();
 
         assert!(!Assistant::loaded());
-        load_core().unwrap();
+        load_core(&dirs::Dirs::default()).unwrap();
         assert!(Assistant::loaded());
-        load_core().unwrap();
+        load_core(&dirs::Dirs::default()).unwrap();
         assert!(Assistant::loaded());
         Assistant::unload().unwrap();
         assert!(!Assistant::loaded());

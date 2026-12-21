@@ -146,19 +146,36 @@ pub struct Dirs {
     log: PathBuf,
 }
 
+impl Default for Dirs {
+    fn default() -> Self {
+        Self::new(ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION).as_ref())
+    }
+}
+
 impl Dirs {
     fn new(proj: Option<&ProjectDirs>) -> Self {
         Self::new_inner(proj, EnvVarOs)
     }
 
     fn new_inner(proj: Option<&ProjectDirs>, v: impl VarOs + Copy) -> Self {
-        let data_dir = get_data_dir(v, proj);
-        let state_dir = get_state_dir(v, proj);
-        let cache_dir = get_cache_dir(v, proj);
+        Self::from_roots(
+            get_data_dir(v, proj),
+            get_config_dir(v, proj),
+            get_cache_dir(v, proj),
+            get_state_dir(v, proj),
+        )
+    }
 
+    /// Build the directory layout from explicit roots, without consulting the environment.
+    pub fn from_roots(
+        data_dir: PathBuf,
+        config_dir: PathBuf,
+        cache_dir: PathBuf,
+        state_dir: PathBuf,
+    ) -> Self {
         Self {
             copilot: cache_dir.join("copilot"),
-            config: get_config_dir(v, proj),
+            config: config_dir,
             library: data_dir.join("lib"),
             resource: data_dir.join("resource"),
             maa_resource: data_dir.join("MaaResource"),
@@ -328,8 +345,7 @@ const QUALIFIER: &str = "com";
 const ORGANIZATION: &str = "loong";
 const APPLICATION: &str = "maa";
 
-static DIRS: LazyLock<Dirs> =
-    LazyLock::new(|| Dirs::new(ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION).as_ref()));
+static DIRS: LazyLock<Dirs> = LazyLock::new(Dirs::default);
 
 fn current_exe() -> Option<&'static Path> {
     static CURRENT_EXE: LazyLock<Option<PathBuf>> = LazyLock::new(|| std::env::current_exe().ok());
