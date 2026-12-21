@@ -5,11 +5,13 @@
 //! subscribers.
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
+mod env;
 mod plan;
 mod spec;
 mod status;
 mod tracker;
 
+pub use env::{EnvError, Environment};
 pub use maa_worker::{CoreSpec, InstanceOptions, OcrDevice};
 pub use plan::{Finish, RunPlan, SessionPlan, TaskPlan};
 pub use spec::{ConnectionPlan, DeviceId, DeviceSpec};
