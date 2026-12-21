@@ -6,7 +6,7 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
 mod daemon;
-pub mod env;
+mod env;
 mod executor;
 mod plan;
 mod run;
@@ -17,6 +17,7 @@ mod status;
 mod testing;
 mod tracker;
 
+pub use env::{EnvError, Environment};
 pub use maa_worker::{CoreSpec, InstanceOptions, OcrDevice};
 pub use plan::{Finish, RunPlan, SessionPlan, TaskPlan};
 pub use spec::{ConnectionPlan, DeviceId, DeviceSpec};
