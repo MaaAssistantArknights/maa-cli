@@ -16,6 +16,24 @@ pub enum Error {
     Io(#[from] io::Error),
 }
 
+/// Where the answer to a question came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerSource {
+    Preset,
+    /// The default in batch mode.
+    Default,
+    /// Including a default accepted with Enter.
+    Terminal,
+}
+
+/// A question that has been answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answered {
+    pub id: Option<String>,
+    pub description: Option<String>,
+    pub source: AnswerSource,
+}
+
 /// Answers questions from a single set of presets and a fallback mode.
 ///
 /// Interactive input is trimmed. Empty input selects the default or repeats the question
@@ -24,6 +42,8 @@ pub enum Error {
 pub struct Resolver<'a> {
     presets: HashMap<String, String>,
     fallback: Fallback<'a>,
+    heading: Option<String>,
+    answered: Vec<Answered>,
 }
 
 enum Fallback<'a> {
@@ -37,6 +57,8 @@ impl<'a> Resolver<'a> {
         Self {
             presets: HashMap::new(),
             fallback,
+            heading: None,
+            answered: Vec::new(),
         }
     }
 
@@ -60,35 +82,70 @@ impl<'a> Resolver<'a> {
     /// Presets are trimmed and parsed as literal values each time a question is resolved.
     /// An invalid preset returns [`Error::InvalidPreset`] without trying the fallback.
     pub fn with_presets(mut self, presets: HashMap<String, String>) -> Self {
-        self.presets = presets;
+        self.set_presets(presets);
         self
     }
 
+    /// Like [`Self::with_presets`], for a resolver that answers several groups of questions.
+    pub fn set_presets(&mut self, presets: HashMap<String, String>) {
+        self.presets = presets;
+    }
+
+    /// Print a line before the next prompt, to tell what the questions are about.
+    ///
+    /// Nothing is printed if no prompt follows. `None` drops a heading not printed yet.
+    pub fn set_heading(&mut self, heading: Option<String>) {
+        self.heading = heading;
+    }
+
+    /// Remove and return the questions answered so far, in the order they were asked.
+    pub fn take_answered(&mut self) -> Vec<Answered> {
+        std::mem::take(&mut self.answered)
+    }
+
     pub(crate) fn resolve<Q: Question>(&mut self, question: &Q) -> Result<Q::Answer, Error> {
+        let (answer, source) = self.answer(question)?;
+        self.answered.push(Answered {
+            id: question.id().map(str::to_owned),
+            description: question.description().map(str::to_owned),
+            source,
+        });
+        Ok(answer)
+    }
+
+    fn answer<Q: Question>(&mut self, question: &Q) -> Result<(Q::Answer, AnswerSource), Error> {
         if let Some(id) = question.id()
             && let Some(answer) = self.presets.get(id)
         {
             return question
                 .parse_literal(answer.trim())
+                .map(|answer| (answer, AnswerSource::Preset))
                 .map_err(|message| Error::InvalidPreset {
                     id: id.to_owned(),
                     message,
                 });
         }
 
-        match &mut self.fallback {
-            Fallback::Batch => question.default_answer().ok_or_else(|| {
-                Error::NoDefault(match question.id().or_else(|| question.description()) {
-                    Some(name) => format!("question `{name}`"),
-                    None => "an unnamed question".to_owned(),
-                })
-            }),
-            Fallback::Terminal => Ok(question.ask(&mut TerminalIo {
+        let answer = match &mut self.fallback {
+            Fallback::Batch => {
+                return question
+                    .default_answer()
+                    .map(|answer| (answer, AnswerSource::Default))
+                    .ok_or_else(|| {
+                        Error::NoDefault(match question.id().or_else(|| question.description()) {
+                            Some(name) => format!("question `{name}`"),
+                            None => "an unnamed question".to_owned(),
+                        })
+                    });
+            }
+            Fallback::Terminal => TerminalIo {
                 reader: &mut io::stdin().lock(),
                 writer: &mut io::stdout(),
-            })?),
-            Fallback::Io(terminal) => Ok(question.ask(terminal)?),
-        }
+            }
+            .ask(question, &mut self.heading)?,
+            Fallback::Io(terminal) => terminal.ask(question, &mut self.heading)?,
+        };
+        Ok((answer, AnswerSource::Terminal))
     }
 }
 
@@ -98,6 +155,17 @@ pub(crate) struct TerminalIo<'a> {
 }
 
 impl TerminalIo<'_> {
+    fn ask<Q: Question>(
+        &mut self,
+        question: &Q,
+        heading: &mut Option<String>,
+    ) -> io::Result<Q::Answer> {
+        if let Some(heading) = heading.take() {
+            writeln!(self.writer, "{heading}")?;
+        }
+        question.ask(self)
+    }
+
     pub(crate) fn read_literal<Q: Question>(
         &mut self,
         prompt: impl Display,
@@ -249,6 +317,77 @@ mod tests {
         let question = Inquiry::<i32>::new;
         assert_eq!(question().with_id("a").resolve(&mut resolver)?, 1);
         assert_eq!(question().with_id("b").resolve(&mut resolver)?, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn answered_questions_are_recorded_with_their_source() -> Result<(), Error> {
+        let answered = |id: Option<&str>, description: Option<&str>, source| Answered {
+            id: id.map(str::to_owned),
+            description: description.map(str::to_owned),
+            source,
+        };
+        let stage = stages().with_id("stage").with_description("a stage");
+        let times = Inquiry::new().with_id("times").with_default(1);
+        let notify = Confirm::new().with_default(true);
+
+        let mut resolver = preset("stage", "CE-6");
+        stage.resolve(&mut resolver)?;
+        times.resolve(&mut resolver)?;
+        assert!(Inquiry::<i32>::new().resolve(&mut resolver).is_err());
+        assert_eq!(resolver.take_answered(), [
+            answered(Some("stage"), Some("a stage"), AnswerSource::Preset),
+            answered(Some("times"), None, AnswerSource::Default),
+        ]);
+        assert!(resolver.take_answered().is_empty());
+
+        let mut input = "\n".as_bytes();
+        let mut output = io::sink();
+        let mut resolver = Resolver::io(&mut input, &mut output);
+        notify.resolve(&mut resolver)?;
+        assert_eq!(resolver.take_answered(), [answered(
+            None,
+            None,
+            AnswerSource::Terminal
+        )]);
+        Ok(())
+    }
+
+    #[test]
+    fn presets_can_be_replaced_between_questions() -> Result<(), Error> {
+        let question = Inquiry::new().with_id("n").with_default(0);
+        let mut resolver = preset("n", "1");
+        assert_eq!(question.resolve(&mut resolver)?, 1);
+        resolver.set_presets([("n".to_owned(), "2".to_owned())].into());
+        assert_eq!(question.resolve(&mut resolver)?, 2);
+        resolver.set_presets(HashMap::new());
+        assert_eq!(question.resolve(&mut resolver)?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn heading_is_printed_once_and_only_before_a_prompt() -> Result<(), Error> {
+        let question = Confirm::new()
+            .with_id("a")
+            .with_description("test")
+            .with_default(true);
+        let mut input = "\n\n".as_bytes();
+        let mut output = Vec::new();
+        let mut resolver = Resolver::io(&mut input, &mut output);
+
+        resolver.set_heading(Some("unused".to_owned()));
+        resolver.set_presets([("a".to_owned(), "yes".to_owned())].into());
+        question.resolve(&mut resolver)?;
+
+        resolver.set_heading(Some("first".to_owned()));
+        resolver.set_presets(HashMap::new());
+        question.resolve(&mut resolver)?;
+        question.resolve(&mut resolver)?;
+
+        assert_eq!(
+            String::from_utf8_lossy(&output),
+            "first\nWhether to test [Y/n]: Whether to test [Y/n]: "
+        );
         Ok(())
     }
 

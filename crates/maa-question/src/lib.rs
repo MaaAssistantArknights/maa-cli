@@ -33,4 +33,4 @@ mod question;
 mod resolver;
 
 pub use question::{Choice, Confirm, Inquiry, Select};
-pub use resolver::{Error, Resolver};
+pub use resolver::{AnswerSource, Answered, Error, Resolver};
