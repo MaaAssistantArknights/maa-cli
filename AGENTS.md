@@ -21,6 +21,7 @@ graph TD
         INSTALLER["maa-installer"]
         VALUE["maa-value"]
         VALMACRO["maa-value-macro"]
+        DAEMON["maa-daemon"]
     end
 
     subgraph Core["Core / FFI"]
@@ -54,6 +55,8 @@ graph TD
     CLI --> VALMACRO
     CLI --> VERSION
     CLI --> ATOMICFS
+
+    DAEMON --> TYPES
 
     CORE --> SYS
     CORE --> TYPES
@@ -100,6 +103,7 @@ graph TD
 - `maa-dirs`: OS-specific path resolution with XDG support. **Use when**: Accessing config/cache/state/resource directories or finding the MaaCore library.
 - `maa-installer`: Download/extract/verify with manifest support. **Use when**: Adding update sources or improving download reliability.
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
+- `maa-daemon`: Run plans submitted by frontends, and the state of a run built from MaaCore callbacks. Not used by `maa-cli` yet; intended for config v2 and the daemon. **Use when**: Changing what a run consists of or how its progress and result are reported.
 - `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
 
 **Utils Layer:**

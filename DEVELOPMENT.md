@@ -82,6 +82,7 @@ graph TD
         INSTALLER["maa-installer"]
         VALUE["maa-value"]
         VALMACRO["maa-value-macro"]
+        DAEMON["maa-daemon"]
     end
 
     subgraph Core["Core / FFI"]
@@ -115,6 +116,8 @@ graph TD
     CLI --> VALMACRO
     CLI --> VERSION
     CLI --> ATOMICFS
+
+    DAEMON --> TYPES
 
     CORE --> SYS
     CORE --> TYPES
@@ -155,6 +158,7 @@ graph TD
 - `maa-atomic-fs`：单文件原子替换工具（同目录暂存、fsync 后 rename），供 CLI、安装器和 xtask 写入配置、缓存与发布元数据。
 - `maa-value`：配置值模型，支持条件参数、用户输入和动态合并，主要服务于任务参数与配置系统。
 - `maa-value-macro`：`maa-value` 的 proc-macro 辅助 crate，用于更方便地在代码中构造复杂值。
+- `maa-daemon`：前端提交的运行计划（`RunPlan`），以及根据 MaaCore 回调更新的运行状态。`maa-cli` 尚未使用，供 config v2 和 daemon 使用。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
 - `maa-version`：版本号与 manifest 解析、比较逻辑。
