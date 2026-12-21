@@ -8,10 +8,13 @@ license.workspace = true
 
 [dependencies]
 jiff = { workspace = true, features = ["serde"] }
+log = { workspace = true }
 maa-types = { workspace = true, features = ["serde"] }
 maa-worker = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
 
 [lints]
 workspace = true

@@ -28,6 +28,12 @@ pub enum RunState {
     Finished(Outcome),
 }
 
+impl RunState {
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Finished(_))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     Succeeded,

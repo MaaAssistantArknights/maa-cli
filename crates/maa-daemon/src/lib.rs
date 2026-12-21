@@ -5,9 +5,16 @@
 //! subscribers.
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
+mod daemon;
+pub mod env;
+mod executor;
 mod plan;
+mod run;
 mod spec;
 mod status;
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod testing;
 mod tracker;
 
 pub use maa_worker::{CoreSpec, InstanceOptions, OcrDevice};

@@ -66,6 +66,11 @@ impl RunTracker {
         &self.status
     }
 
+    /// The state of a task, or `None` if the plan has no task at the position.
+    pub fn task_state(&self, position: TaskPosition) -> Option<TaskState> {
+        Some(self.task(position)?.state)
+    }
+
     pub fn set_state(&mut self, state: RunState) -> Event {
         self.status.state = state;
         self.event(EventBody::Run(state))
@@ -159,6 +164,12 @@ impl RunTracker {
     /// Whether all callbacks about the tasks of the current round have arrived.
     pub fn round_ended(&self) -> bool {
         self.round_ended
+    }
+
+    /// Declare that all callbacks of the current round have arrived even though none of them ended
+    /// it, which happens if the tasks are stopped before the first one starts.
+    pub fn settle_round(&mut self) {
+        self.round_ended = true;
     }
 
     /// Settle the tasks of the current round and begin the next one.
