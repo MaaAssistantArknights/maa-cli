@@ -5,11 +5,16 @@
 //! subscribers.
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
+mod detail;
 mod plan;
 mod spec;
 mod status;
 mod tracker;
 
+pub use detail::{
+    DetectedTags, Exploration, ExplorationOutcome, Facility, FightDetail, InfrastDetail,
+    InfrastRoom, ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, TaskDetail,
+};
 pub use maa_worker::{CoreSpec, InstanceOptions, OcrDevice};
 pub use plan::{Finish, RunPlan, SessionPlan, TaskPlan};
 pub use spec::{ConnectionPlan, DeviceId, DeviceSpec};

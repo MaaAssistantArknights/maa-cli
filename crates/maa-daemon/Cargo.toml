@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 jiff = { workspace = true, features = ["serde"] }
+log = { workspace = true }
 maa-types = { workspace = true, features = ["serde"] }
 maa-worker = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

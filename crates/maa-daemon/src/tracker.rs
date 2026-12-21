@@ -5,8 +5,8 @@ use maa_types::{MessageKind, primitive::AsstTaskId};
 use serde_json::Value;
 
 use crate::{
-    Event, EventBody, Finish, Outcome, RunPlan, RunState, RunStatus, SessionStatus, TaskPosition,
-    TaskState, TaskStatus,
+    Event, EventBody, Finish, Outcome, RunPlan, RunState, RunStatus, SessionStatus, TaskDetail,
+    TaskPosition, TaskState, TaskStatus,
 };
 
 /// Follows the state of one run.
@@ -128,12 +128,15 @@ impl RunTracker {
             None => None,
         };
 
+        let detail = position.and_then(|position| self.update_detail(position, kind, &details));
         let mut events = vec![self.event(EventBody::Core {
             position,
             kind,
             details,
         })];
         if let Some(position) = position {
+            events.extend(detail.map(|detail| self.event(EventBody::Detail { position, detail })));
+
             let state = match kind {
                 MessageKind::TaskChainStart => Some(TaskState::Running),
                 MessageKind::TaskChainCompleted => Some(TaskState::Succeeded),
@@ -207,9 +210,14 @@ impl RunTracker {
     }
 
     fn event(&mut self, body: EventBody) -> Event {
+        self.event_at(Timestamp::now(), body)
+    }
+
+    fn event_at(&mut self, time: Timestamp, body: EventBody) -> Event {
         self.status.seq += 1;
         Event {
             seq: self.status.seq,
+            time,
             body,
         }
     }
@@ -221,13 +229,27 @@ impl RunTracker {
         if task.state.is_final() {
             return None;
         }
+        let time = Timestamp::now();
         if state == TaskState::Running {
-            task.started_at = Some(Timestamp::now());
+            task.started_at = Some(time);
         } else if task.state == TaskState::Running {
-            task.ended_at = Some(Timestamp::now());
+            task.ended_at = Some(time);
         }
         task.state = state;
-        Some(self.event(EventBody::Task { position, state }))
+        Some(self.event_at(time, EventBody::Task { position, state }))
+    }
+
+    /// Returns the new detail if the callback changes it.
+    fn update_detail(
+        &mut self,
+        position: TaskPosition,
+        kind: MessageKind,
+        message: &Value,
+    ) -> Option<TaskDetail> {
+        let detail = &mut self.task_mut(position)?.detail;
+        TaskDetail::update(detail, kind, message)
+            .then(|| detail.clone())
+            .flatten()
     }
 
     fn task(&self, position: TaskPosition) -> Option<&TaskStatus> {
@@ -302,6 +324,30 @@ mod tests {
             .iter()
             .flat_map(|kind| tracker.handle_callback(*kind, json!({ "taskid": id })))
             .collect()
+    }
+
+    /// Send the callbacks of a recognized stage, as the given fight task.
+    fn send_drops(tracker: &mut RunTracker, id: AsstTaskId, stage: &str) -> Vec<Event> {
+        let fight = |details| json!({ "taskid": id, "taskchain": "Fight", "details": details });
+        let mut series = fight(json!({ "series": 2, "sanity_cost": 12 }));
+        series["what"] = "FightTimes".into();
+        let mut start = fight(json!({ "task": "StartButton2" }));
+        start["subtask"] = "ProcessTask".into();
+        let mut drops = fight(json!({ "stage": { "stageCode": stage }, "drops": [] }));
+        drops["what"] = "StageDrops".into();
+        [
+            (SubTaskExtraInfo, series),
+            (SubTaskStart, start),
+            (SubTaskExtraInfo, drops),
+        ]
+        .into_iter()
+        .flat_map(|(kind, details)| tracker.handle_callback(kind, details))
+        .collect()
+    }
+
+    fn summary(tracker: &RunTracker, position: TaskPosition) -> String {
+        let detail = tracker.task(position).unwrap().detail.as_ref();
+        detail.map(ToString::to_string).unwrap_or_default()
     }
 
     fn state(tracker: &RunTracker, position: TaskPosition) -> TaskState {
@@ -510,6 +556,103 @@ mod tests {
                 }
             ]);
         }
+    }
+
+    #[test]
+    fn collect_details_of_interleaved_tasks() {
+        let mut tracker = tracker("KeepRunning");
+        tracker.add_task(1, FIRST);
+        tracker.add_task(2, SECOND);
+        send(&mut tracker, 1, &[TaskChainStart]);
+        send(&mut tracker, 2, &[TaskChainStart]);
+        send_drops(&mut tracker, 1, "1-7");
+        send_drops(&mut tracker, 2, "CE-6");
+        send_drops(&mut tracker, 1, "1-7");
+        send(&mut tracker, 2, &[TaskChainCompleted]);
+        send_drops(&mut tracker, 1, "1-7");
+        // Neither left over from an earlier run nor without an ID
+        assert!(send_drops(&mut tracker, 9, "SK-5").is_empty());
+        send_drops(&mut tracker, 0, "SK-5");
+
+        assert_eq!(
+            summary(&tracker, FIRST),
+            "Fight 1-7 6 times, drops:\n1.\n2.\n3.\ntotal drops:\n"
+        );
+        assert_eq!(
+            summary(&tracker, SECOND),
+            "Fight CE-6 2 times, drops:\n1.\ntotal drops:\n"
+        );
+        assert_eq!(tracker.task(SETUP).unwrap().detail, None);
+    }
+
+    #[test]
+    fn collect_details_per_session() {
+        let session = json!({ "tasks": [{ "task_type": "Fight" }] });
+        let plan = json!({ "sessions": [session, session] });
+        let mut tracker = RunTracker::new(&serde_json::from_value(plan).unwrap());
+        let [first, second] = [0, 1].map(|session| TaskPosition::Task { session, index: 0 });
+        for (id, position, stage) in [(1, first, "1-7"), (2, second, "CE-6")] {
+            tracker.add_task(id, position);
+            send(&mut tracker, id, &[TaskChainStart]);
+            send_drops(&mut tracker, id, stage);
+            send(&mut tracker, id, &[TaskChainCompleted, AllTasksCompleted]);
+            tracker.end_round();
+        }
+
+        for (position, stage) in [(first, "1-7"), (second, "CE-6")] {
+            assert_eq!(
+                summary(&tracker, position),
+                format!("Fight {stage} 2 times, drops:\n1.\ntotal drops:\n")
+            );
+        }
+    }
+
+    #[test]
+    fn events_reproduce_status() {
+        /// What a subscriber does with an event.
+        fn apply(subscriber: &mut RunTracker, event: Event) {
+            assert_eq!(event.seq, subscriber.status.seq + 1);
+            subscriber.status.seq = event.seq;
+            match event.body {
+                EventBody::Run(state) => subscriber.status.state = state,
+                EventBody::Task { position, state } => {
+                    let task = subscriber.task_mut(position).unwrap();
+                    if state == TaskState::Running {
+                        task.started_at = Some(event.time);
+                    } else if task.state == TaskState::Running {
+                        task.ended_at = Some(event.time);
+                    }
+                    task.state = state;
+                }
+                EventBody::Detail { position, detail } => {
+                    subscriber.task_mut(position).unwrap().detail = Some(detail);
+                }
+                EventBody::Error(error) => subscriber.status.errors.push(error),
+                EventBody::Core { .. } => {}
+            }
+        }
+
+        let mut subscriber = tracker("CloseGame");
+        let mut tracker = tracker("CloseGame");
+        tracker.add_task(1, FIRST);
+        tracker.add_task(2, SECOND);
+        let steps: [fn(&mut RunTracker) -> Vec<Event>; 7] = [
+            |tracker| vec![tracker.set_state(RunState::Running)],
+            |tracker| send(tracker, 1, &[TaskChainStart]),
+            |tracker| send_drops(tracker, 1, "1-7"),
+            |tracker| send_drops(tracker, 1, "1-7"),
+            |tracker| send(tracker, 1, &[TaskChainCompleted, TaskChainStopped]),
+            |tracker| vec![tracker.add_error("The worker exited")],
+            |tracker| tracker.finish(false),
+        ];
+        for step in steps {
+            let events = serde_json::to_value(step(&mut tracker)).unwrap();
+            for event in serde_json::from_value::<Vec<_>>(events).unwrap() {
+                apply(&mut subscriber, event);
+            }
+            assert_eq!(subscriber.status(), tracker.status());
+        }
+        assert!(!summary(&subscriber, FIRST).is_empty());
     }
 
     #[test]
