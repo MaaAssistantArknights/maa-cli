@@ -37,8 +37,6 @@ maa init
 
 이 명령으로 [MaaCore 관련 구성][config-core]를 대화형으로 구성할 수 있습니다.
 
-Enter 키를 누르면 현재 질문의 기본값을 사용합니다. 입력이 도중에 끝나면 오류가 발생하고 기존 프로필은 그대로 유지됩니다. 모든 기본값을 사용하려면 `maa init --batch`를 실행하세요.
-
 ## 작업 실행
 
 MaaCore의 설치 및 구성을 완료하면 작업을 실행할 준비가 된 것입니다. maa-cli는 사전 정의된 작업과 사용자 지정 작업의 두 가지 유형의 작업을 지원합니다.
@@ -51,13 +49,11 @@ MaaCore의 설치 및 구성을 완료하면 작업을 실행할 준비가 된 �
 - `maa closedown [client]`: 게임 클라이언트를 종료합니다. `[client]`는 클라이언트 유형이며, 기본값은 `Official`입니다.
 - `maa fight [stage]`: 전투 작업을 실행합니다. `[stage]`는 스테이지 이름이며, 예를 들어 `1-7`입니다. 생략하면 이전 또는 현재 스테이지를 선택합니다.
 - `maa copilot <maa_uri>...`: 자동 전투 작업을 실행합니다. `<maa_uri>`는 작업의 URI이며, 여러 URI는 순차적으로 실행됩니다. `maa_uri`는 `maa://1234` 또는 로컬 파일 경로 `./1234.json`일 수 있습니다.
-- `maa ssscopilot <maa_uri>`: 자동 보안 파견을 실행합니다. `<maa_uri>`는 보안 파견 작업의 URI입니다.
+- `maa sscopilot <maa_uri>`: 자동 보안 파견을 실행합니다. `<maa_uri>`는 보안 파견 작업의 URI입니다.
 - `maa roguelike <theme>`: 자동 통합 전략을 실행합니다. `<theme>`는 통합 전략의 주제이며, 선택 가능한 값은 `Phantom`, `Mizuki`, `Sami`, `Sarkaz`, `JieGarden`입니다.
 - `maa reclamation <theme>`: 자동 생활 게임을 실행합니다. `<theme>`는 생활 게임의 주제이며, 현재 사용 가능한 값은 `Tales`입니다.
 
 위 작업들은 몇 가지 매개변수를 받습니다. `maa <task> --help` 명령어를 통해 자세한 매개변수를 확인할 수 있습니다.
-
-`maa copilot`과 `maa ssscopilot`에서 계속할지 물으면 Enter 키를 눌러 진행하세요. `n`을 입력하면 다시 묻습니다. 응답하기 전에 입력이 끝나면 오류가 발생하고 작업이 시작되지 않습니다.
 
 예를 들어, 공식 서버 사용자가 게임을 열고, BB-7을 3번 플레이하고, 게임을 종료하려면 다음 명령어를 실행할 수 있습니다:
 
