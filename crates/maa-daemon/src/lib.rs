@@ -6,10 +6,13 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
 mod plan;
+mod spec;
 mod status;
 mod tracker;
 
+pub use maa_worker::{CoreSpec, InstanceOptions, OcrDevice};
 pub use plan::{Finish, RunPlan, SessionPlan, TaskPlan};
+pub use spec::{ConnectionPlan, DeviceId, DeviceSpec};
 pub use status::{
     Event, EventBody, Outcome, RunState, RunStatus, SessionStatus, TaskPosition, TaskState,
     TaskStatus,

@@ -1,0 +1,21 @@
+[package]
+name = "maa-config"
+version = "0.1.0"
+edition.workspace = true
+description = "Profiles and task files of maa-cli config v2"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true }
+log = { workspace = true }
+maa-daemon = { workspace = true }
+maa-question = { workspace = true }
+maa-task-params = { workspace = true }
+maa-types = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

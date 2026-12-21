@@ -22,6 +22,7 @@ fn spec(user_dir: &Path) -> CoreSpec {
         user_dir: user_dir.to_path_buf(),
         ocr: None,
         resources: vec![resource.parent().unwrap().to_path_buf()],
+        locks: vec![],
     }
 }
 
@@ -47,6 +48,7 @@ fn missing_library() {
         user_dir: dir.path().to_path_buf(),
         ocr: None,
         resources: vec![],
+        locks: vec![],
     };
     assert!(matches!(
         launcher().launch(&spec),

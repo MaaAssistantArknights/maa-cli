@@ -1172,6 +1172,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-config"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "log",
+ "maa-daemon",
+ "maa-question",
+ "maa-task-params",
+ "maa-types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "maa-core"
 version = "0.1.0"
 dependencies = [
@@ -1192,6 +1207,7 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "maa-types",
+ "maa-worker",
  "serde",
  "serde_json",
 ]

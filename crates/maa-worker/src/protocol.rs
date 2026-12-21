@@ -37,7 +37,8 @@ pub(crate) enum Message {
 /// Process-wide settings of MaaCore.
 ///
 /// MaaCore cannot undo any of these, so changing them requires a new worker.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CoreSpec {
     /// The MaaCore shared library.
     pub library: PathBuf,
@@ -47,9 +48,13 @@ pub struct CoreSpec {
     pub ocr: Option<OcrDevice>,
     /// Directories that contain a `resource` directory, in loading order.
     pub resources: Vec<PathBuf>,
+    /// Files to lock for reading as long as the worker lives, so that nobody replaces the library
+    /// and the resources while they are in use.
+    #[serde(default)]
+    pub locks: Vec<PathBuf>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum OcrDevice {
     Cpu,
     /// A GPU selector understood by MaaCore.
@@ -57,7 +62,8 @@ pub enum OcrDevice {
 }
 
 /// Options of a MaaCore instance. `None` keeps the default of MaaCore.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InstanceOptions {
     pub touch_mode: Option<TouchMode>,
     pub deployment_with_pause: Option<bool>,

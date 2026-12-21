@@ -22,9 +22,8 @@ graph TD
         PARAMS_V1["maa-task-params-v1"]
         QUESTION["maa-question"]
         PARAMS["maa-task-params"]
-        VALUE["maa-value"]
-        VALMACRO["maa-value-macro"]
         DAEMON["maa-daemon"]
+        CONFIG["maa-config"]
     end
 
     subgraph Core["Core / FFI"]
@@ -66,6 +65,11 @@ graph TD
     WORKER --> CORE
     WORKER --> TYPES
     DAEMON --> TYPES
+    DAEMON --> WORKER
+    CONFIG --> DAEMON
+    CONFIG --> PARAMS
+    CONFIG --> QUESTION
+    CONFIG --> TYPES
 
     CORE --> SYS
     CORE --> TYPES
@@ -118,8 +122,8 @@ graph TD
 - `maa-question`: Typed questions and resolvers for CLI commands and config v2. **Use when**: Changing ordinary CLI prompts or answer resolution.
 - `maa-task-params-v1`: Config v1 task parameter templates. **Use when**: Handling legacy inputs, `deps` conditions, and v1 template merging and resolution.
 - `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `input` and `if` or resolving v2 task parameters to JSON.
+- `maa-config`: Config v2. Parses profiles and task files and turns them into the `DeviceSpec` and `RunPlan` of `maa-daemon`. Not used by `maa-cli` yet. **Use when**: Changing the format or evaluation of v2 config files.
 - `maa-daemon`: Run plans submitted by frontends, and the state of a run built from MaaCore callbacks. Not used by `maa-cli` yet; intended for config v2 and the daemon. **Use when**: Changing what a run consists of or how its progress and result are reported.
-- `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
 
 **Utils Layer:**
 

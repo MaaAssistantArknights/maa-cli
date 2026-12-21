@@ -213,6 +213,7 @@ mod tests {
             user_dir: "/missing".into(),
             ocr: None,
             resources: vec![],
+            locks: vec![],
         };
         let mut core = Core::new(Output::default());
         assert!(matches!(

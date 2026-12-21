@@ -36,6 +36,7 @@ pub(crate) fn spec(dir: &Path) -> CoreSpec {
         user_dir: dir.join("state"),
         ocr: None,
         resources: vec![dir.to_path_buf()],
+        locks: vec![],
     }
 }
 

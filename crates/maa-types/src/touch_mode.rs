@@ -1,6 +1,6 @@
 #[repr(u8)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Default, Clone, Copy, PartialEq)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash)]
 /// Method to emulate touch input
 pub enum TouchMode {
     #[default]
