@@ -4,7 +4,10 @@ use std::{
     collections::VecDeque,
     io,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::AtomicBool},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -37,6 +40,8 @@ pub(crate) struct World {
     /// Attempts to lock the device that fail because of another process.
     pub locked: usize,
     pub env_running: bool,
+    /// Cancel the run while the environment starts.
+    pub cancel_start: bool,
     pub device_gone: bool,
     pub refuse_connection: bool,
     pub ignore_stop: bool,
@@ -229,8 +234,12 @@ impl Core for Fake {
 }
 
 impl Env for Fake {
-    fn ensure_running(&self, start: bool, _: &AtomicBool) -> Result<bool, EnvError> {
+    fn ensure_running(&self, start: bool, cancelled: &AtomicBool) -> Result<bool, EnvError> {
         let mut world = self.world();
+        if world.cancel_start {
+            cancelled.store(true, Ordering::Relaxed);
+            return Err(EnvError::Cancelled);
+        }
         if world.env_running {
             Ok(false)
         } else if start {
@@ -238,7 +247,7 @@ impl Env for Fake {
             world.log("start env");
             Ok(true)
         } else {
-            Err(EnvError::NotRunning)
+            Err(EnvError::NotRunning("The environment".to_owned()))
         }
     }
 

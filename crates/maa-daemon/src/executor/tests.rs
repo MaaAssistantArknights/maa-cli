@@ -250,6 +250,15 @@ fn environment_must_run_if_it_may_not_be_started() {
 }
 
 #[test]
+fn cancelled_while_the_environment_starts() {
+    let fake = Fake::default();
+    fake.world().cancel_start = true;
+    let status = execute(&mut executor(&fake), &plan_of("succeed"));
+    assert_eq!(outcome(&status), Outcome::Cancelled);
+    assert_eq!(status.errors, [""; 0]);
+}
+
+#[test]
 fn connection_is_reused_while_it_works() {
     let fake = Fake::default();
     let mut executor = executor(&fake);
@@ -348,7 +357,7 @@ fn single_calls() {
     // They never start the environment.
     assert!(matches!(
         executor.screenshot(&spec(), &cancelled),
-        Err(ExecuteError::Env(EnvError::NotRunning))
+        Err(ExecuteError::Env(EnvError::NotRunning(_)))
     ));
     executor.start_env(&spec(), &cancelled).unwrap();
     fake.take_log();

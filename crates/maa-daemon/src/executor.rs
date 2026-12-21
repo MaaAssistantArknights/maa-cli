@@ -111,9 +111,18 @@ pub enum ExecuteError {
     #[error("MaaCore failed to click")]
     Click,
     #[error(transparent)]
-    Env(#[from] EnvError),
+    Env(EnvError),
     #[error(transparent)]
     Worker(#[from] WorkerError),
+}
+
+impl From<EnvError> for ExecuteError {
+    fn from(error: EnvError) -> Self {
+        match error {
+            EnvError::Cancelled => Self::Cancelled,
+            error => Self::Env(error),
+        }
+    }
 }
 
 type Result<T, E = ExecuteError> = std::result::Result<T, E>;
