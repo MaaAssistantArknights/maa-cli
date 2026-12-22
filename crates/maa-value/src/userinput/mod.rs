@@ -55,7 +55,8 @@ pub trait UserInput: Sized {
     /// If there is no default value, give back the ownership of self.
     fn default(self) -> Outcome<Self::Value, Self>;
 
-    /// Prompt user to input a value for this parameter and return the value when success.
+    /// Prompt the user for a value. An empty line selects the default, but
+    /// reaching EOF before an answer returns [`io::ErrorKind::UnexpectedEof`].
     fn ask(mut self, writer: &mut impl Write, reader: &mut impl BufRead) -> Result<Self::Value> {
         self.prompt_prefix_first(writer)?;
         self.prompt_description(writer)?;
@@ -63,7 +64,13 @@ pub trait UserInput: Sized {
         writer.flush()?;
         let mut input = String::new();
         loop {
-            reader.read_line(&mut input)?;
+            if reader.read_line(&mut input)? == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "Input ended before the prompt was answered",
+                )
+                .into());
+            }
             let trimmed = input.trim();
             if trimmed.is_empty() {
                 match self.default() {
@@ -277,6 +284,30 @@ mod tests {
 
     mod ask {
         use super::*;
+
+        #[test]
+        fn eof_stops_prompting_with_or_without_a_default() {
+            for default in [Some(true), None] {
+                // Bound the output so a repeated prompt cannot hang the test.
+                let mut output = [0; 256];
+                let result = BoolInput::new(default)
+                    .with_description("test")
+                    .ask(&mut output.as_mut_slice(), &mut io::empty());
+                assert!(
+                    matches!(result, Err(Error::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof)
+                );
+            }
+        }
+
+        #[test]
+        fn accepts_final_answer_without_a_newline() {
+            assert_output(
+                BoolInput::new(Some(true)).with_description("test"),
+                "n",
+                "Whether to test [Y/n]: ",
+                false,
+            );
+        }
 
         #[test]
         fn empty_input_returns_default() {

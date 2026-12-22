@@ -131,6 +131,7 @@ pub fn object(input: TokenStream) -> TokenStream {
 ///     "enabled" => BoolInput::new(Some(true)),
 /// );
 ///
+/// maa_value::userinput::enable_batch_mode();
 /// let resolved = tmpl.resolve().unwrap();
 /// assert_eq!(resolved.get("name").unwrap().as_str(), Some("default_name"));
 /// ```

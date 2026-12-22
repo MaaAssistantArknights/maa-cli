@@ -34,7 +34,8 @@
 //!     "log_level" if "debug" == true => "verbose"  // Conditional field
 //! );
 //!
-//! // Resolve it (uses defaults in batch mode without prompting)
+//! // Use defaults without prompting
+//! maa_value::userinput::enable_batch_mode();
 //! let resolved = config.resolve().unwrap();
 //!
 //! // Access resolved values
