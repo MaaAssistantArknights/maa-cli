@@ -21,14 +21,7 @@ pub fn run(opts: BuildOptions) -> Result<()> {
             .run(|| rustup_up("stable").run().context("Failed to update Rust"))?;
     }
 
-    let mut build_args = Vec::new();
-    if opts.vendored_deps {
-        build_args.extend([
-            OsString::from("--features"),
-            OsString::from("git2?/vendored-libgit2,git2?/vendored-openssl"),
-        ]);
-    }
-    build_args.extend(opts.build_args);
+    let build_args = opts.build_args;
 
     Group::new("Build").run(|| {
         let mut cmd = cargo();
@@ -102,14 +95,8 @@ mod tests {
 
     #[test]
     fn licenses_forward_build_arguments_for_host_target() {
-        let build_args = [
-            "--features",
-            "git2?/vendored-libgit2,git2?/vendored-openssl",
-            "--no-default-features",
-            "--features",
-            "core_installer,git2",
-        ]
-        .map(OsString::from);
+        let build_args =
+            ["--no-default-features", "--features", "core_installer,gix"].map(OsString::from);
         let cmd = license_command(&build_args, Path::new("licenses.md"));
         let args: Vec<_> = cmd
             .get_args()

@@ -40,14 +40,15 @@ binary = false  # Whether to install binary of maa-cli
 # while this is hot update resource of MaaCore
 # You cannot use this to hot update without any base resource
 [resource]
-auto_update = true  # Whether to auto update resource each time run maa task
-warn_on_update_failure = true  # Whether to warn on update failure instead of panic
+auto_update = true  # Check for resource updates before running tasks
+warn_on_update_failure = true  # Use installed resources if an update fails
+# check_interval = 600  # Seconds between automatic checks for Git or MirrorChyan
 # Configurations for the resource source
 [resource.source]
 type = "git"
-backend = "git"  # Git implementation, can be `git` or `libgit2`
+backend = "git"  # auto (default), git or gix
 branch = "main"  # Branch of remote resource repository
-# URL of remote resource repository, leave it empty to use the default URL
+# URL of remote resource repository, omit it to use the default URL
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # Or you can use ssh to clone the repository
 # url = "git@github.com:MaaAssistantArknights/MaaResource.git"
@@ -55,11 +56,11 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # To use ssh-agent, set `use_ssh_agent` to true, and leave `ssh_key` and `passphrase` empty
 # use_ssh_agent = true # Use ssh-agent to authenticate
 # To use ssh-key, set `ssh_key` to path of ssh key,
-ssh_key = "~/.ssh/id_ed25519"  # Path of ssh key
+# ssh_key = "~/.ssh/id_ed25519"  # Path of ssh key
 # A Passphrase is needed if the ssh key is encrypted
-passphrase = "password"  # Passphrase of ssh key
+# Non-interactive passphrases use OpenSSH askpass. Verify the host key first.
 # Store plain text password in configuration file is unsafe, so there are some ways to avoid it
-# 1. set `passphrase` to true, then maa-cli will prompt you to input passphrase each time
+# 1. set `passphrase` to true to let OpenSSH prompt when needed
 # passphrase = true
 # 2. set `passphrase` to a environment variable, then maa-cli will use the environment variable as passphrase
 # passphrase = { env = "MAA_SSH_PASSPHRASE" }
@@ -73,6 +74,6 @@ passphrase = "password"  # Passphrase of ssh key
 [hot_update]
 # URL of the hot update API, used to get activity and hot update resource files
 api_url = "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/MaaAssistantArknights/api"
-# Check interval in seconds, files will be re-downloaded if older than this interval
-# Set to 0 to disable caching and always download
-check_interval = 3600
+# Seconds between API checks. Set to 0 to always check.
+# Manual `maa hot-update` skips both intervals and still uses ETags.
+# check_interval = 600

@@ -2,6 +2,7 @@
 name = "maa-cli"
 version = "0.7.8"
 edition.workspace = true
+rust-version = "1.95"
 description = "A simple CLI for MAA (MaaAssistantArknights)"
 repository.workspace = true
 license.workspace = true
@@ -18,8 +19,6 @@ clap_mangen = { workspace = true }
 color-print = { workspace = true }
 dunce = { workspace = true }
 env_logger = { workspace = true, features = ["auto-color"] }
-fs2 = { workspace = true }
-git2 = { workspace = true, optional = true }
 indexmap = { workspace = true, features = ["serde"] }
 indicatif = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
@@ -30,6 +29,7 @@ maa-dirs = { workspace = true }
 maa-installer = { workspace = true }
 maa-json-ext = { workspace = true }
 maa-question = { workspace = true }
+maa-resource = { workspace = true }
 maa-str-ext = { workspace = true }
 maa-task-params-v1 = { workspace = true }
 maa-types = { workspace = true, features = ["serde"] }
@@ -48,7 +48,6 @@ tempfile = { workspace = true }
 toml = { workspace = true }
 ureq = { workspace = true, features = ["json"] }
 yaml_serde = { workspace = true }
-zip = { workspace = true }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 ureq = { workspace = true, features = ["platform-verifier"] }
@@ -66,7 +65,7 @@ serde_test = { workspace = true }
 tiny_http = { workspace = true }
 
 [features]
-default = ["cli_installer", "core_installer", "git2"]
+default = ["cli_installer", "core_installer", "gix"]
 # Common features used to install and update MAA Core and maa-cli self
 __installer = ["dep:maa-version"]
 # Features used to install update maa-cli self
@@ -74,7 +73,7 @@ cli_installer = ["__installer", "dep:sha2"]
 # Features used to install and update MAA Core
 core_installer = ["__installer"]
 # Backend used to update resources
-git2 = ["dep:git2"]
+gix = ["maa-resource/gix"]
 
 [lints]
 workspace = true

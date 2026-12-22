@@ -22,6 +22,7 @@ graph TD
         PARAMS_V1["maa-task-params-v1"]
         QUESTION["maa-question"]
         PARAMS["maa-task-params"]
+        RESOURCE["maa-resource"]
     end
 
     subgraph Core["Core / FFI"]
@@ -51,6 +52,7 @@ graph TD
     CLI --> CORE
     CLI --> DIRS
     CLI --> INSTALLER
+    CLI --> RESOURCE
     CLI --> TYPES
     CLI --> PARAMS_V1
     CLI --> JSON
@@ -72,6 +74,9 @@ graph TD
     JSON --> STREXT
     PARAMS --> QUESTION
     INSTALLER --> ATOMICFS
+    RESOURCE --> INSTALLER
+    RESOURCE --> ATOMICFS
+    RESOURCE --> STREXT
     
     BUILD --> XLIB
     TEST --> XLIB
@@ -103,6 +108,7 @@ graph TD
 
 - `maa-dirs`: OS-specific path resolution with XDG support. **Use when**: Accessing config/cache/state/resource directories or finding the MaaCore library.
 - `maa-installer`: Download/extract/verify with manifest support. **Use when**: Adding update sources or improving download reliability.
+- `maa-resource`: Fetches MaaResource with Git or MirrorChyan and publishes it as snapshots, which stay on disk while they are in use. **Use when**: Changing how MaaResource is fetched, validated or selected.
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
 - `maa-json-ext` provides ordered JSON construction, field conversion and merging with `object!`, `insert!` and `MapOps`.
 - `maa-question`: Typed questions and resolvers for CLI commands and config v2. **Use when**: Changing ordinary CLI prompts or answer resolution.

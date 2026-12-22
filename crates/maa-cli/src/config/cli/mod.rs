@@ -68,6 +68,10 @@ fn return_true() -> bool {
     true
 }
 
+fn default_check_interval() -> u64 {
+    600
+}
+
 /// Normalize URL by removing trailing slash
 fn normalize_url(url: &str) -> &str {
     url.trim_end_matches('/')
@@ -79,7 +83,7 @@ mod tests {
     use serde_test::{Token, assert_de_tokens};
     use toml;
 
-    use super::{resource::GitBackend, *};
+    use super::*;
 
     #[test]
     fn deserialize_installer_config() {
@@ -162,20 +166,18 @@ mod tests {
                 Token::Bool(true),
                 Token::Str("backend"),
                 Token::Some,
-                GitBackend::Git.to_token(),
+                Token::UnitVariant {
+                    name: "GitBackend",
+                    variant: "git",
+                },
                 Token::Str("remote"),
                 Token::Some,
-                Token::Map { len: Some(5) },
+                Token::Map { len: Some(2) },
                 Token::Str("branch"),
                 Token::Some,
                 Token::Str("main"),
                 Token::Str("url"),
                 Token::Str("https://github.com/MaaAssistantArknights/MaaResource.git"),
-                Token::Str("ssh_key"),
-                Token::Some,
-                Token::Str("~/.ssh/id_ed25519"),
-                Token::Str("passphrase"),
-                Token::Str("password"),
                 Token::MapEnd,
                 Token::MapEnd,
                 Token::MapEnd,

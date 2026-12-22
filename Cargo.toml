@@ -23,8 +23,7 @@ directories = "6"
 dunce = "1.0.4"
 env_logger = { version = "0.11", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-fs2 = "0.4"
-git2 = { version = "0.21", features = ["https", "ssh"] }
+gix = { version = "0.91", default-features = false, features = ["sha1", "revision", "anyhow"] }
 indexmap = "2.13.1"
 indicatif = "0.18"
 jiff = "1"
@@ -38,6 +37,7 @@ maa-ffi-types = { path = "crates/maa-ffi-types", version = "1" }
 maa-installer = { path = "crates/maa-installer", version = "0.2" }
 maa-json-ext = { path = "crates/maa-json-ext", version = "0.1" }
 maa-question = { path = "crates/maa-question", version = "0.1" }
+maa-resource = { path = "crates/maa-resource", version = "0.1", default-features = false }
 maa-str-ext = { path = "crates/maa-str-ext", version = "0.1" }
 maa-sys = { path = "crates/maa-sys", version = "0.10", default-features = false }
 maa-task-params-v1 = { path = "crates/maa-task-params-v1", version = "0.3" }
@@ -48,6 +48,8 @@ prettytable = { version = "0.10.0", default-features = false }
 rayon = "1.11.0"
 regex = "1.10.2"
 rpassword = "7.5.5"
+rustix = { version = "1.1.6", features = ["fs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 schemars = "1.0"
 self-replace = "1.5.0"
 semver = { version = "1.0.19", features = ["serde"] }
@@ -62,6 +64,7 @@ thiserror = "2"
 tiny_http = "0.12"
 toml = "1"
 ureq = { version = "3" }
+webpki-roots = "1"
 windows-result = "0.101.0"
 windows-strings = "0.101.0"
 windows-sys = "0.101.0"
@@ -69,7 +72,7 @@ winreg = "0.56"
 x-lib = { path = "xtask/x-lib" }
 xflags = "0.3.2"
 yaml_serde = "0.10.7"
-zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9.2.2", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [

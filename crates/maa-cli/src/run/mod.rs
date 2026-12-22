@@ -15,6 +15,7 @@ use clap::Args;
 use log::{debug, warn};
 use maa_core::Assistant;
 use maa_dirs::{self as dirs, Ensure, MAA_CORE_LIB};
+use maa_resource::UpdateMode;
 use maa_types::InstanceOptionKey;
 use signal_hook::consts::TERM_SIGNALS;
 
@@ -138,8 +139,8 @@ where
     F: FnOnce(&App) -> Result<TaskConfig>,
 {
     // Auto update hot update resource
-    app.hot_update()?;
-    app.update_resources(true)?;
+    app.hot_update(UpdateMode::Automatic)?;
+    app.update_resources(UpdateMode::Automatic)?;
 
     let args = &app.run_args;
     let profile = app.profile()?;

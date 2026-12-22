@@ -34,13 +34,13 @@
 
 ### 环境要求
 
-- **Rust 工具链**：需要 1.84 版本或更高。推荐使用 [rustup](https://rustup.rs/) 安装。
+- **Rust 工具链**：构建 maa-cli 需要 Rust 1.95 或更高版本。推荐使用 [rustup](https://rustup.rs/) 安装。
   - 安装 nightly 版本的 `rustfmt`：`rustup component add rustfmt --toolchain nightly`
-- **C 编译器**：如需在 Linux 上从源码编译 OpenSSL，或启用 `git2` 功能（默认启用）时需要。建议关闭 `git2` 功能以避免依赖 C 编译器和额外的 OpenSSL 库。待 gix 完全替代 git2 后，将移除该依赖。
+- **C 编译器**：TLS 依赖的 aws-lc-sys 需要本地编译。Git 后端不再依赖 libgit2 或 OpenSSL。
 
 ### Nix（可选）
 
-仓库提供了 `flake.nix`，`nix develop` 会进入不依赖 rustup 的开发环境，包含 stable Rust（含 clippy 和 llvm-tools）、nightly rustfmt、cargo-deny、cargo-llvm-cov、typos、markdownlint-cli2 以及 OpenSSL。环境中没有 `+nightly` 工具链，格式化直接运行 `cargo fmt` 即可（会使用 nightly rustfmt）；环境变量 `MAA_LLVM_COV_NIGHTLY` 被设为 `false`，`cargo x test --coverage` 因此在 stable 上运行覆盖率。已有 Rust 环境时，也可以用 `nix profile add .` 只安装 cargo-deny 等工具。
+仓库提供了 `flake.nix`，`nix develop` 会进入不依赖 rustup 的开发环境，包含 stable Rust（含 clippy 和 llvm-tools）、nightly rustfmt、cargo-deny、cargo-llvm-cov、typos、markdownlint-cli2。环境中没有 `+nightly` 工具链，格式化直接运行 `cargo fmt` 即可（会使用 nightly rustfmt）；环境变量 `MAA_LLVM_COV_NIGHTLY` 被设为 `false`，`cargo x test --coverage` 因此在 stable 上运行覆盖率。已有 Rust 环境时，也可以用 `nix profile add .` 只安装 cargo-deny 等工具。
 
 ### 构建项目
 
@@ -63,6 +63,7 @@ cargo test
 
 # 运行特定 crate 的测试
 cargo test -p maa-cli
+cargo test -p maa-resource --features gix
 
 # 运行特定测试
 cargo test <测试名称>
@@ -83,6 +84,7 @@ graph TD
         PARAMS_V1["maa-task-params-v1"]
         QUESTION["maa-question"]
         PARAMS["maa-task-params"]
+        RESOURCE["maa-resource"]
     end
 
     subgraph Core["Core / FFI"]
@@ -112,6 +114,7 @@ graph TD
     CLI --> CORE
     CLI --> DIRS
     CLI --> INSTALLER
+    CLI --> RESOURCE
     CLI --> TYPES
     CLI --> PARAMS_V1
     CLI --> JSON
@@ -133,6 +136,9 @@ graph TD
     JSON --> STREXT
     PARAMS --> QUESTION
     INSTALLER --> ATOMICFS
+    RESOURCE --> INSTALLER
+    RESOURCE --> ATOMICFS
+    RESOURCE --> STREXT
     
     BUILD --> XLIB
     TEST --> XLIB
@@ -164,6 +170,7 @@ graph TD
 - `maa-task-params`：解析配置 v2 的任务参数模板，通过 `maa-question` 获取输入并求值，生成 JSON 参数对象。尚未接入 `maa-cli`。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
+- `maa-resource`：负责 Git 和 MirrorChyan 的 MaaResource 获取、校验、快照发布和回收。CLI 传入数据目录、缓存目录和来源，按需提供凭据，决定是否自动检查及更新失败时能否继续。`App` 持有 `Snapshot` 直到进程结束，保证运行中的资源不会被回收。
 - `maa-version`：版本号与 manifest 解析、比较逻辑。
 - `x-lib`：共享的环境变量、命令执行、日志分组和工作区路径工具。
 - `x-build`：构建二进制并生成许可证到指定目录。

@@ -96,8 +96,9 @@ When compiling from source, you can disable the default features with `--no-defa
 
 - `cli_installer`: Provide `maa self update` command to update self, this feature is enabled by default;
 - `core_installer`: Provide `maa install` and `maa update` commands to install and update MaaCore and resources, this feature is enabled by default;
-- `git2`: Provide `libgit2` resource backend, this feature is enabled by default;
-- `vendored-openssl`: Build OpenSSL library by self instead of using system library, this feature is disabled by default;
+- `gix` enables built-in Git transport by default. All Git backends use gix to read local objects.
+
+The `git2` build feature has been removed. Switch packaging scripts to `gix`. SSH access requires system OpenSSH.
 
 ## Generate Completion Script
 

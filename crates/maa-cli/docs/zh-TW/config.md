@@ -412,7 +412,7 @@ binary = true # 是否安装 maa-cli 的二进制文件，默认为 true
 [resource]
 auto_update = true  # 是否在每次运行任务时自动更新资源，默认为 false
 warn_on_update_failure = true # 是否在更新失败时发出警告而不是直接报错
-backend = "libgit2" # 资源热更新后端，可选值为 "git" 或者 "libgit2"，默认为 "git"
+backend = "auto" # auto / git / gix
 
 # 资源热更新远程仓库相关配置
 [resource.remote]
@@ -423,12 +423,9 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # 如果你必须使用 SSH 协议，你需要提供 SSH 密钥，最简单的方法是提供密钥的路径
 ssh_key = "~/.ssh/id_ed25519" # ssh 密钥的路径
 # maa 默认密钥是未加密的，如果你的密钥是受密码保护的，你需要提供密码来解密密钥
-# 注意：只有你使用 libgit2 后端时 maa 才会将密码传递给 libgit2
-# 当你使用 git 后端时，git 会自己提示你输入密码
-# 如果你使用 git 后端且你的密钥受密码保护，请使用 ssh-agent 来管理你的密钥
 passphrase = "password"       # ssh 密钥的密码
 # 然而在配置文件中存储明文密码是不安全的，因此有一些方法可以避免这种情况
-# 1. 将 `passphrase` 设置为 true，然后 maa-cli 将每次提示你输入密码
+# 1. 将 `passphrase` 设置为 true，需要时由 OpenSSH 提示输入密码
 # 这种方法安全但是较为繁琐且无法在 batch 模式下使用
 # passphrase = true
 # 2. 将 `passphrase` 设置为环境变量名，然后 maa-cli 将使用环境变量作为密码
@@ -448,10 +445,9 @@ passphrase = "password"       # ssh 密钥的密码
 - MaaCore 的更新通道中 `Alpha` 只在 Windows 上可用；
 - 由于 CLI 默认的 API 链接和下载链接都是 GitHub 的链接，因此在国内可能会有一些问题，你可以通过配置 `api_url` 和 `download_url` 来使用镜像。
 - 即使启动了资源热更新，你依然需要安装 MaaCore 的资源，因为资源热更新并不包含所有的资源文件，只是包含部分可更新的资源文件，基础资源文件仍然需要安装。
-- 资源热更新是通过 Git 来拉取远程仓库，如果后端设置为 `git` 那么 `git` 命令行工具必须可用。
-- 如果你想要使用 SSH 协议来拉取远程仓库，你必须配置 `ssh_key` 字段，这个字段应该是一个路径，指向你的 SSH 私钥。
-- 如果你的 SSH 私钥是受密码保护的，你需要提供密码来解密私钥，或者使用 ssh-agent 来管理你的密钥。
-- `passphrase = true`（libgit2）和 `cdk = true`（MirrorChyan）供手動輸入。maa-cli 會在控制終端機隱藏輸入，不再從管線或重新導向的標準輸入讀取憑證。使用 `--batch` 或沒有控制終端機時，互動式讀取會失敗。自動化腳本請使用 `env` 或 `cmd`。
+- `auto` 優先使用系統 Git，無法使用時改用內建的 `gix`。`backend = "libgit2"` 是 `gix` 的舊別名。未啟用 `gix` 功能時，請用 `git` 或 `auto` 更新。
+- 兩個後端都使用系統 OpenSSH。設定 `use_ssh_agent = true` 或指定 `ssh_key`。`passphrase = true` 時由 OpenSSH 詢問私鑰密碼，`cdk = true` 時由 maa-cli 在控制終端機隱藏輸入。`--batch` 禁用互動提示。
+- 使用字串、`env` 或 `cmd` 時，OpenSSH 透過 `SSH_ASKPASS` 取得指定私鑰的密碼。請先驗證主機金鑰並加入 `known_hosts`。若提示未包含完整私鑰路徑，請用 `ssh-agent`。
 - 远程仓库的 `url` 设置目前只对首次安装资源有效，如果你想要更改远程仓库的地址，你需要通过 `git` 命令行工具手动更改，或者删除对应的仓库。仓库所在位置可以通过 `maa dir hot-update` 获取。
 
 ## 参考配置
