@@ -28,6 +28,11 @@
 //! ));
 //! # Ok::<(), Error>(())
 //! ```
+//!
+//! ## Feature Flags
+//!
+//! - `serde`: Deserialize questions
+//! - `schema`: Generate JSON Schemas of questions via `schemars`, implies `serde`
 
 mod question;
 mod resolver;
