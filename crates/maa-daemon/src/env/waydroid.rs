@@ -1,4 +1,8 @@
-use std::{net::Ipv4Addr, process::Command, time::Duration};
+use std::{
+    net::Ipv4Addr,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 use log::info;
 
@@ -10,6 +14,8 @@ use super::{
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 /// While waiting for the session, a query that takes longer is repeated.
 const QUERY_LIMIT: Duration = Duration::from_secs(3);
+/// How long the status can lag behind after `waydroid session start` has exited with success.
+const STATUS_DELAY: Duration = Duration::from_secs(3);
 
 pub(super) struct Waydroid<'a> {
     programs: Programs<'a>,
@@ -45,6 +51,7 @@ impl Waydroid<'_> {
     ) -> Result<bool, EnvError> {
         // If a query takes too long, this keeps the last known reason.
         let mut waiting_for = "`waydroid status`";
+        let mut stopped_since = None;
         loop {
             let exited = match session {
                 Some(process) => process.exit_status()?,
@@ -54,7 +61,9 @@ impl Waydroid<'_> {
             // `waydroid session start` runs as long as its session. It also exits with success if
             // the container service is not available or someone else has just started a session.
             if let Some(exit) = exited
-                && (!exit.success() || status == Some(Status::Stopped))
+                && (!exit.success()
+                    || status == Some(Status::Stopped)
+                        && stopped_since.get_or_insert_with(Instant::now).elapsed() >= STATUS_DELAY)
                 && let Some(process) = session.take()
             {
                 return Err(process.failed(exit));
@@ -231,7 +240,6 @@ mod tests {
             path::Path,
             sync::atomic::{AtomicBool, Ordering},
             thread,
-            time::Instant,
         };
 
         use super::*;
@@ -365,6 +373,11 @@ esac"#;
         fn started_by_someone_else_at_the_same_time() {
             let fake = Fake::stopped(&format!("{START}; echo Session is already running; exit 0"));
             assert!(!fake.ensure_running(true, 10_000).unwrap());
+
+            // The other session is not visible yet when the command exits.
+            let fake = Fake::stopped(&format!("(sleep 1; {START}) & exit 0"));
+            assert!(!fake.ensure_running(true, 10_000).unwrap());
+            assert_eq!(fake.calls(), "waydroid session start\n");
         }
 
         #[test]
