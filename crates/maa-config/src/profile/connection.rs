@@ -47,6 +47,7 @@ pub(super) struct AdbOptions {
 
 /// Who starts and stops the environment that hosts the game.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Lifecycle {
     #[default]
@@ -57,6 +58,7 @@ pub(super) enum Lifecycle {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(super) enum ScreencapMode {
     #[default]
     Default,
@@ -185,6 +187,7 @@ fn config_of_host() -> &'static str {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 enum ConnectionType {
     #[serde(rename = "ADB")]
     Adb,
@@ -307,6 +310,77 @@ impl<'de> Visitor<'de> for ConnectionVisitor {
                 screencap_mode: screencap_mode.unwrap_or_default(),
             },
         })
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod schema {
+    use std::borrow::Cow;
+
+    use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+    use serde_json::{Map, Value, json};
+
+    use super::{Connection, ConnectionType, Lifecycle, ScreencapMode};
+
+    /// All fields. Which ones a connection accepts is decided by [`ConnectionType::fields`].
+    #[expect(dead_code, reason = "only describes the fields")]
+    #[derive(JsonSchema)]
+    struct Fields {
+        /// The serial number or network address of the device
+        address: String,
+        /// The path of the ADB executable
+        adb_path: String,
+        #[schemars(schema_with = "crate::schema::adb_touch_mode")]
+        touch_mode: (),
+        /// Use the ADB client of MaaCore instead of the ADB executable where possible
+        adb_lite: bool,
+        /// Stop the ADB server when MaaCore exits
+        kill_adb_on_exit: bool,
+        /// The name of the connection config of MaaCore
+        config: String,
+        /// Whether maa-cli starts Waydroid, and stops it if the task file has `close_game: true`.
+        ///
+        /// - `auto`: start it, and stop it if it was not running before
+        /// - `managed`: start and stop it
+        /// - `keep`: only start it
+        /// - `manual`: neither start nor stop it
+        lifecycle: Lifecycle,
+        /// How MaaCore takes screenshots
+        screencap_mode: ScreencapMode,
+    }
+
+    impl JsonSchema for Connection {
+        fn schema_name() -> Cow<'static, str> {
+            "Connection".into()
+        }
+
+        fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+            let fields = Fields::json_schema(generator).to_value();
+            let types = ConnectionType::json_schema(generator).to_value();
+            let variants: Vec<_> = types["enum"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|name| {
+                    let connection_type: ConnectionType =
+                        serde_json::from_value(name.clone()).unwrap();
+                    let mut properties = Map::new();
+                    properties.insert("type".to_owned(), json!({ "const": name }));
+                    for field in connection_type.fields() {
+                        let schema = &fields["properties"][field];
+                        assert_ne!(schema, &Value::Null, "`{field}` is missing in `Fields`");
+                        properties.insert((*field).to_owned(), schema.clone());
+                    }
+                    json!({
+                        "properties": properties,
+                        "required": ["type"],
+                        "additionalProperties": false,
+                    })
+                })
+                .collect();
+            json_schema!({ "type": "object", "oneOf": variants })
+        }
     }
 }
 

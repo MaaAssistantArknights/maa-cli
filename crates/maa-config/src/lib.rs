@@ -4,6 +4,9 @@
 
 mod context;
 pub mod profile;
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod schema;
 pub mod task;
 
 pub use context::{PROFILE_PARAMS, Report, TaskContext};

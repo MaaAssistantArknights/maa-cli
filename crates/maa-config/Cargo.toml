@@ -23,6 +23,8 @@ thiserror = { workspace = true }
 winreg = { workspace = true }
 
 [dev-dependencies]
+boon = { workspace = true }
+schemars = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
 yaml_serde = { workspace = true }

@@ -54,19 +54,41 @@ pub enum TimeZone {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RawCondition {
+    /// Met on these weekdays
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::weekdays"))]
     weekdays: Option<Vec<String>>,
+    /// Met if the number of days since the Common Era divided by this leaves `remainder`
+    #[cfg_attr(test, schemars(range(min = 1)))]
     divisor: Option<u32>,
+    /// Less than `divisor`, 0 by default
     remainder: Option<u32>,
+    /// Met from this time on, such as `16:00`
+    #[cfg_attr(test, schemars(regex(pattern = crate::schema::TIME)))]
     time_from: Option<String>,
+    /// Met before this time, which is on the next day if it is earlier than `time_from`
+    #[cfg_attr(test, schemars(regex(pattern = crate::schema::TIME)))]
     time_until: Option<String>,
+    /// Met from this date and time on, such as `2026-12-24T16:00:00`
+    #[cfg_attr(test, schemars(regex(pattern = crate::schema::DATE)))]
     date_from: Option<String>,
+    /// Met before this date and time, such as `2026-12-24T16:00:00`
+    #[cfg_attr(test, schemars(regex(pattern = crate::schema::DATE)))]
     date_until: Option<String>,
+    /// Whether a side story must be open
     on_side_story: Option<bool>,
+    /// Met if all of these are met
+    #[cfg_attr(test, schemars(length(min = 1)))]
     all: Option<Vec<Condition>>,
+    /// Met if any of these is met
+    #[cfg_attr(test, schemars(length(min = 1)))]
     any: Option<Vec<Condition>>,
+    /// Met if this is not met
     not: Option<Box<Condition>>,
+    /// `Local` or a UTC offset in hours, by default the time of the game server
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::timezone"))]
     timezone: Option<Value>,
 }
 
@@ -368,6 +390,63 @@ fn weekday_name(weekday: Weekday) -> &'static str {
         Weekday::Friday => "Fri",
         Weekday::Saturday => "Sat",
         Weekday::Sunday => "Sun",
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod schema {
+    use std::borrow::Cow;
+
+    use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+    use serde_json::{Map, json};
+
+    use super::{Condition, RawCondition};
+
+    impl JsonSchema for Condition {
+        fn schema_name() -> Cow<'static, str> {
+            "Condition".into()
+        }
+
+        fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+            let mut raw = RawCondition::json_schema(generator).to_value();
+            let fields = raw["properties"].as_object_mut().unwrap();
+            let timezone = fields.remove("timezone").unwrap();
+            let mut variant = |names: &[&str], is_timed: bool, required: &[&[&str]]| {
+                let mut properties: Map<_, _> = names
+                    .iter()
+                    .map(|name| ((*name).to_owned(), fields.remove(*name).unwrap()))
+                    .collect();
+                if is_timed {
+                    properties.insert("timezone".to_owned(), timezone.clone());
+                }
+                let required: Vec<_> = required
+                    .iter()
+                    .map(|names| json!({ "required": names }))
+                    .collect();
+                json!({
+                    "properties": properties,
+                    "anyOf": required,
+                    "additionalProperties": false,
+                })
+            };
+            let variants = [
+                variant(&["weekdays"], true, &[&["weekdays"]]),
+                variant(&["divisor", "remainder"], true, &[&["divisor"]]),
+                variant(&["time_from", "time_until"], true, &[&["time_from"], &[
+                    "time_until",
+                ]]),
+                variant(&["date_from", "date_until"], true, &[&["date_from"], &[
+                    "date_until",
+                ]]),
+                variant(&["on_side_story"], false, &[&["on_side_story"]]),
+                variant(&["all"], false, &[&["all"]]),
+                variant(&["any"], false, &[&["any"]]),
+                variant(&["not"], false, &[&["not"]]),
+            ];
+            assert!(fields.is_empty(), "no variant has the fields {fields:?}");
+            json_schema!({ "type": "object", "oneOf": variants })
+        }
     }
 }
 
