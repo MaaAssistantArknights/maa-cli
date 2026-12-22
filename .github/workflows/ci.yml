@@ -33,6 +33,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      macos: >-
+        ${{ github.repository == 'MaaAssistantArknights/maa-cli' &&
+            github.actor == 'wangl-cc' && github.triggering_actor == github.actor &&
+            ((github.event_name == 'push' && github.ref == 'refs/heads/dev-0.8') ||
+             (github.event_name == 'pull_request' && github.base_ref == 'dev-0.8' &&
+              github.event.pull_request.user.login == github.actor &&
+              github.event.pull_request.head.repo.full_name == github.repository)) &&
+            'maa-macos-arm64' || 'macos-latest' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -100,7 +108,7 @@ jobs:
     name: Build and Test (${{ matrix.runner }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'macos-latest' && needs.changes.outputs.macos || matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
@@ -112,6 +120,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Setup Cache
+        if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@v2
       - name: Test
         run: |
@@ -262,7 +271,7 @@ jobs:
     name: Coverage
     needs: [changes, build]
     if: needs.changes.outputs.code == 'true' && github.event_name != 'merge_group'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.macos || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -273,6 +282,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Install cargo-llvm-cov
+        if: runner.environment == 'github-hosted'
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
