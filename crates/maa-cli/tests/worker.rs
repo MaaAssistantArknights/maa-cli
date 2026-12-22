@@ -10,7 +10,7 @@ use maa_types::{
     primitive::{AsstAsyncCallId, AsstTaskId},
 };
 use maa_worker::{
-    CallError, Callback, CoreSpec, DeviceLock, Error, InstanceOptions, Launcher, Worker, WorkerSlot,
+    CallError, Callback, CoreSpec, DeviceLock, Error, InstanceOptions, Launcher, Worker,
 };
 use serde_json::json;
 
@@ -104,8 +104,7 @@ fn run_twice() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let mut slot = WorkerSlot::new(launcher());
-    let worker = slot.ensure(&spec(dir.path())).unwrap();
+    let worker = &mut launcher().launch(&spec(dir.path())).unwrap();
     let options = InstanceOptions {
         client_type: Some(ClientType::Official),
         ..Default::default()
@@ -156,8 +155,6 @@ fn run_twice() {
         std::thread::sleep(Duration::from_millis(50));
     };
     wait_for_start(worker, second);
-
-    assert!(matches!(slot.release(), Err(Error::Call(CallError::Busy))));
 }
 
 #[cfg(unix)]

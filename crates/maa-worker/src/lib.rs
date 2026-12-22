@@ -11,8 +11,6 @@
 //! worker can be thrown away and replaced at any time:
 //!
 //! - [`Worker`] owns one process. Dropping it kills the process.
-//! - [`WorkerSlot`] keeps a worker between runs and replaces it when the process-wide settings have
-//!   changed.
 //! - [`serve`] is the entry point of the worker process itself.
 //!
 //! A worker locks what it uses until its process ends: the files listed in [`CoreSpec::locks`],
@@ -26,7 +24,6 @@ mod error;
 mod lock;
 mod protocol;
 mod server;
-mod slot;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod testing;
@@ -36,4 +33,3 @@ pub use error::{CallError, Error, Result};
 pub use lock::DeviceLock;
 pub use protocol::{Callback, Connection, CoreSpec, InstanceOptions, OcrDevice};
 pub use server::serve;
-pub use slot::WorkerSlot;
