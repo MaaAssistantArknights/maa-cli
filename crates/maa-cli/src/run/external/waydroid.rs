@@ -8,13 +8,28 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use log::info;
+use maa_types::ClientType as AndroidClient;
+
+use crate::config::task::ClientType;
 
 #[cfg_attr(test, derive(PartialEq, Debug))]
-pub struct WaydroidApp;
+pub struct WaydroidApp {
+    package: &'static str,
+}
 
 impl WaydroidApp {
-    pub fn new() -> Self {
-        Self
+    pub const fn new(client: ClientType) -> Self {
+        let android = match client {
+            ClientType::Official => AndroidClient::Official,
+            ClientType::Bilibili => AndroidClient::Bilibili,
+            ClientType::Txwy => AndroidClient::Txwy,
+            ClientType::YoStarEN => AndroidClient::YoStarEN,
+            ClientType::YoStarJP => AndroidClient::YoStarJP,
+            ClientType::YoStarKR => AndroidClient::YoStarKR,
+        };
+        Self {
+            package: android.to_package(),
+        }
     }
 }
 
@@ -92,69 +107,56 @@ fn query(command: &mut Command, deadline: Instant) -> Result<Option<String>> {
     }
 }
 
-fn check_session(session: &mut Option<Child>) -> Result<bool> {
-    if let Some(child) = session
+fn check_launch(launch: &mut Option<Child>) -> Result<()> {
+    if let Some(child) = launch
         && let Some(status) = child.try_wait()?
     {
         ensure!(
             status.success(),
-            "`waydroid session start` exited with {status}"
+            "`waydroid app launch` exited with {status}"
         );
-        return Ok(true);
     }
-    Ok(false)
+    Ok(())
 }
 
 fn wait_for_waydroid(
     waydroid: impl Fn() -> Command,
-    start_if_needed: bool,
+    package: Option<&str>,
     deadline: Instant,
 ) -> Result<String> {
-    let mut session = None;
+    let mut launch = None;
     let mut waiting_for = "session status";
     while Instant::now() < deadline {
-        check_session(&mut session)?;
+        check_launch(&mut launch)?;
         let output = query(waydroid().arg("status"), deadline)?;
-        let exited = check_session(&mut session)?;
-        waiting_for = match output.as_deref().map(parse_status).transpose()? {
-            None => "session status",
-            Some(Status::Stopped) => {
-                ensure!(start_if_needed, "Waydroid session is stopped");
-                ensure!(!exited, "Waydroid session exited before starting");
-                if session.is_none() {
+        check_launch(&mut launch)?;
+        let status = output.as_deref().map(parse_status).transpose()?;
+        waiting_for = match (status, package) {
+            (None, _) => "session status",
+            (Some(Status::Stopped), None) => bail!("Waydroid session is stopped"),
+            (Some(Status::Frozen), None) => bail!("Waydroid container is frozen"),
+            (Some(Status::Stopped | Status::Frozen), Some(package)) => {
+                if launch.is_none() {
                     ensure!(
                         Instant::now() < deadline,
                         "Timed out checking Waydroid status"
                     );
-                    info!("Starting Waydroid session");
-                    session = Some(
+                    info!("Launching {package} in Waydroid");
+                    // On a cold start the launcher owns the session and stays alive.
+                    launch = Some(
                         waydroid()
-                            .args(["session", "start"])
+                            .args(["app", "launch", package])
                             .stdin(Stdio::null())
                             .stdout(Stdio::null())
                             .stderr(Stdio::null())
                             .spawn()
-                            .context("Failed to spawn `waydroid session start`")?,
+                            .context("Failed to spawn `waydroid app launch`")?,
                     );
                 }
-                "session start"
+                "app launch"
             }
-            Some(Status::Frozen) => {
-                query(
-                    Command::new("dbus-send").args([
-                        "--system",
-                        "--print-reply",
-                        "--dest=id.waydro.Container",
-                        "/ContainerManager",
-                        "id.waydro.ContainerManager.Unfreeze",
-                    ]),
-                    deadline,
-                )
-                .context("Failed to unfreeze Waydroid")?;
-                "container to unfreeze"
-            }
-            Some(Status::Starting) => "running container with an IP address",
-            Some(Status::Running(_)) => {
+            (Some(Status::Starting), _) => "running container with an IP address",
+            (Some(Status::Running(_)), _) => {
                 let boot = query(
                     waydroid().args(["prop", "get", "sys.boot_completed"]),
                     deadline,
@@ -165,7 +167,7 @@ fn wait_for_waydroid(
                     && let Status::Running(ip) = parse_status(&status)?
                     && Instant::now() < deadline
                 {
-                    check_session(&mut session)?;
+                    check_launch(&mut launch)?;
                     return Ok(format!("{ip}:5555"));
                 }
                 "sys.boot_completed=1"
@@ -177,14 +179,19 @@ fn wait_for_waydroid(
                 .min(Duration::from_millis(500)),
         );
     }
-    check_session(&mut session)?;
+    check_launch(&mut launch)?;
     bail!("Timed out waiting for Waydroid {waiting_for}")
 }
 
 impl super::ExternalApp for WaydroidApp {
     fn open(&self, start_if_needed: bool) -> Result<Option<String>> {
         let deadline = Instant::now() + Duration::from_secs(60);
-        wait_for_waydroid(|| Command::new("waydroid"), start_if_needed, deadline).map(Some)
+        wait_for_waydroid(
+            || Command::new("waydroid"),
+            start_if_needed.then_some(self.package),
+            deadline,
+        )
+        .map(Some)
     }
 
     fn close(&self) -> Result<()> {
@@ -252,19 +259,77 @@ case "$*" in
         else
             echo 'Session: STOPPED'
         fi ;;
-    "session start") touch "$0.started" ;;
+    "app launch com.hypergryph.arknights") touch "$0.started" ;;
     "prop get sys.boot_completed")
         if test -f "$0.boot"; then touch "$0.ready"; echo 1; else touch "$0.boot"; fi ;;
     *) exit 2 ;;
 esac"#,
         );
         let deadline = Instant::now() + Duration::from_secs(5);
-        assert!(wait_for_waydroid(waydroid, false, deadline).is_err());
+        let error = wait_for_waydroid(waydroid, None, deadline).unwrap_err();
+        assert_eq!(error.to_string(), "Waydroid session is stopped");
         assert!(!dir.path().join("waydroid.started").exists());
+        let app = WaydroidApp::new(ClientType::Official);
         assert_eq!(
-            wait_for_waydroid(waydroid, true, deadline)?,
+            wait_for_waydroid(waydroid, Some(app.package), deadline)?,
             "192.168.240.112:5555"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn frozen_launches_requested_client_once() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let waydroid = script(
+            dir.path(),
+            r#"
+case "$*" in
+    status)
+        echo 'Session: RUNNING'
+        if test -f ready; then
+            printf 'Container: RUNNING\nIP address: 192.168.240.112\n'
+        else
+            echo 'Container: FROZEN'
+            if test -f launched; then touch ready; fi
+        fi ;;
+    "app launch tw.txwy.and.arknights") echo launch >> launched ;;
+    "prop get sys.boot_completed") echo 1 ;;
+    *) exit 2 ;;
+esac"#,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let error = wait_for_waydroid(waydroid, None, deadline).unwrap_err();
+        assert_eq!(error.to_string(), "Waydroid container is frozen");
+        assert!(!dir.path().join("launched").exists());
+        let app = WaydroidApp::new(ClientType::Txwy);
+        assert_eq!(
+            wait_for_waydroid(waydroid, Some(app.package), deadline)?,
+            "192.168.240.112:5555"
+        );
+        assert_eq!(fs::read_to_string(dir.path().join("launched"))?, "launch\n");
+        Ok(())
+    }
+
+    #[test]
+    fn running_skips_launch() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let waydroid = script(
+            dir.path(),
+            r#"
+case "$*" in
+    status) printf 'Session: RUNNING\nContainer: RUNNING\nIP address: 192.168.240.112\n' ;;
+    "prop get sys.boot_completed") echo 1 ;;
+    *) exit 2 ;;
+esac"#,
+        );
+        let app = WaydroidApp::new(ClientType::Bilibili);
+        for package in [None, Some(app.package)] {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            assert_eq!(
+                wait_for_waydroid(waydroid, package, deadline)?,
+                "192.168.240.112:5555"
+            );
+        }
         Ok(())
     }
 
@@ -277,9 +342,10 @@ esac"#,
 if test "$1" = status; then echo 'Session: STOPPED'; else exit 7; fi"#,
         );
         let deadline = Instant::now() + Duration::from_secs(5);
-        let error = wait_for_waydroid(waydroid, true, deadline).unwrap_err();
+        let app = WaydroidApp::new(ClientType::Official);
+        let error = wait_for_waydroid(waydroid, Some(app.package), deadline).unwrap_err();
         assert!(
-            error.to_string().contains("session start` exited"),
+            error.to_string().contains("app launch` exited"),
             "{error:#}"
         );
         Ok(())
@@ -299,7 +365,7 @@ else
 fi"#,
         );
         let deadline = Instant::now() + Duration::from_millis(500);
-        let error = wait_for_waydroid(waydroid, false, deadline).unwrap_err();
+        let error = wait_for_waydroid(waydroid, None, deadline).unwrap_err();
         assert!(
             error
                 .to_string()
