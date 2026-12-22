@@ -1348,6 +1348,8 @@ dependencies = [
 name = "maa-worker"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "fs2",
  "log",
  "maa-core",
  "maa-types",

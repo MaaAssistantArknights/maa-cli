@@ -1,12 +1,12 @@
 use log::{debug, warn};
 
-use crate::{CallError, CoreSpec, Error, Launcher, Result, Worker, fingerprint::Fingerprint};
+use crate::{CallError, CoreSpec, Launcher, Result, Worker};
 
 /// Keeps a worker between runs.
 ///
 /// Process-wide settings cannot be changed in a running worker, so the slot replaces the worker
-/// instead. The instance, its connection and its tasks are lost together with the worker, so
-/// nothing that must survive may be kept there.
+/// instead. The instance, its connection, its tasks and the device lock are lost together with the
+/// worker, so nothing that must survive may be kept there.
 pub struct WorkerSlot {
     launcher: Launcher,
     current: Option<Loaded>,
@@ -14,13 +14,7 @@ pub struct WorkerSlot {
 
 struct Loaded {
     worker: Worker,
-    key: Key,
-}
-
-#[derive(PartialEq, Eq)]
-struct Key {
     spec: CoreSpec,
-    files: Fingerprint,
 }
 
 impl WorkerSlot {
@@ -31,21 +25,18 @@ impl WorkerSlot {
         }
     }
 
-    /// Get a worker that has loaded exactly the given settings and the files installed now.
+    /// Get a worker that has loaded exactly the given settings.
+    ///
+    /// Changes of the installed files are not detected. [`CoreSpec::locks`] prevents them until the
+    /// worker is [released](Self::release).
     ///
     /// Use [`Worker::id`] to tell whether the worker was replaced. Fails with
     /// [`CallError::Busy`] instead of replacing a worker that is running tasks.
     pub fn ensure(&mut self, spec: &CoreSpec) -> Result<&mut Worker> {
-        // Taken before loading: a change during loading must not go unnoticed.
-        let key = Key {
-            spec: spec.clone(),
-            files: Fingerprint::of(spec).map_err(Error::Inspect)?,
-        };
-
         if !self
             .current
             .as_mut()
-            .is_some_and(|current| current.key == key && current.worker.is_alive())
+            .is_some_and(|current| current.spec == *spec && current.worker.is_alive())
         {
             self.release()?;
         }
@@ -54,7 +45,7 @@ impl WorkerSlot {
             Some(loaded) => loaded,
             None => Loaded {
                 worker: self.launcher.launch(spec)?,
-                key,
+                spec: spec.clone(),
             },
         };
         Ok(&mut self.current.insert(loaded).worker)
@@ -86,10 +77,8 @@ impl WorkerSlot {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::fs;
-
     use super::*;
-    use crate::{OcrDevice, testing};
+    use crate::{Error, OcrDevice, testing};
 
     #[test]
     fn replaces_worker_only_when_needed() {
@@ -100,13 +89,9 @@ mod tests {
         let first = slot.ensure(&spec).unwrap().id();
         assert_eq!(slot.ensure(&spec).unwrap().id(), first);
 
-        fs::write(&spec.library, "updated").unwrap();
-        let updated = slot.ensure(&spec).unwrap().id();
-        assert_ne!(updated, first);
-
         spec.ocr = Some(OcrDevice::Cpu);
         let reconfigured = slot.ensure(&spec).unwrap().id();
-        assert_ne!(reconfigured, updated);
+        assert_ne!(reconfigured, first);
 
         slot.release().unwrap();
         slot.release().unwrap();

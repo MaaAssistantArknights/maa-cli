@@ -2,16 +2,18 @@
 
 use std::{
     io::{self, BufRead, Write},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError, mpsc},
     thread,
 };
 
+use base64::prelude::{BASE64_STANDARD, Engine};
 use maa_core::Assistant;
 use maa_types::{InstanceOptionKey, MessageKind, StaticOptionKey};
 use serde_json::Value;
 
 use crate::{
-    CallError,
+    CallError, DeviceLock, lock,
     protocol::{
         Callback, CoreSpec, InstanceOptions, Message, OcrDevice, PROTOCOL_VERSION, Request,
     },
@@ -53,7 +55,7 @@ pub fn serve() -> io::Result<()> {
 }
 
 #[derive(Clone, Default)]
-struct Output(Arc<Mutex<()>>);
+pub(crate) struct Output(Arc<Mutex<()>>);
 
 impl Output {
     fn send(&self, message: &Message) -> io::Result<()> {
@@ -67,24 +69,29 @@ impl Output {
     }
 }
 
-struct Core {
+pub(crate) struct Core {
     output: Output,
     loaded: bool,
     instance: Option<Assistant>,
+    /// Dropped after the instance, which may still use the device.
+    device: Option<(PathBuf, DeviceLock)>,
 }
 
 impl Core {
-    fn new(output: Output) -> Self {
+    pub(crate) fn new(output: Output) -> Self {
         Self {
             output,
             loaded: false,
             instance: None,
+            device: None,
         }
     }
 
-    fn handle(&mut self, request: Request) -> Result<Value, CallError> {
+    pub(crate) fn handle(&mut self, request: Request) -> Result<Value, CallError> {
         Ok(match request {
             Request::Load(spec) => self.load(&spec)?.into(),
+            Request::Version(library) => self.version(&library)?.into(),
+            Request::LockDevice(path) => self.lock_device(path)?.into(),
             Request::CreateInstance(options) => self.create_instance(&options)?.into(),
             Request::AppendTask { task_type, params } => self
                 .instance()?
@@ -107,6 +114,16 @@ impl Core {
             }
             Request::Running => self.running().into(),
             Request::Stop => self.instance()?.stop()?.into(),
+            Request::Screencap => self.instance()?.async_screencap(false)?.into(),
+            Request::Click { x, y } => {
+                self.ensure_idle()?;
+                self.instance()?.async_click(x, y, false)?.into()
+            }
+            Request::Image => self
+                .instance()?
+                .get_image()?
+                .map(|image| BASE64_STANDARD.encode(image))
+                .into(),
             Request::Shutdown => {
                 self.instance = None;
                 Value::Null
@@ -134,11 +151,36 @@ impl Core {
         }
     }
 
-    fn load(&mut self, spec: &CoreSpec) -> Result<(), CallError> {
-        // Set before loading: a failed attempt may leave some settings behind.
+    /// Called before loading: a failed attempt may leave some settings behind.
+    fn mark_loaded(&mut self) -> Result<(), CallError> {
         if std::mem::replace(&mut self.loaded, true) {
-            return Err(CallError::AlreadyLoaded);
+            Err(CallError::AlreadyLoaded)
+        } else {
+            Ok(())
         }
+    }
+
+    fn version(&mut self, library: &Path) -> Result<String, CallError> {
+        self.mark_loaded()?;
+        Assistant::load(library)?;
+        Ok(Assistant::get_version()?)
+    }
+
+    fn lock_device(&mut self, path: PathBuf) -> Result<(), CallError> {
+        match &self.device {
+            Some((locked, _)) if *locked == path => Ok(()),
+            Some(_) => Err(CallError::OtherDevice),
+            None => {
+                let lock = DeviceLock::lock(&path)?.ok_or(CallError::DeviceInUse)?;
+                self.device = Some((path, lock));
+                Ok(())
+            }
+        }
+    }
+
+    fn load(&mut self, spec: &CoreSpec) -> Result<(), CallError> {
+        self.mark_loaded()?;
+        lock::hold_shared(&spec.locks)?;
 
         Assistant::load(&spec.library)?;
         Assistant::set_user_dir(spec.user_dir.as_path())?;
@@ -201,7 +243,14 @@ mod tests {
     fn calls_need_an_instance() {
         let mut core = Core::new(Output::default());
         assert_eq!(core.handle(Request::Running), Ok(json!(false)));
-        for request in [Request::Start, Request::Stop, Request::Connected] {
+        for request in [
+            Request::Start,
+            Request::Stop,
+            Request::Connected,
+            Request::Screencap,
+            Request::Click { x: 0, y: 0 },
+            Request::Image,
+        ] {
             assert_eq!(core.handle(request), Err(CallError::NoInstance));
         }
     }
@@ -220,9 +269,8 @@ mod tests {
             core.handle(Request::Load(spec.clone())),
             Err(CallError::Core(_))
         ));
-        assert_eq!(
-            core.handle(Request::Load(spec)),
-            Err(CallError::AlreadyLoaded)
-        );
+        for request in [Request::Version(spec.library.clone()), Request::Load(spec)] {
+            assert_eq!(core.handle(request), Err(CallError::AlreadyLoaded));
+        }
     }
 }

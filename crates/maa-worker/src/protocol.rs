@@ -17,13 +17,26 @@ pub(crate) const PROTOCOL_VERSION: u32 = 1;
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Request {
     Load(CoreSpec),
+    /// Load only the library and return its version.
+    Version(PathBuf),
+    LockDevice(PathBuf),
     CreateInstance(InstanceOptions),
-    AppendTask { task_type: TaskType, params: Value },
+    AppendTask {
+        task_type: TaskType,
+        params: Value,
+    },
     Connect(Connection),
     Connected,
     Start,
     Running,
     Stop,
+    Screencap,
+    Click {
+        x: i32,
+        y: i32,
+    },
+    /// The reply is a base64 string, or null if there is no image.
+    Image,
     Shutdown,
 }
 
@@ -50,6 +63,10 @@ pub struct CoreSpec {
     pub resources: Vec<PathBuf>,
     /// Files to lock for reading as long as the worker lives, so that nobody replaces the library
     /// and the resources while they are in use.
+    ///
+    /// Whoever replaces them must hold an exclusive lock on the same files meanwhile, otherwise
+    /// the change goes unnoticed. A missing file is created, because an update could start at any
+    /// time. Its directory must exist.
     #[serde(default)]
     pub locks: Vec<PathBuf>,
 }
