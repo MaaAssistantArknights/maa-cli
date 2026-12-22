@@ -2,6 +2,9 @@ use std::{borrow::Cow, fmt::Display, io, str::FromStr};
 
 use crate::{Error, Resolver, resolver::TerminalIo};
 
+#[cfg(feature = "serde")]
+mod de;
+
 type CowStr = Cow<'static, str>;
 
 pub(crate) trait Question {
@@ -47,6 +50,12 @@ macro_rules! question_methods {
 
 /// A yes/no question.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Confirm {
     id: Option<CowStr>,
     description: Option<CowStr>,
@@ -100,6 +109,12 @@ impl Question for Confirm {
 
 /// An open-ended question whose answer is parsed into `T`.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Inquiry<T> {
     id: Option<CowStr>,
     description: Option<CowStr>,
@@ -162,7 +177,20 @@ impl<T: Clone + Display + FromStr<Err: Display>> Question for Inquiry<T> {
 }
 
 /// An option of a [`Select`] question.
+///
+/// It is deserialized from a plain value, or from an object with `value` and an optional
+/// `description`.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Deserialize),
+    serde(from = "de::RawChoice<T>")
+)]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(description = "An option of a question.")
+)]
 pub struct Choice<T> {
     value: T,
     description: Option<CowStr>,
@@ -194,7 +222,20 @@ impl<T> From<T> for Choice<T> {
 /// other input as a value. With [`Self::allow_custom`], choosing Other prompts for a literal
 /// value, even if it looks like an index. Empty input does not select the default there.
 /// Preset answers are always values, so reordering the options does not change their meaning.
+///
+/// It is deserialized from `options` and the optional `id`, `description`, `default_index` and
+/// `allow_custom`, with the same rules as [`Self::new`] and [`Self::with_default_index`].
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Deserialize),
+    serde(try_from = "de::RawSelect<T>")
+)]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(description = "A question answered by choosing one of several options.")
+)]
 pub struct Select<T> {
     id: Option<CowStr>,
     description: Option<CowStr>,
