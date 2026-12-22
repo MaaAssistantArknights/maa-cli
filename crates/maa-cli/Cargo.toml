@@ -20,6 +20,7 @@ dunce = { workspace = true }
 env_logger = { workspace = true, features = ["auto-color"] }
 fs2 = { workspace = true }
 git2 = { workspace = true, optional = true }
+indexmap = { workspace = true, features = ["serde"] }
 indicatif = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
@@ -27,10 +28,13 @@ maa-atomic-fs = { workspace = true }
 maa-core = { workspace = true, features = ["runtime"] }
 maa-dirs = { workspace = true }
 maa-installer = { workspace = true }
+maa-json-ext = { workspace = true }
+maa-question = { workspace = true }
 maa-str-ext = { workspace = true }
+maa-task-params-v1 = { workspace = true }
 maa-types = { workspace = true, features = ["serde"] }
-maa-value = { workspace = true }
 maa-version = { workspace = true, features = ["clap"], optional = true }
+once_cell = { workspace = true }
 maa-worker = { workspace = true }
 prettytable = { workspace = true }
 rayon = { workspace = true }
@@ -57,7 +61,7 @@ ureq = { workspace = true, features = ["rustls-webpki-roots"] }
 winreg = { workspace = true }
 
 [dev-dependencies]
-maa-value = { workspace = true, features = ["default_batch_mode"] }
+maa-task-params-v1 = { workspace = true, features = ["default_batch_mode"] }
 regex = { workspace = true }
 serde_test = { workspace = true }
 tiny_http = { workspace = true }

@@ -1,6 +1,6 @@
 use anyhow::bail;
 use clap::ValueEnum;
-use maa_value::prelude::*;
+use maa_json_ext::{MapOps, Value, insert, object};
 
 #[repr(i8)]
 #[cfg_attr(test, derive(PartialEq, Debug))]
@@ -147,8 +147,8 @@ impl super::ToTaskType for RoguelikeParams {
     }
 }
 
-impl super::IntoParameters for RoguelikeParams {
-    fn into_parameters_no_context(self) -> anyhow::Result<MAAValue> {
+impl super::IntoOverrides for RoguelikeParams {
+    fn into_overrides(self) -> anyhow::Result<Value> {
         let theme = self.theme;
         let mode = self.mode;
 
@@ -166,10 +166,10 @@ impl super::IntoParameters for RoguelikeParams {
         let mut value = object!(
             "theme" => self.theme.to_str(),
             "mode" => self.mode,
-            "squad" =>? self.squad,
-            "roles" =>? self.roles,
-            "core_char" =>? self.core_char,
-            "starts_count" =>? self.starts_count,
+            "squad" => @if_some self.squad,
+            "roles" => @if_some self.roles,
+            "core_char" => @if_some self.core_char,
+            "starts_count" => @if_some self.starts_count,
             "stop_at_final_boss" => self.stop_at_final_boss,
         );
 
@@ -179,7 +179,7 @@ impl super::IntoParameters for RoguelikeParams {
                 log::warn!("Difficulty is not valid for Phantom theme, ignored");
             }
         } else {
-            insert!(value, "difficulty" =>? self.difficulty);
+            insert!(value, "difficulty" => @if_some self.difficulty);
         }
 
         // Investment mode settings
@@ -188,7 +188,7 @@ impl super::IntoParameters for RoguelikeParams {
         } else {
             insert!(value,
                 "investment_enabled" => true,
-                "investments_count" =>? self.investments_count,
+                "investments_count" => @if_some self.investments_count,
                 "investment_with_more_score" => self.investment_with_more_score,
                 "stop_when_investment_full" => !self.no_stop_when_investment_full,
             );
@@ -221,7 +221,7 @@ impl super::IntoParameters for RoguelikeParams {
             Theme::Sami => {
                 value.insert("use_foldartal", self.use_foldartal.into());
                 if !self.start_foldartals.is_empty() {
-                    insert!(value, "start_foldartal_list" => self.start_foldartals?);
+                    insert!(value, "start_foldartal_list" => self.start_foldartals);
                 }
 
                 if mode == 5 {
@@ -233,13 +233,13 @@ impl super::IntoParameters for RoguelikeParams {
                     insert!(value,
                         "check_collapsal_paradigms" => true,
                         "double_check_collapsal_paradigms" => true,
-                        "expected_collapsal_paradigms" => self.expected_collapsal_paradigms?,
+                        "expected_collapsal_paradigms" => self.expected_collapsal_paradigms,
 
                     );
                 }
             }
             Theme::Sarkaz if mode == 1 => {
-                insert!(value, "start_with_seed" =>? self.start_with_seed);
+                insert!(value, "start_with_seed" => @if_some self.start_with_seed);
             }
             _ => {}
         }
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn parse_roguellike_params() {
-        fn parse<I, T>(args: I) -> Result<MAAValue, anyhow::Error>
+        fn parse<I, T>(args: I) -> Result<Value, anyhow::Error>
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,
@@ -313,9 +313,9 @@ mod tests {
             let command = parse_from(args).command;
             match command {
                 Command::Roguelike { params, .. } => {
-                    use super::super::{IntoParameters, TaskType, ToTaskType};
+                    use super::super::{IntoOverrides, TaskType, ToTaskType};
                     assert_eq!(params.to_task_type(), TaskType::Roguelike);
-                    params.into_parameters_no_context()
+                    params.into_overrides()
                 }
                 _ => panic!("Not a Roguelike command"),
             }
@@ -457,9 +457,9 @@ mod tests {
             default_params.join(object!(
                 "theme" => "Sami",
                 "use_foldartal" => true,
-                "start_foldartal_list" => MAAValue::Array(vec![
-                    MAAValue::from("英雄"),
-                    MAAValue::from("大地"),
+                "start_foldartal_list" => Value::Array(vec![
+                    Value::from("英雄"),
+                    Value::from("大地"),
                 ]),
             )),
         );
@@ -480,9 +480,9 @@ mod tests {
                 "use_foldartal" => false,
                 "check_collapsal_paradigms" => true,
                 "double_check_collapsal_paradigms" => true,
-                "expected_collapsal_paradigms" => MAAValue::Array(vec![
-                    MAAValue::from("目空一些"),
-                    MAAValue::from("图像损坏"),
+                "expected_collapsal_paradigms" => Value::Array(vec![
+                    Value::from("目空一些"),
+                    Value::from("图像损坏"),
                 ]),
             )),
         );

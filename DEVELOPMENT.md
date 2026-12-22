@@ -80,8 +80,9 @@ graph TD
         DIRS["maa-dirs"]
         VERSION["maa-version"]
         INSTALLER["maa-installer"]
-        VALUE["maa-value"]
-        VALMACRO["maa-value-macro"]
+        PARAMS_V1["maa-task-params-v1"]
+        QUESTION["maa-question"]
+        PARAMS["maa-task-params"]
         DAEMON["maa-daemon"]
     end
 
@@ -95,6 +96,7 @@ graph TD
     end
 
     subgraph Utils
+        JSON["maa-json-ext"]
         STREXT["maa-str-ext"]
         ATOMICFS["maa-atomic-fs"]
     end
@@ -113,8 +115,9 @@ graph TD
     CLI --> DIRS
     CLI --> INSTALLER
     CLI --> TYPES
-    CLI --> VALUE
-    CLI --> VALMACRO
+    CLI --> PARAMS_V1
+    CLI --> JSON
+    CLI --> QUESTION
     CLI --> VERSION
     CLI --> WORKER
     CLI --> ATOMICFS
@@ -133,8 +136,10 @@ graph TD
     TYPES --> FFISTR
 
     FFISTR --> STREXT
-    VALUE --> STREXT
-    VALUE --> VALMACRO
+    PARAMS_V1 --> STREXT
+    PARAMS_V1 --> JSON
+    JSON --> STREXT
+    PARAMS --> QUESTION
     INSTALLER --> ATOMICFS
     
     BUILD --> XLIB
@@ -162,8 +167,10 @@ graph TD
 - `maa-ffi-string`：面向 MaaCore FFI 的字符串转换层，把 Rust 字符串安全地转成 `CString`。
 - `maa-str-ext`：通用 UTF-8 / `OsStr` / `Path` 字符串工具 crate，属于基础工具层。
 - `maa-atomic-fs`：单文件原子替换工具（同目录暂存、fsync 后 rename），供 CLI、安装器和 xtask 写入配置、缓存与发布元数据。
-- `maa-value`：配置值模型，支持条件参数、用户输入和动态合并，主要服务于任务参数与配置系统。
-- `maa-value-macro`：`maa-value` 的 proc-macro 辅助 crate，用于更方便地在代码中构造复杂值。
+- `maa-task-params-v1`：处理 v1 配置的模板合并、条件参数和用户输入。`MAAValueTemplate::resolve()` 返回 `serde_json::Value`。
+- `maa-json-ext` 提供 `object!` 和 `insert!` 声明式宏，支持 JSON 对象构造、字段转换和递归合并。
+- `maa-question`：为 `init`、`cleanup`、`copilot`、`ssscopilot`、`migrate wpf` 和配置 v2 提供交互、默认值和预设答案。凭据输入单独使用 `rpassword`。
+- `maa-task-params`：解析配置 v2 的任务参数模板，通过 `maa-question` 获取输入并求值，生成 JSON 参数对象。尚未接入 `maa-cli`。
 - `maa-daemon`：为 config v2 执行任务，包括每台设备的队列、外部环境的启停、worker、运行状态和结果，以及上报。不读取配置文件。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。

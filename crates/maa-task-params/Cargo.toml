@@ -1,0 +1,22 @@
+[package]
+name = "maa-task-params"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Task parameter templates for maa-cli config v2"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+indexmap = { workspace = true }
+maa-question = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+toml = { workspace = true }
+yaml_serde = { workspace = true }
+
+[lints]
+workspace = true

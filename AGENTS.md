@@ -19,8 +19,9 @@ graph TD
         DIRS["maa-dirs"]
         VERSION["maa-version"]
         INSTALLER["maa-installer"]
-        VALUE["maa-value"]
-        VALMACRO["maa-value-macro"]
+        PARAMS_V1["maa-task-params-v1"]
+        QUESTION["maa-question"]
+        PARAMS["maa-task-params"]
         DAEMON["maa-daemon"]
     end
 
@@ -34,6 +35,7 @@ graph TD
     end
 
     subgraph Utils
+        JSON["maa-json-ext"]
         STREXT["maa-str-ext"]
         ATOMICFS["maa-atomic-fs"]
     end
@@ -52,8 +54,9 @@ graph TD
     CLI --> DIRS
     CLI --> INSTALLER
     CLI --> TYPES
-    CLI --> VALUE
-    CLI --> VALMACRO
+    CLI --> PARAMS_V1
+    CLI --> JSON
+    CLI --> QUESTION
     CLI --> VERSION
     CLI --> WORKER
     CLI --> ATOMICFS
@@ -72,8 +75,10 @@ graph TD
     TYPES --> FFISTR
 
     FFISTR --> STREXT
-    VALUE --> STREXT
-    VALUE --> VALMACRO
+    PARAMS_V1 --> STREXT
+    PARAMS_V1 --> JSON
+    JSON --> STREXT
+    PARAMS --> QUESTION
     INSTALLER --> ATOMICFS
     
     BUILD --> XLIB
@@ -100,7 +105,6 @@ graph TD
 - `maa-core`: Safe wrapper over MaaCore. **Use when**: Changing `Assistant`, callback handling, MaaCore-facing error conversion, or other Rust-friendly MaaCore APIs.
 - `maa-sys`: Raw MaaCore FFI bindings only. **Use when**: Adding new MaaCore API calls, updating signatures, or fixing linker / loader behavior. Keep `unsafe` here.
 - `maa-types`: Shared enums/primitives (TaskType, ClientType, TouchMode, etc.). **Use when**: Adding new task types or MaaCore options.
-- `maa-value`: Dynamic config values with conditional parameters and user input prompts. **Use when**: Handling task parameters, merging configs, or prompting users.
 - `maa-ffi-types`: Primitive FFI aliases (`AsstBool`, `AsstId`, `AsstSize`, ...). **Use when**: Adjusting low-level MaaCore ABI-facing types.
 - `maa-ffi-string`: UTF-8 `CString` helpers for FFI. **Use when**: Passing Rust strings to MaaCore C API.
 
@@ -109,8 +113,11 @@ graph TD
 - `maa-dirs`: OS-specific path resolution with XDG support. **Use when**: Accessing config/cache/state/resource directories or finding the MaaCore library.
 - `maa-installer`: Download/extract/verify with manifest support. **Use when**: Adding update sources or improving download reliability.
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
+- `maa-json-ext` provides ordered JSON construction, field conversion and merging with `object!`, `insert!` and `MapOps`.
+- `maa-question`: Typed questions and resolvers for CLI commands and config v2. **Use when**: Changing ordinary CLI prompts or answer resolution.
+- `maa-task-params-v1`: Config v1 task parameter templates. **Use when**: Handling legacy inputs, `deps` conditions, and v1 template merging and resolution.
+- `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `input` and `if` or resolving v2 task parameters to JSON.
 - `maa-daemon`: Executes runs on devices for config v2: a queue for each device, the external environment, the worker, the state and results of runs, and reports. It never reads config files. **Use when**: Changing how runs are executed or how their progress and result are reported.
-- `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
 
 **Utils Layer:**
 

@@ -3,21 +3,27 @@ use log::info;
 use maa_dirs::Ensure;
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 
-use crate::{config::cli::CLI_CONFIG, state::AGENT};
+use crate::App;
 
-pub fn update() -> Result<()> {
-    let config = CLI_CONFIG.hot_update_config();
+impl App {
+    pub(crate) fn hot_update(&self) -> Result<()> {
+        let config = self.config()?.hot_update_config();
 
-    info!("Updating hot update files...");
+        info!("Updating hot update files...");
 
-    let downloads = rayon::iter::once((maa_dirs::activity().to_owned(), config.activity_url()))
-        .chain(config.resource_files().zip(config.resource_urls()));
+        let downloads =
+            rayon::iter::once((self.dirs().activity().to_owned(), config.activity_url())).chain(
+                config
+                    .resource_files(self.dirs().hot_update_resource())
+                    .zip(config.resource_urls()),
+            );
 
-    download_with_etag(&AGENT, downloads, config.check_interval())?;
+        download_with_etag(self.http()?, downloads, config.check_interval())?;
 
-    info!("Hot update completed successfully");
+        info!("Hot update completed successfully");
 
-    Ok(())
+        Ok(())
+    }
 }
 
 /// Download multiple files with ETag-based caching.

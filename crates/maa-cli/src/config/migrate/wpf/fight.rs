@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail};
+use indexmap::IndexMap;
 use jiff::civil::Weekday;
 use log::warn;
 use maa_types::TaskType;
@@ -56,7 +57,7 @@ struct CliFightParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     times: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    drops: Option<maa_value::map::StringMap<i32>>,
+    drops: Option<IndexMap<String, i32>>,
     series: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     medicine_expire_days: Option<i32>,
@@ -343,11 +344,7 @@ impl From<&WpfFightTask> for CliFightParams {
                 count
             }),
             times: task.enable_times_limit.then_some(task.times_limit),
-            drops: task.enable_target_drop.then(|| {
-                let mut drops = maa_value::map::StringMap::new();
-                drops.insert(task.drop_id.clone(), task.drop_count);
-                drops
-            }),
+            drops: task.enable_target_drop.then(|| IndexMap::from([(task.drop_id.clone(), task.drop_count)])),
             series: task.series,
             medicine_expire_days: task
                 .use_expiring_medicine

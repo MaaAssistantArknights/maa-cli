@@ -1,0 +1,376 @@
+use std::{
+    collections::HashMap,
+    fmt::Display,
+    io::{self, BufRead, Write},
+};
+
+use crate::question::Question;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("No default answer for {0}")]
+    NoDefault(String),
+    #[error("Invalid answer for question `{id}`: {message}")]
+    InvalidPreset { id: String, message: String },
+    #[error(transparent)]
+    Io(#[from] io::Error),
+}
+
+/// Answers questions from a single set of presets and a fallback mode.
+///
+/// Interactive input is trimmed. Empty input selects the default or repeats the question
+/// if there is no default. End of input returns [`io::ErrorKind::UnexpectedEof`] even when
+/// a default is available.
+pub struct Resolver<'a> {
+    presets: HashMap<String, String>,
+    fallback: Fallback<'a>,
+}
+
+enum Fallback<'a> {
+    Batch,
+    Terminal,
+    Io(TerminalIo<'a>),
+}
+
+impl<'a> Resolver<'a> {
+    fn new(fallback: Fallback<'a>) -> Self {
+        Self {
+            presets: HashMap::new(),
+            fallback,
+        }
+    }
+
+    /// Use default answers for missing presets, or return [`Error::NoDefault`].
+    pub fn batch() -> Self {
+        Self::new(Fallback::Batch)
+    }
+
+    /// Prompt on the standard streams. Standard input is locked only while asking a question.
+    pub fn stdio() -> Self {
+        Self::new(Fallback::Terminal)
+    }
+
+    /// Prompt on a supplied reader and writer.
+    pub fn io(reader: &'a mut dyn BufRead, writer: &'a mut dyn Write) -> Self {
+        Self::new(Fallback::Io(TerminalIo { reader, writer }))
+    }
+
+    /// Replace the preset answers, keyed by question ID.
+    ///
+    /// Presets are trimmed and parsed as literal values each time a question is resolved.
+    /// An invalid preset returns [`Error::InvalidPreset`] without trying the fallback.
+    pub fn with_presets(mut self, presets: HashMap<String, String>) -> Self {
+        self.presets = presets;
+        self
+    }
+
+    pub(crate) fn resolve<Q: Question>(&mut self, question: &Q) -> Result<Q::Answer, Error> {
+        if let Some(id) = question.id()
+            && let Some(answer) = self.presets.get(id)
+        {
+            return question
+                .parse_literal(answer.trim())
+                .map_err(|message| Error::InvalidPreset {
+                    id: id.to_owned(),
+                    message,
+                });
+        }
+
+        match &mut self.fallback {
+            Fallback::Batch => question.default_answer().ok_or_else(|| {
+                Error::NoDefault(match question.id().or_else(|| question.description()) {
+                    Some(name) => format!("question `{name}`"),
+                    None => "an unnamed question".to_owned(),
+                })
+            }),
+            Fallback::Terminal => Ok(question.ask(&mut TerminalIo {
+                reader: &mut io::stdin().lock(),
+                writer: &mut io::stdout(),
+            })?),
+            Fallback::Io(terminal) => Ok(question.ask(terminal)?),
+        }
+    }
+}
+
+pub(crate) struct TerminalIo<'a> {
+    reader: &'a mut dyn BufRead,
+    pub(crate) writer: &'a mut dyn Write,
+}
+
+impl TerminalIo<'_> {
+    pub(crate) fn read_literal<Q: Question>(
+        &mut self,
+        prompt: impl Display,
+        question: &Q,
+    ) -> io::Result<Q::Answer> {
+        self.read(
+            prompt,
+            || question.default_answer(),
+            |input| question.parse_literal(input),
+        )
+    }
+
+    pub(crate) fn read<T>(
+        &mut self,
+        prompt: impl Display,
+        default: impl Fn() -> Option<T>,
+        parse: impl Fn(&str) -> Result<T, String>,
+    ) -> io::Result<T> {
+        let mut line = String::new();
+        loop {
+            write!(self.writer, "{prompt}: ")?;
+            self.writer.flush()?;
+
+            line.clear();
+            if self.reader.read_line(&mut line)? == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "input ended before the question was answered",
+                ));
+            }
+
+            let answer = match line.trim() {
+                "" => default().ok_or_else(|| "An answer is required".to_owned()),
+                input => parse(input),
+            };
+            match answer {
+                Ok(answer) => return Ok(answer),
+                Err(message) => writeln!(self.writer, "{message}")?,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use super::*;
+    use crate::{Choice, Confirm, Inquiry, Select};
+
+    fn ask<Q: Question>(question: &Q, input: &str) -> (Result<Q::Answer, Error>, String) {
+        let mut output = Vec::new();
+        let answer = Resolver::io(&mut input.as_bytes(), &mut output).resolve(question);
+        // Prompts and error messages are UTF-8.
+        (answer, String::from_utf8(output).unwrap())
+    }
+
+    fn stages() -> Select<String> {
+        Select::new([
+            Choice::new("CE-5".to_owned()),
+            Choice::new("CE-6".to_owned()).with_description("LMB"),
+        ])
+        .unwrap()
+    }
+
+    fn preset(id: &str, answer: &str) -> Resolver<'static> {
+        Resolver::batch().with_presets([(id.to_owned(), answer.to_owned())].into())
+    }
+
+    #[test]
+    fn batch_requires_default() -> Result<(), Error> {
+        assert!(
+            Confirm::new()
+                .with_default(true)
+                .resolve(&mut Resolver::batch())?
+        );
+        for (question, expected) in [
+            (
+                Confirm::new().with_id("a").with_description("b"),
+                "No default answer for question `a`",
+            ),
+            (
+                Confirm::new().with_description("b"),
+                "No default answer for question `b`",
+            ),
+            (Confirm::new(), "No default answer for an unnamed question"),
+        ] {
+            let error = question.resolve(&mut Resolver::batch()).unwrap_err();
+            assert_eq!(error.to_string(), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn presets_are_reusable_literal_answers() -> Result<(), Error> {
+        let question = stages().with_id("stage");
+        let mut resolver = preset("stage", "CE-6");
+        assert_eq!(question.resolve(&mut resolver)?, "CE-6");
+        let inquiry = Inquiry::<String>::new().with_id("stage");
+        assert_eq!(inquiry.resolve(&mut resolver)?, "CE-6");
+        let error = question.resolve(&mut preset("stage", "2")).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Invalid answer for question `stage`: `2` is not one of the options"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_preset_skips_prompt_and_default() {
+        let question = Inquiry::new().with_id("n").with_default(42);
+        let mut reader = "3\n".as_bytes();
+        let mut output = Vec::new();
+        let mut resolver = Resolver::io(&mut reader, &mut output)
+            .with_presets([("n".to_owned(), "bad".to_owned())].into());
+        assert!(matches!(
+            question.resolve(&mut resolver),
+            Err(Error::InvalidPreset { id, .. }) if id == "n"
+        ));
+        assert_eq!(reader, b"3\n");
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn trims_input_but_preserves_defaults() -> Result<(), Error> {
+        let question = Inquiry::new()
+            .with_id("name")
+            .with_default(" default ".to_owned());
+        let input = "  A B\t";
+        assert_eq!(ask(&question, input).0?, "A B");
+        assert_eq!(question.resolve(&mut preset("name", input))?, "A B");
+        assert_eq!(ask(&question, "  \n").0?, " default ");
+        Ok(())
+    }
+
+    #[test]
+    fn missing_presets_use_the_selected_fallback() -> Result<(), Error> {
+        let mut resolver = preset("stage", "CE-6");
+        let times = Inquiry::new().with_id("times").with_default(1);
+        assert_eq!(times.resolve(&mut resolver)?, 1);
+        assert!(matches!(
+            Inquiry::<i32>::new().resolve(&mut resolver),
+            Err(Error::NoDefault(_))
+        ));
+
+        let mut input = "3\n".as_bytes();
+        let mut output = Vec::new();
+        let mut resolver = Resolver::io(&mut input, &mut output)
+            .with_presets([("a".to_owned(), "1".to_owned())].into());
+        let question = Inquiry::<i32>::new;
+        assert_eq!(question().with_id("a").resolve(&mut resolver)?, 1);
+        assert_eq!(question().with_id("b").resolve(&mut resolver)?, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn io_uses_default_on_empty_input() {
+        let (answer, output) = ask(
+            &Confirm::new().with_description("test").with_default(true),
+            "\n",
+        );
+        assert!(answer.unwrap());
+        assert_eq!(output, "Whether to test [Y/n]: ");
+    }
+
+    #[test]
+    fn io_asks_again_without_valid_answer() {
+        let (answer, output) = ask(&Inquiry::<i32>::new().with_description("times"), "\nx\n3\n");
+        assert_eq!(answer.unwrap(), 3);
+        assert_eq!(
+            output,
+            "Please input times: An answer is required\n\
+             Please input times: Invalid value `x`: invalid digit found in string\n\
+             Please input times: "
+        );
+    }
+
+    #[test]
+    fn io_lists_options_once() {
+        let question = stages()
+            .with_description("a stage")
+            .with_default_index(2)
+            .unwrap();
+        let (answer, output) = ask(&question, "3\n1\n");
+        assert_eq!(answer.unwrap(), "CE-5");
+        assert_eq!(
+            output,
+            "1. CE-5\n\
+             2. CE-6 (LMB) [default]\n\
+             Please select a stage by number [Enter for option 2]: Index 3 out of range (1 - 2)\n\
+             Please select a stage by number [Enter for option 2]: "
+        );
+    }
+
+    #[test]
+    fn select_default_uses_the_same_number_as_the_menu() -> Result<(), Error> {
+        // The menu has two options, so index 1 is valid.
+        let question = Select::new([2, 3])
+            .unwrap()
+            .with_description("medicine")
+            .with_default_index(1)
+            .unwrap();
+        let (answer, output) = ask(&question, "\n");
+        assert_eq!(answer?, 2);
+        assert!(output.ends_with("Please select medicine by number [Enter for option 1]: "));
+        assert_eq!(question.resolve(&mut Resolver::batch())?, 2);
+        assert_eq!(ask(&question, "1\n").0?, 2);
+        assert_eq!(ask(&question, "2\n").0?, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_selected_default_is_marked_for_duplicate_values() -> Result<(), Error> {
+        // Both choices exist and only the second is the default.
+        let question = Select::new([10, 10])
+            .unwrap()
+            .with_default_index(2)
+            .unwrap();
+        let (answer, output) = ask(&question, "\n");
+        assert_eq!(answer?, 10);
+        assert!(output.starts_with("1. 10\n2. 10 [default]\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn io_other_reads_a_literal_value() {
+        let question = stages().allow_custom();
+        let (answer, output) = ask(&question, "3\n007\n");
+        assert_eq!(answer.unwrap(), "007");
+        assert_eq!(
+            output,
+            "1. CE-5\n\
+             2. CE-6 (LMB)\n\
+             3. Other...\n\
+             Please select one of the options by number: Please input a custom value: "
+        );
+        assert_eq!(ask(&question, "2\n").0.unwrap(), "CE-6");
+        assert_eq!(ask(&question, "1-7\n").0.unwrap(), "1-7");
+        let (answer, _) = ask(&question, "3\n");
+        assert!(
+            matches!(answer, Err(Error::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof)
+        );
+    }
+
+    #[test]
+    fn io_retries_custom_values_without_interpreting_indices() {
+        let question = Select::new([10, 20]).unwrap().allow_custom();
+        let (answer, output) = ask(&question, "4\n3\n\nx\n2\n");
+        assert_eq!(answer.unwrap(), 2);
+        assert!(output.contains("Index 4 out of range (1 - 3)"));
+        assert!(output.contains("An answer is required"));
+        assert!(output.contains("Invalid value `x`"));
+        assert_eq!(output.matches("3. Other...").count(), 1);
+        assert_eq!(ask(&question, "2\n").0.unwrap(), 20);
+        assert_eq!(
+            ask(&question.clone().with_default_index(2).unwrap(), "3\n\n")
+                .0
+                .unwrap(),
+            20
+        );
+        assert_eq!(
+            question
+                .with_id("n")
+                .resolve(&mut preset("n", "2"))
+                .unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn io_rejects_end_of_input() {
+        let (answer, _) = ask(&Confirm::new().with_default(true), "");
+        assert!(
+            matches!(answer, Err(Error::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof)
+        );
+    }
+}

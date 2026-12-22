@@ -594,6 +594,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
 name = "form_urlencoded"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1129,6 +1135,7 @@ dependencies = [
  "env_logger",
  "fs2",
  "git2",
+ "indexmap",
  "indicatif",
  "jiff",
  "log",
@@ -1136,11 +1143,14 @@ dependencies = [
  "maa-core",
  "maa-dirs",
  "maa-installer",
+ "maa-json-ext",
+ "maa-question",
  "maa-str-ext",
+ "maa-task-params-v1",
  "maa-types",
- "maa-value",
  "maa-version",
  "maa-worker",
+ "once_cell",
  "prettytable",
  "rayon",
  "regex",
@@ -1236,6 +1246,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-json-ext"
+version = "0.1.0"
+dependencies = [
+ "maa-str-ext",
+ "serde_json",
+]
+
+[[package]]
+name = "maa-question"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "maa-str-ext"
 version = "0.1.0"
 
@@ -1248,6 +1273,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-task-params"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
+ "maa-question",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+ "yaml_serde",
+]
+
+[[package]]
+name = "maa-task-params-v1"
+version = "0.3.0"
+dependencies = [
+ "indexmap",
+ "log",
+ "maa-json-ext",
+ "maa-str-ext",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_test",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "maa-types"
 version = "0.3.2"
 dependencies = [
@@ -1257,31 +1310,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_test",
-]
-
-[[package]]
-name = "maa-value"
-version = "0.2.0"
-dependencies = [
- "indexmap",
- "log",
- "maa-str-ext",
- "maa-value-macro",
- "schemars",
- "serde",
- "serde_json",
- "serde_test",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "maa-value-macro"
-version = "0.1.0"
-dependencies = [
- "maa-value",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -1870,6 +1898,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",

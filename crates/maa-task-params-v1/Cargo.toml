@@ -1,0 +1,29 @@
+[package]
+name = "maa-task-params-v1"
+version = "0.3.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Resolve v1 configuration templates with user input and conditional fields to JSON"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+indexmap = { workspace = true, features = ["serde"] }
+log = { workspace = true }
+maa-json-ext = { workspace = true }
+maa-str-ext = { workspace = true }
+schemars = { workspace = true, optional = true, features = ["indexmap2"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_test = { workspace = true }
+
+[features]
+# Enable batch mode by default
+default_batch_mode = []
+schema = ["dep:schemars"]
+
+[lints]
+workspace = true

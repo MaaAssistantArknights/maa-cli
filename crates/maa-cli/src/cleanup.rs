@@ -2,17 +2,16 @@ use std::{
     borrow::Cow,
     fs::{DirEntry, read_dir},
     path::{Path, PathBuf},
-    sync::LazyLock,
 };
 
 use anyhow::{Result, bail};
-use maa_value::userinput::{BoolInput, UserInput};
+use maa_question::{Confirm, Resolver};
 
-use crate::dirs::{cache, log, state};
+use crate::{App, dirs::Dirs};
 
 pub trait PathProvider {
     /// Path to a directory to be cleaned up
-    fn target_dir(&self) -> Cow<'_, Path>;
+    fn target_dir<'a>(&'a self, dirs: &'a Dirs) -> Cow<'a, Path>;
 
     /// Determine whether an entry in the directory should be deleted
     ///
@@ -58,11 +57,11 @@ pub enum CleanupTarget {
 use CleanupTarget::*;
 
 impl PathProvider for CleanupTarget {
-    fn target_dir(&self) -> Cow<'_, Path> {
+    fn target_dir<'a>(&'a self, dirs: &'a Dirs) -> Cow<'a, Path> {
         match *self {
-            CliCache => cache().into(),
-            CoreCache => join!(state(), "cache").into(),
-            Debug | Log => log().into(),
+            CliCache => dirs.cache().into(),
+            CoreCache => join!(dirs.state(), "cache").into(),
+            Debug | Log => dirs.log().into(),
         }
     }
 
@@ -84,9 +83,11 @@ impl PathProvider for CleanupTarget {
         }
     }
 
+    #[cfg(feature = "core_installer")]
     fn should_keep(&self, entry: &DirEntry) -> bool {
+        use std::sync::LazyLock;
+
         match self {
-            #[cfg(feature = "core_installer")]
             CliCache => {
                 use crate::installer::maa_core::this_asset_name;
 
@@ -104,23 +105,25 @@ impl PathProvider for CleanupTarget {
     }
 }
 
-/// Clean up files and directories
-pub fn cleanup<T>(targets: &[T]) -> Result<()>
-where
-    T: PathProvider,
-{
-    remove(collect(targets))
+impl App {
+    /// Clean up files and directories
+    pub(crate) fn cleanup<T>(&self, targets: &[T]) -> Result<()>
+    where
+        T: PathProvider,
+    {
+        remove(collect(targets, self.dirs()), &mut self.resolver())
+    }
 }
 
 /// Collect entries in the target directories that should be deleted
-fn collect<T>(targets: &[T]) -> Vec<PathBuf>
+fn collect<T>(targets: &[T], dirs: &Dirs) -> Vec<PathBuf>
 where
     T: PathProvider,
 {
     targets
         .iter()
         .flat_map(|target| {
-            let target_dir = target.target_dir();
+            let target_dir = target.target_dir(dirs);
             if let Ok(dir) = read_dir(target_dir.as_ref()) {
                 dir.filter_map(|entry| {
                     let entry = entry.ok()?;
@@ -139,7 +142,7 @@ where
 }
 
 /// List the paths, ask for confirmation and delete them
-fn remove(target_paths: Vec<PathBuf>) -> Result<()> {
+fn remove(target_paths: Vec<PathBuf>, resolver: &mut Resolver<'_>) -> Result<()> {
     if target_paths.is_empty() {
         println!("No files or directories to clean up.");
         return Ok(());
@@ -149,9 +152,10 @@ fn remove(target_paths: Vec<PathBuf>) -> Result<()> {
         println!("{}. {}", i + 1, p.display());
     }
 
-    if !BoolInput::new(Some(true))
+    if !Confirm::new()
         .with_description("clear files or folders mentioned above")
-        .value()?
+        .with_default(true)
+        .resolve(resolver)?
     {
         println!("Canceled.");
         return Ok(());
@@ -192,10 +196,7 @@ fn del_item(path: &Path) -> Result<(), std::io::Error> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{
-        collections::BTreeSet,
-        env::{temp_dir, var_os},
-    };
+    use std::{collections::BTreeSet, env::temp_dir};
 
     use super::*;
     use crate::dirs::Ensure;
@@ -205,10 +206,11 @@ mod tests {
 
         #[test]
         fn target_dir() {
-            assert_eq!(CliCache.target_dir(), cache());
-            assert_eq!(CoreCache.target_dir(), join!(state(), "cache"));
-            assert_eq!(Debug.target_dir(), log());
-            assert_eq!(Log.target_dir(), log());
+            let dirs = App::test_dirs(Path::new("test"));
+            assert_eq!(CliCache.target_dir(&dirs), dirs.cache());
+            assert_eq!(CoreCache.target_dir(&dirs), join!(dirs.state(), "cache"));
+            assert_eq!(Debug.target_dir(&dirs), dirs.log());
+            assert_eq!(Log.target_dir(&dirs), dirs.log());
         }
 
         fn create_target_entry(dir: &Path, name: &str) -> Result<DirEntry> {
@@ -303,7 +305,7 @@ mod tests {
             }
 
             #[cfg(feature = "core_installer")]
-            if var_os("SKIP_CORE_TEST").is_none() {
+            if std::env::var_os("SKIP_CORE_TEST").is_none() {
                 let version = crate::state::CORE_VERSION.as_ref().unwrap();
                 let name = crate::installer::maa_core::this_asset_name(version);
                 assert_should_keep!(CliCache, &name, true);
@@ -314,13 +316,38 @@ mod tests {
     }
 
     #[test]
+    fn remove_preserves_files_on_eof() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("cache");
+        std::fs::write(&path, "data")?;
+        let ask = |mut input: &[u8]| {
+            remove(
+                vec![path.clone()],
+                &mut Resolver::io(&mut input, &mut Vec::new()),
+            )
+        };
+        ask(b"n\n")?;
+        assert!(path.exists());
+        let error = ask(b"").expect_err("end of input cannot confirm deletion");
+        assert!(matches!(
+            error.downcast_ref::<maa_question::Error>(),
+            Some(maa_question::Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof
+        ));
+        assert_eq!(std::fs::read(&path)?, b"data");
+        ask(b"\n")?;
+        assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
     fn test_cleanup() {
+        let app = App::for_test();
         struct All;
 
         use maa_str_ext::ToUtf8String;
 
         impl PathProvider for All {
-            fn target_dir(&self) -> Cow<'_, Path> {
+            fn target_dir<'a>(&'a self, _dirs: &'a Dirs) -> Cow<'a, Path> {
                 join!(temp_dir(), "maa-cli-test-cleanup").into()
             }
         }
@@ -328,7 +355,7 @@ mod tests {
         struct BlackList(Vec<&'static str>);
 
         impl PathProvider for BlackList {
-            fn target_dir(&self) -> Cow<'_, Path> {
+            fn target_dir<'a>(&'a self, _dirs: &'a Dirs) -> Cow<'a, Path> {
                 join!(temp_dir(), "maa-cli-test-cleanup").into()
             }
 
@@ -343,7 +370,7 @@ mod tests {
         struct WhiteList(Vec<&'static str>);
 
         impl PathProvider for WhiteList {
-            fn target_dir(&self) -> Cow<'_, Path> {
+            fn target_dir<'a>(&'a self, _dirs: &'a Dirs) -> Cow<'a, Path> {
                 join!(temp_dir(), "maa-cli-test-cleanup").into()
             }
 
@@ -367,11 +394,11 @@ mod tests {
         };
 
         create_test_files();
-        cleanup(&[All]).unwrap();
+        app.cleanup(&[All]).unwrap();
         assert!(test_root.read_dir().unwrap().next().is_none());
 
         create_test_files();
-        cleanup(&[BlackList(vec!["test1", "test2"])]).unwrap();
+        app.cleanup(&[BlackList(vec!["test1", "test2"])]).unwrap();
         assert_eq!(
             test_root
                 .read_dir()
@@ -380,10 +407,10 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["test3"]
         );
-        cleanup(&[All]).unwrap();
+        app.cleanup(&[All]).unwrap();
 
         create_test_files();
-        cleanup(&[WhiteList(vec!["test1", "test2"])]).unwrap();
+        app.cleanup(&[WhiteList(vec!["test1", "test2"])]).unwrap();
         assert_eq!(
             test_root
                 .read_dir()
@@ -395,7 +422,7 @@ mod tests {
                 .map(|x| x.to_string())
                 .collect::<BTreeSet<_>>()
         );
-        cleanup(&[All]).unwrap();
+        app.cleanup(&[All]).unwrap();
 
         std::fs::remove_dir(&test_root).unwrap();
 
@@ -403,13 +430,14 @@ mod tests {
         struct Missing(PathBuf);
 
         impl PathProvider for Missing {
-            fn target_dir(&self) -> Cow<'_, Path> {
+            fn target_dir<'a>(&'a self, _dirs: &'a Dirs) -> Cow<'a, Path> {
                 self.0.as_path().into()
             }
         }
 
         let missing_root = tempfile::tempdir().unwrap();
-        cleanup(&[Missing(join!(missing_root.path(), "missing"))]).unwrap();
+        app.cleanup(&[Missing(join!(missing_root.path(), "missing"))])
+            .unwrap();
     }
 
     #[test]

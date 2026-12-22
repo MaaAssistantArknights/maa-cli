@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use maa_dirs::{self, Ensure, MAA_CORE_LIB};
+use maa_dirs::{Ensure, MAA_CORE_LIB};
 use maa_installer::{
     manifest::{Asset, Manifest},
     verify::SizeVerifier,
@@ -16,10 +16,8 @@ use semver::Version;
 
 // use super::reporter::StepReporter;
 use crate::{
-    config::cli::{
-        CLI_CONFIG,
-        maa_core::{CommonArgs, Components},
-    },
+    App,
+    config::cli::maa_core::{CommonArgs, Components},
     state::CORE_VERSION,
 };
 
@@ -159,89 +157,95 @@ fn extract_mapper(
     None
 }
 
-fn create_and_exec_installer(args: &CommonArgs, current_version: Option<&Version>) -> Result<()> {
-    let config = CLI_CONFIG.core_config().apply_args(args);
-    let lib_dir = maa_dirs::library();
-    let resource_dir = maa_dirs::resource();
-    let components = config.components();
+impl App {
+    fn create_and_exec_installer(
+        &self,
+        args: &CommonArgs,
+        current_version: Option<&Version>,
+    ) -> Result<()> {
+        let config = self.config()?.core_config().apply_args(args);
+        let lib_dir = self.dirs().library();
+        let resource_dir = self.dirs().resource();
+        let components = config.components();
 
-    let installer = maa_installer::installer::Installer::new(
-        crate::state::AGENT.clone(),
-        config.api_url(),
-        CoreManifest::from_reader,
-        |src| extract_mapper(src, lib_dir, resource_dir, components),
-    )
-    .with_test_duration(config.test_time())
-    .with_pre_install_hook(move || {
-        if components.library {
-            lib_dir.ensure_clean()?;
-        }
-        if components.resource {
-            resource_dir.ensure_clean()?;
-        }
-        Ok(())
-    });
+        let installer = maa_installer::installer::Installer::new(
+            self.http()?.clone(),
+            config.api_url(),
+            CoreManifest::from_reader,
+            |src| extract_mapper(src, lib_dir, resource_dir, components),
+        )
+        .with_test_duration(config.test_time())
+        .with_pre_install_hook(move || {
+            if components.library {
+                lib_dir.ensure_clean()?;
+            }
+            if components.resource {
+                resource_dir.ensure_clean()?;
+            }
+            Ok(())
+        });
 
-    let installer = if let Some(version) = current_version {
-        installer.with_current_version(version)
-    } else {
+        let installer = if let Some(version) = current_version {
+            installer.with_current_version(version)
+        } else {
+            installer
+        };
+
         installer
-    };
+            .exec(
+                self.dirs().cache().ensure()?,
+                &format!("core-manifest-{}.json", config.channel()),
+            )
+            .context("Failed to install MaaCore")?;
 
-    installer
-        .exec(
-            maa_dirs::cache().ensure()?,
-            &format!("core-manifest-{}.json", config.channel()),
-        )
-        .context("Failed to install MaaCore")?;
-
-    Ok(())
-}
-
-pub fn install(force: bool, args: &CommonArgs) -> Result<()> {
-    let lib_dir = maa_dirs::library();
-    let lib_name = MAA_CORE_LIB;
-
-    if lib_dir.join(lib_name).exists() && !force {
-        bail!(
-            "MaaCore already exists, use `maa update` to update it or `maa install --force` to force reinstall"
-        )
+        Ok(())
     }
 
-    create_and_exec_installer(args, None)
-}
+    pub(crate) fn install_core(&self, force: bool, args: &CommonArgs) -> Result<()> {
+        let lib_dir = self.dirs().library();
+        let lib_name = MAA_CORE_LIB;
 
-pub fn update(args: &CommonArgs) -> Result<()> {
-    let config = CLI_CONFIG.core_config().apply_args(args);
+        if lib_dir.join(lib_name).exists() && !force {
+            bail!(
+                "MaaCore already exists, use `maa update` to update it or `maa install --force` to force reinstall"
+            )
+        }
 
-    let components = config.components();
-    // Check if any component is specified
-    if !(components.library || components.resource) {
-        bail!("No component specified, aborting");
-    }
-    // Check if MaaCore is installed and installed by maa
-    let lib_dir = maa_dirs::library();
-    let resource_dir = maa_dirs::resource();
-    if components.library
-        && let Some(dir) = maa_dirs::find_library()
-        && dir != lib_dir
-    {
-        bail!(
-            "MaaCore found at {} but not installed by maa, aborting",
-            dir.display()
-        )
-    }
-    if components.resource
-        && let Some(dir) = maa_dirs::find_resource()
-        && dir != resource_dir
-    {
-        bail!(
-            "MaaCore resource found at {} but not installed by maa, aborting",
-            dir.display()
-        )
+        self.create_and_exec_installer(args, None)
     }
 
-    create_and_exec_installer(args, CORE_VERSION.as_ref())
+    pub(crate) fn update_core(&self, args: &CommonArgs) -> Result<()> {
+        let config = self.config()?.core_config().apply_args(args);
+
+        let components = config.components();
+        // Check if any component is specified
+        if !(components.library || components.resource) {
+            bail!("No component specified, aborting");
+        }
+        // Check if MaaCore is installed and installed by maa
+        let lib_dir = self.dirs().library();
+        let resource_dir = self.dirs().resource();
+        if components.library
+            && let Some(dir) = self.dirs().installed_library()
+            && dir != lib_dir
+        {
+            bail!(
+                "MaaCore found at {} but not installed by maa, aborting",
+                dir.display()
+            )
+        }
+        if components.resource
+            && let Some(dir) = self.dirs().installed_resource()
+            && dir != resource_dir
+        {
+            bail!(
+                "MaaCore resource found at {} but not installed by maa, aborting",
+                dir.display()
+            )
+        }
+
+        self.create_and_exec_installer(args, CORE_VERSION.as_ref())
+    }
 }
 
 #[cfg(test)]

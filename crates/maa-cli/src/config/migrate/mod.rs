@@ -8,8 +8,6 @@ use std::fmt;
 
 mod wpf;
 
-pub(crate) use wpf::wpf;
-
 /// Summary of lossy choices made during migration.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct MigrationSummary {

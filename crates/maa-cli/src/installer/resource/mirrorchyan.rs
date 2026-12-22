@@ -16,17 +16,17 @@ use maa_installer::{
 use serde::{Deserialize, Serialize};
 use ureq::Agent;
 
-use crate::{config::cli::resource::MirrorChyanConfig, state::AGENT};
+use crate::{App, config::cli::resource::MirrorChyanConfig};
 
 const ENDPOINT: &str = "https://mirrorchyan.com/api/resources/MaaResource/latest";
 const MARKER: &str = "mirrorchyan.json";
 
-fn snapshot_root() -> PathBuf {
-    maa_dirs::data().join("MirrorChyan").join("MaaResource")
+fn snapshot_root(data: &Path) -> PathBuf {
+    data.join("MirrorChyan").join("MaaResource")
 }
 
-pub fn resource_dir() -> PathBuf {
-    active_snapshot(&snapshot_root())
+pub fn resource_dir(data: &Path) -> PathBuf {
+    active_snapshot(&snapshot_root(data))
 }
 
 /// Immutable generations let existing readers keep using their selected snapshot.
@@ -47,8 +47,8 @@ fn active_snapshot(root: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
-pub fn usable_snapshot() -> bool {
-    let dest = resource_dir();
+pub fn usable_snapshot(data: &Path) -> bool {
+    let dest = resource_dir(data);
     installed_version(&dest)
         .is_some_and(|installed| validate_snapshot(&dest, &installed.version).is_ok())
 }
@@ -319,16 +319,24 @@ fn acquire_lock(parent: &Path) -> Result<UpdateLock> {
     Ok(UpdateLock(file))
 }
 
-pub fn update(config: &MirrorChyanConfig, is_auto: bool) -> Result<()> {
+pub fn update(app: &App, config: &MirrorChyanConfig, is_auto: bool) -> Result<()> {
+    let http = app.http()?;
     let agent = Agent::config_builder()
-        .tls_config(AGENT.config().tls_config().clone())
-        .user_agent(AGENT.config().user_agent().clone())
+        .tls_config(http.config().tls_config().clone())
+        .user_agent(http.config().user_agent().clone())
         .https_only(true)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(600)))
         .build()
         .into();
-    update_at(config, is_auto, &snapshot_root(), &agent, ENDPOINT)
+    update_at(
+        config,
+        is_auto,
+        &snapshot_root(app.dirs().data()),
+        &agent,
+        ENDPOINT,
+        app.batch,
+    )
 }
 
 fn update_at(
@@ -337,6 +345,7 @@ fn update_at(
     dest: &Path,
     agent: &Agent,
     endpoint: &str,
+    batch: bool,
 ) -> Result<()> {
     let parent = dest.parent().context("Resource snapshot has no parent")?;
     let _lock = acquire_lock(parent)?;
@@ -348,7 +357,7 @@ fn update_at(
     }
     let cdk = config
         .cdk
-        .get_with_desc("MirrorChyan CDK")
+        .get_with_desc("MirrorChyan CDK", batch)
         .map_err(|_| anyhow!("Could not resolve MirrorChyan CDK"))?
         .filter(|s| !s.trim().is_empty())
         .context("MirrorChyan CDK is not configured")?;
@@ -884,6 +893,7 @@ mod tests {
             &dest,
             &Agent::new_with_defaults(),
             &endpoint,
+            true,
         )
         .unwrap();
         worker.join().unwrap();
@@ -923,6 +933,7 @@ mod tests {
             &dest,
             &Agent::new_with_defaults(),
             &endpoint,
+            true,
         )
         .unwrap_err();
         worker.join().unwrap();

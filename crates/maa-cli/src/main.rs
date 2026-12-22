@@ -18,8 +18,23 @@ mod tasks;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
+use maa_question::Resolver;
+use once_cell::sync::OnceCell;
 
-use crate::command::{Cli, Command, Component, Dir};
+use crate::{
+    command::{Cli, Command, Component, Dir},
+    config::{FindFileOrDefault, asst::ResolvedProfile, cli::CLIConfig},
+};
+
+#[derive(Default)]
+struct App {
+    batch: bool,
+    run_args: run::CommonArgs,
+    dirs: OnceCell<dirs::Dirs>,
+    config: OnceCell<CLIConfig>,
+    http: OnceCell<ureq::Agent>,
+    profile: OnceCell<ResolvedProfile>,
+}
 
 fn main() -> Result<()> {
     CompleteEnv::with_factory(Cli::command)
@@ -30,125 +45,244 @@ fn main() -> Result<()> {
 
     cli.log.init_logger()?;
 
-    if cli.batch {
-        maa_value::userinput::enable_batch_mode()
+    App::new(cli.batch).run(cli.command)
+}
+
+impl App {
+    fn new(batch: bool) -> Self {
+        Self {
+            batch,
+            ..Self::default()
+        }
     }
 
-    match cli.command {
-        #[cfg(feature = "core_installer")]
-        Command::Install { force, common } => {
-            installer::maa_core::install(force, &common)?;
-            installer::hot_update::update()?;
-            installer::resource::update(false)?;
+    fn dirs(&self) -> &dirs::Dirs {
+        self.dirs.get_or_init(dirs::Dirs::default)
+    }
+
+    fn config(&self) -> Result<&CLIConfig> {
+        self.config.get_or_try_init(|| {
+            CLIConfig::find_file_or_default(self.dirs().config().join("cli"))
+                .context("Failed to load CLI config")
+        })
+    }
+
+    fn http(&self) -> Result<&ureq::Agent> {
+        self.http
+            .get_or_try_init(|| Ok(state::http_agent(self.config()?.github_proxy())))
+    }
+
+    #[cfg(test)]
+    fn test_dirs(root: &std::path::Path) -> dirs::Dirs {
+        dirs::Dirs::from_roots(
+            root.join("data"),
+            root.join("config"),
+            root.join("cache"),
+            root.join("state"),
+        )
+    }
+
+    #[cfg(test)]
+    fn for_test_at(root: &std::path::Path) -> Self {
+        Self {
+            dirs: Self::test_dirs(root).into(),
+            ..Self::new(true)
         }
-        #[cfg(feature = "core_installer")]
-        Command::Update { common } => {
-            installer::maa_core::update(&common)?;
-            installer::hot_update::update()?;
-            installer::resource::update(false)?;
+    }
+
+    #[cfg(test)]
+    fn for_test() -> Self {
+        Self {
+            config: CLIConfig::default().into(),
+            ..Self::new(true)
         }
-        #[cfg(feature = "cli_installer")]
-        Command::SelfC(self_c) => match self_c {
-            command::SelfCommand::Update { common, force } => {
-                installer::maa_cli::update(&common, force)?
-            }
-        },
-        Command::HotUpdate => {
-            installer::hot_update::update()?;
-            installer::resource::update(false)?;
+    }
+
+    fn resolver(&self) -> Resolver<'static> {
+        if self.batch {
+            Resolver::batch()
+        } else {
+            Resolver::stdio()
         }
-        Command::Dir { dir } => match dir {
-            Dir::Data => println!("{}", dirs::data().display()),
-            Dir::Library => {
-                println!(
-                    "{}",
-                    dirs::find_library().context("Library not found")?.display()
-                )
+    }
+
+    fn run(self, command: Command) -> Result<()> {
+        match command {
+            #[cfg(feature = "core_installer")]
+            Command::Install { force, common } => {
+                self.install_core(force, &common)?;
+                self.hot_update()?;
+                self.update_resources(false)?;
             }
-            Dir::Resource => {
-                println!(
-                    "{}",
-                    dirs::find_resource()
-                        .context("Resource not found")?
-                        .display()
-                )
+            #[cfg(feature = "core_installer")]
+            Command::Update { common } => {
+                self.update_core(&common)?;
+                self.hot_update()?;
+                self.update_resources(false)?;
             }
-            Dir::HotUpdate => println!("{}", dirs::maa_resource().display()),
-            Dir::Config => println!("{}", dirs::config().display()),
-            Dir::Cache => println!("{}", dirs::cache().display()),
-            Dir::Log => println!("{}", dirs::log().display()),
-        },
-        Command::Version { component } => {
-            match component {
-                Component::All | Component::MaaCLI => {
-                    println!("maa-cli v{}", state::CLI_VERSION_STR)
+            #[cfg(feature = "cli_installer")]
+            Command::SelfC(self_c) => match self_c {
+                command::SelfCommand::Update { common, force } => {
+                    self.update_cli(&common, force)?
                 }
-                _ => {}
+            },
+            Command::HotUpdate => {
+                self.hot_update()?;
+                self.update_resources(false)?;
             }
-            match component {
-                Component::All | Component::MaaCore => println!(
-                    "MaaCore {}",
-                    state::CORE_VERSION_STR
-                        .as_deref()
-                        .context("Failed to get MaaCore version")?
-                ),
-                _ => {}
+            Command::Dir { dir } => match dir {
+                Dir::Data => println!("{}", self.dirs().data().display()),
+                Dir::Library => {
+                    println!(
+                        "{}",
+                        self.dirs()
+                            .installed_library()
+                            .context("Library not found")?
+                            .display()
+                    )
+                }
+                Dir::Resource => {
+                    println!(
+                        "{}",
+                        self.dirs()
+                            .installed_resource()
+                            .context("Resource not found")?
+                            .display()
+                    )
+                }
+                Dir::HotUpdate => println!("{}", self.dirs().maa_resource().display()),
+                Dir::Config => println!("{}", self.dirs().config().display()),
+                Dir::Cache => println!("{}", self.dirs().cache().display()),
+                Dir::Log => println!("{}", self.dirs().log().display()),
+            },
+            Command::Version { component } => {
+                match component {
+                    Component::All | Component::MaaCLI => {
+                        println!("maa-cli v{}", state::CLI_VERSION_STR)
+                    }
+                    _ => {}
+                }
+                match component {
+                    Component::All | Component::MaaCore => println!(
+                        "MaaCore {}",
+                        state::CORE_VERSION_STR
+                            .as_deref()
+                            .context("Failed to get MaaCore version")?
+                    ),
+                    _ => {}
+                }
+            }
+            Command::Run { task, common } => {
+                if self.batch {
+                    maa_task_params_v1::userinput::enable_batch_mode();
+                }
+                self.run_custom(task, common)?
+            }
+            Command::StartUp { params, common } => self.run_preset(params, common)?,
+            Command::CloseDown { params, common } => self.run_preset(params, common)?,
+            Command::Fight { params, common } => self.run_preset(params, common)?,
+            Command::Roguelike { params, common } => self.run_preset(params, common)?,
+            Command::Copilot { params, common } => self.run_preset(params, common)?,
+            Command::SSSCopilot { params, common } => self.run_preset(params, common)?,
+            Command::ParadoxCopilot { params, common } => self.run_preset(params, common)?,
+            Command::Reclamation { params, common } => self.run_preset(params, common)?,
+            Command::Convert {
+                input,
+                output,
+                format,
+            } => config::convert(&input, output.as_deref(), format)?,
+            Command::Migrate(command::MigrateCommand::Wpf {
+                input,
+                output,
+                profile_name,
+                custom_schedule,
+            }) => self.migrate_wpf(
+                &input,
+                output.as_deref(),
+                profile_name,
+                custom_schedule.as_deref(),
+            )?,
+            Command::Activity { client } => activity::display_stage_activity(client)?,
+            Command::Remainder { divisor, timezone } => {
+                use crate::config::task::{TimeOffset, remainder_of_day_mod};
+                println!(
+                    "{}",
+                    remainder_of_day_mod(
+                        timezone.map(TimeOffset::TimeZone).unwrap_or_default(),
+                        divisor
+                    )
+                );
+            }
+            Command::Cleanup { targets } => self.cleanup(&targets)?,
+            Command::List => {
+                print!("{}", tasks::Tasks::new_with(self.dirs().config())?)
+            }
+            Command::Import(opts) => self.import(opts)?,
+            Command::Complete { shell } => {
+                clap_complete::generate(shell, &mut Cli::command(), "maa", &mut std::io::stdout());
+            }
+            Command::Init {
+                name,
+                format,
+                force,
+            } => self.init(name.as_deref(), format, force)?,
+            Command::Worker => maa_worker::serve()?,
+            Command::Mangen { path } => {
+                clap_mangen::generate_to(Cli::command(), path)?;
             }
         }
-        Command::Run { task, common } => run::run_custom(task, common)?,
-        Command::StartUp { params, common } => run::run_preset(params, common)?,
-        Command::CloseDown { params, common } => run::run_preset(params, common)?,
-        Command::Fight { params, common } => run::run_preset(params, common)?,
-        Command::Roguelike { params, common } => run::run_preset(params, common)?,
-        Command::Copilot { params, common } => run::run_preset(params, common)?,
-        Command::SSSCopilot { params, common } => run::run_preset(params, common)?,
-        Command::ParadoxCopilot { params, common } => run::run_preset(params, common)?,
-        Command::Reclamation { params, common } => run::run_preset(params, common)?,
-        Command::Convert {
-            input,
-            output,
-            format,
-        } => config::convert(&input, output.as_deref(), format)?,
-        Command::Migrate(command::MigrateCommand::Wpf {
-            input,
-            output,
-            profile_name,
-            custom_schedule,
-        }) => config::migrate::wpf(
-            &input,
-            output.as_deref(),
-            profile_name,
-            custom_schedule.as_deref(),
-        )?,
-        Command::Activity { client } => activity::display_stage_activity(client)?,
-        Command::Remainder { divisor, timezone } => {
-            use crate::config::task::{TimeOffset, remainder_of_day_mod};
-            println!(
-                "{}",
-                remainder_of_day_mod(
-                    timezone.map(TimeOffset::TimeZone).unwrap_or_default(),
-                    divisor
-                )
-            );
-        }
-        Command::Cleanup { targets } => cleanup::cleanup(&targets)?,
-        Command::List => {
-            print!("{}", tasks::Tasks::new()?)
-        }
-        Command::Import(opts) => config::import::import(opts)?,
-        Command::Complete { shell } => {
-            clap_complete::generate(shell, &mut Cli::command(), "maa", &mut std::io::stdout());
-        }
-        Command::Init {
-            name,
-            format,
-            force,
-        } => config::init::init(name.as_deref(), format, force)?,
-        Command::Worker => maa_worker::serve()?,
-        Command::Mangen { path } => {
-            clap_mangen::generate_to(Cli::command(), path)?;
-        }
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn each_app_uses_its_own_config_snapshot() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let first = App::for_test_at(tmp.path());
+        let path = tmp.path().join("config/cli.toml");
+        fs::create_dir_all(tmp.path().join("config"))?;
+        fs::write(&path, "github_proxy = 'https://proxy.example/'")?;
+        let first_http = first.http()?;
+        fs::write(&path, "")?;
+        let second = App {
+            batch: false,
+            ..App::for_test_at(tmp.path())
+        };
+
+        assert_eq!(
+            first.config()?.github_proxy().as_deref(),
+            Some("https://proxy.example")
+        );
+        assert_eq!(second.config()?.github_proxy(), None);
+        assert!(std::ptr::eq(first_http, first.http()?));
+        assert!(first.batch);
+        assert!(!second.batch);
+        Ok(())
     }
 
-    Ok(())
+    #[test]
+    fn app_initializes_only_requested_dependencies() -> Result<()> {
+        let app = App::new(false);
+        assert!(app.dirs.get().is_none());
+        assert!(app.config.get().is_none());
+        assert!(app.http.get().is_none());
+        assert!(app.profile.get().is_none());
+        app.dirs();
+        assert!(app.config.get().is_none());
+
+        let tmp = tempfile::tempdir()?;
+        let app = App::for_test_at(tmp.path());
+        app.config()?;
+        assert!(app.http.get().is_none());
+        app.http()?;
+        assert!(app.profile.get().is_none());
+        Ok(())
+    }
 }

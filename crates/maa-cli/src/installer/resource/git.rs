@@ -2,8 +2,8 @@ use anyhow::{Result, bail};
 use log::{debug, warn};
 
 use crate::{
+    App,
     config::cli::resource::{Certificate, GitBackend, GitConfig},
-    dirs,
 };
 
 trait StatusExt {
@@ -23,12 +23,11 @@ impl StatusExt for std::io::Result<std::process::ExitStatus> {
     }
 }
 
-pub(super) fn update(config: &GitConfig, warn_on_failure: bool) -> Result<()> {
+pub(super) fn update(app: &App, config: &GitConfig, warn_on_failure: bool) -> Result<()> {
     let backend = config.backend;
     let url = config.remote.url();
     let branch = config.remote.branch();
     let cert = config.remote.certificate();
-    let dest = dirs::maa_resource();
 
     // check if git is available when using git backend
     let backend = match backend {
@@ -60,7 +59,7 @@ pub(super) fn update(config: &GitConfig, warn_on_failure: bool) -> Result<()> {
     }
     // Preserve legacy semantics: preflight errors above always fail; only
     // repository clone/pull failures may be downgraded to warnings.
-    let result = update_core(backend, url, dest, branch, cert);
+    let result = update_core(app, backend, url, branch, cert);
     if warn_on_failure {
         if let Err(error) = result {
             warn!("Failed to update resource repository: {error}");
@@ -72,25 +71,26 @@ pub(super) fn update(config: &GitConfig, warn_on_failure: bool) -> Result<()> {
 }
 
 fn update_core(
+    app: &App,
     backend: GitBackend,
     url: &str,
-    dest: &std::path::Path,
     branch: Option<&str>,
     cert: Option<&Certificate>,
 ) -> Result<()> {
+    let dest = app.dirs().maa_resource();
     if dest.exists() {
         debug!("Fetching resource repository...");
         match backend {
             GitBackend::Git => command::pull(dest, branch, cert)?,
             #[cfg(feature = "git2")]
-            GitBackend::Libgit2 => git2::pull(dest, branch, cert)?,
+            GitBackend::Libgit2 => git2::pull(dest, branch, cert, app.batch)?,
         }
     } else {
         debug!("Cloning resource repository...");
         match backend {
             GitBackend::Git => command::clone(url, branch, dest, cert)?,
             #[cfg(feature = "git2")]
-            GitBackend::Libgit2 => git2::clone(url, branch, dest, cert)?,
+            GitBackend::Libgit2 => git2::clone(url, branch, dest, cert, app.batch)?,
         }
     }
 
@@ -187,11 +187,11 @@ mod git2 {
 
     use crate::config::cli::resource::Certificate;
 
-    fn create_fetch_options(cert: &Certificate) -> git2::FetchOptions<'_> {
+    fn create_fetch_options(cert: &Certificate, batch: bool) -> git2::FetchOptions<'_> {
         let mut callbacks = git2::RemoteCallbacks::new();
-        callbacks.credentials(|_, username, _| {
+        callbacks.credentials(move |_, username, _| {
             username
-                .map(|username| cert.fetch(username))
+                .map(|username| cert.fetch(username, batch))
                 .unwrap_or(Err(git2::Error::from_str("No username provided")))
         });
         let mut fetch_options = git2::FetchOptions::new();
@@ -204,6 +204,7 @@ mod git2 {
         branch: Option<&str>,
         dest: &Path,
         cert: Option<&Certificate>,
+        batch: bool,
     ) -> Result<()> {
         let mut builder = RepoBuilder::new();
 
@@ -212,7 +213,7 @@ mod git2 {
         }
 
         if let Some(cert) = cert {
-            let fetch_options = create_fetch_options(cert);
+            let fetch_options = create_fetch_options(cert, batch);
             builder.fetch_options(fetch_options);
         }
 
@@ -223,12 +224,17 @@ mod git2 {
         Ok(())
     }
 
-    pub fn pull(repo: &Path, branch: Option<&str>, cert: Option<&Certificate>) -> Result<()> {
+    pub fn pull(
+        repo: &Path,
+        branch: Option<&str>,
+        cert: Option<&Certificate>,
+        batch: bool,
+    ) -> Result<()> {
         let repo = Repository::open(repo).context("Failed to open resource repository")?;
 
         let branch = branch.unwrap_or("main");
 
-        let mut fetch_options = cert.map(create_fetch_options);
+        let mut fetch_options = cert.map(|cert| create_fetch_options(cert, batch));
 
         repo.find_remote("origin")
             .context("Failed to find remote 'origin'")?
@@ -299,7 +305,7 @@ mod tests {
             toml::from_str("url = \"git@example.invalid:resource.git\"").unwrap();
         for warn in [true, false] {
             assert!(
-                update(&config, warn)
+                update(&App::for_test(), &config, warn)
                     .unwrap_err()
                     .to_string()
                     .contains("Certificate is required")
@@ -335,15 +341,17 @@ mod tests {
         ];
         let url = source.to_str().unwrap();
         for (index, backend) in backends.iter().enumerate() {
-            let dest = tmp.path().join(format!("checkout-{index}"));
-            update_core(*backend, url, &dest, Some("resource-test"), None).unwrap();
+            let app = App::for_test_at(&tmp.path().join(format!("checkout-{index}")));
+            let dest = app.dirs().maa_resource();
+            update_core(&app, *backend, url, Some("resource-test"), None).unwrap();
             assert_eq!(std::fs::read_to_string(dest.join("data")).unwrap(), "v1");
         }
         std::fs::write(source.join("data"), "v2").unwrap();
         commit();
         for (index, backend) in backends.iter().enumerate() {
-            let dest = tmp.path().join(format!("checkout-{index}"));
-            update_core(*backend, url, &dest, Some("resource-test"), None).unwrap();
+            let app = App::for_test_at(&tmp.path().join(format!("checkout-{index}")));
+            let dest = app.dirs().maa_resource();
+            update_core(&app, *backend, url, Some("resource-test"), None).unwrap();
             assert_eq!(std::fs::read_to_string(dest.join("data")).unwrap(), "v2");
         }
     }

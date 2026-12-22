@@ -1,7 +1,5 @@
 use color_print::cstr;
-use maa_value::prelude::*;
-
-use super::MAAValue;
+use maa_json_ext::{Value, insert, object};
 
 #[repr(u8)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -73,8 +71,8 @@ impl super::ToTaskType for ReclamationParams {
     }
 }
 
-impl super::IntoParameters for ReclamationParams {
-    fn into_parameters_no_context(self) -> anyhow::Result<MAAValue> {
+impl super::IntoOverrides for ReclamationParams {
+    fn into_overrides(self) -> anyhow::Result<Value> {
         let mut value = object! {
             "theme" => self.theme.to_str(),
             "mode" => self.mode,
@@ -83,7 +81,7 @@ impl super::IntoParameters for ReclamationParams {
         if self.mode == 1 {
             insert!(
                 value,
-                "tools_to_craft" => self.tools_to_craft?,
+                "tools_to_craft" => self.tools_to_craft,
                 "increment_mode" => self.increment_mode,
                 "num_craft_batches" => self.num_craft_batches,
             );
@@ -96,6 +94,8 @@ impl super::IntoParameters for ReclamationParams {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use maa_json_ext::MapOps;
+
     use super::*;
 
     mod theme {
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn parse_reclamation_params() {
-        fn parse<I, T>(args: I) -> MAAValue
+        fn parse<I, T>(args: I) -> Value
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,
@@ -132,9 +132,9 @@ mod tests {
             let command = crate::command::parse_from(args).command;
             match command {
                 crate::Command::Reclamation { params, .. } => {
-                    use super::super::{IntoParameters, TaskType, ToTaskType};
+                    use super::super::{IntoOverrides, TaskType, ToTaskType};
                     assert_eq!(params.to_task_type(), TaskType::Reclamation);
-                    params.into_parameters_no_context().unwrap()
+                    params.into_overrides().unwrap()
                 }
                 _ => panic!("Not a Reclamation command"),
             }

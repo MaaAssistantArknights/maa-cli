@@ -94,7 +94,7 @@ maa-cli는 기본적으로 표준 오류(stderr)에 로그를 출력합니다. `
 - `maa convert <input> [output]`: `JSON`, `YAML`, `TOML` 형식 파일을 다른 형식으로 변환합니다.
 - `maa complete <shell>`: 자동 완성 스크립트를 생성합니다.
 - `maa activity [client]`: 게임의 현재 이벤트 정보를 확인합니다. `client`는 클라이언트 유형이며, 기본값은 `Official`입니다.
-- `maa cleanup`: `maa-cli` 및 `MaaCore`의 캐시를 정리합니다.
+- `maa cleanup`: `maa-cli` 및 `MaaCore`의 캐시를 정리합니다. Enter 키를 누르거나 `--batch`를 사용하면 목록의 파일을 삭제합니다. `n`을 입력하거나 응답하기 전에 입력이 끝나면 파일을 삭제하지 않습니다.
 - `maa import <file> [-t <type>]:` 설정 파일을 가져옵니다. `file`은 설정 파일의 경로입니다. `-t` 옵션을 통해 설정 파일의 유형(`cli`, `profile`, `infrast` 등)을 지정할 수 있습니다.
 
 더 많은 명령어 사용 방법은 `maa help`를 통해 확인할 수 있으며, 특정 명령어의 사용 방법은 `maa help <command`>를 통해 확인할 수 있습니다.

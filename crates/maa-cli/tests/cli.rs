@@ -26,21 +26,22 @@ impl Sandbox {
         self.root.path().join(name)
     }
 
-    /// Run `maa` with the given arguments in batch mode
-    ///
     /// The environment is inherited rather than cleared, so `LLVM_PROFILE_FILE` reaches the child
     /// and coverage of the binary is still collected.
-    fn maa(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_maa"))
-            .args(args)
-            .arg("--batch")
+    fn command(&self, args: &[&str]) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_maa"));
+        cmd.args(args)
             .env("MAA_CONFIG_DIR", self.dir("config"))
             .env("MAA_DATA_DIR", self.dir("data"))
             .env("MAA_STATE_DIR", self.dir("state"))
             .env("MAA_CACHE_DIR", self.dir("cache"))
-            .current_dir(self.root.path())
-            .output()
-            .unwrap()
+            .current_dir(self.root.path());
+        cmd
+    }
+
+    /// Run `maa` with the given arguments in batch mode.
+    fn maa(&self, args: &[&str]) -> Output {
+        self.command(args).arg("--batch").output().unwrap()
     }
 
     /// Run `maa`, assert it succeeds and return its stdout
@@ -79,6 +80,31 @@ fn dir() {
 }
 
 #[test]
+fn broken_cli_config_only_blocks_commands_that_require_it() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    fs::create_dir_all(sandbox.dir("config"))?;
+    fs::write(sandbox.dir("config/cli.toml"), "[invalid")?;
+
+    sandbox.run(&["dir", "config"]);
+    sandbox.run(&["version", "cli"]);
+    sandbox.run(&["init"]);
+
+    let output = sandbox.maa(&["run", "daily", "--dry-run"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("Failed to load CLI config"), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+
+    fs::write(sandbox.dir("cli.toml"), "github_proxy = ''")?;
+    sandbox.run(&["import", "cli.toml", "-t", "cli", "--force"]);
+    assert_eq!(
+        fs::read_to_string(sandbox.dir("config/cli.toml"))?,
+        "github_proxy = ''"
+    );
+    Ok(())
+}
+
+#[test]
 fn cleanup() {
     let sandbox = Sandbox::new();
     let cli_cache = sandbox.dir("cache").join("foo.zip");
@@ -98,6 +124,27 @@ fn cleanup() {
             .run(&["cleanup"])
             .contains("No files or directories to clean up.")
     );
+}
+
+#[test]
+fn init_preserves_existing_profile_on_eof() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    let profile = sandbox.dir("config/profiles/default.json");
+    fs::create_dir_all(sandbox.dir("config/profiles"))?;
+    let original = r#"{"connection":{"preset":"PlayCover"}}"#;
+    fs::write(&profile, original)?;
+
+    let answers = sandbox.dir("answers");
+    fs::write(&answers, "y\n5\n")?;
+    let output = sandbox
+        .command(&["init", "--force"])
+        .stdin(fs::File::open(answers)?)
+        .output()?;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("input ended"), "{stderr}");
+    assert_eq!(fs::read_to_string(profile)?, original);
+    Ok(())
 }
 
 #[test]
