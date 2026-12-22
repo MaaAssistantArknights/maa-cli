@@ -322,14 +322,14 @@ pub(crate) enum Component {
 pub(crate) enum Dir {
     /// Directory of maa-cli's data
     Data,
-    /// Directory of maa-cli's dynamic library
+    /// Directory with the library of the installed MaaCore
     #[value(alias("lib"))]
     Library,
     /// Directory of maa-cli's config
     Config,
     /// Directory of maa-cli's cache
     Cache,
-    /// Directory of MaaCore's resource
+    /// Directory with the base resources of the installed MaaCore
     Resource,
     /// Root of the selected MaaResource snapshot or its store before installation
     HotUpdate,

@@ -243,13 +243,7 @@ fn try_reuse(src: &Path, dest: &Path, id: ObjectId) -> Result<bool> {
         return Ok(false);
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        use rustix::fs::{CWD, CloneFlags, fclonefileat};
-        fclonefileat(&file, CWD, dest, CloneFlags::empty())?;
-    }
-    #[cfg(not(target_os = "macos"))]
-    fs::hard_link(src, dest)?;
+    maa_installer::reuse::share(src, &file, dest)?;
     Ok(true)
 }
 

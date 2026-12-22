@@ -292,9 +292,9 @@ pub struct Resources {
 impl ResourceConfig {
     pub fn resolve(self, app: &crate::App) -> Result<Resources> {
         let mut base_dirs = Vec::new();
-        if let Some(dir) = app.dirs().installed_resource() {
+        if let Some(dir) = &app.core_files()?.resource {
             debug!("Found resource directory: {}", dir.display());
-            base_dirs.push(dir.into_owned());
+            base_dirs.push(dir.clone());
         } else {
             warn!("Resource directory not found!");
         }

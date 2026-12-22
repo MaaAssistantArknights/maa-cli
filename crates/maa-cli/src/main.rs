@@ -13,6 +13,7 @@ mod activity;
 mod cleanup;
 mod command;
 mod config;
+mod core_files;
 mod installer;
 mod resource;
 mod run;
@@ -35,6 +36,7 @@ struct App {
     dirs: OnceCell<dirs::Dirs>,
     config: OnceCell<CLIConfig>,
     http: OnceCell<ureq::Agent>,
+    core_files: OnceCell<core_files::CoreFiles>,
     resource_snapshot: OnceCell<Option<maa_resource::Snapshot>>,
     profile: OnceCell<ResolvedProfile>,
 }
@@ -145,8 +147,9 @@ impl App {
                 Dir::Library => {
                     println!(
                         "{}",
-                        self.dirs()
-                            .installed_library()
+                        self.core_files()?
+                            .library
+                            .as_ref()
                             .context("Library not found")?
                             .display()
                     )
@@ -154,8 +157,9 @@ impl App {
                 Dir::Resource => {
                     println!(
                         "{}",
-                        self.dirs()
-                            .installed_resource()
+                        self.core_files()?
+                            .resource
+                            .as_ref()
                             .context("Resource not found")?
                             .display()
                     )

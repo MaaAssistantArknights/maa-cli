@@ -147,7 +147,7 @@ where
     let task_config = f(app)?;
 
     // Load and setup MaaCore
-    load_core(app.dirs()).context("Failed to load MaaCore!")?;
+    load_core(app).context("Failed to load MaaCore!")?;
     setup_core(profile, app.dirs(), task_config.client_type.resource())?;
 
     // Register signal handlers
@@ -303,7 +303,7 @@ impl App {
 }
 
 pub fn core_version() -> Result<String> {
-    load_core(&dirs::Dirs::default())?;
+    load_core(&App::new(true))?;
 
     let v_str = Assistant::get_version().context("Failed to get MaaCore version!")?;
 
@@ -312,13 +312,13 @@ pub fn core_version() -> Result<String> {
     Ok(v_str)
 }
 
-fn load_core(dirs: &dirs::Dirs) -> Result<()> {
+fn load_core(app: &App) -> Result<()> {
     if Assistant::loaded() {
         debug!("MaaCore already loaded");
         return Ok(());
     }
 
-    if let Some(lib_dir) = dirs.installed_library() {
+    if let Some(lib_dir) = &app.core_files()?.library {
         debug!("Loading MaaCore from: {}", lib_dir.display());
         Assistant::load(lib_dir.join(MAA_CORE_LIB))
     } else {
@@ -362,9 +362,10 @@ mod tests {
         core_version().unwrap();
 
         assert!(!Assistant::loaded());
-        load_core(&dirs::Dirs::default()).unwrap();
+        let app = App::new(true);
+        load_core(&app).unwrap();
         assert!(Assistant::loaded());
-        load_core(&dirs::Dirs::default()).unwrap();
+        load_core(&app).unwrap();
         assert!(Assistant::loaded());
         Assistant::unload().unwrap();
         assert!(!Assistant::loaded());

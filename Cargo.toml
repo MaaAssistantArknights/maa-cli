@@ -38,6 +38,7 @@ maa-installer = { path = "crates/maa-installer", version = "0.2" }
 maa-json-ext = { path = "crates/maa-json-ext", version = "0.1" }
 maa-question = { path = "crates/maa-question", version = "0.1" }
 maa-resource = { path = "crates/maa-resource", version = "0.1", default-features = false }
+maa-snapshot = { path = "crates/maa-snapshot", version = "0.1" }
 maa-str-ext = { path = "crates/maa-str-ext", version = "0.1" }
 maa-sys = { path = "crates/maa-sys", version = "0.10", default-features = false }
 maa-task-params-v1 = { path = "crates/maa-task-params-v1", version = "0.3" }

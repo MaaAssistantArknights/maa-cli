@@ -228,20 +228,20 @@ fn manager_publishes_once_per_tree_and_never_advances_on_invalid_data() -> Resul
     git(&repo, &["commit", "--allow-empty", "-m", "metadata"])?;
     manager.update(UpdateMode::Automatic)?;
     assert_eq!(
-        manager.store.current()?.context("cached")?.revision,
-        v1.revision
+        manager.store.current()?.context("cached")?.info.revision,
+        v1.info.revision
     );
     manager.update(UpdateMode::Force)?;
     let metadata = manager.store.current()?.context("metadata")?;
-    assert_ne!(metadata.revision, v1.revision);
-    assert_eq!(metadata.snapshot, v1.snapshot);
+    assert_ne!(metadata.info.revision, v1.info.revision);
+    assert_eq!(metadata.name(), v1.name());
 
     fs::write(repo.join("resource/version.json"), "broken")?;
     commit(&repo, "broken")?;
     assert!(manager.update(UpdateMode::Force).is_err());
     assert_eq!(
-        manager.store.current()?.context("unchanged")?.revision,
-        metadata.revision
+        manager.store.current()?.context("unchanged")?.info.revision,
+        metadata.info.revision
     );
     fs::write(
         repo.join("resource/version.json"),
@@ -345,7 +345,11 @@ fn reuses_verified_blob_as_a_clone() -> Result<()> {
     fs::write(&src, data)?;
     let id = gix::objs::compute_hash(gix::hash::Kind::Sha1, gix::objs::Kind::Blob, data)?;
     match try_reuse(&src, &dest, id) {
-        Err(err) if err.downcast_ref::<rustix::io::Errno>() == Some(&rustix::io::Errno::NOTSUP) => {
+        Err(err)
+            if err
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::Unsupported) =>
+        {
             return Ok(());
         }
         result => assert!(result?),

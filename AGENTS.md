@@ -37,6 +37,7 @@ graph TD
         JSON["maa-json-ext"]
         STREXT["maa-str-ext"]
         ATOMICFS["maa-atomic-fs"]
+        SNAPSHOT["maa-snapshot"]
     end
     
     subgraph Xtask
@@ -59,6 +60,7 @@ graph TD
     CLI --> QUESTION
     CLI --> VERSION
     CLI --> ATOMICFS
+    CLI --> SNAPSHOT
 
     CORE --> SYS
     CORE --> TYPES
@@ -75,8 +77,9 @@ graph TD
     PARAMS --> QUESTION
     INSTALLER --> ATOMICFS
     RESOURCE --> INSTALLER
-    RESOURCE --> ATOMICFS
+    RESOURCE --> SNAPSHOT
     RESOURCE --> STREXT
+    SNAPSHOT --> ATOMICFS
     
     BUILD --> XLIB
     TEST --> XLIB
@@ -84,6 +87,7 @@ graph TD
     PACKAGE --> XLIB
     TAG --> XLIB
     TEST --> DIRS
+    TEST --> SNAPSHOT
     PACKAGE --> VERSION
     X -.shells out to.-> BUILD
     X -.shells out to.-> TEST
@@ -107,7 +111,7 @@ graph TD
 **Domain Layer:**
 
 - `maa-dirs`: OS-specific path resolution with XDG support. **Use when**: Accessing config/cache/state/resource directories or finding the MaaCore library.
-- `maa-installer`: Download/extract/verify with manifest support. **Use when**: Adding update sources or improving download reliability.
+- `maa-installer`: Download/extract/verify with manifest support. Shares unchanged files with the installed version. **Use when**: Adding update sources or improving download reliability.
 - `maa-resource`: Fetches MaaResource with Git or MirrorChyan and publishes it as snapshots, which stay on disk while they are in use. **Use when**: Changing how MaaResource is fetched, validated or selected.
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
 - `maa-json-ext` provides ordered JSON construction, field conversion and merging with `object!`, `insert!` and `MapOps`.
@@ -119,6 +123,7 @@ graph TD
 
 - `maa-str-ext`: UTF-8 conversion for `OsStr`/`Path`/bytes. **Use when**: Dealing with strings that might not be UTF-8. This is a generic utility crate, not a MaaCore-specific abstraction.
 - `maa-atomic-fs`: Atomic single-file replacement (same-directory staging, fsync, rename). **Use when**: Writing or replacing a file that must never be left partially written, such as configs, caches, or release metadata.
+- `maa-snapshot`: Versions of a directory that stay on disk while they are in use, with a pointer to the current one. Holds the installed MaaCore and MaaResource. **Use when**: Replacing files that running tasks or other processes may be reading.
 
 **Tooling Layer:**
 

@@ -30,6 +30,7 @@ maa-installer = { workspace = true }
 maa-json-ext = { workspace = true }
 maa-question = { workspace = true }
 maa-resource = { workspace = true }
+maa-snapshot = { workspace = true }
 maa-str-ext = { workspace = true }
 maa-task-params-v1 = { workspace = true }
 maa-types = { workspace = true, features = ["serde"] }
@@ -39,7 +40,7 @@ prettytable = { workspace = true }
 rayon = { workspace = true }
 rpassword = { workspace = true }
 self-replace = { workspace = true }
-semver = { workspace = true }
+semver = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true, optional = true }
@@ -59,10 +60,13 @@ ureq = { workspace = true, features = ["rustls-webpki-roots"] }
 winreg = { workspace = true }
 
 [dev-dependencies]
+flate2 = { workspace = true }
 maa-task-params-v1 = { workspace = true, features = ["default_batch_mode"] }
 regex = { workspace = true }
 serde_test = { workspace = true }
+tar = { workspace = true }
 tiny_http = { workspace = true }
+zip = { workspace = true }
 
 [features]
 default = ["cli_installer", "core_installer", "gix"]

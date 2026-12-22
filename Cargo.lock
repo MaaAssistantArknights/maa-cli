@@ -2224,6 +2224,7 @@ dependencies = [
  "color-print",
  "dunce",
  "env_logger",
+ "flate2",
  "indexmap",
  "indicatif",
  "jiff",
@@ -2235,6 +2236,7 @@ dependencies = [
  "maa-json-ext",
  "maa-question",
  "maa-resource",
+ "maa-snapshot",
  "maa-str-ext",
  "maa-task-params-v1",
  "maa-types",
@@ -2251,12 +2253,14 @@ dependencies = [
  "serde_test",
  "sha2",
  "signal-hook",
+ "tar",
  "tempfile",
  "tiny_http",
  "toml",
  "ureq",
  "winreg",
  "yaml_serde",
+ "zip",
 ]
 
 [[package]]
@@ -2307,6 +2311,7 @@ dependencies = [
  "indicatif",
  "log",
  "maa-atomic-fs",
+ "rustix",
  "semver",
  "sha2",
  "tar",
@@ -2340,10 +2345,9 @@ dependencies = [
  "env_logger",
  "gix",
  "log",
- "maa-atomic-fs",
  "maa-installer",
+ "maa-snapshot",
  "maa-str-ext",
- "rustix",
  "rustls",
  "serde",
  "serde_json",
@@ -2354,6 +2358,18 @@ dependencies = [
  "ureq",
  "webpki-roots",
  "zip",
+]
+
+[[package]]
+name = "maa-snapshot"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "maa-atomic-fs",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4145,6 +4161,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "maa-dirs",
+ "maa-snapshot",
+ "serde",
  "tempfile",
  "x-lib",
  "xflags",

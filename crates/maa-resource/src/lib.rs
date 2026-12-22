@@ -33,7 +33,7 @@ pub use source::{
     Credential, CredentialError, DEFAULT_URL, Git, GitBackend, MirrorChyan, Source, Ssh,
 };
 pub use store::Snapshot;
-use store::{Store, Writer};
+use store::{Published, Staging, Store, Writer};
 
 mod error;
 mod git;
@@ -109,9 +109,7 @@ impl<'a> Manager<'a> {
         Ok(Self {
             source,
             interval: Duration::ZERO,
-            store: Store {
-                root: data.join("resources").join(&key),
-            },
+            store: Store::new(data.join("resources").join(&key)),
             legacy,
             cache: cache.join("resources").join(key),
         })
@@ -125,7 +123,7 @@ impl<'a> Manager<'a> {
 
     /// Storage root for this source, even before its first installation.
     pub fn root(&self) -> &Path {
-        &self.store.root
+        self.store.root()
     }
 
     fn legacy(&self) -> anyhow::Result<Option<(PathBuf, Option<String>)>> {
@@ -171,7 +169,7 @@ impl<'a> Manager<'a> {
 
     fn read_snapshot(&self) -> anyhow::Result<Option<Snapshot>> {
         if let Some(snapshot) = self.store.acquire()? {
-            return Ok(Some(snapshot));
+            return Ok(Some(Snapshot::new(snapshot)?));
         }
         Ok(self.legacy()?.map(|(path, _)| Snapshot::legacy(path)))
     }
@@ -185,10 +183,13 @@ impl<'a> Manager<'a> {
 
     fn usable(&self) -> anyhow::Result<bool> {
         if let Some((current, snapshot)) = self.store.read()? {
-            let version =
-                store::validate_resource(snapshot.resource_dir(), &current.revision, self.full())?;
+            let version = store::validate_resource(
+                Snapshot::new(snapshot)?.resource_dir(),
+                &current.info.revision,
+                self.full(),
+            )?;
             ensure!(
-                version == current.resource_version,
+                version == current.info.resource_version,
                 "Resource snapshot version mismatch"
             );
             return Ok(true);
@@ -246,7 +247,7 @@ impl<'a> Manager<'a> {
         writer: &Writer<'_>,
         config: &Git,
         backend: GitBackend,
-        current: Option<store::Installed>,
+        current: Option<Published>,
         usable: bool,
     ) -> anyhow::Result<()> {
         // Two data directories may share one cache.
@@ -261,38 +262,38 @@ impl<'a> Manager<'a> {
             config,
             backend,
             &self.cache.join("objects.git"),
-            current.as_ref().map(|i| &i.revision),
+            current.as_ref().map(|i| &i.info.revision),
         )?;
         let revision = fetched.revision();
         let previous = if usable
             && let Some(mut installed) = current
             && let (Revision::Git { tree: old, .. }, Revision::Git { tree, .. }) =
-                (&installed.revision, &revision)
+                (&installed.info.revision, &revision)
         {
             if old == tree {
-                if installed.revision == revision && self.interval.is_zero() {
+                if installed.info.revision == revision && self.interval.is_zero() {
                     return Ok(());
                 }
-                installed.revision = revision;
-                return writer.record(&installed);
+                installed.info.revision = revision;
+                return Ok(writer.record(&installed)?);
             }
-            self.store.acquire()?
+            self.store.acquire()?.map(Snapshot::new).transpose()?
         } else {
             None
         };
-        let staging = writer.stage()?;
+        let staging = Staging::new(writer)?;
         fetched.materialize(
             &staging.resource,
             previous.as_ref().map(Snapshot::resource_dir),
         )?;
-        writer.publish(staging.validate(revision, self.full())?)
+        staging.publish(writer, revision, self.full())
     }
 
     fn update_mirror(
         &self,
         writer: &Writer<'_>,
         mirror: &MirrorChyan<'_>,
-        current: Option<store::Installed>,
+        current: Option<Published>,
         usable: bool,
     ) -> anyhow::Result<()> {
         let legacy = if current.is_none() && usable {
@@ -301,7 +302,7 @@ impl<'a> Manager<'a> {
             None
         };
         let version = match (&current, &legacy) {
-            (Some(installed), _) if usable => installed.resource_version.as_deref(),
+            (Some(installed), _) if usable => installed.info.resource_version.as_deref(),
             (_, Some((_, version))) => version.as_deref(),
             _ => None,
         };
@@ -310,16 +311,15 @@ impl<'a> Manager<'a> {
                 let revision = Revision::MirrorChyan {
                     version: fetched.version().to_owned(),
                 };
-                let staging = writer.stage()?;
+                let staging = Staging::new(writer)?;
                 fetched.materialize(&staging.resource)?;
-                writer.publish(staging.validate(revision, true)?)
+                staging.publish(writer, revision, true)
             }
             None => {
                 if let Some((path, Some(version))) = legacy {
-                    let staging = writer.stage()?;
+                    let staging = Staging::new(writer)?;
                     mirrorchyan::copy_legacy(&path, &staging.resource)?;
-                    return writer
-                        .publish(staging.validate(Revision::MirrorChyan { version }, true)?);
+                    return staging.publish(writer, Revision::MirrorChyan { version }, true);
                 }
                 let installed = current.context("Missing installed MirrorChyan snapshot")?;
                 if !self.interval.is_zero() {

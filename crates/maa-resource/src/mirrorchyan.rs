@@ -446,12 +446,12 @@ mod tests {
             Err(Error::UpdateWithFallback(_))
         ));
         let writer = manager.store.writer()?.context("writer")?;
-        let stage = writer.stage()?;
+        let stage = crate::store::Staging::new(&writer)?;
         copy_legacy(&manager.legacy.join("resource"), &stage.resource)?;
         let revision = crate::Revision::MirrorChyan {
             version: "v1".into(),
         };
-        writer.publish(stage.validate(revision, true)?)?;
+        stage.publish(&writer, revision, true)?;
         manager.update(UpdateMode::Automatic)?;
         assert!(matches!(
             manager.update(UpdateMode::Force),
@@ -628,24 +628,21 @@ mod tests {
         .unwrap();
         worker.join().unwrap();
         assert_eq!(fetched.version(), "v1");
-        let store = crate::store::Store {
-            root: tmp.path().join("installed"),
-        };
+        let store = crate::store::Store::new(tmp.path().join("installed"));
+        let acquire = || crate::Snapshot::new(store.acquire().unwrap().unwrap()).unwrap();
         let writer = store.writer().unwrap().unwrap();
-        let staging = writer.stage().unwrap();
+        let staging = crate::store::Staging::new(&writer).unwrap();
         let revision = || crate::Revision::MirrorChyan {
             version: "v1".into(),
         };
         fetched.materialize(&staging.resource).unwrap();
-        writer
-            .publish(staging.validate(revision(), true).unwrap())
-            .unwrap();
-        let old = store.acquire().unwrap().unwrap();
+        staging.publish(&writer, revision(), true).unwrap();
+        let old = acquire();
         full(old.resource_dir(), "v1").unwrap();
-        let staging = writer.stage().unwrap();
+        let staging = crate::store::Staging::new(&writer).unwrap();
         fs::write(staging.resource.join("version.json"), "{}").unwrap();
-        assert!(staging.validate(revision(), true).is_err());
-        let current = store.acquire().unwrap().unwrap();
+        assert!(staging.publish(&writer, revision(), true).is_err());
+        let current = acquire();
         assert_eq!(current.resource_dir(), old.resource_dir());
         full(current.resource_dir(), "v1").unwrap();
     }
