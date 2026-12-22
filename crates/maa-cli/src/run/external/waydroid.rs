@@ -10,11 +10,50 @@ use anyhow::{Context, Result, bail, ensure};
 use log::info;
 
 #[cfg_attr(test, derive(PartialEq, Debug))]
-pub struct WaydroidApp;
+pub struct WaydroidApp<'a> {
+    adb_path: &'a str,
+}
 
-impl WaydroidApp {
-    pub fn new() -> Self {
-        Self
+impl<'a> WaydroidApp<'a> {
+    pub const fn new(adb_path: &'a str) -> Self {
+        Self { adb_path }
+    }
+
+    fn prepare_adb(
+        &self,
+        command: impl Fn(&str) -> Command,
+        address: &str,
+        deadline: Instant,
+    ) -> Result<()> {
+        let adb = || command(self.adb_path);
+        let offline = || -> Result<bool> {
+            let devices =
+                query(adb().arg("devices"), deadline)?.context("Timed out listing ADB devices")?;
+            let state = devices.lines().find_map(|line| {
+                let mut fields = line.split_whitespace();
+                (fields.next()? == address).then_some(fields.next()?)
+            });
+            ensure!(
+                state != Some("unauthorized"),
+                "Authorize ADB debugging in Waydroid for {address}"
+            );
+            Ok(state == Some("offline"))
+        };
+
+        if offline()? {
+            info!("Disconnecting offline Waydroid device {address}");
+            let result = query(adb().args(["disconnect", address]), deadline);
+            ensure!(
+                Instant::now() < deadline,
+                "Timed out disconnecting {address}"
+            );
+            // The transport may have disappeared or recovered before disconnect ran.
+            if offline()? {
+                result?.context("Timed out disconnecting offline Waydroid device")?;
+                bail!("Waydroid device {address} is still offline after ADB disconnect");
+            }
+        }
+        Ok(())
     }
 }
 
@@ -180,10 +219,17 @@ fn wait_for_waydroid(
     bail!("Timed out waiting for Waydroid {waiting_for}")
 }
 
-impl super::ExternalApp for WaydroidApp {
+impl super::ExternalApp for WaydroidApp<'_> {
     fn open(&self, start_if_needed: bool) -> Result<Option<String>> {
         let deadline = Instant::now() + Duration::from_secs(60);
-        wait_for_waydroid(|name| Command::new(name), start_if_needed, deadline).map(Some)
+        let command = |name: &str| Command::new(name);
+        let address = wait_for_waydroid(command, start_if_needed, deadline)?;
+        self.prepare_adb(command, &address, deadline)?;
+        ensure!(
+            Instant::now() < deadline,
+            "Timed out preparing Waydroid ADB"
+        );
+        Ok(Some(address))
     }
 
     fn close(&self) -> Result<()> {
@@ -234,6 +280,79 @@ mod tests {
             command.current_dir(dir).args(["-ec", body, name]);
             command
         }
+    }
+
+    #[test]
+    fn disconnect_only_offline_target() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let command = script(
+            dir.path(),
+            r#"
+test "$0" = "/custom path/adb"
+case "$*" in
+    devices)
+        printf 'List of devices attached\n192.168.240.112:55550\toffline\n'
+        if test -s state; then printf '192.168.240.112:5555\t%s\r\n' "$(cat state)"; fi ;;
+    "disconnect 192.168.240.112:5555") echo "$*" >> calls; : > state ;;
+    *) exit 2 ;;
+esac"#,
+        );
+        let app = WaydroidApp::new("/custom path/adb");
+        let prepare = || {
+            app.prepare_adb(
+                command,
+                "192.168.240.112:5555",
+                Instant::now() + Duration::from_secs(2),
+            )
+        };
+        let state = dir.path().join("state");
+        for value in ["", "device", "offline-other"] {
+            fs::write(&state, value)?;
+            prepare()?;
+        }
+        fs::write(&state, "unauthorized")?;
+        assert!(prepare().unwrap_err().to_string().contains("Authorize"));
+        let calls = dir.path().join("calls");
+        assert!(!calls.exists());
+        fs::write(&state, "offline")?;
+        prepare()?;
+        assert_eq!(
+            fs::read_to_string(calls)?,
+            "disconnect 192.168.240.112:5555\n"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn adb_failure_and_race() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let app = WaydroidApp::new("adb");
+        let prepare = |body, timeout| {
+            app.prepare_adb(script(dir.path(), body), "target", Instant::now() + timeout)
+        };
+        let limit = Duration::from_secs(2);
+        assert!(prepare("exit 7", limit).is_err());
+        assert!(prepare("echo target offline", limit).is_err());
+        let failed = r#"if test "$1" = devices; then echo target offline; else exit 7; fi"#;
+        assert!(
+            prepare(failed, limit)
+                .unwrap_err()
+                .to_string()
+                .contains("exit status: 7")
+        );
+        prepare(
+            r#"
+if test "$1" = disconnect; then touch gone; exit 1; fi
+if ! test -f gone; then echo target offline; fi"#,
+            limit,
+        )?;
+        let short = Duration::from_millis(300);
+        let error = prepare("exec sleep 10", short).unwrap_err();
+        assert!(error.to_string().contains("Timed out listing ADB devices"));
+        let stalled = r#"if test "$1" = devices; then echo target offline; else exec sleep 10; fi"#;
+        let error = prepare(stalled, short).unwrap_err();
+        assert!(error.to_string().contains("Timed out disconnecting"));
+        Ok(())
     }
 
     #[test]

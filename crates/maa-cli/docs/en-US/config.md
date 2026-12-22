@@ -348,7 +348,7 @@ There are two special presets: `PlayCover` (macOS) and `Waydroid` (Linux)
    In this case, `adb_path` is ignored and `address` is the address of `PlayTools`.
    See [PlayCover documentation][playcover-doc] for details.
 
-- Use `Waydroid` to connect to games running in Waydroid on Linux. maa-cli manages the session and detects the device address automatically. MaaCore uses `adb` by default. To use a different executable, set `adb_path`. See the [Waydroid documentation][waydroid-doc].
+- Use `Waydroid` to connect to games running in Waydroid on Linux. maa-cli manages the session and detects the device address automatically. If the target device is offline, maa-cli disconnects its stale connection first. Both maa-cli and MaaCore use `adb` by default. To use a different executable, set `adb_path`. See the [Waydroid documentation][waydroid-doc].
 
 ### Resource
 
