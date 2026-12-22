@@ -713,7 +713,7 @@ mod tests {
             }
 
             #[test]
-            fn failed_force_keeps_existing_file() {
+            fn failed_force_keeps_existing_files() {
                 let (tmp_dir, config_dir) = setup();
 
                 let opts1 = ImportOptions {
@@ -723,6 +723,9 @@ mod tests {
                     config_type: ConfigType::Task,
                 };
                 import_to(opts1, &config_dir).unwrap();
+
+                let tasks_dir = config_dir.join("tasks");
+                fs::write(tasks_dir.join("test.toml"), "").unwrap();
 
                 let opts2 = ImportOptions {
                     src: tmp_dir
@@ -736,8 +739,11 @@ mod tests {
                 };
                 assert!(import_to(opts2, &config_dir).is_err());
 
-                let dest = config_dir.join("tasks").join("test.json");
-                assert_eq!(fs::read_to_string(dest).unwrap(), "{}");
+                assert_eq!(
+                    fs::read_to_string(tasks_dir.join("test.json")).unwrap(),
+                    "{}"
+                );
+                assert!(tasks_dir.join("test.toml").exists());
             }
 
             #[test]
