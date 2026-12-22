@@ -121,6 +121,23 @@ fn init_and_convert() {
 }
 
 #[test]
+fn migrate_wpf_preserves_existing_files() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    let profile = include_str!("../fixtures/gui.new.json");
+    fs::write(sandbox.dir("gui.json"), profile)?;
+    fs::write(sandbox.dir("gui.toml"), "edited task")?;
+
+    let output = sandbox.maa(&["migrate", "wpf", "gui.json"]);
+    assert!(!output.status.success());
+    assert_eq!(fs::read_to_string(sandbox.dir("gui.toml"))?, "edited task");
+
+    let output = sandbox.maa(&["migrate", "wpf", "gui.json", "gui.json"]);
+    assert!(!output.status.success());
+    assert_eq!(fs::read_to_string(sandbox.dir("gui.json"))?, profile);
+    Ok(())
+}
+
+#[test]
 fn migrate_wpf_warns_even_for_a_complete_profile() {
     let sandbox = Sandbox::new();
     let help = sandbox.run(&["migrate", "wpf", "--help"]);

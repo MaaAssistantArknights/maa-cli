@@ -76,7 +76,7 @@ maa migrate wpf gui.json
 maa migrate wpf gui.json daily.yaml --profile-name Default
 ```
 
-By default, the command writes a sibling file with the same name and a `.toml` extension (e.g. `gui.toml`). Supply a second path to choose the output file. Use `--profile-name` to select a configuration by name.
+By default, the command writes a sibling file with the same name and a `.toml` extension (e.g. `gui.toml`). If the output file already exists, migration fails and leaves it unchanged. Supply a different output path as the second argument. Use `--profile-name` to select a configuration by name.
 
 Disabled tasks are kept with `enable = false`. Stage schedules assume the official Chinese server by default. Event dates come from the local activity data at migration time and do not update automatically. If that data is unreadable, affected stages use `Always`. Base schedule paths are copied verbatim, so check that they still resolve from the new location.
 

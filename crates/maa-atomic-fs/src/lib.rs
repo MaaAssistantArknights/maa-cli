@@ -1,13 +1,13 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
-//! Utilities for atomically replacing individual files.
+//! Utilities for creating or atomically replacing individual files.
 //!
-//! Writes are staged in a temporary file beside the destination, synchronized,
-//! and then atomically moved into place. A failure before the final replacement
-//! leaves the destination unchanged.
+//! Writes are staged in a temporary file beside the destination and synchronized
+//! before the complete file is published. A failure during staging leaves the
+//! destination unchanged.
 //!
-//! If the destination is a symbolic link, the file it points to is replaced and
-//! the link itself is kept, matching [`fs::write`].
+//! When replacing a symbolic link, the file it points to is replaced and the
+//! link itself is kept, matching [`fs::write`]. [`create_new_with`] rejects links.
 //!
 //! On Unix, an existing destination keeps its permission bits, while a new
 //! destination uses normal file creation permissions (`0o666` filtered by the
@@ -28,7 +28,7 @@ use std::{
     path::Path,
 };
 
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, TempPath};
 
 /// Atomically replaces `path` with `content`.
 pub fn write(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> io::Result<()> {
@@ -53,6 +53,22 @@ pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
     write_from(to, &mut source)
 }
 
+/// Creates a file at `path` only if it does not exist when `fill` finishes staging.
+///
+/// Even if another writer creates the destination during `fill`, this fails
+/// without overwriting it. Existing symbolic links are never replaced.
+pub fn create_new_with<P, F, T, E>(path: P, fill: F) -> Result<T, E>
+where
+    P: AsRef<Path>,
+    F: FnOnce(&mut File) -> Result<T, E>,
+    E: From<io::Error>,
+{
+    let path = path.as_ref();
+    let (temp, result) = stage(path, fill)?;
+    temp.persist_noclobber(path).map_err(|error| error.error)?;
+    Ok(result)
+}
+
 /// Atomically replaces `path` after `fill` populates a staging file.
 ///
 /// `fill` may return any error type that can absorb [`io::Error`]. The
@@ -65,16 +81,24 @@ where
     E: From<io::Error>,
 {
     let path = resolve_symlink(path.as_ref())?;
-    let mut temp = create_temp(&path)?;
-    let result = fill(temp.as_file_mut())?;
-    temp.as_file().sync_all()?;
+    let (temp, result) = stage(&path, fill)?;
     // Unlike `persist`, `fs::rename` can replace a file that is open on Windows.
-    let temp = temp.into_temp_path().keep().map_err(|error| error.error)?;
+    let temp = temp.keep().map_err(|error| error.error)?;
     if let Err(error) = fs::rename(&temp, &path) {
         let _ = fs::remove_file(&temp);
         return Err(error.into());
     }
     Ok(result)
+}
+
+fn stage<T, E: From<io::Error>>(
+    path: &Path,
+    fill: impl FnOnce(&mut File) -> Result<T, E>,
+) -> Result<(TempPath, T), E> {
+    let mut temp = create_temp(path)?;
+    let result = fill(temp.as_file_mut())?;
+    temp.as_file().sync_all()?;
+    Ok((temp.into_temp_path(), result))
 }
 
 /// Returns the file a symbolic link points to, so that the link is kept.
@@ -152,7 +176,33 @@ mod tests {
         fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
-    /// Shared behavior of every public function, which all delegate here.
+    #[test]
+    fn create_new_preserves_a_file_created_during_staging() -> io::Result<()> {
+        let dir = tempdir()?;
+        let path = dir.path().join("config.json");
+        let result = create_new_with(&path, |file| {
+            file.write_all(b"new")?;
+            fs::write(&path, "other writer")
+        });
+        assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::AlreadyExists));
+        assert_eq!(fs::read_to_string(&path)?, "other writer");
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_new_preserves_a_dangling_symlink() -> io::Result<()> {
+        let dir = tempdir()?;
+        let path = dir.path().join("config.json");
+        let target = dir.path().join("missing.json");
+        std::os::unix::fs::symlink(&target, &path)?;
+        assert!(create_new_with(&path, |file| file.write_all(b"new")).is_err());
+        assert_eq!(fs::read_link(path)?, target);
+        assert!(!target.exists());
+        Ok(())
+    }
+
     mod write_with {
         use super::*;
 
