@@ -59,7 +59,7 @@ fn wait_for_end(daemon: &Daemon<Fake>, id: RunId) -> Outcome {
 fn submit(daemon: &Daemon<Fake>, action: &str) -> RunId {
     let id = RunId::random();
     daemon
-        .submit(id, Target::Spec(spec()), plan(action))
+        .submit(id, Target::Spec(spec().into()), plan(action))
         .unwrap();
     id
 }

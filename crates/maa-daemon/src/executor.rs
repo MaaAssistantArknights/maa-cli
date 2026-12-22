@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use log::{debug, info, warn};
+use log::{debug, info};
 use maa_types::{
     MessageKind, TaskType,
     primitive::{AsstAsyncCallId, AsstTaskId},
@@ -132,9 +132,11 @@ pub struct Executor<B: Backend> {
     backend: B,
     limits: Limits,
     lock: PathBuf,
-    while_running: Box<dyn Fn(&mut B::Core) + Send>,
+    while_running: WhileRunning<B::Core>,
     worker: Option<Loaded<B::Core>>,
 }
+
+type WhileRunning<C> = Box<dyn Fn(&mut C) + Send>;
 
 struct Loaded<C> {
     spec: CoreSpec,
@@ -146,6 +148,8 @@ struct Instance {
     options: InstanceOptions,
     /// `None` if there is no connection, or it is known to be broken.
     connection: Option<Connection>,
+    /// MaaCore does not return the last frame while it tries to reconnect, which can take minutes.
+    reconnecting: bool,
 }
 
 /// Receives the callbacks that arrive while the executor waits for MaaCore.
@@ -232,7 +236,6 @@ impl<B: Backend> Executor<B> {
         }
         if !matches!(error, ExecuteError::Cancelled) {
             let message = describe(&error);
-            warn!("{message}");
             run.update(|tracker| [tracker.add_error(message)]);
         }
     }
@@ -254,7 +257,14 @@ impl<B: Backend> Executor<B> {
         run.update(|tracker| [tracker.set_state(RunState::Preparing)]);
         self.prepare_instance(&spec.instance)?;
         self.check_params(plan)?;
-        self.prepare_device(env, plan.start_env, started, &observer)?;
+        match self.prepare_device(env, plan.start_env, started, &observer) {
+            // There is no game to close.
+            Err(ExecuteError::Env(EnvError::NotRunning(_))) if only_closes_the_game(plan) => {
+                run.update(|tracker| tracker.succeed_all());
+                return Ok(());
+            }
+            result => result?,
+        }
 
         run.update(|tracker| [tracker.set_state(RunState::Running)]);
         for (session, plan) in plan.sessions.iter().enumerate() {
@@ -306,7 +316,7 @@ impl<B: Backend> Executor<B> {
         }
 
         if !self.is_connected() {
-            warn!("The game was not closed because the device is not connected");
+            debug!("The game is not closed because the device is not connected");
             return Ok(());
         }
         run.update(|tracker| [tracker.set_state(RunState::Finishing)]);
@@ -465,6 +475,7 @@ impl<B: Backend> Executor<B> {
             worker.instance = Some(Instance {
                 options: options.clone(),
                 connection: None,
+                reconnecting: false,
             });
         }
         // Callbacks of an earlier instance arrive before the reply to `create_instance`. Their
@@ -662,7 +673,12 @@ impl<B: Backend> Executor<B> {
                 return Err(ExecuteError::Unresponsive(self.limits.stop));
             }
 
-            if let Some(worker) = &mut self.worker {
+            if let Some(worker) = &mut self.worker
+                && worker
+                    .instance
+                    .as_ref()
+                    .is_some_and(|instance| !instance.reconnecting)
+            {
                 (self.while_running)(&mut worker.core);
             }
         }
@@ -684,14 +700,19 @@ impl<B: Backend> Executor<B> {
 
     fn handle_callback(&mut self, callback: Callback, run: Option<&Run>) {
         if callback.kind == MessageKind::ConnectionInfo
-            && matches!(
-                callback.details["what"].as_str(),
+            && let Some(instance) = self.instance()
+        {
+            match callback.details["what"].as_str() {
+                Some("Reconnecting") => instance.reconnecting = true,
+                Some("Reconnected") => instance.reconnecting = false,
                 // MaaCore stops all tasks if the resolution has changed, and wants a new
                 // connection.
-                Some("Disconnect" | "ResolutionChanged")
-            )
-        {
-            self.forget_connection();
+                Some("Disconnect" | "ResolutionChanged") => {
+                    instance.reconnecting = false;
+                    instance.connection = None;
+                }
+                _ => {}
+            }
         }
         if callback.kind == MessageKind::ReportRequest {
             self.backend.report(callback.details);
@@ -731,6 +752,13 @@ fn call_result(callback: &Callback, id: AsstAsyncCallId) -> Option<bool> {
 fn is_game_offline(callback: &Callback) -> bool {
     callback.kind == MessageKind::SubTaskStart
         && callback.details["details"]["task"] == "OfflineConfirm"
+}
+
+fn only_closes_the_game(plan: &RunPlan) -> bool {
+    plan.sessions
+        .iter()
+        .flat_map(|session| session.setup.iter().chain(&session.tasks))
+        .all(|task| task.task_type == TaskType::CloseDown)
 }
 
 fn describe_position(session: usize, task: Option<usize>, plan: &TaskPlan) -> String {

@@ -162,9 +162,12 @@ impl Core for Fake {
             if action == "nothing" {
                 return Ok(());
             }
+            if action == "reconnect" {
+                world.callback(ConnectionInfo, json!({ "what": "Reconnecting" }));
+            }
             world.end_task(id, TaskChainStart);
             match action {
-                "succeed" => world.end_task(id, TaskChainCompleted),
+                "succeed" | "reconnect" => world.end_task(id, TaskChainCompleted),
                 "fail" => world.end_task(id, TaskChainError),
                 "report" => {
                     world.callback(ReportRequest, json!({ "taskid": id }));

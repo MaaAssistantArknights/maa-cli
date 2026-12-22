@@ -259,6 +259,27 @@ fn cancelled_while_the_environment_starts() {
 }
 
 #[test]
+fn closing_a_game_that_is_not_running() {
+    let fake = Fake::default();
+    let mut close = plan(
+        &[json!({ "tasks": [{ "task_type": "CloseDown" }] })],
+        "KeepRunning",
+    );
+    close.start_env = false;
+    let status = execute(&mut executor(&fake), &close);
+    assert_eq!(outcome(&status), Outcome::Succeeded);
+    assert_eq!(fake.take_log(), ["launch", "create"]);
+}
+
+#[test]
+fn nothing_is_requested_while_reconnecting() {
+    // The fake cancels the run when it gets a chance to serve requests.
+    let fake = Fake::default();
+    let status = execute_cancelled(&mut executor(&fake), &plan_of("reconnect"));
+    assert_eq!(outcome(&status), Outcome::Succeeded);
+}
+
+#[test]
 fn connection_is_reused_while_it_works() {
     let fake = Fake::default();
     let mut executor = executor(&fake);

@@ -88,6 +88,15 @@ pub enum TaskPosition {
     Finish,
 }
 
+impl TaskPosition {
+    pub fn session(self) -> Option<usize> {
+        match self {
+            Self::Setup { session } | Self::Task { session, .. } => Some(session),
+            Self::Finish => None,
+        }
+    }
+}
+
 /// A change of a run.
 ///
 /// Applying the events after [`RunStatus::seq`] in order keeps a status up to date. No event

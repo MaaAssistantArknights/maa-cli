@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     ConnectionPlan, DeviceId, DeviceSpec, Event, RunPlan, RunStatus, RunTracker, SessionPlan,
     TaskPlan,
+    backend::System,
     executor::{Backend, ExecuteError, Executor, Limits},
     run::Run,
 };
@@ -48,7 +49,7 @@ impl fmt::Display for RunId {
 pub enum Target {
     Device(DeviceId),
     /// Used for this run only, without opening the device for others.
-    Spec(DeviceSpec),
+    Spec(Box<DeviceSpec>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,7 +105,7 @@ pub struct Options {
 /// Executes plans and single tasks on any number of devices.
 ///
 /// Dropping it cancels all runs and waits until they have stopped.
-pub struct Daemon<B: Backend> {
+pub struct Daemon<B: Backend = System> {
     shared: Arc<Shared<B>>,
 }
 
@@ -292,7 +293,7 @@ impl<B: Backend> Daemon<B> {
         let mut state = self.lock()?;
         let spec = match target {
             Target::Device(device) => state.spec(device)?,
-            Target::Spec(spec) => spec,
+            Target::Spec(spec) => *spec,
         };
         self.enqueue(&mut state, id, spec, plan, true)
     }

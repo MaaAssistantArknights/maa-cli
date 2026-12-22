@@ -194,6 +194,14 @@ impl RunTracker {
             .collect()
     }
 
+    /// Settle all tasks whose purpose has already been achieved without running them.
+    pub(crate) fn succeed_all(&mut self) -> Vec<Event> {
+        self.task_positions()
+            .into_iter()
+            .filter_map(|position| self.set_task(position, TaskState::Succeeded))
+            .collect()
+    }
+
     /// Finish the run. The tasks that were never added to a round become [`TaskState::Skipped`].
     pub fn finish(&mut self, cancelled: bool) -> Vec<Event> {
         let mut events = self.end_round();
