@@ -1,6 +1,7 @@
 //! Run `maa worker` with the installed MaaCore. No device is needed.
 
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -16,19 +17,26 @@ fn launcher() -> Launcher {
     Launcher::new(env!("CARGO_BIN_EXE_maa"), ["worker".into()])
 }
 
+/// The directory of the installed MaaCore, `library` or `resource`.
+fn installed(component: &str) -> PathBuf {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_maa"))
+        .args(["dir", component])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim_end())
+}
+
 fn library() -> PathBuf {
-    maa_dirs::find_library()
-        .unwrap()
-        .join(maa_dirs::MAA_CORE_LIB)
+    installed("library").join(maa_dirs::MAA_CORE_LIB)
 }
 
 fn spec(user_dir: &Path) -> CoreSpec {
-    let resource = maa_dirs::find_resource().unwrap();
     CoreSpec {
         library: library(),
         user_dir: user_dir.to_path_buf(),
         ocr: None,
-        resources: vec![resource.parent().unwrap().to_path_buf()],
+        resources: vec![installed("resource").parent().unwrap().to_path_buf()],
         locks: vec![user_dir.join("core.lock")],
     }
 }
@@ -93,6 +101,39 @@ fn core_version() {
         return;
     }
     assert!(!launcher().core_version(&library()).unwrap().is_empty());
+}
+
+#[test]
+#[ignore = "need installed MaaCore"]
+fn update_keeps_the_version_of_a_running_worker() {
+    if std::env::var_os("SKIP_CORE_TEST").is_some() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let store = maa_snapshot::Store::<BTreeMap<String, String>>::new(dir.path().join("core"));
+    let writer = store.writer().unwrap().unwrap();
+    let publish = || {
+        let staging = writer.stage().unwrap();
+        writer.publish(staging, BTreeMap::new()).unwrap();
+        store.acquire().unwrap().unwrap()
+    };
+
+    let version = publish();
+    let path = version.path().to_path_buf();
+    let worker = launcher()
+        .launch(&CoreSpec {
+            locks: vec![version.lock_path()],
+            ..spec(dir.path())
+        })
+        .unwrap();
+    drop(version);
+    publish();
+    writer.collect().unwrap();
+    assert!(path.exists());
+
+    worker.shutdown().unwrap();
+    writer.collect().unwrap();
+    assert!(!path.exists());
 }
 
 #[test]

@@ -135,6 +135,7 @@ fn get_config_dir(v: impl VarOs + Copy, proj: Option<&ProjectDirs>) -> PathBuf {
 pub struct Dirs {
     exe: Option<PathBuf>,
     data: PathBuf,
+    core: PathBuf,
     library: PathBuf,
     config: PathBuf,
     cache: PathBuf,
@@ -182,6 +183,7 @@ impl Dirs {
             exe: None,
             copilot: cache_dir.join("copilot"),
             config: config_dir,
+            core: data_dir.join("core"),
             library: data_dir.join("lib"),
             resource: data_dir.join("resource"),
             maa_resource: data_dir.join("MaaResource"),
@@ -197,6 +199,11 @@ impl Dirs {
     /// Get data directory.
     pub fn data(&self) -> &Path {
         &self.data
+    }
+
+    /// Get the directory with the versions of MaaCore installed by maa-cli.
+    pub fn core(&self) -> &Path {
+        &self.core
     }
 
     /// Get library directory.
@@ -373,6 +380,10 @@ static DIRS: LazyLock<Dirs> = LazyLock::new(Dirs::default);
 
 pub fn data() -> &'static Path {
     DIRS.data()
+}
+
+pub fn core() -> &'static Path {
+    DIRS.core()
 }
 
 pub fn library() -> &'static Path {
@@ -679,6 +690,7 @@ mod tests {
                 assert_eq!(config(), home.join("AppData\\Roaming\\loong\\maa\\config"));
             }
 
+            assert_eq!(core(), data().join("core"));
             assert_eq!(library(), data().join("lib"));
             assert_eq!(resource(), data().join("resource"));
             assert_eq!(maa_resource(), data().join("MaaResource"));
@@ -689,17 +701,19 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "need installed MaaCore and resource"]
-        fn find_std_dirs() {
-            if env::var_os("SKIP_CORE_TEST").is_some() {
-                return;
-            }
+        fn installed_files_in_the_data_directory_come_first() {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = |name| tmp.path().join(name);
+            let dirs = Dirs::from_roots(root("data"), root("config"), root("cache"), root("state"));
+            assert_eq!(dirs.installed_library(), None);
+            assert_eq!(dirs.installed_resource(), None);
 
-            clear_env();
-
-            assert_eq!(find_library().unwrap(), library());
-
-            assert_eq!(find_resource().unwrap(), resource());
+            dirs.library().ensure().unwrap();
+            assert_eq!(dirs.installed_library(), None);
+            std::fs::write(dirs.library().join(MAA_CORE_LIB), "").unwrap();
+            dirs.resource().ensure().unwrap();
+            assert_eq!(dirs.installed_library().as_deref(), Some(dirs.library()));
+            assert_eq!(dirs.installed_resource().as_deref(), Some(dirs.resource()));
         }
 
         static PROJECT: LazyLock<Option<ProjectDirs>> =

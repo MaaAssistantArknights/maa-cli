@@ -22,3 +22,7 @@ allow = [
   "Zlib",
 ]
 confidence-threshold = 0.8
+exceptions = [
+  { crate = "foldhash", allow = ["Zlib"] },
+  { crate = "zlib-rs", allow = ["Zlib"] },
+]

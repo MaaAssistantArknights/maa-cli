@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 use serde::Deserialize;
 
-use crate::config::cli::normalize_url;
+use super::{default_check_interval, normalize_url};
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Deserialize, Clone)]
 pub struct Config {
     #[serde(default = "default_api_url")]
     api_url: String,
-    /// Check interval in seconds (0 to disable caching)
+    /// Seconds between checks (0 to always revalidate).
     #[serde(default = "default_check_interval")]
     check_interval: u64,
 }
@@ -26,10 +26,6 @@ impl Default for Config {
 
 fn default_api_url() -> String {
     "https://api.maa.plus/MaaAssistantArknights/api".to_string()
-}
-
-fn default_check_interval() -> u64 {
-    600 // 10 min in seconds
 }
 
 impl Config {
@@ -115,7 +111,7 @@ pub mod tests {
     pub fn example_config() -> Config {
         Config {
             api_url: "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/MaaAssistantArknights/api".to_string(),
-            check_interval: 3600, // 1 hour
+            check_interval: default_check_interval(),
         }
     }
 
@@ -173,7 +169,7 @@ pub mod tests {
             assert_de_tokens(
                 &Config {
                     api_url: "https://custom.api.com".to_string(),
-                    check_interval: 0, // Disable caching
+                    check_interval: 0,
                 },
                 &[
                     Token::Map { len: Some(2) },

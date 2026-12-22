@@ -22,6 +22,7 @@ use maa_config::{
 };
 use maa_daemon::{Daemon, DeviceSpec, RunId, RunPlan, SessionPlan, Target, TaskPlan};
 use maa_dirs::{Ensure, MAA_CORE_LIB};
+use maa_resource::UpdateMode;
 use maa_types::TaskType;
 
 use crate::{
@@ -132,8 +133,8 @@ impl App {
         let answers = parse_answers(answers)?;
         if !args.dry_run {
             // Conditions may depend on the activities of the game.
-            self.hot_update()?;
-            self.update_resources(true)?;
+            self.hot_update(UpdateMode::Automatic)?;
+            self.update_resources(UpdateMode::Automatic)?;
         }
 
         let Evaluated {
@@ -186,8 +187,8 @@ impl App {
             return Ok(Some(params));
         };
         if !args.dry_run {
-            self.hot_update()?;
-            self.update_resources(true)?;
+            self.hot_update(UpdateMode::Automatic)?;
+            self.update_resources(UpdateMode::Automatic)?;
         }
 
         let context = selected.profile.task_context();
@@ -239,18 +240,25 @@ impl App {
     }
 
     fn device_spec(&self, selected: &SelectedProfile) -> Result<DeviceSpec> {
-        let library = match self.dirs().installed_library() {
+        let core = self.core_files()?;
+        let library = match &core.library {
             Some(dir) => dir.join(MAA_CORE_LIB),
             // Let the system search for it.
             None => MAA_CORE_LIB.into(),
         };
+        // The worker keeps these versions on disk for as long as it runs. This process does the
+        // same and has locked them before.
+        let core_lock = core.snapshot.as_ref().map(|snapshot| snapshot.lock_path());
+        let resource_lock = self
+            .resource_snapshot()?
+            .and_then(|snapshot| snapshot.lock_path());
         let installation = Installation {
             profile: selected.name.clone(),
             library,
             user_dir: self.dirs().state().ensure()?.to_path_buf(),
             resources: self.v2_resources(false)?,
             user_resource: self.user_resource(),
-            locks: Vec::new(),
+            locks: core_lock.into_iter().chain(resource_lock).collect(),
         };
         let spec = selected.profile.device_spec(&installation)?;
         for dir in &spec.core.resources {
@@ -261,14 +269,15 @@ impl App {
 
     /// The `resource` directories that are loaded for every client, in loading order.
     fn v2_resources(&self, user_resource: bool) -> Result<Vec<PathBuf>> {
-        let installed = self.dirs().installed_resource();
-        let mut resources: Vec<_> = installed.into_iter().map(|dir| dir.into_owned()).collect();
-        // Both are missing until the first update.
-        resources.extend(
-            self.resource_overlays()?
-                .into_iter()
-                .filter(|dir| dir.is_dir()),
-        );
+        let mut resources: Vec<_> = self.core_files()?.resource.iter().cloned().collect();
+        if let Some(snapshot) = self.resource_snapshot()? {
+            resources.push(snapshot.resource_dir().to_owned());
+        }
+        let hot_update = self.dirs().hot_update_resource();
+        // Missing until the first update.
+        if hot_update.is_dir() {
+            resources.push(hot_update.to_owned());
+        }
         if user_resource {
             resources.push(self.user_resource());
         }

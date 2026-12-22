@@ -1,0 +1,38 @@
+[package]
+name = "maa-resource"
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.95"
+description = "Fetch, validate and publish MaaResource snapshots"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+base16ct = { workspace = true, features = ["alloc"] }
+gix = { workspace = true }
+log = { workspace = true }
+maa-installer = { workspace = true }
+maa-snapshot = { workspace = true }
+maa-str-ext = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+ureq = { workspace = true, features = ["json"] }
+zip = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { workspace = true, optional = true }
+webpki-roots = { workspace = true, optional = true }
+
+[dev-dependencies]
+env_logger = { workspace = true }
+tiny_http = { workspace = true }
+
+[features]
+gix = ["gix/blocking-http-transport-reqwest-rust-tls", "dep:rustls", "dep:webpki-roots"]
+
+[lints]
+workspace = true

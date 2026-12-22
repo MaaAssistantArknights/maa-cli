@@ -406,27 +406,25 @@ binary = true # 是否安装 maa-cli 的二进制文件，默认为 true
 
 # 资源热更新相关配置
 [resource]
-auto_update = true  # 是否在每次运行任务时自动更新资源，默认为 false
-warn_on_update_failure = true # 是否在更新失败时发出警告而不是直接报错
+auto_update = true  # 是否在运行任务前自动检查资源更新，默认为 false
+warn_on_update_failure = true # 更新失败且已有可用资源时，警告并继续使用该版本
+# check_interval = 600 # 自动检查间隔（秒），默认 600
 
 # 资源热更新远程仓库相关配置
 [resource.source]
 type = "git" # 资源来源，可选 "git" 或 "mirrorchyan"；省略来源配置时使用 Git
-backend = "libgit2" # Git 实现，可选值为 "git" 或者 "libgit2"，默认为 "git"
-branch = "main" # 远程仓库的分支，默认为 "main"
-# 远程资源仓库的 URL，留空以使用默认 URL
+backend = "auto" # 可选 auto（默认）、git 或 gix
+branch = "main" # 省略时跟踪首次获取时远程 HEAD 指向的分支
+# 远程资源仓库的 URL，省略时使用默认 URL
 # GitHub 仓库支持 HTTPS 和 SSH 两种协议访问，建议使用 HTTPS 协议，因为通常情况下不需要额外配置
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # url = "git@github.com:MaaAssistantArknights/MaaResource.git"
 # 如果你必须使用 SSH 协议，你需要提供 SSH 密钥，最简单的方法是提供密钥的路径
-ssh_key = "~/.ssh/id_ed25519" # ssh 密钥的路径
+# ssh_key = "~/.ssh/id_ed25519" # ssh 密钥的路径
 # maa 默认密钥是未加密的，如果你的密钥是受密码保护的，你需要提供密码来解密密钥
-# 注意：只有你使用 libgit2 后端时 maa 才会将密码传递给 libgit2
-# 当你使用 git 后端时，git 会自己提示你输入密码
-# 如果你使用 git 后端且你的密钥受密码保护，请使用 ssh-agent 来管理你的密钥
-passphrase = "password"       # ssh 密钥的密码
+# passphrase = "password"       # ssh 密钥的密码
 # 然而在配置文件中存储明文密码是不安全的，因此有一些方法可以避免这种情况
-# 1. 将 `passphrase` 设置为 true，然后 maa-cli 将每次提示你输入密码
+# 1. 将 `passphrase` 设置为 true，需要时由 OpenSSH 提示输入密码
 # 这种方法安全但是较为繁琐且无法在 batch 模式下使用
 # passphrase = true
 # 2. 将 `passphrase` 设置为环境变量名，然后 maa-cli 将使用环境变量作为密码
@@ -444,7 +442,6 @@ passphrase = "password"       # ssh 密钥的密码
 # [resource.source]
 # type = "mirrorchyan"
 # cdk = { env = "MIRRORCHYAN_CDK" }
-# check_interval = 600 # 自动检查间隔（秒），默认 600；0 表示每次检查
 # 也可从密码管理器读取 CDK：
 # cdk = { cmd = ["pass", "show", "mirrorchyan/cdk"] }
 ```
@@ -454,11 +451,21 @@ passphrase = "password"       # ssh 密钥的密码
 - MaaCore 的更新通道中 `Alpha` 只在 Windows 上可用；
 - 由于 CLI 默认的 API 链接和下载链接都是 GitHub 的链接，因此在国内可能会有一些问题，你可以通过配置 `api_url` 和 `download_url` 来使用镜像。资源热更新也可以配置 [Mirror酱](https://mirrorchyan.com/zh/projects?rid=MAA) CDK，通过高速 CDN 下载 MaaResource，具体配置见下方说明。
 - 即使启动了资源热更新，你依然需要安装 MaaCore 的资源，因为资源热更新并不包含所有的资源文件，只是包含部分可更新的资源文件，基础资源文件仍然需要安装。
-- 资源热更新是通过 Git 来拉取远程仓库，如果后端 `resource.source.backend` 设置为 `git` 那么 `git` 命令行工具必须可用。
-- 如果你想要使用 SSH 协议来拉取远程仓库，你必须配置 `resource.source.ssh_key` 字段，这个字段应该是一个路径，指向你的 SSH 私钥。
-- 如果你的 SSH 私钥是受密码保护的，你需要提供密码来解密私钥，或者使用 ssh-agent 来管理你的密钥。
-- `passphrase = true`（libgit2）和 `cdk = true`（Mirror酱）供手动输入。maa-cli 在控制终端隐藏输入，不再从管道或重定向的标准输入读取凭据。使用 `--batch` 或没有控制终端时，提示会失败。自动化脚本请用 `env` 或 `cmd`。
-- 远程仓库的 `resource.source.url` 设置目前只对首次安装资源有效，如果你想要更改远程仓库的地址，你需要通过 `git` 命令行工具手动更改，或者删除对应的仓库。仓库所在位置可以通过 `maa dir hot-update` 获取。
+- `auto` 优先使用系统 Git，不可用时改用内置的 `gix`。`backend = "libgit2"` 是 `gix` 的弃用别名，在旧的 `[resource]` 和新的 `[resource.source]` 中都有效。未启用 `gix` 特性的构建仍能读取旧配置和本地资源，更新时请改用 `git` 或 `auto`。
+- 两个后端都通过系统 OpenSSH 访问 SSH 仓库。设置 `use_ssh_agent = true` 或指定 `ssh_key`。`passphrase = true` 时由 OpenSSH 提示输入私钥口令，`--batch` 禁止交互。Mirror 酱的 `cdk = true` 仍由 maa-cli 在控制终端隐藏输入，无终端或使用 `--batch` 时无法手动输入。
+- 设置字符串、`env` 或 `cmd` 后，OpenSSH 通过 `SSH_ASKPASS` 按需获取指定私钥的口令。请先验证服务器主机密钥并将其加入 `known_hosts`。辅助程序只响应与私钥完整路径匹配的口令提示。若系统 SSH 截断路径或提示格式不兼容，请使用 `ssh-agent`。
+
+### 资源快照
+
+`resource.check_interval` 控制 Git 或 Mirror酱资源的自动检查间隔，`hot_update.check_interval` 单独控制 API 活动信息和任务补丁的检查间隔。两者默认均为 600 秒。需要保留 Git 每次运行任务前都检查的行为时，请在启用 `auto_update` 的同时设置 `resource.check_interval = 0`。旧的 Mirror酱 `resource.source.check_interval` 仍可用，与 `resource.check_interval` 只能设置一处。
+
+手动运行 `maa hot-update` 会跳过两个检查间隔，立即检查更新。API 请求仍使用已有的 ETag，服务端确认文件未变化时无需重复下载。
+
+maa-cli 按仓库地址和分支分别保存 Git 资源，切换 Git 后端会复用同一份缓存和快照。更新只接受从已发布提交快进的历史。如果只有仓库其他目录发生变化，会保留原快照。自定义仓库可以仅提供部分资源，`resource/` 中不能包含符号链接或子模块。切换地址、分支或来源后，请运行 `maa hot-update` 获取对应资源。
+
+创建 Git 快照时，maa-cli 会尝试复用上一份快照中路径和内容都相同的文件，以减少磁盘写入。macOS 使用写时复制（`clonefile`），其他平台使用硬链接。无法复用时，maa-cli 会从 Git 缓存写出独立文件。请勿直接编辑快照内的文件，原地修改硬链接文件会影响共享该文件的所有快照。
+
+新快照通过校验后才会原子切换。运行中的任务继续使用启动时选中的快照，后续更新会清理不再使用的旧快照。旧版 Git 工作目录和 Mirror酱资源仍可读取，升级不会改写或删除它们。`maa dir hot-update` 显示当前快照中包含 `resource/` 的目录，尚未安装时显示该来源的存储目录。此路径可能随更新变化。
 
 ### Mirror酱使用说明
 
@@ -480,7 +487,7 @@ maa hot-update
 
 使用定时任务或服务运行 maa-cli 时，也要在对应的运行环境中设置这个变量。使用密码管理器时，可将 `cdk` 改为读取命令输出，例如 `cdk = { cmd = ["pass", "show", "mirrorchyan/cdk"] }`。也支持直接填写字符串或设置 `cdk = true` 在运行时输入；无人值守运行时使用环境变量或读取命令。
 
-`check_interval` 是自动检查资源更新的间隔，单位为秒，默认 `600`；设为 `0` 时每次都检查。手动执行 `maa hot-update` 会立即检查，不受这个间隔限制。无需更新时不会下载资源包。
+本地资源可用且版本与 Mirror酱一致时，不会重新下载资源包。
 
 选择 Mirror酱后，资源从 Mirror酱下载，已有 Git 仓库不参与资源叠加。活动信息和 JSON 任务补丁仍通过 `hot_update.api_url` 下载，任务补丁会叠加到所选来源的资源上。更新失败时会报告错误；如果设置了 `warn_on_update_failure = true`，且已有可用的 Mirror酱资源，则发出警告并继续使用本地资源。首次下载失败、没有可用资源时仍会报错。
 
@@ -510,7 +517,7 @@ auto_update = true
 
 [resource.source]
 type = "git"
-backend = "libgit2"
+backend = "gix"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 branch = "main"
 ```

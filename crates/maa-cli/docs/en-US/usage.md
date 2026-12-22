@@ -11,6 +11,10 @@ maa install # Install MaaCore and resources
 maa update # Update MaaCore and resources
 ```
 
+An update installs the new version into a directory of its own and switches to it when it is complete. Running tasks keep using their version, and a failed update leaves the installed version alone. Later updates remove old versions that are no longer in use. Files that did not change are not written again: they are copy-on-write clones (`clonefile`) on macOS and hard links on other platforms, so do not edit installed files in place.
+
+`maa dir library` and `maa dir resource` print the directories of the current version. These paths change with every update.
+
 ## Update maa-cli Itself
 
 maa-cli can update itself by running the following command:

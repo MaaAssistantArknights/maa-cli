@@ -412,7 +412,7 @@ binary = true # 是否安装 maa-cli 的二进制文件，默认为 true
 [resource]
 auto_update = true  # 是否在每次运行任务时自动更新资源，默认为 false
 warn_on_update_failure = true # 是否在更新失败时发出警告而不是直接报错
-backend = "libgit2" # 资源热更新后端，可选值为 "git" 或者 "libgit2"，默认为 "git"
+backend = "auto" # auto / git / gix
 
 # 资源热更新远程仓库相关配置
 [resource.remote]
@@ -424,12 +424,9 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # 如果你必须使用 SSH 协议，你需要提供 SSH 密钥，最简单的方法是提供密钥的路径
 ssh_key = "~/.ssh/id_ed25519" # ssh 密钥的路径
 # maa 默认密钥是未加密的，如果你的密钥是受密码保护的，你需要提供密码来解密密钥
-# 注意：只有你使用 libgit2 后端时 maa 才会将密码传递给 libgit2
-# 当你使用 git 后端时，git 会自己提示你输入密码
-# 如果你使用 git 后端且你的密钥受密码保护，请使用 ssh-agent 来管理你的密钥
 passphrase = "password"       # ssh 密钥的密码
 # 然而在配置文件中存储明文密码是不安全的，因此有一些方法可以避免这种情况
-# 1. 将 `passphrase` 设置为 true，然后 maa-cli 将每次提示你输入密码
+# 1. 将 `passphrase` 设置为 true，需要时由 OpenSSH 提示输入密码
 # 这种方法安全但是较为繁琐且无法在 batch 模式下使用
 # passphrase = true
 # 2. 将 `passphrase` 设置为环境变量名，然后 maa-cli 将使用环境变量作为密码
@@ -449,10 +446,9 @@ passphrase = "password"       # ssh 密钥的密码
 - MaaCore 的更新通道中 `Alpha` 只在 Windows 上可用；
 - 由于 CLI 默认的 API 链接和下载链接都是 GitHub 的链接，因此在国内可能会有一些问题，你可以通过配置 `api_url` 和 `download_url` 来使用镜像。
 - 即使启动了资源热更新，你依然需要安装 MaaCore 的资源，因为资源热更新并不包含所有的资源文件，只是包含部分可更新的资源文件，基础资源文件仍然需要安装。
-- 资源热更新是通过 Git 来拉取远程仓库，如果后端设置为 `git` 那么 `git` 命令行工具必须可用。
-- 如果你想要使用 SSH 协议来拉取远程仓库，你必须配置 `ssh_key` 字段，这个字段应该是一个路径，指向你的 SSH 私钥。
-- 如果你的 SSH 私钥是受密码保护的，你需要提供密码来解密私钥，或者使用 ssh-agent 来管理你的密钥。
-- `passphrase = true`（libgit2）と `cdk = true`（MirrorChyan）は手入力用です。maa-cli は制御端末で入力を非表示にし、パイプやリダイレクトによる標準入力からは認証情報を読み取りません。`--batch` を指定した場合や制御端末がない場合は入力に失敗します。自動化には `env` または `cmd` を使用してください。
+- `auto` はシステムの Git を優先し、利用できない場合は組み込みの `gix` を使います。`backend = "libgit2"` は `gix` の非推奨の別名です。`gix` 機能が無効なビルドでは、更新時に `git` または `auto` を選んでください。
+- どちらのバックエンドもシステムの OpenSSH を使います。`use_ssh_agent = true` または `ssh_key` を指定してください。`passphrase = true` の場合は OpenSSH が秘密鍵のパスフレーズを要求し、`cdk = true` の場合は maa-cli が制御端末で入力を非表示にします。`--batch` では対話入力できません。
+- 文字列、`env`、`cmd` を指定すると、OpenSSH は `SSH_ASKPASS` 経由で秘密鍵のパスフレーズを取得します。事前にホスト鍵を確認して `known_hosts` に登録してください。プロンプトに鍵の完全なパスが表示されない場合は `ssh-agent` を使ってください。
 - 远程仓库的 `url` 设置目前只对首次安装资源有效，如果你想要更改远程仓库的地址，你需要通过 `git` 命令行工具手动更改，或者删除对应的仓库。仓库所在位置可以通过 `maa dir hot-update` 获取。
 
 ## 参考配置

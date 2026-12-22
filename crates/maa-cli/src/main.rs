@@ -2,6 +2,7 @@
 
 use clap_complete::CompleteEnv;
 use maa_dirs as dirs;
+use maa_resource::UpdateMode;
 #[macro_use(join)]
 extern crate maa_dirs;
 
@@ -12,7 +13,9 @@ mod activity;
 mod cleanup;
 mod command;
 mod config;
+mod core_files;
 mod installer;
+mod resource;
 mod run;
 mod tasks;
 mod v2;
@@ -34,10 +37,19 @@ struct App {
     dirs: OnceCell<dirs::Dirs>,
     config: OnceCell<CLIConfig>,
     http: OnceCell<ureq::Agent>,
+    core_files: OnceCell<core_files::CoreFiles>,
+    resource_snapshot: OnceCell<Option<maa_resource::Snapshot>>,
     profile: OnceCell<ResolvedProfile>,
 }
 
 fn main() -> Result<()> {
+    if let Some(helper) = std::env::var_os("SSH_ASKPASS")
+        && dunce::simplified(&std::env::current_exe()?)
+            == dunce::simplified(std::path::Path::new(&helper))
+    {
+        return resource::askpass(&App::new(true));
+    }
+
     CompleteEnv::with_factory(Cli::command)
         .var("MAA_COMPLETE")
         .complete();
@@ -112,14 +124,14 @@ impl App {
             #[cfg(feature = "core_installer")]
             Command::Install { force, common } => {
                 self.install_core(force, &common)?;
-                self.hot_update()?;
-                self.update_resources(false)?;
+                self.hot_update(UpdateMode::Automatic)?;
+                self.update_resources(UpdateMode::Force)?;
             }
             #[cfg(feature = "core_installer")]
             Command::Update { common } => {
                 self.update_core(&common)?;
-                self.hot_update()?;
-                self.update_resources(false)?;
+                self.hot_update(UpdateMode::Automatic)?;
+                self.update_resources(UpdateMode::Force)?;
             }
             #[cfg(feature = "cli_installer")]
             Command::SelfC(self_c) => match self_c {
@@ -128,16 +140,17 @@ impl App {
                 }
             },
             Command::HotUpdate => {
-                self.hot_update()?;
-                self.update_resources(false)?;
+                self.hot_update(UpdateMode::Force)?;
+                self.update_resources(UpdateMode::Force)?;
             }
             Command::Dir { dir } => match dir {
                 Dir::Data => println!("{}", self.dirs().data().display()),
                 Dir::Library => {
                     println!(
                         "{}",
-                        self.dirs()
-                            .installed_library()
+                        self.core_files()?
+                            .library
+                            .as_ref()
                             .context("Library not found")?
                             .display()
                     )
@@ -145,13 +158,14 @@ impl App {
                 Dir::Resource => {
                     println!(
                         "{}",
-                        self.dirs()
-                            .installed_resource()
+                        self.core_files()?
+                            .resource
+                            .as_ref()
                             .context("Resource not found")?
                             .display()
                     )
                 }
-                Dir::HotUpdate => println!("{}", self.dirs().maa_resource().display()),
+                Dir::HotUpdate => println!("{}", self.resource_root()?.display()),
                 Dir::Config => println!("{}", self.dirs().config().display()),
                 Dir::Cache => println!("{}", self.dirs().cache().display()),
                 Dir::Log => println!("{}", self.dirs().log().display()),
@@ -203,7 +217,7 @@ impl App {
                 profile_name,
                 custom_schedule.as_deref(),
             )?,
-            Command::Activity { client } => activity::display_stage_activity(client)?,
+            Command::Activity { client } => activity::display_stage_activity(&self, client)?,
             Command::Remainder { divisor, timezone } => {
                 use crate::config::task::{TimeOffset, remainder_of_day_mod};
                 println!(

@@ -13,6 +13,8 @@ tempfile.workspace = true
 x-lib.workspace = true
 xflags.workspace = true
 maa-dirs.workspace = true
+maa-snapshot.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

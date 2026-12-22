@@ -68,9 +68,10 @@ pub(crate) enum Command {
     #[cfg(feature = "cli_installer")]
     #[command(subcommand, name = "self")]
     SelfC(SelfCommand),
-    /// Hot update for resource
+    /// Check for resource and API updates
     ///
-    /// Update MaaResource using Git or the configured MirrorChyan snapshot source.
+    /// Check API patches and MaaResource (Git or MirrorChyan) immediately,
+    /// ignoring both configured check intervals.
     /// Note: the basic resource installed with maa-core will not be updated.
     ///
     /// Configure the resource source and credentials in cli.toml.
@@ -335,16 +336,16 @@ pub(crate) enum Component {
 pub(crate) enum Dir {
     /// Directory of maa-cli's data
     Data,
-    /// Directory of maa-cli's dynamic library
+    /// Directory with the library of the installed MaaCore
     #[value(alias("lib"))]
     Library,
     /// Directory of maa-cli's config
     Config,
     /// Directory of maa-cli's cache
     Cache,
-    /// Directory of MaaCore's resource
+    /// Directory with the base resources of the installed MaaCore
     Resource,
-    /// Directory of MaaCore's hot update
+    /// Root of the selected MaaResource snapshot or its store before installation
     HotUpdate,
     /// Directory of MaaCore's log
     Log,

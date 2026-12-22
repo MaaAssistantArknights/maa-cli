@@ -7,7 +7,10 @@ use std::{
 
 use indicatif::ProgressBar;
 
-use crate::error::{Error, ErrorKind, Result, WithDesc};
+use crate::{
+    error::{Error, ErrorKind, Result, WithDesc},
+    reuse::{self, Previous},
+};
 
 fn ensure_dir_exists(path: &Path) -> Result<()> {
     if !path.exists() {
@@ -27,20 +30,38 @@ pub trait Archive {
     ///
     /// * `mapper` - A function that takes a path from the archive and returns either a destination
     ///   path to extract the file to, or `None` to skip extracting this file.
+    /// * `previous` - The installed version, whose files are shared if they did not change.
     ///
     /// # Returns
     ///
     /// A `Result` indicating success or failure of the extraction.
-    fn extract(self, ui: ProgressBar, mapper: impl FnMut(&Path) -> Option<PathBuf>) -> Result<()>;
+    fn extract(
+        self,
+        ui: ProgressBar,
+        mapper: impl FnMut(&Path) -> Option<PathBuf>,
+        previous: Option<&Previous>,
+    ) -> Result<()>;
 }
 
 /// A wrapper for archive files that can be extracted.
-pub struct ArchiveFile<'a>(&'a Path);
+pub struct ArchiveFile<'a> {
+    path: &'a Path,
+    previous: Option<&'a Previous>,
+}
 
 impl<'a> ArchiveFile<'a> {
     /// Create a new archive file wrapper.
     pub fn new(path: &'a Path) -> Self {
-        Self(path)
+        Self {
+            path,
+            previous: None,
+        }
+    }
+
+    /// Share the files that did not change since the installed version.
+    pub fn with_previous(mut self, previous: Option<&'a Previous>) -> Self {
+        self.previous = previous;
+        self
     }
 
     /// Extract the archive using the provided mapper function.
@@ -49,32 +70,32 @@ impl<'a> ArchiveFile<'a> {
         ui: ProgressBar,
         mapper: impl FnMut(&Path) -> Option<PathBuf>,
     ) -> Result<()> {
-        let file = File::open(self.0)
-            .then_with_desc(|| format!("Failed to open archive: {}", self.0.display()))?;
+        let file = File::open(self.path)
+            .then_with_desc(|| format!("Failed to open archive: {}", self.path.display()))?;
 
         // Check for compound extensions like .tar.gz
-        let file_name = self.0.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let file_name = self.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
 
         match () {
             #[cfg(feature = "zip")]
             _ if file_name.ends_with(".zip") => {
                 let archive =
                     ::zip::ZipArchive::new(file).with_desc("Failed to read zip archive")?;
-                archive.extract(ui, mapper)
+                archive.extract(ui, mapper, self.previous)
             }
             #[cfg(feature = "gz")]
             _ if file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") => {
                 let decoder = flate2::read::GzDecoder::new(file);
                 let archive = ::tar::Archive::new(decoder);
-                archive.extract(ui, mapper)
+                archive.extract(ui, mapper, self.previous)
             }
             #[cfg(feature = "tar")]
             _ if file_name.ends_with(".tar") => {
                 let archive = ::tar::Archive::new(file);
-                archive.extract(ui, mapper)
+                archive.extract(ui, mapper, self.previous)
             }
             _ => {
-                let extension = self.0.extension().and_then(|e| e.to_str()).unwrap_or("");
+                let extension = self.path.extension().and_then(|e| e.to_str()).unwrap_or("");
                 Err(Error::new(ErrorKind::Extract)
                     .with_desc(format!("Unsupported archive format: {}", extension)))
             }
@@ -95,6 +116,7 @@ mod zip {
             mut self,
             ui: ProgressBar,
             mut mapper: impl FnMut(&Path) -> Option<PathBuf>,
+            previous: Option<&Previous>,
         ) -> Result<()> {
             for i in 0..self.len() {
                 let mut file = self
@@ -149,24 +171,9 @@ mod zip {
                     }
                 }
 
-                let mut outfile = File::create(dst)
-                    .then_with_desc(|| format!("Failed to create file: {}", dst.display()))?;
-                std::io::copy(&mut file, &mut outfile)
+                let (size, mode) = (file.size(), file.unix_mode());
+                reuse::write(&mut file, size, mode, dst, previous)
                     .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))?;
-
-                #[cfg(unix)]
-                {
-                    use std::{
-                        fs::{Permissions, set_permissions},
-                        os::unix::fs::PermissionsExt,
-                    };
-
-                    if let Some(mode) = file.unix_mode() {
-                        set_permissions(dst, Permissions::from_mode(mode)).then_with_desc(
-                            || format!("Failed to set permissions: {}", dst.display()),
-                        )?;
-                    }
-                }
             }
 
             Ok(())
@@ -194,6 +201,7 @@ mod tar {
             mut self,
             ui: ProgressBar,
             mut mapper: impl FnMut(&Path) -> Option<PathBuf>,
+            previous: Option<&Previous>,
         ) -> Result<()> {
             for entry in self
                 .entries()
@@ -218,7 +226,13 @@ mod tar {
                     ensure_dir_exists(parent)?;
                 }
 
-                entry.unpack(&dst)?;
+                if previous.is_some() && entry.header().entry_type().is_file() {
+                    let (size, mode) = (entry.size(), entry.header().mode()?);
+                    reuse::write(&mut entry, size, Some(mode), &dst, previous)
+                        .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))?;
+                } else {
+                    entry.unpack(&dst)?;
+                }
             }
 
             Ok(())

@@ -1,13 +1,18 @@
 use anyhow::Result;
 use log::info;
 use maa_dirs::Ensure;
+use maa_resource::UpdateMode;
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 
 use crate::App;
 
 impl App {
-    pub(crate) fn hot_update(&self) -> Result<()> {
+    pub(crate) fn hot_update(&self, mode: UpdateMode) -> Result<()> {
         let config = self.config()?.hot_update_config();
+        let check_interval = match mode {
+            UpdateMode::Automatic => config.check_interval(),
+            UpdateMode::Force => None,
+        };
 
         info!("Updating hot update files...");
 
@@ -18,7 +23,7 @@ impl App {
                     .zip(config.resource_urls()),
             );
 
-        download_with_etag(self.http()?, downloads, config.check_interval())?;
+        download_with_etag(self.http()?, downloads, check_interval)?;
 
         info!("Hot update completed successfully");
 

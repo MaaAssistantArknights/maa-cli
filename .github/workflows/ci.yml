@@ -148,8 +148,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
-          cargo ndk --target "$TARGET" --platform 24 build --locked --package maa-cli \
-            --features 'git2?/vendored-libgit2,git2?/vendored-openssl'
+          cargo ndk --target "$TARGET" --platform 24 build --locked --package maa-cli
 
   build-windows:
     name: Build and Test (Windows, ${{ matrix.runner }})
@@ -218,8 +217,8 @@ jobs:
       fail-fast: false
       matrix:
         feature:
-          - core_installer # disabled cli_installer and git2, used by package manager
-          - git2 # disabled both cli_installer and core_installer, used by appimage
+          - core_installer # system Git only
+          - gix # built-in transport without the installers
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

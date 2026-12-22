@@ -19,6 +19,7 @@ use crate::{
     error::{Result, WithDesc},
     extract::ArchiveFile,
     manifest::{Asset, Manifest},
+    reuse::Previous,
 };
 
 pub struct Installer<'a, M, MP, E> {
@@ -33,6 +34,7 @@ pub struct Installer<'a, M, MP, E> {
     pre_install_hook: Option<Box<dyn FnOnce() -> Result<()> + 'a>>,
     post_install_hook: Option<Box<dyn FnOnce() -> Result<()> + 'a>>,
     min_check_interval: Option<Duration>,
+    previous: Option<Previous>,
     _marker: std::marker::PhantomData<M>,
 }
 
@@ -98,6 +100,7 @@ where
             pre_install_hook: None,
             post_install_hook: None,
             min_check_interval: None,
+            previous: None,
             _marker: std::marker::PhantomData,
         }
     }
@@ -135,6 +138,12 @@ where
 
     pub fn with_min_check_interval(mut self, interval: Duration) -> Self {
         self.min_check_interval = Some(interval);
+        self
+    }
+
+    /// Share the files that did not change since the installed version.
+    pub fn with_previous(mut self, previous: Previous) -> Self {
+        self.previous = Some(previous);
         self
     }
 
@@ -196,7 +205,7 @@ where
 
         // Extract asset (Install)
         let extract_ui = self.progress_style.init_spinner();
-        let archive = ArchiveFile::new(&dest);
+        let archive = ArchiveFile::new(&dest).with_previous(self.previous.as_ref());
         archive.extract(extract_ui.clone(), self.extractor)?;
         if let Some(post_install_hook) = self.post_install_hook {
             post_install_hook()?;

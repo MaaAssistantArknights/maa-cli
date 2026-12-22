@@ -1,10 +1,28 @@
 use std::path::PathBuf;
 
-#[cfg(feature = "git2")]
-use maa_dirs::expand_tilde;
 use serde::Deserialize;
 
 use super::secret::Secret;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GitBackend {
+    #[default]
+    Auto,
+    Git,
+    Gix,
+    Libgit2,
+}
+
+impl From<GitBackend> for maa_resource::GitBackend {
+    fn from(value: GitBackend) -> Self {
+        match value {
+            GitBackend::Auto => Self::Auto,
+            GitBackend::Git => Self::Git,
+            GitBackend::Gix | GitBackend::Libgit2 => Self::Gix,
+        }
+    }
+}
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Deserialize, Default, Clone)]
@@ -12,6 +30,7 @@ use super::secret::Secret;
 pub struct Config {
     auto_update: bool,
     warn_on_update_failure: bool,
+    check_interval: Option<u64>,
     source: ResourceSource,
 }
 
@@ -22,6 +41,7 @@ struct RawResourceConfig {
     auto_update: bool,
     #[serde(default)]
     warn_on_update_failure: bool,
+    check_interval: Option<u64>,
     backend: Option<GitBackend>,
     remote: Option<Remote>,
     source: Option<ResourceSource>,
@@ -42,7 +62,22 @@ impl TryFrom<RawResourceConfig> for Config {
                 remote: raw.remote.unwrap_or_default(),
             })
         });
+        if let ResourceSource::Git(git) = &source
+            && git.backend == GitBackend::Libgit2
+        {
+            log::warn!(
+                "Resource backend 'libgit2' is deprecated and now selects 'gix'. SSH requires system OpenSSH."
+            );
+        }
+        let legacy_interval = match &source {
+            ResourceSource::MirrorChyan(m) => m.check_interval,
+            ResourceSource::Git(_) => None,
+        };
+        if raw.check_interval.is_some() && legacy_interval.is_some() {
+            return Err("check_interval cannot be set in both resource and resource.source");
+        }
         Ok(Self {
+            check_interval: raw.check_interval.or(legacy_interval),
             auto_update: raw.auto_update,
             warn_on_update_failure: raw.warn_on_update_failure,
             source,
@@ -57,6 +92,11 @@ impl Config {
 
     pub fn warn_on_update_failure(&self) -> bool {
         self.warn_on_update_failure
+    }
+
+    pub fn check_interval(&self) -> u64 {
+        self.check_interval
+            .unwrap_or_else(super::default_check_interval)
     }
 
     pub fn source(&self) -> &ResourceSource {
@@ -91,25 +131,7 @@ pub struct GitConfig {
 #[derive(Deserialize, Clone)]
 pub struct MirrorChyanConfig {
     pub cdk: Secret,
-    #[serde(default = "default_mirror_check_interval")]
-    pub check_interval: u64,
-}
-
-fn default_mirror_check_interval() -> u64 {
-    600
-}
-
-#[cfg_attr(test, derive(Debug, PartialEq))]
-#[derive(Deserialize, Default, Clone, Copy)]
-#[serde(rename_all = "kebab-case")]
-pub enum GitBackend {
-    #[default]
-    Git,
-    #[cfg(feature = "git2")]
-    Libgit2,
-    // TODO: Backend gitoxide
-    // The gitoxide don't not support merge yet
-    // which is required to update resource
+    check_interval: Option<u64>,
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -173,7 +195,7 @@ impl Default for Remote {
 }
 
 fn default_url() -> String {
-    String::from("https://github.com/MaaAssistantArknights/MaaResource.git")
+    String::from(maa_resource::DEFAULT_URL)
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -187,24 +209,6 @@ pub enum Certificate {
     /// because we can not pass the passphrase to git command and it will prompt for passphrase.
     /// Use ssh-agent in this case.
     SshKey { path: PathBuf, passphrase: Secret },
-}
-
-#[cfg(feature = "git2")]
-impl Certificate {
-    pub fn fetch(&self, username: &str, batch: bool) -> Result<git2::Cred, git2::Error> {
-        match self {
-            Certificate::SshAgent => git2::Cred::ssh_key_from_agent(username),
-            Certificate::SshKey { path, passphrase } => git2::Cred::ssh_key(
-                username,
-                None,
-                expand_tilde(path).as_ref(),
-                passphrase
-                    .get_with_desc("passphrase", batch)
-                    .map_err(|e| git2::Error::from_str(&format!("Failed to get passphrase {e}")))?
-                    .as_deref(),
-            ),
-        }
-    }
 }
 
 impl Remote {
@@ -229,15 +233,13 @@ pub mod tests {
         Config {
             auto_update: true,
             warn_on_update_failure: true,
+            check_interval: None,
             source: ResourceSource::Git(GitConfig {
                 backend: GitBackend::Git,
                 remote: Remote {
                     url: String::from("https://github.com/MaaAssistantArknights/MaaResource.git"),
                     branch: Some(String::from("main")),
-                    certificate: Some(Certificate::SshKey {
-                        path: PathBuf::from("~/.ssh/id_ed25519"),
-                        passphrase: Secret::Plain(String::from("password")),
-                    }),
+                    certificate: None,
                 },
             }),
         }
@@ -257,7 +259,8 @@ pub mod tests {
         assert_eq!(config, Config::default());
         assert!(!config.auto_update());
         assert!(!config.warn_on_update_failure());
-        assert_eq!(git(&config).backend, GitBackend::Git);
+        assert_eq!(git(&config).backend, GitBackend::Auto);
+        assert_eq!(config.check_interval(), 600);
         assert_eq!(git(&config).remote, Remote::default());
         assert_eq!(
             toml::from_str::<Config>("[source]\ntype = 'git'").unwrap(),
@@ -272,7 +275,7 @@ pub mod tests {
             panic!("expected MirrorChyan source")
         };
         assert_eq!(mirror.cdk, Secret::None);
-        assert_eq!(mirror.check_interval, 600);
+        assert_eq!(config.check_interval(), 600);
         let config: Config = toml::from_str(
             r#"[source]
             type = "mirrorchyan"
@@ -280,9 +283,10 @@ pub mod tests {
             check_interval = 0"#,
         )
         .unwrap();
-        assert!(
-            matches!(config.source(), ResourceSource::MirrorChyan(mirror) if mirror.check_interval == 0)
-        );
+        assert_eq!(config.check_interval(), 0);
+        assert!(toml::from_str::<Config>(
+            "check_interval = 5\n[source]\ntype = 'mirrorchyan'\ncdk = false\ncheck_interval = 1"
+        ).is_err());
     }
 
     #[test]
@@ -332,22 +336,25 @@ pub mod tests {
             "[source]\ntype = 'mirrorchyan'\ncdk = false",
         ] {
             let config: Config = toml::from_str(&format!(
-                "auto_update = true\nwarn_on_update_failure = true\n{source}"
+                "auto_update = true\nwarn_on_update_failure = true\ncheck_interval = 42\n{source}"
             ))
             .unwrap();
             assert!(config.auto_update());
             assert!(config.warn_on_update_failure());
+            assert_eq!(config.check_interval(), 42);
         }
     }
 
     #[test]
-    #[cfg(feature = "git2")]
     fn legacy_and_new_libgit2_are_identical() {
         let old: Config = toml::from_str("backend = 'libgit2'\n[remote]\nbranch = 'main'").unwrap();
         let new: Config =
             toml::from_str("[source]\ntype = 'git'\nbackend = 'libgit2'\nbranch = 'main'").unwrap();
         assert_eq!(old, new);
-        assert_eq!(git(&new).backend, GitBackend::Libgit2);
+        assert_eq!(
+            maa_resource::GitBackend::from(git(&new).backend),
+            maa_resource::GitBackend::Gix
+        );
     }
 
     mod serde {
@@ -355,25 +362,19 @@ pub mod tests {
 
         use super::*;
 
-        impl GitBackend {
-            pub fn to_token(self) -> Token {
-                Token::UnitVariant {
-                    name: "GitBackend",
-                    variant: match self {
-                        GitBackend::Git => "git",
-                        #[cfg(feature = "git2")]
-                        GitBackend::Libgit2 => "libgit2",
-                    },
-                }
-            }
-        }
-
         #[test]
         fn backend() {
-            assert_de_tokens(&GitBackend::Git, &[GitBackend::Git.to_token()]);
-
-            #[cfg(feature = "git2")]
-            assert_de_tokens(&GitBackend::Libgit2, &[GitBackend::Libgit2.to_token()]);
+            for (backend, variant) in [
+                (GitBackend::Auto, "auto"),
+                (GitBackend::Git, "git"),
+                (GitBackend::Gix, "gix"),
+                (GitBackend::Libgit2, "libgit2"),
+            ] {
+                assert_de_tokens(&backend, &[Token::UnitVariant {
+                    name: "GitBackend",
+                    variant,
+                }]);
+            }
         }
 
         #[test]
@@ -490,6 +491,7 @@ pub mod tests {
                 &Config {
                     auto_update: true,
                     warn_on_update_failure: true,
+                    check_interval: None,
                     source: ResourceSource::Git(GitConfig {
                         backend: GitBackend::Git,
                         remote: Remote {
@@ -512,7 +514,10 @@ pub mod tests {
                     Token::Bool(true),
                     Token::Str("backend"),
                     Token::Some,
-                    GitBackend::Git.to_token(),
+                    Token::UnitVariant {
+                        name: "GitBackend",
+                        variant: "git",
+                    },
                     Token::Str("remote"),
                     Token::Some,
                     Token::Map { len: Some(3) },

@@ -3,6 +3,7 @@
 use std::{env, ffi::OsString, path::Path};
 
 use anyhow::{Context, Result};
+use serde::de::IgnoredAny;
 use tempfile::TempDir;
 use x_lib::{
     command::{CommandExt, EnvVars, cargo, rustup_up},
@@ -78,8 +79,13 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
         });
     } else {
         Group::new("Find MaaCore").run(|| -> Result<()> {
-            let core_dir = maa_dirs::find_library()
-                .ok_or_else(|| anyhow::anyhow!("Failed to find MaaCore"))?;
+            let store = maa_snapshot::Store::<IgnoredAny>::new(maa_dirs::core().to_owned());
+            let core_dir = match store.acquire()? {
+                Some(snapshot) => snapshot.path().join("lib"),
+                None => maa_dirs::find_library()
+                    .context("Failed to find MaaCore")?
+                    .into_owned(),
+            };
             env_vars.push("MAA_CORE_DIR", core_dir.display().to_string());
             if opts.runtime_library_path {
                 push_runtime_library_path(&mut env_vars, &core_dir)?;

@@ -6,7 +6,10 @@ use log::warn;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
-use crate::config::task::ClientType;
+use crate::{
+    App,
+    config::{asst::ResourceConfig, task::ClientType},
+};
 
 static STAGE_ACTIVITY: LazyLock<Option<StageActivityJson>> =
     LazyLock::new(|| load_stage_activity(maa_dirs::activity()).warn_err());
@@ -58,9 +61,9 @@ pub struct SideStorySchedule {
     pub timezone: i8,
 }
 
-pub fn display_stage_activity(client: ClientType) -> std::io::Result<()> {
+pub fn display_stage_activity(app: &App, client: ClientType) -> std::io::Result<()> {
     if let Some(stage_activity) = STAGE_ACTIVITY.as_ref() {
-        stage_activity.display(std::io::stdout(), client)?;
+        stage_activity.display(std::io::stdout(), app, client)?;
         std::io::stdout().flush()?;
     }
     Ok(())
@@ -91,8 +94,8 @@ impl StageActivityJson {
         self.0.get(client.to_str())
     }
 
-    pub fn display(&self, mut f: impl Write, client: ClientType) -> std::io::Result<()> {
-        let item_index = load_item_index(client);
+    fn display(&self, mut f: impl Write, app: &App, client: ClientType) -> std::io::Result<()> {
+        let item_index = load_item_index(app, client);
         let stage_activity = if let Some(activity) = self.get_stage_activity(client) {
             activity
         } else {
@@ -290,35 +293,26 @@ impl TimeInfo {
     }
 }
 
-fn load_item_index(client: ClientType) -> Result<JsonValue> {
-    let maa_resource_dir = maa_dirs::maa_resource().join("resource");
-    let base_resource_dir = if maa_resource_dir.exists() {
-        maa_resource_dir.into()
-    } else if let Some(resource_dir) = maa_dirs::find_resource() {
-        resource_dir
-    } else {
-        bail!("Failed to find resource dir");
+fn load_item_index(app: &App, client: ClientType) -> Result<JsonValue> {
+    let resources = ResourceConfig::default().resolve(app)?;
+    let relative = match client.resource() {
+        Some(global) => join!("global", global, "resource", "item_index.json"),
+        None => "item_index.json".into(),
     };
 
-    let item_index_path = match client.resource() {
-        Some(global_resource) => join!(
-            base_resource_dir,
-            "global",
-            global_resource,
-            "resource",
-            "item_index.json"
-        ),
-        None => join!(base_resource_dir, "item_index.json"),
-    };
-
-    let file = std::fs::File::open(&item_index_path).with_context(|| {
-        format!(
-            "Failed to open item_index.json: {}",
-            item_index_path.display()
-        )
-    })?;
-
-    serde_json::from_reader(file).context("Failed to parse item_index.json")
+    for dir in resources.base_dirs().iter().rev() {
+        let path = dir.join(&relative);
+        let file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                return Err(err).with_context(|| format!("Failed to open {}", path.display()));
+            }
+        };
+        return serde_json::from_reader(file)
+            .with_context(|| format!("Failed to parse {}", path.display()));
+    }
+    bail!("Failed to find {}", relative.display())
 }
 
 pub trait WarnError<T> {
@@ -360,6 +354,42 @@ mod tests {
 
     mod stage_activity_json {
         use super::*;
+
+        #[test]
+        fn item_index_uses_selected_source() -> Result<()> {
+            let temp = tempfile::tempdir()?;
+            let root = temp.path();
+            std::fs::create_dir(root.join("config"))?;
+            std::fs::write(
+                root.join("config/cli.toml"),
+                "[resource.source]\ntype = 'mirrorchyan'\ncdk = false\n",
+            )?;
+            for (dir, content) in [
+                ("MaaResource/resource", r#"{"source":"old-git"}"#),
+                ("MirrorChyan/MaaResource/resource", r#"{"source":"mirror"}"#),
+                ("resource/global/YoStarEN/resource", r#"{"source":"base"}"#),
+                ("resource/global/YoStarJP/resource", r#"{"source":"base"}"#),
+                (
+                    "MirrorChyan/MaaResource/resource/global/YoStarJP/resource",
+                    "{",
+                ),
+            ] {
+                let dir = root.join("data").join(dir);
+                std::fs::create_dir_all(&dir)?;
+                std::fs::write(dir.join("item_index.json"), content)?;
+            }
+            let app = App::for_test_at(root);
+            assert_eq!(
+                load_item_index(&app, ClientType::Official)?["source"],
+                "mirror"
+            );
+            assert_eq!(
+                load_item_index(&app, ClientType::YoStarEN)?["source"],
+                "base"
+            );
+            assert!(load_item_index(&app, ClientType::YoStarJP).is_err());
+            Ok(())
+        }
 
         #[test]
         fn test_parse_activity_fixture() {
@@ -406,12 +436,13 @@ mod tests {
                 return;
             }
 
-            load_item_index(ClientType::Official).unwrap();
-            load_item_index(ClientType::Bilibili).unwrap();
-            load_item_index(ClientType::YoStarEN).unwrap();
-            load_item_index(ClientType::YoStarJP).unwrap();
-            load_item_index(ClientType::YoStarKR).unwrap();
-            load_item_index(ClientType::Txwy).unwrap();
+            let app = App::new(true);
+            load_item_index(&app, ClientType::Official).unwrap();
+            load_item_index(&app, ClientType::Bilibili).unwrap();
+            load_item_index(&app, ClientType::YoStarEN).unwrap();
+            load_item_index(&app, ClientType::YoStarJP).unwrap();
+            load_item_index(&app, ClientType::YoStarKR).unwrap();
+            load_item_index(&app, ClientType::Txwy).unwrap();
         }
     }
 

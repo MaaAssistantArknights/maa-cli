@@ -405,7 +405,7 @@ binary = true # maa-cli 바이너리 파일을 설치할지 여부, 기본값은
 [resource]
 auto_update = true  # 각 작업 실행 시 리소스를 자동 업데이트할지 여부, 기본값은 false
 warn_on_update_failure = true # 업데이트 실패 시 오류를 바로 보고하지 않고 경고를 발행할지 여부
-backend = "libgit2" # 리소스 핫 업데이트 백엔드, 가능한 값은 "git" 또는 "libgit2", 기본값은 "git"
+backend = "auto" # auto / git / gix
 
 [resource.remote]
 branch = "main" # 원격 저장소의 브랜치, 기본값은 "main"입니다.
@@ -419,7 +419,7 @@ ssh_key = "~/.ssh/id_ed25519" # ssh 키의 경로
 # ssh 키가 암호화된 경우, 암호를 입력해야 합니다.
 passphrase = "password"       # ssh 키의 암호
 # 설정 파일에 평문 암호를 저장하는 것은 안전하지 않으므로 이를 방지하기 위한 방법이 있습니다.
-# 1. `passphrase`를 true로 설정하면, maa-cli가 매번 암호를 입력하라고 요청합니다.
+# 1. `passphrase`를 true로 설정하면, OpenSSH가 필요할 때 암호를 요청합니다.
 # passphrase = true
 # 2. `passphrase`를 환경 변수 이름으로 설정하면, maa-cli는 해당 환경 변수를 암호로 사용합니다.
 # passphrase = { env = "MAA_SSH_PASSPHRASE" }
@@ -433,9 +433,9 @@ passphrase = "password"       # ssh 키의 암호
 - MaaCore의 업데이트 채널에서 `Alpha`는 Windows에서만 사용할 수 있습니다.
 - CLI의 기본 API 링크와 다운로드 링크는 GitHub 링크이므로 국내에서는 문제가 있을 수 있습니다. `api_url`과 `download_url`을 설정하여 미러를 사용할 수 있습니다.
 - 리소스 핫 업데이트를 시작해도 MaaCore 리소스를 설치해야 합니다. 리소스 핫 업데이트는 모든 리소스 파일을 포함하지 않고 일부 업데이트 가능한 리소스 파일만 포함합니다. 기본 리소스 파일은 여전히 설치해야 합니다.
-- 리소스 핫 업데이트는 Git을 통해 원격 저장소를 가져옵니다. 백엔드를 `git`으로 설정한 경우 `Git` 명령어 도구가 사용 가능해야 합니다.
-- SSH 프로토콜을 사용하여 원격 저장소를 가져오려면 `ssh_key` 필드를 설정해야 합니다. 이 필드는 SSH 개인 키를 가리키는 경로여야 합니다.
-- `passphrase = true`(libgit2)와 `cdk = true`(MirrorChyan)는 직접 입력할 때 사용합니다. maa-cli는 제어 터미널에서 입력 내용을 숨기며 파이프나 리디렉션을 통한 표준 입력에서 인증 정보를 읽지 않습니다. `--batch`를 사용하거나 제어 터미널이 없으면 입력에 실패합니다. 자동화에는 `env` 또는 `cmd`를 사용하세요.
+- `auto`는 시스템 Git을 먼저 사용하고, 사용할 수 없으면 내장 `gix`를 사용합니다. `backend = "libgit2"`는 `gix`의 이전 별칭입니다. `gix` 기능이 없는 빌드에서는 업데이트할 때 `git` 또는 `auto`를 선택하세요.
+- 두 백엔드 모두 시스템 OpenSSH를 사용합니다. `use_ssh_agent = true` 또는 `ssh_key`를 설정하세요. `passphrase = true`이면 OpenSSH가 개인 키 암호를 요청하고, `cdk = true`이면 maa-cli가 제어 터미널에서 입력을 숨깁니다. `--batch`는 대화형 입력을 비활성화합니다.
+- 문자열, `env` 또는 `cmd`를 지정하면 OpenSSH가 `SSH_ASKPASS`를 통해 개인 키 암호를 가져옵니다. 먼저 호스트 키를 확인하고 `known_hosts`에 추가하세요. 프롬프트에 키의 전체 경로가 표시되지 않으면 `ssh-agent`를 사용하세요.
 - 원격 저장소의 `url` 설정은 최초 리소스 설치에만 유효합니다. 원격 저장소 주소를 변경하려면 Git 명령어 도구를 통해 수동으로 변경하거나 해당 저장소를 삭제해야 합니다. 저장소 위치는 `maa dir hot-update` 명령어로 확인할 수 있습니다.
 
 ## 참고 설정
