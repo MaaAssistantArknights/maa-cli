@@ -5,8 +5,7 @@ mod condition;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use condition::Condition;
-pub use condition::{TimeOffset, remainder_of_day_mod};
+pub use condition::{Condition, TimeOffset, remainder_of_day_mod};
 use maa_types::TaskType;
 use maa_value::prelude::*;
 use serde::Deserialize;
@@ -236,6 +235,10 @@ impl TaskConfigTemplate {
             // Set client type in task automatically
             if matches!(task_type, StartUp | Fight | CloseDown) {
                 insert!(*params, "client_type" => client_type.to_str());
+            }
+
+            if matches!(task_type, Fight | Recruit) && params.get("server").is_none() {
+                insert!(*params, "server" =>? client_type.server_report());
             }
         }
 
@@ -876,7 +879,9 @@ mod tests {
                     close_app: false,
                     tasks: vec![Task::new(
                         Fight,
-                        template!("client_type" => "YoStarEN").resolve().unwrap()
+                        template!("client_type" => "YoStarEN", "server" => "US")
+                            .resolve()
+                            .unwrap()
                     )]
                 }
             );
@@ -919,6 +924,7 @@ mod tests {
                             template!(
                                 "stage" => "1-7",
                                 "client_type" => "Official",
+                                "server" => "CN",
                             )
                             .resolve()
                             .unwrap()
@@ -964,6 +970,7 @@ mod tests {
                             template!(
                                 "stage" => "1-7",
                                 "client_type" => "Official",
+                                "server" => "CN",
                             )
                             .resolve()
                             .unwrap()
@@ -1009,6 +1016,7 @@ mod tests {
                             template!(
                                 "stage" => "1-7",
                                 "client_type" => "Official",
+                                "server" => "CN",
                             )
                             .resolve()
                             .unwrap()
@@ -1049,6 +1057,7 @@ mod tests {
                             template!(
                                 "stage" => "1-7",
                                 "client_type" => "YoStarEN",
+                                "server" => "US",
                             )
                             .resolve()
                             .unwrap()
@@ -1118,6 +1127,43 @@ mod tests {
                     ]
                 }
             );
+        }
+
+        #[test]
+        fn init_report_server() {
+            fn server(client_type: ClientType, task_type: TaskType) -> Option<String> {
+                let config = TaskConfigTemplate {
+                    client_type: Some(client_type),
+                    startup: None,
+                    closedown: None,
+                    tasks: vec![TaskTemplate::new(task_type, template!())],
+                }
+                .init()
+                .unwrap();
+                config.tasks[0]
+                    .params
+                    .get_typed::<&str>("server")
+                    .map(ToOwned::to_owned)
+            }
+
+            for task_type in [Fight, Recruit] {
+                assert_eq!(
+                    server(ClientType::YoStarJP, task_type).as_deref(),
+                    Some("JP")
+                );
+                assert_eq!(server(ClientType::Txwy, task_type), None);
+            }
+            assert_eq!(server(ClientType::YoStarJP, Mall), None);
+
+            let config = TaskConfigTemplate {
+                client_type: Some(ClientType::YoStarJP),
+                startup: None,
+                closedown: None,
+                tasks: vec![TaskTemplate::new(Fight, template!("server" => "US"))],
+            }
+            .init()
+            .unwrap();
+            assert_eq!(config.tasks[0].params.get_typed("server"), Some("US"));
         }
 
         #[test]

@@ -55,7 +55,7 @@ maa init
 - `maa closedown [client]`: 关闭游戏客户端，`[client]` 是客户端类型，默认为 `Official`。
 - `maa fight [stage]`: 运行战斗任务，`[stage]` 是关卡名称，例如 `1-7`；留空选择上次或者当前关卡。
 - `maa copilot <maa_uri>...`: 自动抄作业，其中 `<maa_uri>` 是作业的 URI，多个 URI 会依次执行，`maa_uri` 可以是 `maa://1234` 或者 本地文件路径 `./1234.json`。
-- `maa sscopilot <maa_uri>`: 自动保全派驻，其中 `<maa_uri>` 是保全派驻作业的 URI。
+- `maa ssscopilot <maa_uri>`: 自动保全派驻，其中 `<maa_uri>` 是保全派驻作业的 URI。
 - `maa roguelike <theme>`: 自动集成战略，`<theme>` 是集成战略的主题，可选值为 `Phantom`，`Mizuki`，`Sami`，`Sarkaz` 以及 `JieGarden`.
 - `maa reclamation <theme>`: 自动生息演算，`<theme>` 是生息演算的主题，目前仅 `Tales` 主题可用。
 
@@ -70,6 +70,21 @@ maa startup Official && maa fight BB-7 -m 3 && maa closedown
 ### 自定义任务
 
 由于MAA支持的任务繁多，maa-cli无法提供所有任务的预定义选项。除此之外，你可能需要像上述的例子一样运行多个任务。为了解决这个问题，maa-cli提供了自定义任务的功能。自定义任务能够组合不同的任务，并且更精细地控制每个任务的参数以及执行顺序。此外，自定义任务支持条件判断，可以根据条件来决定是否执行某个任务，或者以何种参数执行某个任务。这可以用于自动化你的日常任务。自定义任务通过配置文件定义，具体配置文件的位置和编写方式请参考 [自定义任务文档][custom-task]。在编写好配置文件后，你可以通过 `maa run <task>` 来运行自定义任务，这里的 `<task>` 是一个自定义任务文件名，不包括扩展名。
+
+### 迁移 WPF GUI 任务
+
+> **实验功能**：迁移结果可能不准确，即使没有报告问题，也请在运行前检查生成的配置。
+
+```bash
+maa migrate wpf gui.json
+maa migrate wpf gui.json daily.yaml --profile-name Default
+```
+
+默认在输入文件旁生成同名的 `.toml` 文件（如 `gui.toml`）。第二个参数可指定输出文件，`--profile-name` 可在多个配置中按名称选择。
+
+关闭的任务会保留并带有 `enable = false`。关卡开放时间默认按官服处理，活动时间取自迁移时的本地活动表，不会自动更新。无法读取活动表时，对应关卡会使用 `Always`。基建排班文件路径原样写入，请检查新位置能否访问该文件。
+
+任务参数见 [MAA 集成文档](https://maa.plus/docs/zh-cn/protocol/integration.html#任务类型一览)。
 
 ### 任务总结
 
