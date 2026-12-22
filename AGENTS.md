@@ -25,6 +25,7 @@ graph TD
     end
 
     subgraph Core["Core / FFI"]
+        WORKER["maa-worker"]
         CORE["maa-core"]
         SYS["maa-sys"]
         FFISTR["maa-ffi-string"]
@@ -54,8 +55,11 @@ graph TD
     CLI --> VALUE
     CLI --> VALMACRO
     CLI --> VERSION
+    CLI --> WORKER
     CLI --> ATOMICFS
 
+    WORKER --> CORE
+    WORKER --> TYPES
     DAEMON --> TYPES
 
     CORE --> SYS
@@ -91,6 +95,7 @@ graph TD
 
 **Core / FFI Layer:**
 
+- `maa-worker`: Runs MaaCore in a separate process: the process itself, the client that owns it, and the locks on the device and the installed files. Not used by `maa run` yet; intended for config v2. **Use when**: Changing how MaaCore is hosted outside the current process.
 - `maa-core`: Safe wrapper over MaaCore. **Use when**: Changing `Assistant`, callback handling, MaaCore-facing error conversion, or other Rust-friendly MaaCore APIs.
 - `maa-sys`: Raw MaaCore FFI bindings only. **Use when**: Adding new MaaCore API calls, updating signatures, or fixing linker / loader behavior. Keep `unsafe` here.
 - `maa-types`: Shared enums/primitives (TaskType, ClientType, TouchMode, etc.). **Use when**: Adding new task types or MaaCore options.
