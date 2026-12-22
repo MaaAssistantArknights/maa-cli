@@ -123,6 +123,14 @@ impl ParamsTemplate {
         ids
     }
 
+    /// Replaces parameters with those of another template and adds the ones that are missing.
+    ///
+    /// Only plain objects are merged, recursively. A list, or a parameter with `input` or `if` on
+    /// either side, is replaced as a whole. Replaced parameters keep their position.
+    pub fn merge_from(&mut self, other: &Self) {
+        merge_fields(&mut self.0, &other.0);
+    }
+
     /// Resolves the template to a JSON object, omitting fields whose condition is not met.
     ///
     /// Each call evaluates the template independently using the supplied resolver.
@@ -130,6 +138,23 @@ impl ParamsTemplate {
     /// condition. Dependency errors include the full path to each field, including array indices.
     pub fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Map<String, Value>, ResolveError> {
         resolve_fields(&self.0, resolver)
+    }
+}
+
+fn merge_fields(fields: &mut Fields, other: &Fields) {
+    for (name, field) in other {
+        if let Some(Field {
+            condition,
+            value: Template::Object(current),
+        }) = fields.get_mut(name)
+            && let Template::Object(new) = &field.value
+            && condition.is_empty()
+            && field.condition.is_empty()
+        {
+            merge_fields(current, new);
+        } else {
+            fields.insert(name.clone(), field.clone());
+        }
     }
 }
 
@@ -558,6 +583,38 @@ list: [{ input: { default: x } }, y]
             resolve("medicine: { input: { type: int, id: m } }", &[("m", "3")]).unwrap(),
             json!({"medicine": 3})
         );
+    }
+
+    #[test]
+    fn plain_objects_are_merged() {
+        let mut template = parse("a: { x: 1, y: { p: 1, q: 1 } }\nb: 1\nc: [1, 2]");
+        template.merge_from(&parse("c: [3]\na: { y: { q: 2 }, z: 3 }\nd: 4"));
+        assert_eq!(
+            template,
+            parse("a: { x: 1, y: { p: 1, q: 2 }, z: 3 }\nb: 1\nc: [3]\nd: 4")
+        );
+        let params = template.resolve(&mut Resolver::batch()).unwrap();
+        assert!(params.keys().eq(["a", "b", "c", "d"]));
+    }
+
+    #[test]
+    fn parameters_with_input_or_if_are_replaced_as_a_whole() {
+        for (base, other) in [
+            ("a: { input: { default: 1 } }", "a: { x: 1 }"),
+            ("a: { x: 1 }", "a: { input: { default: 1 } }"),
+            ("a: { if: { b: 1 }, value: { x: 1 } }", "a: { y: 1 }"),
+            ("a: { x: 1 }", "a: { if: { b: 1 }, value: { y: 1 } }"),
+            (
+                "a: { if: { b: 1 }, value: { x: 1 } }",
+                "a: { if: { b: 1 }, value: { y: 1 } }",
+            ),
+            ("a: { x: 1 }", "a: 1"),
+            ("a: 1", "a: { x: 1 }"),
+        ] {
+            let mut template = parse(base);
+            template.merge_from(&parse(other));
+            assert_eq!(template, parse(other), "{base}");
+        }
     }
 
     #[test]
