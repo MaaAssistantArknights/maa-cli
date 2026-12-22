@@ -5,8 +5,7 @@ mod condition;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use condition::Condition;
-pub use condition::{TimeOffset, remainder_of_day_mod};
+pub use condition::{Condition, TimeOffset, remainder_of_day_mod};
 use maa_types::TaskType;
 use maa_value::prelude::*;
 use serde::Deserialize;
@@ -236,6 +235,10 @@ impl TaskConfigTemplate {
             // Set client type in task automatically
             if matches!(task_type, StartUp | Fight | CloseDown) {
                 insert!(*params, "client_type" => client_type.to_str());
+            }
+
+            if matches!(task_type, Fight | Recruit) && params.get("server").is_none() {
+                insert!(*params, "server" =>? client_type.server_report());
             }
         }
 
@@ -520,25 +523,11 @@ mod tests {
         use super::*;
 
         mod serde {
-            use chrono::{NaiveDateTime, NaiveTime, TimeZone, Weekday};
             use condition::TimeOffset;
+            use jiff::civil::{Weekday, date, time};
             use maa_value::userinput::{BoolInput, Input, SelectD};
 
             use super::*;
-
-            fn naive_local_datetime(
-                y: i32,
-                m: u32,
-                d: u32,
-                h: u32,
-                mi: u32,
-                s: u32,
-            ) -> NaiveDateTime {
-                chrono::Local
-                    .with_ymd_and_hms(y, m, d, h, mi, s)
-                    .unwrap()
-                    .naive_local()
-            }
 
             fn example_task_config() -> TaskConfigTemplate {
                 use ClientType::*;
@@ -570,10 +559,10 @@ mod tests {
                         .with_variants(vec![
                             TaskVariant {
                                 condition: Condition::Weekday {
-                                    weekdays: vec![Weekday::Sun],
+                                    weekdays: vec![Weekday::Sunday],
                                     timezone: TimeOffset::Local,
                                 },
-                                params: template!("expiring_medicine" => 5),
+                                params: template!("medicine" => 5, "medicine_expire_days" => 1),
                             },
                             TaskVariant {
                                 condition: Condition::Always,
@@ -585,15 +574,19 @@ mod tests {
                             },
                             TaskVariant {
                                 condition: Condition::Weekday {
-                                    weekdays: vec![Weekday::Tue, Weekday::Thu, Weekday::Sat],
+                                    weekdays: vec![
+                                        Weekday::Tuesday,
+                                        Weekday::Thursday,
+                                        Weekday::Saturday,
+                                    ],
                                     timezone: TimeOffset::Client(ClientType::Official),
                                 },
                                 params: template!("stage" => "CE-6"),
                             },
                             TaskVariant {
                                 condition: Condition::DateTime {
-                                    start: Some(naive_local_datetime(2023, 8, 1, 16, 0, 0)),
-                                    end: Some(naive_local_datetime(2023, 8, 21, 3, 59, 59)),
+                                    start: Some(date(2023, 8, 1).at(16, 0, 0, 0)),
+                                    end: Some(date(2023, 8, 21).at(3, 59, 59, 0)),
                                     timezone: TimeOffset::TimeZone(8),
                                 },
                                 params: template!(
@@ -631,7 +624,7 @@ mod tests {
                     )
                     .with_variants(vec![TaskVariant {
                         condition: Condition::Time {
-                            start: Some(NaiveTime::from_hms_opt(16, 0, 0).unwrap()),
+                            start: Some(time(16, 0, 0, 0)),
                             end: None,
                             timezone: TimeOffset::Local,
                         },
@@ -886,7 +879,9 @@ mod tests {
                     close_app: false,
                     tasks: vec![Task::new(
                         Fight,
-                        template!("client_type" => "YoStarEN").resolve().unwrap()
+                        template!("client_type" => "YoStarEN", "server" => "US")
+                            .resolve()
+                            .unwrap()
                     )]
                 }
             );
@@ -929,6 +924,7 @@ mod tests {
                             template!(
                                 "stage" => "1-7",
                                 "client_type" => "Official",
+                                "server" => "CN",
                             )
                             .resolve()
                             .unwrap()
@@ -974,6 +970,7 @@ mod tests {
                             template!(
                                 "stage" => "1-7",
                                 "client_type" => "Official",
+                                "server" => "CN",
                             )
                             .resolve()
                             .unwrap()
@@ -1019,6 +1016,7 @@ mod tests {
                             template!(
                                 "stage" => "1-7",
                                 "client_type" => "Official",
+                                "server" => "CN",
                             )
                             .resolve()
                             .unwrap()
@@ -1059,6 +1057,7 @@ mod tests {
                             template!(
                                 "stage" => "1-7",
                                 "client_type" => "YoStarEN",
+                                "server" => "US",
                             )
                             .resolve()
                             .unwrap()
@@ -1128,6 +1127,43 @@ mod tests {
                     ]
                 }
             );
+        }
+
+        #[test]
+        fn init_report_server() {
+            fn server(client_type: ClientType, task_type: TaskType) -> Option<String> {
+                let config = TaskConfigTemplate {
+                    client_type: Some(client_type),
+                    startup: None,
+                    closedown: None,
+                    tasks: vec![TaskTemplate::new(task_type, template!())],
+                }
+                .init()
+                .unwrap();
+                config.tasks[0]
+                    .params
+                    .get_typed::<&str>("server")
+                    .map(ToOwned::to_owned)
+            }
+
+            for task_type in [Fight, Recruit] {
+                assert_eq!(
+                    server(ClientType::YoStarJP, task_type).as_deref(),
+                    Some("JP")
+                );
+                assert_eq!(server(ClientType::Txwy, task_type), None);
+            }
+            assert_eq!(server(ClientType::YoStarJP, Mall), None);
+
+            let config = TaskConfigTemplate {
+                client_type: Some(ClientType::YoStarJP),
+                startup: None,
+                closedown: None,
+                tasks: vec![TaskTemplate::new(Fight, template!("server" => "US"))],
+            }
+            .init()
+            .unwrap();
+            assert_eq!(config.tasks[0].params.get_typed("server"), Some("US"));
         }
 
         #[test]

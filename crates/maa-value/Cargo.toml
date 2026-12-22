@@ -4,7 +4,6 @@ version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "A JSON value like Value but support user-defined input"
-homepage.workspace = true
 repository.workspace = true
 license.workspace = true
 

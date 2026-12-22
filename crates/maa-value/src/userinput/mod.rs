@@ -17,7 +17,8 @@ pub fn enable_batch_mode() {
     BATCH_MODE.store(true, Ordering::Relaxed);
 }
 
-fn is_batch_mode() -> bool {
+/// Returns whether user input must be resolved without prompting.
+pub fn is_batch_mode() -> bool {
     BATCH_MODE.load(Ordering::Relaxed)
 }
 

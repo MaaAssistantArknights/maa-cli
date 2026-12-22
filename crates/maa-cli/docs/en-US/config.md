@@ -194,9 +194,9 @@ The strategy for matching variants can be changed with the `strategy` field:
 type = "Fight"
 strategy = "merge" # or "first" (default)
 
-# use all expiring medicine on Sunday night
+# use all medicine expiring within one day on Sunday night
 [[tasks.variants]]
-params = { expiring_medicine = 1000 }
+params = { medicine = 1000, medicine_expire_days = 1 }
 [tasks.variants.condition]
 type = "And"
 conditions = [
@@ -219,7 +219,7 @@ params = { stage = "SL-8" }
 condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
 ```
 
-This example will yield the same stage selection as the previous one, but will additionally use expiring medicine on Sunday night.
+This example will yield the same stage selection as the previous one, but will additionally use all medicine expiring within one day on Sunday night. The `medicine` parameter limits the maximum number used, while `medicine_expire_days` limits medicine by its expiration time.
 With the `merge` strategy, if multiple variants are matched, the parameters of all matched variants will be merged. If multiple variants have the same parameter keys, the later ones will override earlier ones.
 
 If no variant is matched, the task will not be executed,
@@ -348,13 +348,7 @@ There are two special presets: `PlayCover` (macOS) and `Waydroid` (Linux)
    In this case, `adb_path` is ignored and `address` is the address of `PlayTools`.
    See [PlayCover documentation][playcover-doc] for details.
 
-- `Waydroid` is for connecting to Android apps running natively on Linux through Waydroid.
-
-   `adb_path` is required for MaaCore's device connection.
-
-   maa-cli manages the session automatically: it checks `waydroid status` to detect whether a
-   session is already running, starts one if needed, and then connects ADB via `waydroid adb connect`.
-   See [Waydroid documentation][waydroid-doc] for details.
+- Use `Waydroid` to connect to games running in Waydroid on Linux. maa-cli manages the session and detects the device address automatically. If the target device is offline, maa-cli disconnects its stale connection first. Both maa-cli and MaaCore use `adb` by default. To use a different executable, set `adb_path`. See the [Waydroid documentation][waydroid-doc].
 
 ### Resource
 
@@ -378,6 +372,8 @@ The `static_options` section configures MaaCore static options:
 cpu_ocr = false # Whether to use CPU OCR (enabled by default)
 gpu_ocr = 1 # GPU ID for GPU OCR; leave empty to use CPU OCR
 ```
+
+`gpu_ocr` also accepts a MaaCore device selector string, e.g. `gpu_ocr = "webgpu:0"`. On Linux and macOS this form is required to enable GPU OCR; an integer ID falls back to CPU OCR on these platforms.
 
 ### Instance options
 
@@ -465,6 +461,7 @@ passphrase = "password" # Passphrase for SSH key
 - Hot update resources require the basic resources installed with MaaCore
 - Using the `git` backend requires the `git` command to be available
 - SSH authentication requires either `resource.source.ssh_key` configuration or `ssh-agent`
+- Use `passphrase = true` (libgit2) or `cdk = true` (MirrorChyan) for manual entry. maa-cli hides input on the controlling terminal and no longer reads these secrets from piped or redirected stdin. Prompts fail with `--batch` or without a controlling terminal. For automation, use `env` or `cmd`.
 - The `resource.source.url` only affects first installation; to change it later, modify it manually or delete and reinstall resources. Get the repository location with `maa dir hot-update`.
 
 - If the default GitHub API and download URLs are slow or unavailable, set `api_url` and `download_url` to use mirrors. For MaaResource updates, you can also configure a [MirrorChyan](https://mirrorchyan.com/zh/projects?rid=MAA) CDK to download through its high-speed CDN; see the configuration instructions below.

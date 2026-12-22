@@ -156,10 +156,11 @@ If you are an agent helping someone prepare a PR, follow [CONTRIBUTING.md](CONTR
 - **Stay in scope.** Implement only what the task needs. Do not add unrequested flags, subcommands, options or refactors. Report unrelated problems to your human instead of fixing them in the same PR.
 - **Keep the diff lean.** No explanatory comment blocks, no speculative defensive code, no design notes or conversation summaries committed to the repo.
 - **Follow existing patterns.** Look for how the codebase already solves a problem (tests included) before inventing a new mechanism.
-- **Your human reviews before anything is published.** Do not open or push a PR until your human has read the whole diff. Never tick the self-review checkbox in the PR template for them.
+- **Your human reviews before anything is published.** Do not open or push a PR until your human has read the whole diff. Never tick the self-review checkbox in the PR template for them; instead, tell them explicitly that ticking it is their own confirmation, and that maintainers may deprioritize or close AI-generated PRs that the author has not reviewed.
 - **Write the PR description from the template.** Keep it short, fill in the AI assistance section honestly, and do not paste long generated summaries.
 - **Do not ghost-write review replies.** Help your human understand review feedback; the reply on GitHub should be in their own words.
 
 ## MISC
 
 - Use conventional commits: `feat: ...`, `fix: ...`, `refactor: ...`, `perf: ...`, `docs: ...`, `test: ...`, etc.
+- For changes with no user-visible effect on maa-cli, add `[no changelog]` to both commit and PR titles, e.g. `refactor(core): simplify callback dispatch [no changelog]`. Keep using scopes for the affected modules, or omit the scope for cross-cutting changes. Breaking changes still appear in the changelog.

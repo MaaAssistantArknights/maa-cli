@@ -189,9 +189,9 @@ conditions = [
 type = "Fight"
 strategy = "merge" # 또는 "first" (기본값)
 
-# 일요일 저녁에는 모든 만료 임박한 약물을 사용
+# 일요일 저녁에는 하루 안에 만료되는 모든 약물을 사용
 [[tasks.variants]]
-params = { expiring_medicine = 1000 }
+params = { medicine = 1000, medicine_expire_days = 1 }
 
 [tasks.variants.condition]
 type = "And"
@@ -215,7 +215,7 @@ params = { stage = "SL-8" }
 condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
 ```
 
-이 예시와 위의 예시는 동일한 스테이지를 파밍하지만, 일요일 저녁에는 모든 만료 임박한 약물을 사용합니다. `merge` 전략에서는 여러 변형이 일치하면 후속 변형의 매개변수가 앞선 변형의 매개변수에 합쳐집니다. 여러 변형에 동일한 매개변수가 있으면 후속 변형의 매개변수가 앞선 변형의 매개변수를 덮어씁니다.
+이 예시와 위의 예시는 동일한 스테이지를 파밍하지만, 일요일 저녁에는 하루 안에 만료되는 모든 약물을 사용합니다. `medicine`은 최대 사용 수량을, `medicine_expire_days`는 약물의 만료 기간을 제한합니다. `merge` 전략에서는 여러 변형이 일치하면 후속 변형의 매개변수가 앞선 변형의 매개변수에 합쳐집니다. 여러 변형에 동일한 매개변수가 있으면 후속 변형의 매개변수가 앞선 변형의 매개변수를 덮어씁니다.
 
 어떤 변형도 일치하지 않으면 작업이 실행되지 않으며, 이는 특정 조건에서만 하위 작업을 실행하는 데 사용할 수 있습니다:
 
@@ -331,7 +331,7 @@ address = "127.0.0.1:7777" # 필요 시 사전 설정된 주소를 재정의할 
 
 - `PlayCover`는 macOS에서 `PlayCover`를 통해 iOS 앱을 실행하는 데 사용됩니다。이 경우 `adb_path`는 무시되고 `address`는 `PlayTools` 주소입니다。자세한 내용은 [PlayCover 지원 문서][playcover-doc]을 참고하세요。
 
-- `Waydroid`는 Linux에서 `Waydroid`를 통해 Android 앱을 실행하는 데 사용됩니다。이 경우 MaaCore의 장치 연결에 `adb_path`를 지정해야 합니다。maa-cli는 `waydroid status`를 사용하여 세션이 이미 실행 중인지 감지하고, 필요 시 세션을 시작한 다음 `waydroid adb connect`를 통해 ADB 연결을 설정합니다。자세한 내용은 [Waydroid 지원 문서][waydroid-doc]을 참조하세요。
+- Linux에서 Waydroid로 실행한 게임에 연결하려면 `Waydroid` 프리셋을 사용하세요. maa-cli가 세션을 자동으로 관리하고 기기 주소를 찾습니다. 대상 기기가 오프라인이면 maa-cli가 해당 기기의 기존 연결을 먼저 끊습니다. maa-cli와 MaaCore는 기본적으로 `adb`를 사용해 기기에 연결합니다. 다른 경로를 사용하려면 `adb_path`를 설정하세요. 자세한 내용은 [Waydroid 문서][waydroid-doc]를 참조하세요.
 
 ### 리소스 설정
 
@@ -355,6 +355,8 @@ user_resource = true # 사용자 정의 리소스를 로드할지 여부
 cpu_ocr = false # CPU OCR을 사용할지 여부, 기본값은 CPU OCR 사용
 gpu_ocr = 1 # GPU OCR을 사용할 때 사용하는 GPU ID, 이 값이 비어 있으면 CPU OCR을 사용
 ```
+
+`gpu_ocr`에는 MaaCore 장치 선택 문자열도 지정할 수 있습니다. 예: `gpu_ocr = "webgpu:0"`. Linux와 macOS에서는 이 형식을 사용해야 GPU OCR이 활성화되며, 정수 ID를 지정하면 CPU OCR로 대체됩니다.
 
 ### 인스턴스 옵션
 
@@ -433,6 +435,7 @@ passphrase = "password"       # ssh 키의 암호
 - 리소스 핫 업데이트를 시작해도 MaaCore 리소스를 설치해야 합니다. 리소스 핫 업데이트는 모든 리소스 파일을 포함하지 않고 일부 업데이트 가능한 리소스 파일만 포함합니다. 기본 리소스 파일은 여전히 설치해야 합니다.
 - 리소스 핫 업데이트는 Git을 통해 원격 저장소를 가져옵니다. 백엔드를 `git`으로 설정한 경우 `Git` 명령어 도구가 사용 가능해야 합니다.
 - SSH 프로토콜을 사용하여 원격 저장소를 가져오려면 `ssh_key` 필드를 설정해야 합니다. 이 필드는 SSH 개인 키를 가리키는 경로여야 합니다.
+- `passphrase = true`(libgit2)와 `cdk = true`(MirrorChyan)는 직접 입력할 때 사용합니다. maa-cli는 제어 터미널에서 입력 내용을 숨기며 파이프나 리디렉션을 통한 표준 입력에서 인증 정보를 읽지 않습니다. `--batch`를 사용하거나 제어 터미널이 없으면 입력에 실패합니다. 자동화에는 `env` 또는 `cmd`를 사용하세요.
 - 원격 저장소의 `url` 설정은 최초 리소스 설치에만 유효합니다. 원격 저장소 주소를 변경하려면 Git 명령어 도구를 통해 수동으로 변경하거나 해당 저장소를 삭제해야 합니다. 저장소 위치는 `maa dir hot-update` 명령어로 확인할 수 있습니다.
 
 ## 참고 설정

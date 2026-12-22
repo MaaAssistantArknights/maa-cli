@@ -192,9 +192,9 @@ conditions = [
 type = "Fight"
 strategy = "merge" # 或者 "first" (默认)
 
-# 在周天晚上使用所有的将要过期的理智药
+# 在週日晚上使用所有將在一天內過期的理智藥
 [[tasks.variants]]
-params = { expiring_medicine = 1000 }
+params = { medicine = 1000, medicine_expire_days = 1 }
 
 [tasks.variants.condition]
 type = "And"
@@ -218,7 +218,7 @@ params = { stage = "SL-8" }
 condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
 ```
 
-这个例子和上面的例子将刷同样的关卡，但是在周天晚上，将会使用所有的将要过期的理智药。在 `merge` 策略下，如果有多个变体被匹配，后面的变体的参数将合并入前面的变体的参数中。如果多个变体都有相同的参数，那么后面的变体的参数将会覆盖前面的变体的参数。
+這個例子和上面的例子將刷同樣的關卡，但是在週日晚上，將會使用所有將在一天內過期的理智藥。`medicine` 限制最大使用數量，`medicine_expire_days` 限制理智藥的過期時間。在 `merge` 策略下，如果有多個變體被匹配，後面的變體的參數將合併入前面的變體的參數中。如果多個變體都有相同的參數，那麼後面的變體的參數將會覆蓋前面的變體的參數。
 
 如果没有变体被匹配，那么任务将不会被执行，这可以用于只在特定的条件下运行子任务：
 
@@ -338,7 +338,7 @@ address = "127.0.0.1:7777" # 如果你需要的话，你可以覆盖预设的地
 
 - `PlayCover` 用于在 macOS 上连接直接通过 `PlayCover` 原生运行的游戏客户端。这种情况下不需要指定 `adb_path`，`address` 是 `PlayTools` 的地址。具体使用参见 [PlayCover 支持文档][playcover-doc].
 
-- `Waydroid` 用于在 Linux 上连接直接通过 `Waydroid` 原生运行的游戏客户端。这种情况下仍需要指定 `adb_path` 供 MaaCore 连接设备使用。maa-cli 会自动管理会话：通过 `waydroid status` 检测会话是否已在运行，必要时启动会话，然后通过 `waydroid adb connect` 建立 ADB 连接。具体使用参见 [Waydroid 支持文档][waydroid-doc].
+- `Waydroid` 用於連線至 Linux 上透過 Waydroid 執行的遊戲用戶端。maa-cli 會自動管理工作階段並取得裝置位址。若目標裝置離線，maa-cli 會先中斷該裝置的舊連線。maa-cli 和 MaaCore 預設使用 `adb` 連線至裝置，可透過 `adb_path` 指定其他路徑。詳見 [Waydroid 支援文件][waydroid-doc]。
 
 ### 资源配置
 
@@ -362,6 +362,8 @@ user_resource = true # 是否加载用户自定义的资源
 cpu_ocr = false # 是否使用 CPU OCR，默认使用 CPU OCR
 gpu_ocr = 1 # 使用 GPU OCR 时使用的 GPU ID，如果这个值被留空，那么将会使用 CPU OCR
 ```
+
+`gpu_ocr` 也可以填 MaaCore 的设备选择字符串，例如 `gpu_ocr = "webgpu:0"`。在 Linux 和 macOS 上需要用这种写法才能启用 GPU OCR，整数 ID 在这些平台上会退回 CPU OCR。
 
 ### 实例选项
 
@@ -449,6 +451,7 @@ passphrase = "password"       # ssh 密钥的密码
 - 资源热更新是通过 Git 来拉取远程仓库，如果后端设置为 `git` 那么 `git` 命令行工具必须可用。
 - 如果你想要使用 SSH 协议来拉取远程仓库，你必须配置 `ssh_key` 字段，这个字段应该是一个路径，指向你的 SSH 私钥。
 - 如果你的 SSH 私钥是受密码保护的，你需要提供密码来解密私钥，或者使用 ssh-agent 来管理你的密钥。
+- `passphrase = true`（libgit2）和 `cdk = true`（MirrorChyan）供手動輸入。maa-cli 會在控制終端機隱藏輸入，不再從管線或重新導向的標準輸入讀取憑證。使用 `--batch` 或沒有控制終端機時，互動式讀取會失敗。自動化腳本請使用 `env` 或 `cmd`。
 - 远程仓库的 `url` 设置目前只对首次安装资源有效，如果你想要更改远程仓库的地址，你需要通过 `git` 命令行工具手动更改，或者删除对应的仓库。仓库所在位置可以通过 `maa dir hot-update` 获取。
 
 ## 参考配置

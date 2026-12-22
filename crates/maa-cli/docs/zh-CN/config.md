@@ -188,9 +188,9 @@ conditions = [
 type = "Fight"
 strategy = "merge" # 或者 "first" (默认)
 
-# 在周天晚上使用所有的将要过期的理智药
+# 在周天晚上使用所有将在一天内过期的理智药
 [[tasks.variants]]
-params = { expiring_medicine = 1000 }
+params = { medicine = 1000, medicine_expire_days = 1 }
 
 [tasks.variants.condition]
 type = "And"
@@ -214,7 +214,7 @@ params = { stage = "SL-8" }
 condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
 ```
 
-这个例子和上面的例子将刷同样的关卡，但是在周天晚上，将会使用所有的将要过期的理智药。在 `merge` 策略下，如果有多个变体被匹配，后面的变体的参数将合并入前面的变体的参数中。如果多个变体都有相同的参数，那么后面的变体的参数将会覆盖前面的变体的参数。
+这个例子和上面的例子将刷同样的关卡，但是在周天晚上，将会使用所有将在一天内过期的理智药。`medicine` 限制最大使用数量，`medicine_expire_days` 限制理智药的过期时间。在 `merge` 策略下，如果有多个变体被匹配，后面的变体的参数将合并入前面的变体的参数中。如果多个变体都有相同的参数，那么后面的变体的参数将会覆盖前面的变体的参数。
 
 如果没有变体被匹配，那么任务将不会被执行，这可以用于只在特定的条件下运行子任务：
 
@@ -334,8 +334,7 @@ address = "127.0.0.1:7777" # 如果你需要的话，你可以覆盖预设的地
 
 - `PlayCover`用于在 macOS 上连接直接通过 `PlayCover` 原生运行的游戏客户端。这种情况下不需要指定 `adb_path` 且 `address` 不是 `adb` 连接的地址而是 `PlayTools` 的地址，具体使用参见 [PlayCover 支持文档][playcover-doc].
 
-- `Waydroid`用于在 Linux 上连接直接通过 `Waydroid` 原生运行的游戏客户端。这种情况下仍需要指定 `adb_path` 供 MaaCore 连接设备使用。maa-cli 会自动管理会话：通过 `waydroid status` 检测会话是否已在运行，必要时启动会话，然后通过 `waydroid adb connect` 建立 ADB 连接。
-  具体使用参见 [Waydroid 支持文档][waydroid-doc].
+- `Waydroid` 用于连接 Linux 上通过 Waydroid 运行的游戏客户端。maa-cli 会自动管理会话并获取设备地址。如果目标设备离线，maa-cli 会先断开该设备的旧连接。maa-cli 和 MaaCore 默认使用 `adb` 连接设备，可通过 `adb_path` 指定其他路径。详见 [Waydroid 支持文档][waydroid-doc]。
 
 ### 资源配置
 
@@ -359,6 +358,8 @@ user_resource = true # 是否加载用户自定义的资源
 cpu_ocr = false # 是否使用 CPU OCR，默认使用 CPU OCR
 gpu_ocr = 1 # 使用 GPU OCR 时使用的 GPU ID，如果这个值被留空，那么将会使用 CPU OCR
 ```
+
+`gpu_ocr` 也可以填 MaaCore 的设备选择字符串，例如 `gpu_ocr = "webgpu:0"`。在 Linux 和 macOS 上需要用这种写法才能启用 GPU OCR，整数 ID 在这些平台上会退回 CPU OCR。
 
 ### 实例选项
 
@@ -456,6 +457,7 @@ passphrase = "password"       # ssh 密钥的密码
 - 资源热更新是通过 Git 来拉取远程仓库，如果后端 `resource.source.backend` 设置为 `git` 那么 `git` 命令行工具必须可用。
 - 如果你想要使用 SSH 协议来拉取远程仓库，你必须配置 `resource.source.ssh_key` 字段，这个字段应该是一个路径，指向你的 SSH 私钥。
 - 如果你的 SSH 私钥是受密码保护的，你需要提供密码来解密私钥，或者使用 ssh-agent 来管理你的密钥。
+- `passphrase = true`（libgit2）和 `cdk = true`（Mirror酱）供手动输入。maa-cli 在控制终端隐藏输入，不再从管道或重定向的标准输入读取凭据。使用 `--batch` 或没有控制终端时，提示会失败。自动化脚本请用 `env` 或 `cmd`。
 - 远程仓库的 `resource.source.url` 设置目前只对首次安装资源有效，如果你想要更改远程仓库的地址，你需要通过 `git` 命令行工具手动更改，或者删除对应的仓库。仓库所在位置可以通过 `maa dir hot-update` 获取。
 
 ### Mirror酱使用说明

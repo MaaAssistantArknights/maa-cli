@@ -192,9 +192,9 @@ conditions = [
 type = "Fight"
 strategy = "merge" # 或者 "first" (默认)
 
-# 在周天晚上使用所有的将要过期的理智药
+# 日曜日の夜に1日以内に期限切れとなる理智剤をすべて使用
 [[tasks.variants]]
-params = { expiring_medicine = 1000 }
+params = { medicine = 1000, medicine_expire_days = 1 }
 
 [tasks.variants.condition]
 type = "And"
@@ -218,7 +218,7 @@ params = { stage = "SL-8" }
 condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
 ```
 
-这个例子和上面的例子将刷同样的关卡，但是在周天晚上，将会使用所有的将要过期的理智药。在 `merge` 策略下，如果有多个变体被匹配，后面的变体的参数将合并入前面的变体的参数中。如果多个变体都有相同的参数，那么后面的变体的参数将会覆盖前面的变体的参数。
+この例でも上記と同じステージを周回しますが、日曜日の夜には1日以内に期限切れとなる理智剤をすべて使用します。`medicine` は最大使用数、`medicine_expire_days` は理智剤の有効期限を制限します。`merge` 戦略では、複数のバリアントが一致した場合、後のバリアントのパラメータが前のバリアントのパラメータにマージされます。複数のバリアントに同じパラメータがある場合、後のバリアントのパラメータが前のバリアントのパラメータを上書きします。
 
 如果没有变体被匹配，那么任务将不会被执行，这可以用于只在特定的条件下运行子任务：
 
@@ -338,7 +338,7 @@ address = "127.0.0.1:7777" # 如果你需要的话，你可以覆盖预设的地
 
 - `PlayCover` 用于在 macOS 上连接直接通过 `PlayCover` 原生运行的游戏客户端。这种情况下不需要指定 `adb_path`，`address` 是 `PlayTools` 的地址。具体使用参见 [PlayCover 支持文档][playcover-doc].
 
-- `Waydroid` 用于在 Linux 上连接直接通过 `Waydroid` 原生运行的游戏客户端。这种情况下仍需要指定 `adb_path` 供 MaaCore 连接设备使用。maa-cli 会自动管理会话：通过 `waydroid status` 检测会话是否已在运行，必要时启动会话，然后通过 `waydroid adb connect` 建立 ADB 连接。具体使用参见 [Waydroid 支持文档][waydroid-doc].
+- `Waydroid` は、Linux 上で Waydroid を使って起動したゲームに接続するためのプリセットです。maa-cli はセッションを自動で管理し、デバイスのアドレスを取得します。対象のデバイスがオフラインの場合、maa-cli は先にそのデバイスの古い接続を切断します。maa-cli と MaaCore は既定で `adb` を使って接続します。別のパスを使う場合は `adb_path` で指定してください。詳しくは [Waydroid のドキュメント][waydroid-doc]をご覧ください。
 
 ### 资源配置
 
@@ -362,6 +362,8 @@ user_resource = true # 是否加载用户自定义的资源
 cpu_ocr = false # 是否使用 CPU OCR，默认使用 CPU OCR
 gpu_ocr = 1 # 使用 GPU OCR 时使用的 GPU ID，如果这个值被留空，那么将会使用 CPU OCR
 ```
+
+`gpu_ocr` 也可以填 MaaCore 的设备选择字符串，例如 `gpu_ocr = "webgpu:0"`。在 Linux 和 macOS 上需要用这种写法才能启用 GPU OCR，整数 ID 在这些平台上会退回 CPU OCR。
 
 ### 实例选项
 
@@ -450,6 +452,7 @@ passphrase = "password"       # ssh 密钥的密码
 - 资源热更新是通过 Git 来拉取远程仓库，如果后端设置为 `git` 那么 `git` 命令行工具必须可用。
 - 如果你想要使用 SSH 协议来拉取远程仓库，你必须配置 `ssh_key` 字段，这个字段应该是一个路径，指向你的 SSH 私钥。
 - 如果你的 SSH 私钥是受密码保护的，你需要提供密码来解密私钥，或者使用 ssh-agent 来管理你的密钥。
+- `passphrase = true`（libgit2）と `cdk = true`（MirrorChyan）は手入力用です。maa-cli は制御端末で入力を非表示にし、パイプやリダイレクトによる標準入力からは認証情報を読み取りません。`--batch` を指定した場合や制御端末がない場合は入力に失敗します。自動化には `env` または `cmd` を使用してください。
 - 远程仓库的 `url` 设置目前只对首次安装资源有效，如果你想要更改远程仓库的地址，你需要通过 `git` 命令行工具手动更改，或者删除对应的仓库。仓库所在位置可以通过 `maa dir hot-update` 获取。
 
 ## 参考配置

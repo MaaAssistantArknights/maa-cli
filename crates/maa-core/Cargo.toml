@@ -3,7 +3,6 @@ name = "maa-core"
 version = "0.1.0"
 edition.workspace = true
 description = "Safe Wrapper for MaaCore"
-homepage.workspace = true
 repository.workspace = true
 license.workspace = true
 
