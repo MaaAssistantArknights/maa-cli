@@ -192,7 +192,7 @@ impl<T> From<T> for Choice<T> {
 ///
 /// The terminal treats input that parses as a [`usize`] as a 1-based menu index. It reads
 /// other input as a value. With [`Self::allow_custom`], choosing Other prompts for a literal
-/// value, even if it looks like an index.
+/// value, even if it looks like an index. Empty input does not select the default there.
 /// Preset answers are always values, so reordering the options does not change their meaning.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Select<T> {
@@ -313,7 +313,11 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
         )?;
         match selection {
             Selection::Value(value) => Ok(value),
-            Selection::Other => terminal.read_literal("Please input a custom value", self),
+            Selection::Other => terminal.read(
+                "Please input a custom value",
+                || None,
+                |input| self.parse_literal(input),
+            ),
         }
     }
 }

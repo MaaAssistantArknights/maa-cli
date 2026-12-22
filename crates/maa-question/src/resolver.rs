@@ -351,12 +351,10 @@ mod tests {
         assert!(output.contains("Invalid value `x`"));
         assert_eq!(output.matches("3. Other...").count(), 1);
         assert_eq!(ask(&question, "2\n").0.unwrap(), 20);
-        assert_eq!(
-            ask(&question.clone().with_default_index(2).unwrap(), "3\n\n")
-                .0
-                .unwrap(),
-            20
-        );
+        let with_default = question.clone().with_default_index(2).unwrap();
+        let (answer, output) = ask(&with_default, "3\n\n5\n");
+        assert_eq!(answer.unwrap(), 5);
+        assert!(output.contains("An answer is required"));
         assert_eq!(
             question
                 .with_id("n")
