@@ -3,13 +3,14 @@
 use std::{
     ffi::OsString,
     io::{self, BufRead, BufReader, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio},
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
     time::{Duration, Instant},
 };
 
+use base64::prelude::{BASE64_STANDARD, Engine};
 use log::{debug, warn};
 use maa_types::{
     TaskType,
@@ -33,6 +34,9 @@ pub struct Timeouts {
     /// Loading the library and all resources.
     pub load: Duration,
     pub call: Duration,
+    /// Fetching an image, which waits for MaaCore to finish the screenshot it is taking. MaaCore
+    /// gives adb 20 seconds for it.
+    pub image: Duration,
     /// Destroying the instance, which waits for running tasks to stop.
     pub shutdown: Duration,
 }
@@ -43,6 +47,7 @@ impl Default for Timeouts {
             startup: Duration::from_secs(10),
             load: Duration::from_secs(60),
             call: Duration::from_secs(10),
+            image: Duration::from_secs(30),
             shutdown: Duration::from_secs(10),
         }
     }
@@ -66,7 +71,24 @@ impl Launcher {
     }
 
     /// Start a worker and load MaaCore in it.
+    ///
+    /// Fails with [`CallError::UpdateInProgress`](crate::CallError::UpdateInProgress) if an updater
+    /// has locked one of [`CoreSpec::locks`].
     pub fn launch(&self, spec: &CoreSpec) -> Result<Worker> {
+        let mut worker = self.start()?;
+        worker.call::<()>(&Request::Load(spec.clone()), self.timeouts.load)?;
+        Ok(worker)
+    }
+
+    /// Get the version of a MaaCore library from a process that ends right afterwards.
+    ///
+    /// Nothing is locked, so the result is only reliable if the library is not being replaced.
+    pub fn core_version(&self, library: &Path) -> Result<String> {
+        self.start()?
+            .call(&Request::Version(library.to_path_buf()), self.timeouts.load)
+    }
+
+    fn start(&self) -> Result<Worker> {
         let mut command = Command::new(&self.program);
         command
             .args(&self.args)
@@ -94,17 +116,13 @@ impl Launcher {
         match worker.receive(self.timeouts.startup)? {
             Message::Hello {
                 protocol: PROTOCOL_VERSION,
-            } => {}
-            Message::Hello { protocol } => {
-                return Err(Error::ProtocolMismatch {
-                    expected: PROTOCOL_VERSION,
-                    found: protocol,
-                });
-            }
-            _ => return Err(Error::UnexpectedMessage),
+            } => Ok(worker),
+            Message::Hello { protocol } => Err(Error::ProtocolMismatch {
+                expected: PROTOCOL_VERSION,
+                found: protocol,
+            }),
+            _ => Err(Error::UnexpectedMessage),
         }
-        worker.call::<()>(&Request::Load(spec.clone()), self.timeouts.load)?;
-        Ok(worker)
     }
 }
 
@@ -158,6 +176,17 @@ impl Worker {
         matches!(self.child.try_wait(), Ok(None))
     }
 
+    /// Lock the device until the worker process ends. Locking the same path again does nothing.
+    ///
+    /// Fails with [`CallError::DeviceInUse`](crate::CallError::DeviceInUse) if the path is locked
+    /// elsewhere, which includes a [`DeviceLock`](crate::DeviceLock) held by this process.
+    ///
+    /// A worker serves one device only. Another path fails with
+    /// [`CallError::OtherDevice`](crate::CallError::OtherDevice) and needs a new worker.
+    pub fn lock_device(&mut self, path: impl Into<PathBuf>) -> Result<()> {
+        self.request(Request::LockDevice(path.into()))
+    }
+
     /// Create the instance, replacing the previous one together with its connection and tasks.
     ///
     /// Fails with [`CallError::Busy`](crate::CallError::Busy) if tasks are running.
@@ -166,6 +195,9 @@ impl Worker {
     }
 
     /// MaaCore validates the parameters here. No connection is needed.
+    ///
+    /// Fails with [`CallError::Busy`](crate::CallError::Busy) if previous tasks have not finished,
+    /// even if they were asked to stop.
     pub fn append_task(&mut self, task_type: TaskType, params: Value) -> Result<AsstTaskId> {
         self.request(Request::AppendTask { task_type, params })
     }
@@ -179,7 +211,10 @@ impl Worker {
         self.request(Request::Connect(connection))
     }
 
-    /// Whether the last connection attempt succeeded. MaaCore does not check the device again.
+    /// Whether MaaCore has a connection. MaaCore does not check the device again.
+    ///
+    /// Use the callback of [`connect`](Self::connect) to find out whether the attempt succeeded:
+    /// this is also true if MaaCore rejected the resolution of the device.
     pub fn connected(&mut self) -> Result<bool> {
         self.request(Request::Connected)
     }
@@ -202,6 +237,51 @@ impl Worker {
     /// The current task has stopped once [`running`](Self::running) returns false.
     pub fn stop(&mut self) -> Result<()> {
         self.request(Request::Stop)
+    }
+
+    /// Take a screenshot and return without waiting for the result.
+    ///
+    /// The result is reported by an `AsyncCallInfo` callback with the returned ID. If
+    /// `details.ret` is true, [`image`](Self::image) returns the new frame. Otherwise, for example
+    /// without a connection, it still returns the previous one.
+    ///
+    /// MaaCore does not try to reconnect here, so this shows whether the device still answers.
+    ///
+    /// This is also possible while tasks are running and does not affect them, but MaaCore takes
+    /// one screenshot at a time, so the result can be late.
+    pub fn screencap(&mut self) -> Result<AsstAsyncCallId> {
+        self.request(Request::Screencap)
+    }
+
+    /// Click and return without waiting for the result. The coordinates refer to the pixels of
+    /// [`image`](Self::image).
+    ///
+    /// The result is reported by an `AsyncCallInfo` callback with the returned ID. Wait for it
+    /// before starting tasks, which would run at the same time as the click.
+    ///
+    /// Only call this after `connect` has reported success. MaaCore crashes if the attempt failed
+    /// after the device had been reached, for example because of its resolution.
+    ///
+    /// Fails with [`CallError::Busy`](crate::CallError::Busy) if tasks are running.
+    pub fn click(&mut self, x: i32, y: i32) -> Result<AsstAsyncCallId> {
+        self.request(Request::Click { x, y })
+    }
+
+    /// The last frame as a PNG, scaled to 1280 × 720 pixels. `None` without a connection.
+    ///
+    /// The frame comes from [`screencap`](Self::screencap), from running tasks or from connecting,
+    /// whichever was last. Do not call this while a connection attempt is pending.
+    ///
+    /// MaaCore holds the frame back while it is taking a screenshot, and also while it tries to
+    /// reconnect, which can take minutes. The worker does not answer anything else meanwhile and is
+    /// killed after [`Timeouts::image`]. So do not call this after a `ConnectionInfo` callback has
+    /// reported `Reconnecting`, until one reports `Reconnected` or `Disconnect`.
+    pub fn image(&mut self) -> Result<Option<Vec<u8>>> {
+        let image: Option<String> = self.call(&Request::Image, self.timeouts.image)?;
+        image
+            .map(|image| BASE64_STANDARD.decode(image))
+            .transpose()
+            .map_err(|_| self.unexpected_message())
     }
 
     /// Wait for the next callback. Returns `None` if there is none within the timeout.
@@ -239,13 +319,14 @@ impl Worker {
         }
 
         let Message::Reply(reply) = self.receive(timeout)? else {
-            self.kill();
-            return Err(Error::UnexpectedMessage);
+            return Err(self.unexpected_message());
         };
-        serde_json::from_value(reply?).map_err(|_| {
-            self.kill();
-            Error::UnexpectedMessage
-        })
+        serde_json::from_value(reply?).map_err(|_| self.unexpected_message())
+    }
+
+    fn unexpected_message(&mut self) -> Error {
+        self.kill();
+        Error::UnexpectedMessage
     }
 
     fn receive(&mut self, timeout: Duration) -> Result<Message> {
@@ -304,7 +385,7 @@ mod tests {
     use maa_types::MessageKind;
 
     use super::*;
-    use crate::{CallError, testing};
+    use crate::{CallError, DeviceLock, testing};
 
     fn launch(mode: &str) -> Result<Worker> {
         testing::launcher(mode).launch(&testing::spec("missing".as_ref()))
@@ -320,10 +401,107 @@ mod tests {
 
     #[test]
     fn protocol_mismatch() {
+        let error = launch("newer").err().unwrap();
         assert!(matches!(
-            launch("newer"),
-            Err(Error::ProtocolMismatch { expected, found }) if found == expected + 1
+            error,
+            Error::ProtocolMismatch { expected, found } if found == expected + 1
         ));
+        assert!(error.to_string().contains("restart `maa serve`"));
+    }
+
+    #[test]
+    fn core_version() {
+        let library = Path::new("libMaaCore");
+        let version = testing::launcher("ok").core_version(library).unwrap();
+        assert_eq!(version, "libMaaCore");
+
+        assert!(matches!(
+            testing::launcher("real").core_version("/missing/libMaaCore".as_ref()),
+            Err(Error::Call(CallError::Core(_)))
+        ));
+    }
+
+    #[test]
+    fn files_are_locked_while_worker_lives() {
+        let dir = tempfile::tempdir().unwrap();
+        let locks = ["core.lock", "resource.lock"].map(|name| dir.path().join(name));
+        let spec = CoreSpec {
+            locks: locks.to_vec(),
+            ..testing::spec(dir.path())
+        };
+        // An updater takes the same kind of lock.
+        let update = || DeviceLock::try_acquire(&locks[1]).unwrap();
+
+        let updating = update().unwrap();
+        for mode in ["ok", "real"] {
+            assert!(matches!(
+                testing::launcher(mode).launch(&spec),
+                Err(Error::Call(CallError::UpdateInProgress))
+            ));
+        }
+        drop(updating);
+
+        let first = testing::launcher("ok").launch(&spec).unwrap();
+        let second = testing::launcher("ok").launch(&spec).unwrap();
+        first.shutdown().unwrap();
+        assert!(update().is_none());
+        drop(second);
+        assert!(update().is_some());
+    }
+
+    #[test]
+    fn device_is_locked_by_one_worker() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device.lock");
+        let mut first = launch("ok").unwrap();
+        let mut second = launch("ok").unwrap();
+
+        first.lock_device(&path).unwrap();
+        first.lock_device(&path).unwrap();
+        assert!(matches!(
+            first.lock_device(dir.path().join("other.lock")),
+            Err(Error::Call(CallError::OtherDevice))
+        ));
+        assert!(matches!(
+            second.lock_device(&path),
+            Err(Error::Call(CallError::DeviceInUse))
+        ));
+        assert!(DeviceLock::try_acquire(&path).unwrap().is_none());
+
+        first.shutdown().unwrap();
+        second.lock_device(&path).unwrap();
+    }
+
+    #[test]
+    fn locks_are_not_inherited() {
+        let dir = tempfile::tempdir().unwrap();
+        let device = dir.path().join("device.lock");
+        let file = dir.path().join("core.lock");
+        let spec = CoreSpec {
+            locks: vec![file.clone()],
+            ..testing::spec(dir.path())
+        };
+
+        let mut worker = testing::launcher("orphan").launch(&spec).unwrap();
+        worker.lock_device(&device).unwrap();
+        let start = Instant::now();
+        worker.start().unwrap();
+        drop(worker);
+
+        assert!(DeviceLock::try_acquire(&device).unwrap().is_some());
+        assert!(DeviceLock::try_acquire(&file).unwrap().is_some());
+        assert!(start.elapsed() < testing::ORPHAN_LIFETIME);
+    }
+
+    #[test]
+    fn image() {
+        assert_eq!(launch("ok").unwrap().image().unwrap(), None);
+        let image = launch("busy").unwrap().image().unwrap();
+        assert_eq!(image.as_deref(), Some(testing::IMAGE));
+
+        let mut worker = launch("garbled").unwrap();
+        assert!(matches!(worker.image(), Err(Error::UnexpectedMessage)));
+        assert!(!worker.is_alive());
     }
 
     #[test]

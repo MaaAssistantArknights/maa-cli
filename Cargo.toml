@@ -13,6 +13,7 @@ license = "AGPL-3.0-only"
 [workspace.dependencies]
 anyhow = "1"
 base16ct = "1.0.0"
+base64 = "0.23"
 clap = { version = "4.4", features = ["unstable-markdown"] }
 clap_complete = "4.4"
 clap_mangen = "0.3"

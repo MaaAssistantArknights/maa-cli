@@ -1,4 +1,4 @@
-use std::{io, process::ExitStatus, time::Duration};
+use std::{io, path::PathBuf, process::ExitStatus, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +11,11 @@ pub enum Error {
     Call(#[from] CallError),
     #[error("Failed to start the MaaCore worker")]
     Spawn(#[source] io::Error),
-    #[error("The MaaCore worker uses protocol {found}, expected {expected}")]
+    /// The program was replaced by another version after this process had started.
+    #[error(
+        "The MaaCore worker uses protocol {found}, expected {expected}. \
+         maa-cli was updated while `maa serve` was running, please restart `maa serve`"
+    )]
     ProtocolMismatch { expected: u32, found: u32 },
     /// The worker did not answer in time and was killed.
     #[error("The MaaCore worker did not answer within {0:?}")]
@@ -23,8 +27,6 @@ pub enum Error {
     UnexpectedMessage,
     #[error("Failed to exchange messages with the MaaCore worker")]
     Io(#[source] io::Error),
-    #[error("Failed to inspect the files used by MaaCore")]
-    Inspect(#[source] io::Error),
 }
 
 /// An error reported by a worker that is still usable.
@@ -37,6 +39,18 @@ pub enum CallError {
     AlreadyLoaded,
     #[error("No MaaCore instance has been created")]
     NoInstance,
+    /// Another process holds the exclusive lock on one of [`CoreSpec::locks`].
+    ///
+    /// [`CoreSpec::locks`]: crate::CoreSpec::locks
+    #[error("MaaCore or its resources are being updated")]
+    UpdateInProgress,
+    #[error("The device is in use by another process")]
+    DeviceInUse,
+    #[error("This MaaCore worker already serves another device")]
+    OtherDevice,
+    /// A lock file cannot be opened or locked for any other reason than a conflict.
+    #[error("Failed to lock {}: {message}", .path.display())]
+    Lock { path: PathBuf, message: String },
     #[error("{0}")]
     Core(String),
 }
