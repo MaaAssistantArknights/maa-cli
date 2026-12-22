@@ -68,9 +68,12 @@ where
     let mut temp = create_temp(&path)?;
     let result = fill(temp.as_file_mut())?;
     temp.as_file().sync_all()?;
-    temp.into_temp_path()
-        .persist(&path)
-        .map_err(|error| error.error)?;
+    // Unlike `persist`, `fs::rename` can replace a file that is open on Windows.
+    let temp = temp.into_temp_path().keep().map_err(|error| error.error)?;
+    if let Err(error) = fs::rename(&temp, &path) {
+        let _ = fs::remove_file(&temp);
+        return Err(error.into());
+    }
     Ok(result)
 }
 
@@ -181,6 +184,32 @@ mod tests {
 
             assert!(result.is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), "original");
+        }
+
+        #[test]
+        fn failed_replacement_removes_staging_file() {
+            let temp_dir = tempdir().unwrap();
+            let path = temp_dir.path().join("config.json");
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("file"), "original").unwrap();
+
+            assert!(write(&path, "new").is_err());
+
+            assert_eq!(fs::read_dir(&temp_dir).unwrap().count(), 1);
+            assert_eq!(fs::read_to_string(path.join("file")).unwrap(), "original");
+        }
+
+        #[test]
+        fn replaces_open_file() {
+            let temp_dir = tempdir().unwrap();
+            let path = temp_dir.path().join("config.json");
+            fs::write(&path, "old").unwrap();
+            let reader = File::open(&path).unwrap();
+
+            write(&path, "new").unwrap();
+
+            assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+            assert_eq!(io::read_to_string(reader).unwrap(), "old");
         }
 
         #[test]
