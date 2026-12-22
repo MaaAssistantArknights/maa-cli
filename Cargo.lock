@@ -1172,6 +1172,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-config"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "maa-daemon",
+ "maa-types",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+ "winreg",
+ "yaml_serde",
+]
+
+[[package]]
 name = "maa-core"
 version = "0.1.0"
 dependencies = [
