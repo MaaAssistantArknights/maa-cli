@@ -331,7 +331,7 @@ address = "127.0.0.1:7777" # 필요 시 사전 설정된 주소를 재정의할 
 
 - `PlayCover`는 macOS에서 `PlayCover`를 통해 iOS 앱을 실행하는 데 사용됩니다。이 경우 `adb_path`는 무시되고 `address`는 `PlayTools` 주소입니다。자세한 내용은 [PlayCover 지원 문서][playcover-doc]을 참고하세요。
 
-- `Waydroid`는 Linux에서 `Waydroid`를 통해 Android 앱을 실행하는 데 사용됩니다。이 경우 MaaCore의 장치 연결에 `adb_path`를 지정해야 합니다。maa-cli는 `waydroid status`를 사용하여 세션이 이미 실행 중인지 감지하고, 필요 시 세션을 시작한 다음 `waydroid adb connect`를 통해 ADB 연결을 설정합니다。자세한 내용은 [Waydroid 지원 문서][waydroid-doc]을 참조하세요。
+- Linux에서 Waydroid로 실행한 게임에 연결하려면 `Waydroid` 프리셋을 사용하세요. maa-cli가 세션을 자동으로 관리하고 기기 주소를 찾습니다. 대상 기기가 오프라인이면 maa-cli가 해당 기기의 기존 연결을 먼저 끊습니다. maa-cli와 MaaCore는 기본적으로 `adb`를 사용해 기기에 연결합니다. 다른 경로를 사용하려면 `adb_path`를 설정하세요. 자세한 내용은 [Waydroid 문서][waydroid-doc]를 참조하세요.
 
 ### 리소스 설정
 

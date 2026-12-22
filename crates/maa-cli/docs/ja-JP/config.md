@@ -338,7 +338,7 @@ address = "127.0.0.1:7777" # 如果你需要的话，你可以覆盖预设的地
 
 - `PlayCover` 用于在 macOS 上连接直接通过 `PlayCover` 原生运行的游戏客户端。这种情况下不需要指定 `adb_path`，`address` 是 `PlayTools` 的地址。具体使用参见 [PlayCover 支持文档][playcover-doc].
 
-- `Waydroid` 用于在 Linux 上连接直接通过 `Waydroid` 原生运行的游戏客户端。这种情况下仍需要指定 `adb_path` 供 MaaCore 连接设备使用。maa-cli 会自动管理会话：通过 `waydroid status` 检测会话是否已在运行，必要时启动会话，然后通过 `waydroid adb connect` 建立 ADB 连接。具体使用参见 [Waydroid 支持文档][waydroid-doc].
+- `Waydroid` は、Linux 上で Waydroid を使って起動したゲームに接続するためのプリセットです。maa-cli はセッションを自動で管理し、デバイスのアドレスを取得します。対象のデバイスがオフラインの場合、maa-cli は先にそのデバイスの古い接続を切断します。maa-cli と MaaCore は既定で `adb` を使って接続します。別のパスを使う場合は `adb_path` で指定してください。詳しくは [Waydroid のドキュメント][waydroid-doc]をご覧ください。
 
 ### 资源配置
 
