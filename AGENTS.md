@@ -96,7 +96,7 @@ graph TD
 
 **Core / FFI Layer:**
 
-- `maa-worker`: Runs MaaCore in a separate process: the process itself, the client that owns it, and the locks on the device and the installed files. Not used by `maa run` yet; intended for config v2. **Use when**: Changing how MaaCore is hosted outside the current process.
+- `maa-worker`: Runs MaaCore in a separate process: the process itself, the client that owns it, and the locks on the device and the installed files. Used by `maa-daemon`. **Use when**: Changing how MaaCore is hosted outside the current process.
 - `maa-core`: Safe wrapper over MaaCore. **Use when**: Changing `Assistant`, callback handling, MaaCore-facing error conversion, or other Rust-friendly MaaCore APIs.
 - `maa-sys`: Raw MaaCore FFI bindings only. **Use when**: Adding new MaaCore API calls, updating signatures, or fixing linker / loader behavior. Keep `unsafe` here.
 - `maa-types`: Shared enums/primitives (TaskType, ClientType, TouchMode, etc.). **Use when**: Adding new task types or MaaCore options.
@@ -109,7 +109,7 @@ graph TD
 - `maa-dirs`: OS-specific path resolution with XDG support. **Use when**: Accessing config/cache/state/resource directories or finding the MaaCore library.
 - `maa-installer`: Download/extract/verify with manifest support. **Use when**: Adding update sources or improving download reliability.
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
-- `maa-daemon`: Devices and run plans submitted by frontends, the external environment of a device, the state and results of a run built from MaaCore callbacks, and reports. Not used by `maa-cli` yet; intended for config v2. **Use when**: Changing what a run consists of, how an emulator is started, or how the progress and result of a run are reported.
+- `maa-daemon`: Executes runs on devices for config v2: a queue for each device, the external environment, the worker, the state and results of runs, and reports. It never reads config files. **Use when**: Changing how runs are executed or how their progress and result are reported.
 - `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
 
 **Utils Layer:**

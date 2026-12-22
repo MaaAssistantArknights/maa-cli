@@ -154,7 +154,7 @@ graph TD
 ### 各 crate 的职责
 
 - `maa-cli`：最终的 CLI 应用，负责命令解析、任务编排、配置加载、安装更新入口，以及把各个库拼装成面向用户的行为。
-- `maa-worker`：在独立进程中运行 MaaCore，包括 worker 进程本身、持有它的客户端，以及设备和已安装文件的锁。`maa run` 尚未使用，供 config v2 使用。
+- `maa-worker`：在独立进程中运行 MaaCore，包括 worker 进程本身、持有它的客户端，以及设备和已安装文件的锁。由 `maa-daemon` 使用。
 - `maa-core`：MaaCore 的安全 Rust 封装，提供 `Assistant`、错误类型和 callback 抽象。
 - `maa-sys`：MaaCore 的原始 FFI bindings，只负责暴露 C API 和链接行为，不提供高层接口。
 - `maa-types`：共享类型定义层，包含任务类型、客户端类型、消息类型、Option key 等可被 CLI 和封装层共同使用的枚举与基础类型。
@@ -164,7 +164,7 @@ graph TD
 - `maa-atomic-fs`：单文件原子替换工具（同目录暂存、fsync 后 rename），供 CLI、安装器和 xtask 写入配置、缓存与发布元数据。
 - `maa-value`：配置值模型，支持条件参数、用户输入和动态合并，主要服务于任务参数与配置系统。
 - `maa-value-macro`：`maa-value` 的 proc-macro 辅助 crate，用于更方便地在代码中构造复杂值。
-- `maa-daemon`：前端提交的设备描述（`DeviceSpec`）和运行计划（`RunPlan`），设备外部环境的启停，根据 MaaCore 回调更新的运行状态和结果，以及上报。`maa-cli` 尚未使用，供 config v2 使用。
+- `maa-daemon`：为 config v2 执行任务，包括每台设备的队列、外部环境的启停、worker、运行状态和结果，以及上报。不读取配置文件。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
 - `maa-version`：版本号与 manifest 解析、比较逻辑。
