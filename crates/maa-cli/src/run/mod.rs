@@ -204,9 +204,7 @@ where
                 address.as_ref(),
             ))),
             #[cfg(target_os = "linux")]
-            crate::config::asst::Preset::Waydroid => Some(Box::new(external::WaydroidApp::new(
-                task_config.client_type,
-            ))),
+            crate::config::asst::Preset::Waydroid => Some(Box::new(external::WaydroidApp::new())),
             _ => None,
         };
 
