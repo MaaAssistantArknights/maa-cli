@@ -5,9 +5,6 @@ on:
     branches: ["main", "dev-*"]
   pull_request:
     branches: ["main", "dev-*"]
-  merge_group:
-    branches: ["main", "dev-*"]
-    types: [checks_requested]
   schedule:
     - cron: "44 7 * * 2"
   workflow_dispatch:
@@ -26,10 +23,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Detect relevant paths
-        if: >-
-          github.event_name == 'pull_request' ||
-          github.event_name == 'push' ||
-          github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         id: filter
         uses: dorny/paths-filter@v4
         with:
@@ -44,7 +38,7 @@ jobs:
           FILTER_RESULT: ${{ steps.filter.outputs.docs }}
         run: |
           case "$GITHUB_EVENT_NAME" in
-            pull_request | push | merge_group)
+            pull_request | push)
               if [[ "$FILTER_RESULT" != "true" && "$FILTER_RESULT" != "false" ]]; then
                 echo "Invalid documentation filter result: $FILTER_RESULT"
                 exit 1

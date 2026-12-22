@@ -18,11 +18,11 @@ Nightly 选择唯一的 `dev-*` 分支，读取其源码版本并添加后缀。
 
 ## 分支与源码
 
-`main` 保持可发布 Stable；长期开发大型或破坏性更新时使用 `dev-X.Y`，创建时将源码版本设为高于最新 Stable 的 `X.Y.0`。短分支合入 `main` 无需先发布 Beta。CI 和文档检查覆盖 `dev-*` 的 push、PR 和 merge queue。
+`main` 保持可发布 Stable；长期开发大型或破坏性更新时使用 `dev-X.Y`，创建时将源码版本设为高于最新 Stable 的 `X.Y.0`。短分支合入 `main` 无需先发布 Beta。CI 和文档检查覆盖推送到 `main` 和 `dev-*` 的提交以及目标为这些分支的 PR。
 
 将 `main` 中适用的修复通过 cherry-pick 同步到 dev，保留 dev 的版本号。首次发布 Beta 前可以按协作需要 rebase；发布 Beta 后，不再 merge 或 rebase `main`，也不要改写已有 Beta 的历史，确保前一 Beta 仍是后续发布的祖先。Beta 说明以当前提交可达的版本 tag 划定范围，直接合入 main 的 Stable tag 会改变这个边界。
 
-dev 完成后，在合回 `main` 的 PR 中准备版本和 changelog；也可以合并后另开 PR 补齐，再打 Stable tag。合并时使用 merge commit 保留 dev 历史，不要 squash 或 rebase；仓库或 merge queue 若限制为线性历史，需要先调整合并方式。发布后删除 dev 分支，并调整仍指向它的 PR。
+dev 完成后，在合回 `main` 的 PR 中准备版本和 changelog；也可以合并后另开 PR 补齐，再打 Stable tag。合并时使用 merge commit 保留 dev 历史，不要 squash 或 rebase。如果仓库禁用了 merge commit 或 `main` 要求线性历史，需要先调整相应设置。发布后删除 dev 分支，并调整仍指向它的 PR。
 
 Stable/Beta 使用 tag 对应提交中的 workflow、源码和工具。Nightly 的 workflow 与打包工具来自启动运行的 `main` 提交，源码和 `cargo x build` 来自选定的 dev 提交。因此 dev 开始发布前也必须同步当前构建工具。Meta 输出统一的源码 `ref`（提交 SHA），构建、发布说明和 manifest 均使用它；Meta 不拉取完整历史。
 
