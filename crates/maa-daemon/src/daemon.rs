@@ -163,7 +163,11 @@ struct Job<B: Backend> {
     work: Work<B>,
 }
 
-type Work<B> = Box<dyn FnOnce(&mut Executor<B>, &AtomicBool) + Send>;
+type Work<B> = Box<dyn FnOnce(&mut Executor<B>, &AtomicBool) -> Reply + Send>;
+
+/// Tells the clients about the result. This is only called once the device is idle again, so that
+/// their next request does not fail because the device is still busy.
+type Reply = Box<dyn FnOnce()>;
 
 struct ScreenshotRequest {
     spec: DeviceSpec,
@@ -186,8 +190,7 @@ impl ScreenshotRequest {
         Job {
             run: None,
             work: Box::new(move |executor, closing| {
-                // The client may have stopped waiting.
-                let _ = self.reply.send(executor.screenshot(&self.spec, closing));
+                reply(self.reply, executor.screenshot(&self.spec, closing))
             }),
         }
     }
@@ -322,6 +325,7 @@ impl<B: Backend> Daemon<B> {
             run: Some(id),
             work: Box::new(move |executor, _| {
                 executor.execute(&spec, &plan, wait_for_device, &run);
+                Box::new(move || run.finish())
             }),
         });
         Ok(())
@@ -403,7 +407,7 @@ impl<B: Backend> Daemon<B> {
         + Send
         + 'static,
     ) -> Result<()> {
-        let (reply, result) = mpsc::channel();
+        let (sender, result) = mpsc::channel();
         let mut state = self.lock()?;
         let spec = state.spec(device)?;
         let device = self.device(&mut state, &spec);
@@ -412,9 +416,7 @@ impl<B: Backend> Daemon<B> {
         }
         device.push(Job {
             run: None,
-            work: Box::new(move |executor, closing| {
-                let _ = reply.send(call(executor, &spec, closing));
-            }),
+            work: Box::new(move |executor, closing| reply(sender, call(executor, &spec, closing))),
         });
         drop(state);
         receive(&result)
@@ -435,7 +437,7 @@ impl<B: Backend> Daemon<B> {
                 run: None,
                 work: Box::new(move |executor, _| {
                     executor.release();
-                    drop(reply);
+                    Box::new(move || drop(reply))
                 }),
             });
         }
@@ -538,7 +540,7 @@ impl<B: Backend> Shared<B> {
                     Activity::Call
                 };
                 drop(state);
-                (job.work)(&mut executor, &self.closing);
+                let reply = (job.work)(&mut executor, &self.closing);
                 state = self.state();
                 if let Some(device) = state.devices.get_mut(key) {
                     device.activity = Activity::Idle;
@@ -548,6 +550,7 @@ impl<B: Backend> Shared<B> {
                         device.jobs.push_front(request.into_job());
                     }
                 }
+                reply();
                 continue;
             }
 
@@ -626,6 +629,13 @@ impl<B: Backend> State<B> {
             !forget
         });
     }
+}
+
+fn reply<T: 'static>(sender: Sender<T>, result: T) -> Reply {
+    Box::new(move || {
+        // The client may have stopped waiting.
+        let _ = sender.send(result);
+    })
 }
 
 fn receive<T>(result: &Receiver<Result<T, ExecuteError>>) -> Result<T> {

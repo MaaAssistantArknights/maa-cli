@@ -205,7 +205,8 @@ impl<B: Backend> Executor<B> {
         self.worker = None;
     }
 
-    /// Execute a plan and record everything that happens in `run`, including errors.
+    /// Execute a plan and record everything that happens in `run`, including errors. The caller
+    /// finishes `run`.
     ///
     /// If another process uses the device, wait for it or fail, depending on `wait_for_device`.
     pub fn execute(&mut self, spec: &DeviceSpec, plan: &RunPlan, wait_for_device: bool, run: &Run) {
@@ -222,7 +223,6 @@ impl<B: Backend> Executor<B> {
             let result = self.finish(spec, plan.finish, started, &env, run);
             self.record(result, run);
         }
-        run.finish();
     }
 
     fn record(&mut self, result: Result<()>, run: &Run) {

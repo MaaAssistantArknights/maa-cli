@@ -34,6 +34,7 @@ fn plan(sessions: &[Value], finish: &str) -> RunPlan {
 fn execute(executor: &mut Executor<Fake>, plan: &RunPlan) -> RunStatus {
     let run = Run::new(RunTracker::new(plan));
     executor.execute(&spec(), plan, true, &run);
+    run.finish();
     run.status()
 }
 
@@ -42,6 +43,7 @@ fn execute_cancelled(executor: &mut Executor<Fake>, plan: &RunPlan) -> RunStatus
     let run = Arc::new(Run::new(RunTracker::new(plan)));
     executor.backend.world().cancel = Some(Arc::clone(&run));
     executor.execute(&spec(), plan, true, &run);
+    run.finish();
     executor.backend.world().cancel = None;
     run.status()
 }

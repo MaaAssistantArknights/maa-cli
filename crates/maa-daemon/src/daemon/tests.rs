@@ -91,12 +91,24 @@ fn single_task_needs_an_idle_device() {
 
     daemon.cancel(first).unwrap();
     assert_eq!(wait_for_end(&daemon, first), Outcome::Cancelled);
-    wait_until(|| !daemon.devices().unwrap()[0].busy);
+    assert!(!daemon.devices().unwrap()[0].busy);
     daemon.click(device, 1, 2).unwrap();
     assert!(matches!(
         daemon.run_task(first, device, task("succeed")),
         Err(RequestError::DuplicateRun(_))
     ));
+}
+
+#[test]
+fn device_is_idle_when_a_result_arrives() {
+    let daemon = daemon(&Fake::default(), LONG);
+    let device = daemon.open(spec(), false).unwrap();
+    for _ in 0..200 {
+        daemon.click(device, 1, 2).unwrap();
+        let run = RunId::random();
+        daemon.run_task(run, device, task("succeed")).unwrap();
+        wait_for_end(&daemon, run);
+    }
 }
 
 #[test]
@@ -189,7 +201,7 @@ fn release_idle_workers() {
     let daemon = daemon(&fake, LONG);
     let run = submit(&daemon, "succeed");
     wait_for_end(&daemon, run);
-    wait_until(|| daemon.release_idle().is_ok());
+    daemon.release_idle().unwrap();
     assert_eq!(fake.take_log().last().unwrap(), "shutdown");
     daemon.release_idle().unwrap();
 }
