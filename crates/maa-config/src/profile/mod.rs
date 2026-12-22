@@ -106,19 +106,34 @@ impl Profile {
 
 /// The format of the file, before checking settings that depend on each other.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(
+    test,
+    schemars(title = "Profile of maa-cli", description = "Version 2")
+)]
 #[serde(deny_unknown_fields)]
-struct RawProfile {
+pub(crate) struct RawProfile {
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::version"))]
     version: Version,
+    /// The client of the game
     #[serde(default)]
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::client_type"))]
     client_type: ClientType,
+    /// The account to log in to if the task file has no sessions
+    #[cfg_attr(test, schemars(regex(pattern = r"\S")))]
     account: Option<String>,
+    /// How to connect to the device
     connection: Connection,
     #[serde(default)]
     behavior: Behavior,
     #[serde(default)]
     advanced: Advanced,
+    /// Services that collect statistics about drops and recruitments
     #[serde(default)]
     report: Reports,
+    /// The JSON Schema for editors, ignored by maa-cli
+    #[serde(rename = "$schema")]
+    _schema: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -126,9 +141,12 @@ struct RawProfile {
 struct Version;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 struct Behavior {
+    /// Continue after the game has lost its connection to the server
     auto_reconnect: bool,
+    /// Pause the game while deploying operators
     deployment_with_pause: Option<bool>,
 }
 
@@ -142,13 +160,18 @@ impl Default for Behavior {
 }
 
 #[derive(Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 struct Advanced {
+    /// What runs the text recognition: `cpu` or a GPU such as `webgpu:0`
+    #[cfg_attr(test, schemars(length(min = 1)))]
     inference_engine: Option<String>,
+    /// Load the resources in the `resource` directory of the configuration
     user_resource: bool,
 }
 
 #[derive(Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 struct Reports {
     penguin: Option<RawReport>,
@@ -156,14 +179,17 @@ struct Reports {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(test, schemars(rename = "Report"))]
 #[serde(deny_unknown_fields)]
 struct RawReport {
     enable: bool,
+    /// Your user ID at the service
     id: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
-enum InvalidProfile {
+pub(crate) enum InvalidProfile {
     #[error("unsupported profile version {0}, expected 2")]
     Version(u64),
     #[error("`account` is empty, remove it to stay logged in to the current account")]
@@ -202,6 +228,7 @@ impl TryFrom<RawProfile> for Profile {
             behavior,
             advanced,
             report,
+            _schema: _,
         } = raw;
 
         if let Some(account) = &account {
@@ -688,7 +715,7 @@ mod tests {
             (
                 "version = 2\ninherits = 'default'\nconnection.type = 'ADB'",
                 "unknown field `inherits`, expected one of `version`, `client_type`, `account`, \
-                 `connection`, `behavior`, `advanced`, `report`",
+                 `connection`, `behavior`, `advanced`, `report`, `$schema`",
             ),
             (
                 "version = 2\nconnection.type = 'ADB'\nbehavior.reconnect = true",

@@ -23,7 +23,7 @@
 
 mod condition;
 mod evaluate;
-mod params;
+pub(crate) mod params;
 
 use std::collections::BTreeMap;
 
@@ -61,42 +61,60 @@ enum Accounts {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Session {
+    /// The account to log in to, in quotes if it is a number
     #[serde(deserialize_with = "deserialize_account")]
+    #[cfg_attr(test, schemars(regex(pattern = r"\S")))]
     account: String,
+    /// Answers to the inputs of the tasks, by the `id` of the input
     #[serde(default, deserialize_with = "deserialize_answers")]
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::answers"))]
     set: BTreeMap<String, String>,
+    /// Used instead of the `tasks` of the file
     #[serde(default, deserialize_with = "deserialize_tasks")]
+    #[cfg_attr(test, schemars(length(min = 1)))]
     tasks: Option<Vec<Task>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(test, schemars(transform = crate::schema::params_by_task_type))]
 #[serde(deny_unknown_fields)]
 struct Task {
     #[serde(rename = "type")]
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::task_type"))]
     task_type: TaskType,
+    /// Only for display
     name: Option<String>,
+    /// Skip the task unless this is met
     #[serde(rename = "if")]
     condition: Option<Condition>,
     #[serde(default, deserialize_with = "deserialize_params")]
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::params"))]
     params: ParamsTemplate,
+    /// Parameters that replace those in `params` when a condition is met
     #[serde(default, deserialize_with = "deserialize_overrides")]
+    #[cfg_attr(test, schemars(length(min = 1)))]
     overrides: Vec<Override>,
     #[serde(default)]
     override_strategy: OverrideStrategy,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Override {
     #[serde(rename = "if")]
     condition: Condition,
     #[serde(deserialize_with = "deserialize_params")]
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::params"))]
     params: ParamsTemplate,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 enum OverrideStrategy {
     /// Apply the first override whose condition is met.
@@ -107,18 +125,37 @@ enum OverrideStrategy {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(
+    test,
+    schemars(
+        title = "Task file of maa-cli",
+        description = "Version 2",
+        transform = crate::schema::require_tasks,
+    )
+)]
 #[serde(deny_unknown_fields)]
-struct RawTaskFile {
+pub(crate) struct RawTaskFile {
     #[serde(rename = "version", deserialize_with = "deserialize_version")]
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::version"))]
     _version: (),
+    /// Start the game and log in before the tasks
     #[serde(default = "default_start_game")]
     start_game: bool,
+    /// Close the game after all tasks
     #[serde(default)]
     close_game: bool,
+    /// Executed in order
     #[serde(default, deserialize_with = "deserialize_tasks")]
+    #[cfg_attr(test, schemars(length(min = 1)))]
     tasks: Option<Vec<Task>>,
+    /// Execute the tasks for each of these accounts
     #[serde(default, deserialize_with = "deserialize_sessions")]
+    #[cfg_attr(test, schemars(length(min = 1)))]
     sessions: Option<Vec<Session>>,
+    /// The JSON Schema for editors, ignored by maa-cli
+    #[serde(rename = "$schema")]
+    _schema: Option<String>,
 }
 
 fn default_start_game() -> bool {

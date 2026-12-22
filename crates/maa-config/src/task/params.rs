@@ -3,14 +3,14 @@ use serde_json::{Map, Value};
 
 /// A parameter whose type MaaCore does not accept. It would silently use its default instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct WrongType {
+pub(crate) struct WrongType {
     pub name: String,
     pub expected: &'static str,
 }
 
 /// The type of a parameter.
 #[derive(Clone, Copy)]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     Bool,
     Int,
     Number,
@@ -26,7 +26,7 @@ pub(super) enum Kind {
 }
 
 /// The parameters that MaaCore v6.23.5 reads, except `enable` and those set by the profile.
-pub(super) fn known(task_type: TaskType) -> &'static [(&'static str, Kind)] {
+pub(crate) fn known(task_type: TaskType) -> &'static [(&'static str, Kind)] {
     use Kind::*;
 
     match task_type {
@@ -185,7 +185,7 @@ pub(super) fn known(task_type: TaskType) -> &'static [(&'static str, Kind)] {
 }
 
 /// Checks the types of known parameters and returns the names of unknown ones.
-pub(super) fn check(
+pub(crate) fn check(
     task_type: TaskType,
     params: &Map<String, Value>,
 ) -> Result<Vec<&str>, WrongType> {

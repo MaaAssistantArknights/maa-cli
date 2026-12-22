@@ -126,7 +126,7 @@ graph TD
 - `maa-question`: Typed questions and resolvers for CLI commands and config v2. **Use when**: Changing ordinary CLI prompts or answer resolution.
 - `maa-task-params-v1`: Config v1 task parameter templates. **Use when**: Handling legacy inputs, `deps` conditions, and v1 template merging and resolution.
 - `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `input` and `if` or resolving v2 task parameters to JSON.
-- `maa-config`: Config v2. Parses profiles and task files and turns them into the `DeviceSpec` and `RunPlan` of `maa-daemon`. **Use when**: Changing the format or evaluation of v2 config files.
+- `maa-config`: Config v2. Parses profiles and task files and turns them into the `DeviceSpec` and `RunPlan` of `maa-daemon`. The JSON Schemas in `crates/maa-cli/schemas/v2` are generated from its types; run `UPDATE_SCHEMAS=1 cargo test -p maa-config schema` after changing the format. **Use when**: Changing the format or evaluation of v2 config files.
 - `maa-daemon`: Executes runs on devices for config v2: a queue for each device, the external environment, the worker, the state and results of runs, and reports. It never reads config files. **Use when**: Changing how runs are executed or how their progress and result are reported.
 
 **Utils Layer:**

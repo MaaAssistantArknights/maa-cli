@@ -1,0 +1,1861 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "start_game": {
+      "type": "boolean",
+      "description": "Start the game and log in before the tasks",
+      "default": true
+    },
+    "close_game": {
+      "type": "boolean",
+      "description": "Close the game after all tasks",
+      "default": false
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Task"
+      },
+      "description": "Executed in order",
+      "minItems": 1
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Session"
+      },
+      "description": "Execute the tasks for each of these accounts",
+      "minItems": 1
+    },
+    "$schema": {
+      "type": "string",
+      "description": "The JSON Schema for editors, ignored by maa-cli"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "Task file of maa-cli",
+  "description": "Version 2",
+  "anyOf": [
+    {
+      "required": [
+        "tasks"
+      ]
+    },
+    {
+      "required": [
+        "sessions"
+      ],
+      "properties": {
+        "sessions": {
+          "items": {
+            "required": [
+              "tasks"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Task": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "StartUp",
+            "CloseDown",
+            "Fight",
+            "Recruit",
+            "Infrast",
+            "Mall",
+            "Award",
+            "Roguelike",
+            "Copilot",
+            "SSSCopilot",
+            "ParadoxCopilot",
+            "Depot",
+            "OperBox",
+            "Reclamation",
+            "Custom",
+            "SingleStep",
+            "VideoRecognition",
+            "SwitchTheme",
+            "OperProgress",
+            "StrongholdProtocol"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "Only for display"
+        },
+        "if": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Condition"
+            }
+          ],
+          "description": "Skip the task unless this is met"
+        },
+        "params": {
+          "description": "Parameters of MaaCore, see https://docs.maa.plus/en-us/protocol/integration.html",
+          "type": "object",
+          "properties": {
+            "client_type": false,
+            "server": false,
+            "report_to_penguin": false,
+            "penguin_id": false,
+            "report_to_yituliu": false,
+            "yituliu_id": false,
+            "account_name": false
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/Param"
+          }
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Override"
+          },
+          "description": "Parameters that replace those in `params` when a condition is met",
+          "minItems": 1
+        },
+        "override_strategy": {
+          "$ref": "#/definitions/OverrideStrategy"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StartUp"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/StartUpParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/StartUpParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "CloseDown"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/CloseDownParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/CloseDownParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Fight"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/FightParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/FightParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Recruit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/RecruitParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/RecruitParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Infrast"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/InfrastParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/InfrastParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Mall"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/MallParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/MallParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Award"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/AwardParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/AwardParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Roguelike"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/RoguelikeParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/RoguelikeParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Copilot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/CopilotParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/CopilotParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SSSCopilot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/SSSCopilotParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/SSSCopilotParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ParadoxCopilot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/ParadoxCopilotParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/ParadoxCopilotParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Depot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/DepotParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/DepotParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OperBox"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/OperBoxParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/OperBoxParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Reclamation"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/ReclamationParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/ReclamationParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Custom"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/CustomParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/CustomParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SingleStep"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/SingleStepParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/SingleStepParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "VideoRecognition"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/VideoRecognitionParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/VideoRecognitionParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SwitchTheme"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/SwitchThemeParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/SwitchThemeParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OperProgress"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/OperProgressParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/OperProgressParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StrongholdProtocol"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/StrongholdProtocolParams"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/StrongholdProtocolParams"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Condition": {
+      "type": "object",
+      "oneOf": [
+        {
+          "properties": {
+            "weekdays": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "Mon",
+                  "Tue",
+                  "Wed",
+                  "Thu",
+                  "Fri",
+                  "Sat",
+                  "Sun",
+                  "Monday",
+                  "Tuesday",
+                  "Wednesday",
+                  "Thursday",
+                  "Friday",
+                  "Saturday",
+                  "Sunday"
+                ]
+              },
+              "description": "Met on these weekdays"
+            },
+            "timezone": {
+              "anyOf": [
+                {
+                  "const": "Local"
+                },
+                {
+                  "type": "integer",
+                  "minimum": -12,
+                  "maximum": 14
+                }
+              ],
+              "description": "`Local` or a UTC offset in hours, by default the time of the game server"
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "weekdays"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "divisor": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1,
+              "description": "Met if the number of days since the Common Era divided by this leaves `remainder`"
+            },
+            "remainder": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "description": "Less than `divisor`, 0 by default"
+            },
+            "timezone": {
+              "anyOf": [
+                {
+                  "const": "Local"
+                },
+                {
+                  "type": "integer",
+                  "minimum": -12,
+                  "maximum": 14
+                }
+              ],
+              "description": "`Local` or a UTC offset in hours, by default the time of the game server"
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "divisor"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "time_from": {
+              "type": "string",
+              "description": "Met from this time on, such as `16:00`",
+              "pattern": "^\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+            },
+            "time_until": {
+              "type": "string",
+              "description": "Met before this time, which is on the next day if it is earlier than `time_from`",
+              "pattern": "^\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+            },
+            "timezone": {
+              "anyOf": [
+                {
+                  "const": "Local"
+                },
+                {
+                  "type": "integer",
+                  "minimum": -12,
+                  "maximum": 14
+                }
+              ],
+              "description": "`Local` or a UTC offset in hours, by default the time of the game server"
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "time_from"
+              ]
+            },
+            {
+              "required": [
+                "time_until"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "date_from": {
+              "type": "string",
+              "description": "Met from this date and time on, such as `2026-12-24T16:00:00`",
+              "pattern": "^\\d{4}-\\d{1,2}-\\d{1,2}T\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+            },
+            "date_until": {
+              "type": "string",
+              "description": "Met before this date and time, such as `2026-12-24T16:00:00`",
+              "pattern": "^\\d{4}-\\d{1,2}-\\d{1,2}T\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+            },
+            "timezone": {
+              "anyOf": [
+                {
+                  "const": "Local"
+                },
+                {
+                  "type": "integer",
+                  "minimum": -12,
+                  "maximum": 14
+                }
+              ],
+              "description": "`Local` or a UTC offset in hours, by default the time of the game server"
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "date_from"
+              ]
+            },
+            {
+              "required": [
+                "date_until"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "on_side_story": {
+              "type": "boolean",
+              "description": "Whether a side story must be open"
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "on_side_story"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Condition"
+              },
+              "description": "Met if all of these are met",
+              "minItems": 1
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "all"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Condition"
+              },
+              "description": "Met if any of these is met",
+              "minItems": 1
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "any"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "not": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Condition"
+                }
+              ],
+              "description": "Met if this is not met"
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "not"
+              ]
+            }
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "InputObject": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "$ref": "#/definitions/Input"
+        }
+      },
+      "required": [
+        "input"
+      ],
+      "additionalProperties": false
+    },
+    "Input": {
+      "description": "A question that is asked before the tasks are executed",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The name for `--set` and the `set` of a session",
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "type": {
+          "description": "Required without `default` and `options`",
+          "enum": [
+            "bool",
+            "int",
+            "float",
+            "string"
+          ]
+        },
+        "default": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "default_index": {
+          "description": "The position of the default in `options`, starting from 1",
+          "type": "integer",
+          "minimum": 1
+        },
+        "allow_custom": {
+          "description": "Whether other values than the `options` are accepted",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        },
+        {
+          "required": [
+            "options"
+          ]
+        }
+      ],
+      "not": {
+        "required": [
+          "default",
+          "options"
+        ]
+      },
+      "dependencies": {
+        "default_index": [
+          "options"
+        ],
+        "allow_custom": [
+          "options"
+        ]
+      }
+    },
+    "ConditionalParam": {
+      "type": "object",
+      "properties": {
+        "if": {
+          "description": "Omit the parameter unless these parameters have these values",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "value": {
+          "$ref": "#/definitions/Template"
+        },
+        "input": {
+          "$ref": "#/definitions/Input"
+        }
+      },
+      "required": [
+        "if"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "value"
+          ]
+        },
+        {
+          "required": [
+            "input"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "Template": {
+      "anyOf": [
+        {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Template"
+          }
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "input": false,
+            "if": false
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/Param"
+          }
+        }
+      ]
+    },
+    "Param": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Template"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "BoolParam": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "StartUpParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "start_game_enabled": {
+          "$ref": "#/definitions/BoolParam"
+        }
+      }
+    },
+    "CloseDownParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        }
+      }
+    },
+    "StringParam": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "IntParam": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "IntMapParam": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "$ref": "#/definitions/InputObject"
+              },
+              {
+                "$ref": "#/definitions/ConditionalParam"
+              }
+            ]
+          }
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "FightParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "stage": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "medicine": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "medicine_expire_days": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "expiring_medicine": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "stone": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "times": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "series": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "drops": {
+          "$ref": "#/definitions/IntMapParam"
+        },
+        "DrGrandet": {
+          "$ref": "#/definitions/BoolParam"
+        }
+      }
+    },
+    "IntsParam": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "$ref": "#/definitions/InputObject"
+              }
+            ]
+          }
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "StringsParam": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/definitions/InputObject"
+              }
+            ]
+          }
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "RecruitParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "refresh": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "force_refresh": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "select": {
+          "$ref": "#/definitions/IntsParam"
+        },
+        "confirm": {
+          "$ref": "#/definitions/IntsParam"
+        },
+        "level3_recruitment_permit_reserve": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "first_tags": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "extra_tags_mode": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "times": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "set_time": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "expedite": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "expedite_times": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "skip_robot": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "preserve_tags": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "recruitment_time": {
+          "$ref": "#/definitions/IntMapParam"
+        }
+      }
+    },
+    "NumberParam": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "InfrastParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "mode": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "facility": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "drones": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "threshold": {
+          "$ref": "#/definitions/NumberParam"
+        },
+        "replenish": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "dorm_notstationed_enabled": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "dorm_trust_enabled": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "fiammetta_targets": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "fiammetta_recovery_enabled": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "use_pinus_sylvestris": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "use_perception_information": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "use_worldly_plight": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "use_abyssal_hunter": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "reception_message_board": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "reception_clue_exchange": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "reception_send_clue": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "plan_index": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "continue_training": {
+          "$ref": "#/definitions/BoolParam"
+        }
+      }
+    },
+    "MallParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "visit_friends": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "shopping": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "buy_first": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "blacklist": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "force_shopping_if_credit_full": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "only_buy_discount": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "reserve_max_credit": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "credit_fight": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "formation_index": {
+          "$ref": "#/definitions/IntParam"
+        }
+      }
+    },
+    "AwardParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "award": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "mail": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "recruit": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "orundum": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "mining": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "specialaccess": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "signinevent": {
+          "$ref": "#/definitions/BoolParam"
+        }
+      }
+    },
+    "ArrayParam": {
+      "anyOf": [
+        {
+          "type": "array"
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "ObjectParam": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "$ref": "#/definitions/InputObject"
+        },
+        {
+          "$ref": "#/definitions/ConditionalParam"
+        }
+      ]
+    },
+    "RoguelikeParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "theme": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "mode": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "squad": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "roles": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "core_char": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "core_char_list": {
+          "$ref": "#/definitions/ArrayParam"
+        },
+        "use_support": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "use_nonfriend_support": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "starts_count": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "difficulty": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "stop_at_final_boss": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "stop_at_max_level": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "investment_enabled": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "investments_count": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "stop_when_investment_full": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "investment_with_more_score": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "start_with_elite_two": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "only_start_with_elite_two": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "refresh_trader_with_dice": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "first_floor_foldartal": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "start_foldartal_list": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "collectible_mode_start_list": {
+          "$ref": "#/definitions/ObjectParam"
+        },
+        "use_foldartal": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "check_collapsal_paradigms": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "double_check_collapsal_paradigms": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "expected_collapsal_paradigms": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "monthly_squad_auto_iterate": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "monthly_squad_check_comms": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "deep_exploration_auto_iterate": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "collectible_mode_shopping": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "collectible_mode_squad": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "collectible_mode_roles": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "collectible_mode_core_char_list": {
+          "$ref": "#/definitions/ArrayParam"
+        },
+        "start_with_seed": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "blackflow_strategy": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "blackflow_cultivation_target": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "blackflow_start_animals": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "blackflow_start_rewards": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "blackflow_start_utopia": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "blackflow_start_reward_priority": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "blackflow_diagnostics": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "blackflow_diagnostic_image_limit": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "find_playTime_target": {
+          "$ref": "#/definitions/IntParam"
+        }
+      }
+    },
+    "CopilotParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "copilot_list": {
+          "$ref": "#/definitions/ArrayParam"
+        },
+        "loop_times": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "use_sanity_potion": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "formation": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "formation_index": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "user_additional": {
+          "$ref": "#/definitions/ArrayParam"
+        },
+        "add_trust": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "ignore_requirements": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "support_unit_usage": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "support_unit_name": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "operbox_data_path": {
+          "$ref": "#/definitions/StringParam"
+        }
+      }
+    },
+    "SSSCopilotParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "loop_times": {
+          "$ref": "#/definitions/IntParam"
+        }
+      }
+    },
+    "ParadoxCopilotParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "list": {
+          "$ref": "#/definitions/ArrayParam"
+        }
+      }
+    },
+    "DepotParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        }
+      }
+    },
+    "OperBoxParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        }
+      }
+    },
+    "ReclamationParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "theme": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "mode": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "tools_to_craft": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "clear_store": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "increment_mode": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "num_craft_batches": {
+          "$ref": "#/definitions/IntParam"
+        }
+      }
+    },
+    "CustomParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "task_names": {
+          "$ref": "#/definitions/StringsParam"
+        },
+        "params": {
+          "$ref": "#/definitions/ObjectParam"
+        }
+      }
+    },
+    "SingleStepParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "type": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "subtype": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "details": {
+          "$ref": "#/definitions/ObjectParam"
+        }
+      }
+    },
+    "VideoRecognitionParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringParam"
+        }
+      }
+    },
+    "SwitchThemeParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "themes": {
+          "$ref": "#/definitions/StringsParam"
+        }
+      }
+    },
+    "OperProgressParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "plans": {
+          "$ref": "#/definitions/ArrayParam"
+        }
+      }
+    },
+    "StrongholdProtocolParams": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolParam"
+        },
+        "mode": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "theme": {
+          "$ref": "#/definitions/StringParam"
+        },
+        "target": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "runs": {
+          "$ref": "#/definitions/IntParam"
+        },
+        "attempts": {
+          "$ref": "#/definitions/IntParam"
+        }
+      }
+    },
+    "Override": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "if": {
+          "$ref": "#/definitions/Condition"
+        },
+        "params": {
+          "description": "Parameters of MaaCore, see https://docs.maa.plus/en-us/protocol/integration.html",
+          "type": "object",
+          "properties": {
+            "client_type": false,
+            "server": false,
+            "report_to_penguin": false,
+            "penguin_id": false,
+            "report_to_yituliu": false,
+            "yituliu_id": false,
+            "account_name": false
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/Param"
+          }
+        }
+      },
+      "required": [
+        "if",
+        "params"
+      ]
+    },
+    "OverrideStrategy": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "first",
+          "description": "Apply the first override whose condition is met."
+        },
+        {
+          "type": "string",
+          "const": "merge",
+          "description": "Apply all overrides whose condition is met, in order."
+        }
+      ]
+    },
+    "Session": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "type": "string",
+          "description": "The account to log in to, in quotes if it is a number",
+          "pattern": "\\S"
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "Answers to the inputs of the tasks, by the `id` of the input",
+          "default": {}
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Task"
+          },
+          "description": "Used instead of the `tasks` of the file",
+          "minItems": 1
+        }
+      },
+      "required": [
+        "account"
+      ]
+    }
+  }
+}

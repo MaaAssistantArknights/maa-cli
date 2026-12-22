@@ -1,0 +1,334 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "client_type": {
+      "enum": [
+        "Official",
+        "Bilibili",
+        "txwy",
+        "YoStarEN",
+        "YoStarJP",
+        "YoStarKR"
+      ],
+      "description": "The client of the game",
+      "default": "Official"
+    },
+    "account": {
+      "type": "string",
+      "description": "The account to log in to if the task file has no sessions",
+      "pattern": "\\S"
+    },
+    "connection": {
+      "description": "How to connect to the device",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Connection"
+        }
+      ]
+    },
+    "behavior": {
+      "$ref": "#/definitions/Behavior"
+    },
+    "advanced": {
+      "$ref": "#/definitions/Advanced"
+    },
+    "report": {
+      "description": "Services that collect statistics about drops and recruitments",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Reports"
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string",
+      "description": "The JSON Schema for editors, ignored by maa-cli"
+    }
+  },
+  "required": [
+    "version",
+    "connection"
+  ],
+  "title": "Profile of maa-cli",
+  "description": "Version 2",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Connection": {
+      "type": "object",
+      "oneOf": [
+        {
+          "properties": {
+            "type": {
+              "const": "ADB"
+            },
+            "address": {
+              "type": "string",
+              "description": "The serial number or network address of the device"
+            },
+            "adb_path": {
+              "type": "string",
+              "description": "The path of the ADB executable"
+            },
+            "touch_mode": {
+              "enum": [
+                "ADB",
+                "MiniTouch",
+                "MaaTouch",
+                "MaaFwAdb"
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Use the ADB client of MaaCore instead of the ADB executable where possible"
+            },
+            "kill_adb_on_exit": {
+              "type": "boolean",
+              "description": "Stop the ADB server when MaaCore exits"
+            },
+            "config": {
+              "type": "string",
+              "description": "The name of the connection config of MaaCore"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "MuMuPro"
+            },
+            "address": {
+              "type": "string",
+              "description": "The serial number or network address of the device"
+            },
+            "adb_path": {
+              "type": "string",
+              "description": "The path of the ADB executable"
+            },
+            "touch_mode": {
+              "enum": [
+                "ADB",
+                "MiniTouch",
+                "MaaTouch",
+                "MaaFwAdb"
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Use the ADB client of MaaCore instead of the ADB executable where possible"
+            },
+            "kill_adb_on_exit": {
+              "type": "boolean",
+              "description": "Stop the ADB server when MaaCore exits"
+            },
+            "config": {
+              "type": "string",
+              "description": "The name of the connection config of MaaCore"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "Androws"
+            },
+            "address": {
+              "type": "string",
+              "description": "The serial number or network address of the device"
+            },
+            "adb_path": {
+              "type": "string",
+              "description": "The path of the ADB executable"
+            },
+            "touch_mode": {
+              "enum": [
+                "ADB",
+                "MiniTouch",
+                "MaaTouch",
+                "MaaFwAdb"
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Use the ADB client of MaaCore instead of the ADB executable where possible"
+            },
+            "kill_adb_on_exit": {
+              "type": "boolean",
+              "description": "Stop the ADB server when MaaCore exits"
+            },
+            "config": {
+              "type": "string",
+              "description": "The name of the connection config of MaaCore"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "Waydroid"
+            },
+            "adb_path": {
+              "type": "string",
+              "description": "The path of the ADB executable"
+            },
+            "touch_mode": {
+              "enum": [
+                "ADB",
+                "MiniTouch",
+                "MaaTouch",
+                "MaaFwAdb"
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Use the ADB client of MaaCore instead of the ADB executable where possible"
+            },
+            "kill_adb_on_exit": {
+              "type": "boolean",
+              "description": "Stop the ADB server when MaaCore exits"
+            },
+            "config": {
+              "type": "string",
+              "description": "The name of the connection config of MaaCore"
+            },
+            "lifecycle": {
+              "description": "Whether maa-cli starts Waydroid, and stops it if the task file has `close_game: true`.\n\n- `auto`: start it, and stop it if it was not running before\n- `managed`: start and stop it\n- `keep`: only start it\n- `manual`: neither start nor stop it",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Lifecycle"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "PlayCover"
+            },
+            "address": {
+              "type": "string",
+              "description": "The serial number or network address of the device"
+            },
+            "screencap_mode": {
+              "description": "How MaaCore takes screenshots",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ScreencapMode"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Lifecycle": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "managed",
+        "keep",
+        "manual"
+      ],
+      "description": "Who starts and stops the environment that hosts the game."
+    },
+    "ScreencapMode": {
+      "type": "string",
+      "enum": [
+        "Default",
+        "BGR",
+        "SCK"
+      ]
+    },
+    "Behavior": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auto_reconnect": {
+          "type": "boolean",
+          "description": "Continue after the game has lost its connection to the server",
+          "default": true
+        },
+        "deployment_with_pause": {
+          "type": "boolean",
+          "description": "Pause the game while deploying operators"
+        }
+      }
+    },
+    "Advanced": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inference_engine": {
+          "type": "string",
+          "description": "What runs the text recognition: `cpu` or a GPU such as `webgpu:0`",
+          "minLength": 1
+        },
+        "user_resource": {
+          "type": "boolean",
+          "description": "Load the resources in the `resource` directory of the configuration",
+          "default": false
+        }
+      }
+    },
+    "Reports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "penguin": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Report"
+            }
+          ]
+        },
+        "yituliu": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Report"
+            }
+          ]
+        }
+      }
+    },
+    "Report": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string",
+          "description": "Your user ID at the service"
+        }
+      },
+      "required": [
+        "enable"
+      ]
+    }
+  }
+}
