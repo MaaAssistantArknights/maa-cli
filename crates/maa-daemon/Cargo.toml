@@ -13,6 +13,8 @@ maa-types = { workspace = true, features = ["serde"] }
 maa-worker = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
 ureq = { workspace = true }
 
 [dev-dependencies]

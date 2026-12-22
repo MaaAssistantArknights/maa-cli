@@ -109,7 +109,7 @@ graph TD
 - `maa-dirs`: OS-specific path resolution with XDG support. **Use when**: Accessing config/cache/state/resource directories or finding the MaaCore library.
 - `maa-installer`: Download/extract/verify with manifest support. **Use when**: Adding update sources or improving download reliability.
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
-- `maa-daemon`: Devices and run plans submitted by frontends, the state and results of a run built from MaaCore callbacks, and reports. Not used by `maa-cli` yet; intended for config v2. **Use when**: Changing what a run consists of or how its progress and result are reported.
+- `maa-daemon`: Devices and run plans submitted by frontends, the external environment of a device, the state and results of a run built from MaaCore callbacks, and reports. Not used by `maa-cli` yet; intended for config v2. **Use when**: Changing what a run consists of, how an emulator is started, or how the progress and result of a run are reported.
 - `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
 
 **Utils Layer:**
