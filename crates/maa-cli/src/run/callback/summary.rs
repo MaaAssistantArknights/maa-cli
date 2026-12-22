@@ -82,7 +82,7 @@ impl Summary {
     }
 }
 
-const LINE_SEP: &str = "----------------------------------------";
+pub(crate) const LINE_SEP: &str = "----------------------------------------";
 
 impl std::fmt::Display for Summary {
     // we print literal but it will be replace by a localizable string, so it's fine
@@ -191,7 +191,7 @@ pub(super) enum Reason {
     Unfinished,
 }
 
-struct FormattedDuration {
+pub(crate) struct FormattedDuration {
     hours: i64,
     minutes: i64,
     seconds: i64,

@@ -6,4 +6,4 @@ mod context;
 pub mod profile;
 pub mod task;
 
-pub use context::{Report, TaskContext};
+pub use context::{PROFILE_PARAMS, Report, TaskContext};

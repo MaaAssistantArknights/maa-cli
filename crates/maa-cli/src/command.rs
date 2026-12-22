@@ -106,6 +106,12 @@ pub(crate) enum Command {
         /// The task file must be in the TOML, YAML or JSON format.
         #[arg(add = ArgValueCompleter::new(Tasks::completer))]
         task: String,
+        /// Answer a question of the task file in advance, e.g. `-S stage=1-7`
+        ///
+        /// The part before `=` is the `id` of an input. This option can be repeated and takes
+        /// precedence over `set` of a session. It requires a task file of version 2.
+        #[arg(short = 'S', long, value_name = "ID=ANSWER")]
+        set: Vec<String>,
         #[command(flatten)]
         common: run::CommonArgs,
     },
@@ -122,6 +128,11 @@ pub(crate) enum Command {
     CloseDown {
         #[command(flatten)]
         params: run::preset::CloseDownParams,
+        /// Stop the environment that the game runs in, such as a Waydroid session
+        ///
+        /// This requires a profile of version 2.
+        #[arg(long, conflicts_with = "client")]
+        runtime: bool,
         #[command(flatten)]
         common: run::CommonArgs,
     },
@@ -582,8 +593,9 @@ mod test {
             parse_from(["maa", "run", "task"]).command,
             Command::Run {
                 task,
+                set,
                 common: run::CommonArgs { .. },
-            } if task == "task"
+            } if task == "task" && set.is_empty()
         );
 
         assert!(matches!(

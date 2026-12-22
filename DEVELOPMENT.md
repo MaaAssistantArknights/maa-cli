@@ -121,6 +121,8 @@ graph TD
     CLI --> QUESTION
     CLI --> VERSION
     CLI --> WORKER
+    CLI --> CONFIG
+    CLI --> DAEMON
     CLI --> ATOMICFS
 
     WORKER --> CORE
@@ -128,6 +130,8 @@ graph TD
     DAEMON --> TYPES
     DAEMON --> WORKER
     CONFIG --> DAEMON
+    CONFIG --> DIRS
+    CONFIG --> STREXT
     CONFIG --> PARAMS
     CONFIG --> QUESTION
     CONFIG --> TYPES
@@ -164,7 +168,7 @@ graph TD
 ### 各 crate 的职责
 
 - `maa-cli`：最终的 CLI 应用，负责命令解析、任务编排、配置加载、安装更新入口，以及把各个库拼装成面向用户的行为。
-- `maa-worker`：在独立进程中运行 MaaCore，包括 worker 进程本身、持有它的客户端，在配置变化时更换 worker 的 `WorkerSlot`，以及设备和已安装文件的锁。`maa run` 尚未使用，供 config v2 和 daemon 使用。
+- `maa-worker`：在独立进程中运行 MaaCore，包括 worker 进程本身、持有它的客户端，以及设备和已安装文件的锁。由 `maa-daemon` 使用。
 - `maa-core`：MaaCore 的安全 Rust 封装，提供 `Assistant`、错误类型和 callback 抽象。
 - `maa-sys`：MaaCore 的原始 FFI bindings，只负责暴露 C API 和链接行为，不提供高层接口。
 - `maa-types`：共享类型定义层，包含任务类型、客户端类型、消息类型、Option key 等可被 CLI 和封装层共同使用的枚举与基础类型。
@@ -176,8 +180,8 @@ graph TD
 - `maa-json-ext` 提供 `object!` 和 `insert!` 声明式宏，支持 JSON 对象构造、字段转换和递归合并。
 - `maa-question`：为 `init`、`cleanup`、`copilot`、`ssscopilot`、`migrate wpf` 和配置 v2 提供交互、默认值和预设答案。凭据输入单独使用 `rpassword`。
 - `maa-task-params`：解析配置 v2 的任务参数模板，通过 `maa-question` 获取输入并求值，生成 JSON 参数对象。尚未接入 `maa-cli`。
-- `maa-config`：解析 v2 的 profile 和任务文件，生成 `maa-daemon` 的 `DeviceSpec` 和 `RunPlan`。`maa-cli` 尚未使用。
-- `maa-daemon`：前端提交的运行计划（`RunPlan`），以及根据 MaaCore 回调更新的运行状态。`maa-cli` 尚未使用，供 config v2 和 daemon 使用。
+- `maa-config`：解析 v2 的 profile 和任务文件，生成 `maa-daemon` 的 `DeviceSpec` 和 `RunPlan`。
+- `maa-daemon`：为 config v2 执行任务，包括每台设备的队列、外部环境的启停、worker、运行状态和结果，以及上报。不读取配置文件。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
 - `maa-version`：版本号与 manifest 解析、比较逻辑。

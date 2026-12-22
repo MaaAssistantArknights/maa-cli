@@ -65,6 +65,11 @@ impl Profile {
         }
     }
 
+    /// Whether the resources of the user are loaded, see [`Installation::user_resource`].
+    pub fn uses_user_resource(&self) -> bool {
+        self.user_resource
+    }
+
     pub fn task_context(&self) -> TaskContext {
         self.context.clone()
     }

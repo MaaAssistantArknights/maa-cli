@@ -16,6 +16,19 @@ pub enum ClientType {
 
 use ClientType::*;
 
+impl From<maa_types::ClientType> for ClientType {
+    fn from(client_type: maa_types::ClientType) -> Self {
+        match client_type {
+            maa_types::ClientType::Official => Official,
+            maa_types::ClientType::Bilibili => Bilibili,
+            maa_types::ClientType::Txwy => Txwy,
+            maa_types::ClientType::YoStarEN => YoStarEN,
+            maa_types::ClientType::YoStarJP => YoStarJP,
+            maa_types::ClientType::YoStarKR => YoStarKR,
+        }
+    }
+}
+
 impl ClientType {
     pub const COUNT: usize = 6;
     pub const NAMES: [&'static str; Self::COUNT] = {

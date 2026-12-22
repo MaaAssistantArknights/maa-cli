@@ -60,6 +60,8 @@ graph TD
     CLI --> QUESTION
     CLI --> VERSION
     CLI --> WORKER
+    CLI --> CONFIG
+    CLI --> DAEMON
     CLI --> ATOMICFS
 
     WORKER --> CORE
@@ -67,6 +69,8 @@ graph TD
     DAEMON --> TYPES
     DAEMON --> WORKER
     CONFIG --> DAEMON
+    CONFIG --> DIRS
+    CONFIG --> STREXT
     CONFIG --> PARAMS
     CONFIG --> QUESTION
     CONFIG --> TYPES
@@ -106,7 +110,7 @@ graph TD
 
 **Core / FFI Layer:**
 
-- `maa-worker`: Runs MaaCore in a separate process: the process itself, the client that owns it, the slot that replaces it when settings change, and the locks on the device and the installed files. Not used by `maa run` yet; intended for config v2 and the daemon. **Use when**: Changing how MaaCore is hosted outside the current process.
+- `maa-worker`: Runs MaaCore in a separate process: the process itself, the client that owns it, and the locks on the device and the installed files. Used by `maa-daemon`. **Use when**: Changing how MaaCore is hosted outside the current process.
 - `maa-core`: Safe wrapper over MaaCore. **Use when**: Changing `Assistant`, callback handling, MaaCore-facing error conversion, or other Rust-friendly MaaCore APIs.
 - `maa-sys`: Raw MaaCore FFI bindings only. **Use when**: Adding new MaaCore API calls, updating signatures, or fixing linker / loader behavior. Keep `unsafe` here.
 - `maa-types`: Shared enums/primitives (TaskType, ClientType, TouchMode, etc.). **Use when**: Adding new task types or MaaCore options.
@@ -122,8 +126,8 @@ graph TD
 - `maa-question`: Typed questions and resolvers for CLI commands and config v2. **Use when**: Changing ordinary CLI prompts or answer resolution.
 - `maa-task-params-v1`: Config v1 task parameter templates. **Use when**: Handling legacy inputs, `deps` conditions, and v1 template merging and resolution.
 - `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `input` and `if` or resolving v2 task parameters to JSON.
-- `maa-config`: Config v2. Parses profiles and task files and turns them into the `DeviceSpec` and `RunPlan` of `maa-daemon`. Not used by `maa-cli` yet. **Use when**: Changing the format or evaluation of v2 config files.
-- `maa-daemon`: Run plans submitted by frontends, and the state of a run built from MaaCore callbacks. Not used by `maa-cli` yet; intended for config v2 and the daemon. **Use when**: Changing what a run consists of or how its progress and result are reported.
+- `maa-config`: Config v2. Parses profiles and task files and turns them into the `DeviceSpec` and `RunPlan` of `maa-daemon`. **Use when**: Changing the format or evaluation of v2 config files.
+- `maa-daemon`: Executes runs on devices for config v2: a queue for each device, the external environment, the worker, the state and results of runs, and reports. It never reads config files. **Use when**: Changing how runs are executed or how their progress and result are reported.
 
 **Utils Layer:**
 

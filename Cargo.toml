@@ -32,6 +32,7 @@ jiff = "1"
 libloading = "0.9"
 log = "0.4.20"
 maa-atomic-fs = { path = "crates/maa-atomic-fs", version = "0.1" }
+maa-config = { path = "crates/maa-config", version = "0.1" }
 maa-core = { path = "crates/maa-core", version = "0.1", default-features = false }
 maa-daemon = { path = "crates/maa-daemon", version = "0.1" }
 maa-dirs = { path = "crates/maa-dirs", version = "0.3" }

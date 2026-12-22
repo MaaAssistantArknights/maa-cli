@@ -19,7 +19,7 @@ pub struct Report {
 }
 
 /// Parameters filled by [`TaskContext::fill`], which cannot be written in a task file.
-pub(crate) const PROFILE_PARAMS: [&str; 7] = [
+pub const PROFILE_PARAMS: [&str; 7] = [
     "client_type",
     "server",
     "report_to_penguin",

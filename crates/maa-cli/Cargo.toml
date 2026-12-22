@@ -25,7 +25,9 @@ indicatif = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
 maa-atomic-fs = { workspace = true }
+maa-config = { workspace = true }
 maa-core = { workspace = true, features = ["runtime"] }
+maa-daemon = { workspace = true }
 maa-dirs = { workspace = true }
 maa-installer = { workspace = true }
 maa-json-ext = { workspace = true }

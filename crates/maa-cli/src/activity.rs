@@ -19,6 +19,21 @@ pub fn has_side_story_open(client: ClientType) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether a side story is open at the given time. Fails if the activities are not known.
+pub fn is_side_story_open(client: ClientType, time: Timestamp) -> Result<bool> {
+    let activities = STAGE_ACTIVITY
+        .as_ref()
+        .context("The activities of the game are unknown, please run `maa hot-update`")?;
+    Ok(activities
+        .get_stage_activity(client)
+        .is_some_and(|content| {
+            content
+                .side_story_stage
+                .values()
+                .any(|story| story.activity.time_info.is_active_at(time))
+        }))
+}
+
 /// Load a side-story stage schedule directly from disk (bypasses the process cache).
 ///
 /// Reads local data only. WPF migration reports unavailable schedules in its summary.

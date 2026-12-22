@@ -1,4 +1,4 @@
-mod callback;
+pub(crate) mod callback;
 use callback::summary;
 
 mod external;
@@ -280,6 +280,9 @@ impl App {
         params: impl preset::IntoTaskConfig,
         args: CommonArgs,
     ) -> Result<()> {
+        let Some(params) = self.run_v2_preset(params, &args)? else {
+            return Ok(());
+        };
         self.run_tasks(|app| params.into_task_config(app), args)
     }
 

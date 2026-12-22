@@ -34,6 +34,17 @@ impl MaaCallback {
     }
 }
 
+impl MaaCallback {
+    /// Only prints logs: with config v2, the daemon does everything else.
+    pub(crate) fn for_logging(http: ureq::Agent) -> Self {
+        Self::new(true, http).0
+    }
+
+    pub(crate) fn log(&self, kind: MessageKind, details: Value) {
+        self.process_message(kind, details);
+    }
+}
+
 impl Callback for MaaCallback {
     fn on_message(&self, kind: MessageKind, msg: Option<&str>) {
         let Some(message) = msg else {

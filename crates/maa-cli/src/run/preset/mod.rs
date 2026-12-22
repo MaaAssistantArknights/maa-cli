@@ -1,9 +1,13 @@
-use anyhow::{Context, Result};
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use maa_config::PROFILE_PARAMS;
+use maa_daemon::TaskPlan;
 use maa_json_ext::{MapOps, Value, insert, object};
 use maa_types::TaskType;
 
 use crate::config::{
-    load_overlay,
+    find_config_file, load_overlay,
     task::{ClientType, Task, TaskConfig},
 };
 
@@ -18,6 +22,17 @@ trait ToTaskType {
 struct TaskContext<'c> {
     app: &'c crate::App,
     default: Value,
+    /// `None` if the profile uses config v1.
+    resources: Option<&'c [PathBuf]>,
+}
+
+impl TaskContext<'_> {
+    fn base_dirs(&self) -> Result<&[PathBuf]> {
+        match self.resources {
+            Some(resources) => Ok(resources),
+            None => Ok(self.app.profile()?.resources.base_dirs()),
+        }
+    }
 }
 
 trait IntoParameters {
@@ -37,6 +52,14 @@ impl<T: IntoOverrides> IntoParameters for T {
 
 pub trait IntoTaskConfig {
     fn into_task_config(self, app: &crate::App) -> Result<TaskConfig>;
+
+    /// The same task for a profile of config v2, which provides some of the parameters.
+    fn into_task_plan(
+        self,
+        app: &crate::App,
+        profile: &maa_config::TaskContext,
+        resources: &[PathBuf],
+    ) -> Result<TaskPlan>;
 }
 
 impl<T> IntoTaskConfig for T
@@ -47,10 +70,54 @@ where
         let task_type = self.to_task_type();
         let default = load_overlay(default_file(app.dirs(), task_type))
             .context("Failed to load default task config")?;
-        let context = TaskContext { app, default };
+        let context = TaskContext {
+            app,
+            default,
+            resources: None,
+        };
         let params = self.into_parameters(context)?;
         let task = Task::new(task_type, params);
         TaskConfig::new_with_task(task)
+    }
+
+    fn into_task_plan(
+        self,
+        app: &crate::App,
+        profile: &maa_config::TaskContext,
+        resources: &[PathBuf],
+    ) -> Result<TaskPlan> {
+        let task_type = self.to_task_type();
+        if let Some(overlay) = find_config_file(default_file(app.dirs(), task_type)) {
+            // Ignoring it silently could lift a limit, for example on the use of potions.
+            bail!(
+                "{} has no effect with a profile of version 2, please remove it",
+                overlay.display()
+            );
+        }
+
+        let context = TaskContext {
+            app,
+            default: object!(),
+            resources: Some(resources),
+        };
+        let Value::Object(mut params) = self.into_parameters(context)? else {
+            bail!("The parameters of a task must be an object");
+        };
+        if let Some(name) = PROFILE_PARAMS
+            .iter()
+            .find(|name| params.contains_key(**name))
+        {
+            bail!("`{name}` is set by the profile, please remove the option");
+        }
+        if task_type == TaskType::StartUp {
+            params.insert("start_game_enabled".to_owned(), true.into());
+        }
+        profile.fill(task_type, &mut params);
+        Ok(TaskPlan {
+            name: None,
+            task_type,
+            params,
+        })
     }
 }
 
@@ -83,8 +150,8 @@ impl IntoOverrides for StartUpParams {
 
 #[derive(clap::Args)]
 pub(crate) struct CloseDownParams {
-    #[arg(default_value = "Official")]
-    client: ClientType,
+    /// Client type, default to Official
+    client: Option<ClientType>,
 }
 
 impl ToTaskType for CloseDownParams {
@@ -93,9 +160,14 @@ impl ToTaskType for CloseDownParams {
     }
 }
 
-impl IntoOverrides for CloseDownParams {
-    fn into_overrides(self) -> Result<Value> {
-        Ok(object! { "client_type" => self.client.to_str() })
+impl IntoParameters for CloseDownParams {
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
+        // The profile provides the client type with config v2.
+        let client = self
+            .client
+            .or_else(|| context.resources.is_none().then(ClientType::default));
+        insert!(context.default, "client_type" => @if_some client.map(ClientType::to_str));
+        Ok(context.default)
     }
 }
 
@@ -120,6 +192,7 @@ fn test_context() -> TaskContext<'static> {
     TaskContext {
         app: &APP,
         default: object!(),
+        resources: None,
     }
 }
 
