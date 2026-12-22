@@ -1175,8 +1175,13 @@ dependencies = [
 name = "maa-config"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "log",
  "maa-daemon",
+ "maa-dirs",
+ "maa-question",
+ "maa-str-ext",
+ "maa-task-params",
  "maa-types",
  "serde",
  "serde_json",

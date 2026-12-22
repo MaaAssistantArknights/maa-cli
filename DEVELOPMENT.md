@@ -84,6 +84,7 @@ graph TD
         QUESTION["maa-question"]
         PARAMS["maa-task-params"]
         DAEMON["maa-daemon"]
+        CONFIG["maa-config"]
     end
 
     subgraph Core["Core / FFI"]
@@ -126,6 +127,12 @@ graph TD
     WORKER --> TYPES
     DAEMON --> TYPES
     DAEMON --> WORKER
+    CONFIG --> DAEMON
+    CONFIG --> DIRS
+    CONFIG --> STREXT
+    CONFIG --> PARAMS
+    CONFIG --> QUESTION
+    CONFIG --> TYPES
 
     CORE --> SYS
     CORE --> TYPES
@@ -171,6 +178,7 @@ graph TD
 - `maa-json-ext` 提供 `object!` 和 `insert!` 声明式宏，支持 JSON 对象构造、字段转换和递归合并。
 - `maa-question`：为 `init`、`cleanup`、`copilot`、`ssscopilot`、`migrate wpf` 和配置 v2 提供交互、默认值和预设答案。凭据输入单独使用 `rpassword`。
 - `maa-task-params`：解析配置 v2 的任务参数模板，通过 `maa-question` 获取输入并求值，生成 JSON 参数对象。尚未接入 `maa-cli`。
+- `maa-config`：解析 v2 的 profile 和任务文件，生成 `maa-daemon` 的 `DeviceSpec` 和 `RunPlan`。
 - `maa-daemon`：为 config v2 执行任务，包括每台设备的队列、外部环境的启停、worker、运行状态和结果，以及上报。不读取配置文件。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
