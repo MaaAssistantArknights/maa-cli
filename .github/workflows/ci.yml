@@ -32,8 +32,8 @@ jobs:
       macos: >-
         ${{ github.repository == 'MaaAssistantArknights/maa-cli' &&
             github.actor == 'wangl-cc' && github.triggering_actor == github.actor &&
-            ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-             (github.event_name == 'pull_request' && github.base_ref == 'main' &&
+            ((github.event_name == 'push' && github.ref == 'refs/heads/dev-0.8') ||
+             (github.event_name == 'pull_request' && github.base_ref == 'dev-0.8' &&
               github.event.pull_request.user.login == github.actor &&
               github.event.pull_request.head.repo.full_name == github.repository)) &&
             'maa-macos-arm64' || 'macos-latest' }}
