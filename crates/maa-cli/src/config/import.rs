@@ -158,16 +158,18 @@ impl ConfigType {
         }
     }
 
-    fn clear_duplicate(self, filename: &Path) -> std::io::Result<()> {
+    fn remove_other_formats(self, filename: &Path) -> std::io::Result<()> {
         if self.read_by_cli() {
             for ext in SUPPORTED_EXTENSION {
                 let path = filename.with_extension(ext);
-                if path.exists() {
+                if !filename
+                    .extension()
+                    .is_some_and(|current| current.eq_ignore_ascii_case(ext))
+                    && path.exists()
+                {
                     fs::remove_file(path)?;
                 }
             }
-        } else if filename.exists() {
-            fs::remove_file(filename)?;
         }
         Ok(())
     }
@@ -270,13 +272,10 @@ fn import_to(opts: ImportOptions, dir: &Path) -> Result<()> {
         );
     }
 
-    // Clear duplicates if force is enabled
-    if force {
-        config_type.clear_duplicate(&dest)?;
-    }
-
-    // Copy the file
     source.copy_to(&dest)?;
+    if force {
+        config_type.remove_other_formats(&dest)?;
+    }
 
     Ok(())
 }
@@ -504,11 +503,11 @@ mod tests {
             }
         }
 
-        mod clear_duplicate {
+        mod remove_other_formats {
             use super::*;
 
             #[test]
-            fn removes_file_and_all_extensions_for_cli_read_types() {
+            fn keeps_new_file_and_removes_other_formats_for_cli_read_types() {
                 let tmp_dir = tempfile::tempdir().unwrap();
                 let json_file = tmp_dir.path().join("test.json");
                 let toml_file = tmp_dir.path().join("test.toml");
@@ -518,15 +517,15 @@ mod tests {
                 fs::write(&toml_file, "").unwrap();
                 fs::write(&yml_file, "").unwrap();
 
-                ConfigType::Task.clear_duplicate(&json_file).unwrap();
+                ConfigType::Task.remove_other_formats(&json_file).unwrap();
 
-                assert!(!json_file.exists());
+                assert!(json_file.exists());
                 assert!(!toml_file.exists());
                 assert!(!yml_file.exists());
             }
 
             #[test]
-            fn removes_only_exact_file_for_non_cli_read_types() {
+            fn leaves_non_cli_read_types_alone() {
                 let tmp_dir = tempfile::tempdir().unwrap();
                 let json_file = tmp_dir.path().join("plan.json");
                 let toml_file = tmp_dir.path().join("plan.toml");
@@ -534,9 +533,11 @@ mod tests {
                 fs::write(&json_file, "{}").unwrap();
                 fs::write(&toml_file, "").unwrap();
 
-                ConfigType::Infrast.clear_duplicate(&json_file).unwrap();
+                ConfigType::Infrast
+                    .remove_other_formats(&json_file)
+                    .unwrap();
 
-                assert!(!json_file.exists());
+                assert!(json_file.exists());
                 assert!(toml_file.exists()); // Should not be deleted
             }
         }
@@ -1235,6 +1236,34 @@ mod tests {
                 let source = ImportSource::Remote(&url);
 
                 assert!(source.copy_to(&dest).is_err());
+            }
+
+            #[test]
+            fn failed_forced_import_keeps_existing_files() {
+                ensure_test_server();
+
+                let config_dir = tempfile::tempdir().unwrap();
+                let tasks = config_dir.path().join("tasks");
+                fs::create_dir_all(&tasks).unwrap();
+                fs::write(tasks.join("notfound.json"), "{}").unwrap();
+                fs::write(tasks.join("notfound.toml"), "tasks = []").unwrap();
+
+                let opts = ImportOptions {
+                    src: format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/notfound.json"),
+                    name: None,
+                    force: true,
+                    config_type: ConfigType::Task,
+                };
+
+                assert!(import_to(opts, config_dir.path()).is_err());
+                assert_eq!(
+                    fs::read_to_string(tasks.join("notfound.json")).unwrap(),
+                    "{}"
+                );
+                assert_eq!(
+                    fs::read_to_string(tasks.join("notfound.toml")).unwrap(),
+                    "tasks = []"
+                );
             }
 
             #[test]
