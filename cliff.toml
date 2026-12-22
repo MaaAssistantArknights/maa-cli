@@ -99,7 +99,7 @@ commit_preprocessors = [
 ]
 # regex for parsing and grouping commits
 commit_parsers = [
-  # skip synthetic merge commits created for PR and merge queue checks
+  # skip synthetic merge commits created for PR checks
   { message = "^Merge ", skip = true },
 
   # skip commits with `[no changelog]` marker
