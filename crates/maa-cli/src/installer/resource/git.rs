@@ -208,7 +208,7 @@ mod git2 {
         let mut builder = RepoBuilder::new();
 
         if let Some(branch) = branch {
-            builder.branch(branch);
+            builder.branch(branch).context("Invalid branch name")?;
         }
 
         if let Some(cert) = cert {
