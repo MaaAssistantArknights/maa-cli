@@ -199,10 +199,10 @@ mod tests {
         let before = fs::read(b)?;
         // Appending alone does not allow to truncate the file again.
         let mut file = File::options().write(true).open(a)?;
-        file.seek(io::SeekFrom::End(0))?;
+        let len = file.seek(io::SeekFrom::End(0))?;
         file.write_all(b"!")?;
         let shared = fs::read(b)? != before;
-        file.set_len(before.len() as u64)?;
+        file.set_len(len)?;
         Ok(shared)
     }
 
