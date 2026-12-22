@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result, bail};
@@ -139,20 +139,21 @@ pub trait FromFile: Sized + serde::de::DeserializeOwned {
 
 impl<T> FromFile for T where T: serde::de::DeserializeOwned {}
 
+/// Find a file with a supported extension. The extension of the given path is ignored.
+pub(crate) fn find_config_file(path: impl AsRef<Path>) -> Option<PathBuf> {
+    SUPPORTED_EXTENSION
+        .iter()
+        .map(|extension| path.as_ref().with_extension(extension))
+        .find(|path| path.exists())
+}
+
 pub trait FindFile: FromFile {
     /// Find file with supported extension and deserialize it.
     ///
     /// The file should not have extension. If it has extension, it will be ignored.
     /// If file not found, return Ok(None).
     fn find_file_or_none(path: impl AsRef<Path>) -> Result<Option<Self>> {
-        let path = path.as_ref();
-        for filetype in SUPPORTED_EXTENSION.iter() {
-            let path = path.with_extension(filetype);
-            if path.exists() {
-                return Ok(Some(Self::from_file(&path)?));
-            }
-        }
-        Ok(None)
+        find_config_file(path).map(Self::from_file).transpose()
     }
     /// Find file with supported extension and deserialize it.
     ///

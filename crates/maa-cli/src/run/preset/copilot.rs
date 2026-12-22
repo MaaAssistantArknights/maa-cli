@@ -206,13 +206,13 @@ fn wait_for_confirmation(resolver: &mut Resolver<'_>, action: &str) -> Result<()
 }
 
 impl IntoParameters for CopilotParams {
-    fn into_parameters(self, context: TaskContext<'_>) -> Result<Value> {
-        let default = context.default;
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
+        let default = std::mem::take(&mut context.default);
         let loop_times = self
             .loop_times
             .unwrap_or_else(|| default.get_or("loop_times", 1));
         let loop_times = validate_loop_times(loop_times)?;
-        let base_dirs = context.app.profile()?.resources.base_dirs();
+        let base_dirs = context.base_dirs()?;
 
         let copilot_files = resolve_copilot_uris(
             self.uri_list,

@@ -15,6 +15,7 @@ mod config;
 mod installer;
 mod run;
 mod tasks;
+mod v2;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
@@ -172,14 +173,14 @@ impl App {
                     _ => {}
                 }
             }
-            Command::Run { task, common } => {
-                if self.batch {
-                    maa_task_params_v1::userinput::enable_batch_mode();
-                }
-                self.run_custom(task, common)?
-            }
+            Command::Run { task, set, common } => self.run_file(&task, common, &set)?,
             Command::StartUp { params, common } => self.run_preset(params, common)?,
-            Command::CloseDown { params, common } => self.run_preset(params, common)?,
+            Command::CloseDown {
+                runtime: true,
+                common,
+                ..
+            } => self.stop_runtime(&common)?,
+            Command::CloseDown { params, common, .. } => self.run_preset(params, common)?,
             Command::Fight { params, common } => self.run_preset(params, common)?,
             Command::Roguelike { params, common } => self.run_preset(params, common)?,
             Command::Copilot { params, common } => self.run_preset(params, common)?,

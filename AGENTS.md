@@ -60,6 +60,8 @@ graph TD
     CLI --> QUESTION
     CLI --> VERSION
     CLI --> WORKER
+    CLI --> CONFIG
+    CLI --> DAEMON
     CLI --> ATOMICFS
 
     WORKER --> CORE
