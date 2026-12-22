@@ -184,6 +184,19 @@ mod tests {
         }
 
         #[test]
+        fn replaces_open_file() {
+            let temp_dir = tempdir().unwrap();
+            let path = temp_dir.path().join("config.json");
+            fs::write(&path, "old").unwrap();
+            let reader = File::open(&path).unwrap();
+
+            write(&path, "new").unwrap();
+
+            assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+            assert_eq!(io::read_to_string(reader).unwrap(), "old");
+        }
+
+        #[test]
         fn rejects_root_path() {
             let error = write("/", "new").unwrap_err();
 
