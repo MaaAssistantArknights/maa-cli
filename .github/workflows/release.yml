@@ -216,7 +216,7 @@ jobs:
         env:
           MAA_VERSION: ${{ needs.meta.outputs.version }}
         run: |
-          cargo x build --output-dir "$RUNNER_TEMP/maa-cli" --vendored-deps \
+          cargo x build --output-dir "$RUNNER_TEMP/maa-cli" \
             --profile ${{ needs.meta.outputs.profile }}
       - name: Archive Build
         env:

@@ -21,8 +21,6 @@ mod flags {
         cmd build {
             /// Build profile (default: dev).
             optional --profile value: String
-            /// Use vendored dependencies.
-            optional --vendored-deps
             /// Directory for the binary and licenses.
             required --output-dir path: OsString
             /// Rename the binary.

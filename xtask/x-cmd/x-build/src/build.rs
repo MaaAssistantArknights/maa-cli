@@ -21,13 +21,10 @@ pub fn run(opts: BuildOptions) -> Result<()> {
             .run(|| rustup_up("stable").run().context("Failed to update Rust"))?;
     }
 
-    let mut build_args = Vec::new();
-    if opts.vendored_deps {
-        build_args.extend([
-            OsString::from("--features"),
-            OsString::from("git2?/vendored-libgit2,git2?/vendored-openssl"),
-        ]);
-    }
+    let mut build_args = vec![
+        OsString::from("--features"),
+        OsString::from("git2?/vendored-libgit2,git2?/vendored-openssl"),
+    ];
     build_args.extend(opts.build_args);
 
     Group::new("Build").run(|| {
