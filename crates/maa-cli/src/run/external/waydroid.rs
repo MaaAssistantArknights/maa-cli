@@ -92,7 +92,7 @@ fn query(command: &mut Command, deadline: Instant) -> Result<Option<String>> {
     }
 }
 
-fn check_session(session: &mut Option<Child>) -> Result<bool> {
+fn check_session(session: &mut Option<Child>) -> Result<()> {
     if let Some(child) = session
         && let Some(status) = child.try_wait()?
     {
@@ -100,27 +100,26 @@ fn check_session(session: &mut Option<Child>) -> Result<bool> {
             status.success(),
             "`waydroid session start` exited with {status}"
         );
-        return Ok(true);
     }
-    Ok(false)
+    Ok(())
 }
 
 fn wait_for_waydroid(
-    waydroid: impl Fn() -> Command,
+    command: impl Fn(&str) -> Command,
     start_if_needed: bool,
     deadline: Instant,
 ) -> Result<String> {
+    let waydroid = || command("waydroid");
     let mut session = None;
     let mut waiting_for = "session status";
     while Instant::now() < deadline {
         check_session(&mut session)?;
         let output = query(waydroid().arg("status"), deadline)?;
-        let exited = check_session(&mut session)?;
+        check_session(&mut session)?;
         waiting_for = match output.as_deref().map(parse_status).transpose()? {
             None => "session status",
             Some(Status::Stopped) => {
                 ensure!(start_if_needed, "Waydroid session is stopped");
-                ensure!(!exited, "Waydroid session exited before starting");
                 if session.is_none() {
                     ensure!(
                         Instant::now() < deadline,
@@ -141,7 +140,7 @@ fn wait_for_waydroid(
             }
             Some(Status::Frozen) => {
                 query(
-                    Command::new("dbus-send").args([
+                    command("dbus-send").args([
                         "--system",
                         "--print-reply",
                         "--dest=id.waydro.Container",
@@ -184,7 +183,7 @@ fn wait_for_waydroid(
 impl super::ExternalApp for WaydroidApp {
     fn open(&self, start_if_needed: bool) -> Result<Option<String>> {
         let deadline = Instant::now() + Duration::from_secs(60);
-        wait_for_waydroid(|| Command::new("waydroid"), start_if_needed, deadline).map(Some)
+        wait_for_waydroid(|name| Command::new(name), start_if_needed, deadline).map(Some)
     }
 
     fn close(&self) -> Result<()> {
@@ -229,10 +228,10 @@ mod tests {
         Ok(())
     }
 
-    fn script(dir: &Path, body: &'static str) -> impl Fn() -> Command + Copy {
-        move || {
+    fn script(dir: &Path, body: &'static str) -> impl Fn(&str) -> Command + Copy {
+        move |name| {
             let mut command = Command::new("sh");
-            command.current_dir(dir).args(["-ec", body, "waydroid"]);
+            command.current_dir(dir).args(["-ec", body, name]);
             command
         }
     }
@@ -245,26 +244,103 @@ mod tests {
             r#"
 case "$*" in
     status)
-        if test -f "$0.started"; then
+        if test -f "$0.visible"; then
             ip=192.168.240.100
             if test -f "$0.ready"; then ip=192.168.240.112; fi
             printf 'Session: RUNNING\nContainer: RUNNING\nIP address: %s\n' "$ip"
         else
             echo 'Session: STOPPED'
+            if test -f "$0.started"; then touch "$0.visible"; fi
         fi ;;
-    "session start") touch "$0.started" ;;
+    "session start") echo start >> "$0.started" ;;
     "prop get sys.boot_completed")
         if test -f "$0.boot"; then touch "$0.ready"; echo 1; else touch "$0.boot"; fi ;;
     *) exit 2 ;;
 esac"#,
         );
         let deadline = Instant::now() + Duration::from_secs(5);
-        assert!(wait_for_waydroid(waydroid, false, deadline).is_err());
+        let error = wait_for_waydroid(waydroid, false, deadline).unwrap_err();
+        assert_eq!(error.to_string(), "Waydroid session is stopped");
         assert!(!dir.path().join("waydroid.started").exists());
         assert_eq!(
             wait_for_waydroid(waydroid, true, deadline)?,
             "192.168.240.112:5555"
         );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("waydroid.started"))?,
+            "start\n"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn frozen_resumes_without_starting_game() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let command = script(
+            dir.path(),
+            r#"
+case "$0 $*" in
+    "waydroid status")
+        echo 'Session: RUNNING'
+        if test -f resumed; then
+            printf 'Container: RUNNING\nIP address: 192.168.240.112\n'
+        else
+            printf 'Container: FROZEN\nIP address: 192.168.240.100\n'
+        fi ;;
+    "dbus-send --system --print-reply --dest=id.waydro.Container /ContainerManager id.waydro.ContainerManager.Unfreeze")
+        touch resumed ;;
+    "waydroid prop get sys.boot_completed") test -f resumed && echo 1 ;;
+    *) exit 2 ;;
+esac"#,
+        );
+        for start_if_needed in [false, true] {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            assert_eq!(
+                wait_for_waydroid(command, start_if_needed, deadline)?,
+                "192.168.240.112:5555"
+            );
+            fs::remove_file(dir.path().join("resumed"))?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unfreeze_failure() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let command = script(
+            dir.path(),
+            r#"
+case "$0 $1" in
+    "waydroid status") printf 'Session: RUNNING\nContainer: FROZEN\n' ;;
+    "dbus-send --system") exit 7 ;;
+    *) exit 2 ;;
+esac"#,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let error = wait_for_waydroid(command, false, deadline).unwrap_err();
+        assert_eq!(error.to_string(), "Failed to unfreeze Waydroid");
+        Ok(())
+    }
+
+    #[test]
+    fn running_skips_launch() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let command = script(
+            dir.path(),
+            r#"
+case "$0 $*" in
+    "waydroid status") printf 'Session: RUNNING\nContainer: RUNNING\nIP address: 192.168.240.112\n' ;;
+    "waydroid prop get sys.boot_completed") echo 1 ;;
+    *) exit 2 ;;
+esac"#,
+        );
+        for start_if_needed in [false, true] {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            assert_eq!(
+                wait_for_waydroid(command, start_if_needed, deadline)?,
+                "192.168.240.112:5555"
+            );
+        }
         Ok(())
     }
 
