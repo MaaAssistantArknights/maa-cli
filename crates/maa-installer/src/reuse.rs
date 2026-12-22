@@ -197,7 +197,9 @@ mod tests {
     #[cfg(windows)]
     fn shares_storage(a: &Path, b: &Path) -> io::Result<bool> {
         let before = fs::read(b)?;
-        let mut file = File::options().append(true).open(a)?;
+        // Appending alone does not allow to truncate the file again.
+        let mut file = File::options().write(true).open(a)?;
+        file.seek(io::SeekFrom::End(0))?;
         file.write_all(b"!")?;
         let shared = fs::read(b)? != before;
         file.set_len(before.len() as u64)?;
