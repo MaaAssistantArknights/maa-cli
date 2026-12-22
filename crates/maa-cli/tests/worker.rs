@@ -6,12 +6,10 @@ use std::{
 };
 
 use maa_types::{
-    ClientType, MessageKind, TaskType, TouchMode,
+    ClientType, MessageKind, TaskType,
     primitive::{AsstAsyncCallId, AsstTaskId},
 };
-use maa_worker::{
-    CallError, Callback, CoreSpec, DeviceLock, Error, InstanceOptions, Launcher, Worker,
-};
+use maa_worker::{CallError, Callback, CoreSpec, Error, InstanceOptions, Launcher, Worker};
 use serde_json::json;
 
 fn launcher() -> Launcher {
@@ -136,24 +134,26 @@ fn run_twice() {
         worker.click(0, 0),
         Err(Error::Call(CallError::Busy))
     ));
+    assert!(matches!(
+        worker.append_task(TaskType::StartUp, start_up.clone()),
+        Err(Error::Call(CallError::Busy))
+    ));
     let screencap = worker.screencap().unwrap();
     assert!(!succeeded(worker, screencap));
 
-    // Starting again must never revive the stopped task instead of running the new one.
+    // The new task must neither revive the stopped one nor be removed together with it.
     worker.stop().unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     let second = loop {
-        let id = worker
-            .append_task(TaskType::StartUp, start_up.clone())
-            .unwrap();
-        match worker.start() {
-            Ok(()) => break id,
-            Err(Error::Call(CallError::Busy)) => worker.stop().unwrap(),
+        match worker.append_task(TaskType::StartUp, start_up.clone()) {
+            Ok(id) => break id,
+            Err(Error::Call(CallError::Busy)) => {}
             Err(error) => panic!("{error}"),
         }
         assert!(Instant::now() < deadline, "the first task did not stop");
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(10));
     };
+    worker.start().unwrap();
     wait_for_start(worker, second);
 }
 
@@ -189,7 +189,11 @@ fn give_up_connecting() {
 
     // Adb survives the worker, but keeps none of its locks.
     for lock in ["device.lock", "core.lock"] {
-        assert!(DeviceLock::try_acquire(path(lock)).unwrap().is_some());
+        assert!(
+            maa_worker::DeviceLock::try_acquire(path(lock))
+                .unwrap()
+                .is_some()
+        );
     }
     assert!(!path("finished").exists());
 }
@@ -224,7 +228,7 @@ esac
     let mut worker = launcher().launch(&spec(dir.path())).unwrap();
     worker
         .create_instance(InstanceOptions {
-            touch_mode: Some(TouchMode::Adb),
+            touch_mode: Some(maa_types::TouchMode::Adb),
             ..Default::default()
         })
         .unwrap();

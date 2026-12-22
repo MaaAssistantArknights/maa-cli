@@ -195,6 +195,9 @@ impl Worker {
     }
 
     /// MaaCore validates the parameters here. No connection is needed.
+    ///
+    /// Fails with [`CallError::Busy`](crate::CallError::Busy) if previous tasks have not finished,
+    /// even if they were asked to stop.
     pub fn append_task(&mut self, task_type: TaskType, params: Value) -> Result<AsstTaskId> {
         self.request(Request::AppendTask { task_type, params })
     }

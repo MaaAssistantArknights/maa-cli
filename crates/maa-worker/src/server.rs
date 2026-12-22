@@ -93,10 +93,12 @@ impl Core {
             Request::Version(library) => self.version(&library)?.into(),
             Request::LockDevice(path) => self.lock_device(path)?.into(),
             Request::CreateInstance(options) => self.create_instance(&options)?.into(),
-            Request::AppendTask { task_type, params } => self
-                .instance()?
-                .append_task(task_type, params.to_string())?
-                .into(),
+            Request::AppendTask { task_type, params } => {
+                self.ensure_idle()?;
+                self.instance()?
+                    .append_task(task_type, params.to_string())?
+                    .into()
+            }
             // A blocking connect would keep the worker from answering anything else.
             Request::Connect(connection) => self
                 .instance()?
@@ -141,8 +143,9 @@ impl Core {
         self.instance.as_ref().is_some_and(Assistant::running)
     }
 
-    /// MaaCore accepts a start while stopped tasks are still winding down, which silently cancels
-    /// the stop and continues the old tasks.
+    /// MaaCore accepts these calls while stopped tasks are still winding down, but a start silently
+    /// cancels the stop and continues the old tasks, and an appended task is removed in place of
+    /// the old one.
     fn ensure_idle(&self) -> Result<(), CallError> {
         if self.running() {
             Err(CallError::Busy)
