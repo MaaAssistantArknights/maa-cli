@@ -1,34 +1,26 @@
 use std::collections::BTreeSet;
 
 use indexmap::IndexMap;
-use maa_question::Resolver;
-use serde::Deserialize;
+use maa_question::{Error, Resolver};
 use serde_json::{Map, Value};
 
 use crate::input::Input;
 
-/// Parameters of a task before inputs and conditions are resolved.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(try_from = "Map<String, Value>")]
-pub struct ParamsTemplate(IndexMap<String, Param>);
-
-#[derive(Debug, Clone, PartialEq)]
-enum Param {
-    Literal(Value),
-    Input {
-        /// Expected values of other parameters.
-        condition: Map<String, Value>,
-        input: Input,
-    },
+/// The `params` and `inputs` of a task, or of one of its overrides.
+///
+/// An override may contain only the fields of an input that it changes, so inputs are not checked
+/// until the layer is applied by [`ParamsTemplate::with_layer`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParamsLayer {
+    params: Map<String, Value>,
+    inputs: IndexMap<String, Map<String, Value>>,
 }
 
-/// A parameter written with `input` or `if`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawParam {
-    #[serde(default)]
-    r#if: Map<String, Value>,
-    input: Map<String, Value>,
+/// Parameters of a task before its inputs are answered.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParamsTemplate {
+    params: Map<String, Value>,
+    inputs: IndexMap<String, Input>,
 }
 
 /// A parameter that does not follow the format.
@@ -39,125 +31,110 @@ pub struct ParseError {
     message: String,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum ResolveError {
-    #[error("`{param}` depends on `{dependency}`, which does not exist")]
-    UnknownDependency { param: String, dependency: String },
-    #[error("the condition of `{0}` leads to a cycle")]
-    CircularDependency(String),
-    #[error("Failed to get an input value")]
-    Input(#[from] maa_question::Error),
+impl ParseError {
+    fn new(param: &str, message: impl Into<String>) -> Self {
+        Self {
+            param: param.to_owned(),
+            message: message.into(),
+        }
+    }
 }
 
-impl TryFrom<Map<String, Value>> for ParamsTemplate {
-    type Error = ParseError;
-
-    fn try_from(params: Map<String, Value>) -> Result<Self, ParseError> {
-        params
+impl ParamsLayer {
+    /// Fails if a parameter is in both maps or `null`, or if an input is wrong whatever the fields
+    /// it leaves out are.
+    pub fn new(params: Map<String, Value>, inputs: Map<String, Value>) -> Result<Self, ParseError> {
+        if let Some(name) = params.keys().find(|name| inputs.contains_key(*name)) {
+            let message = "a parameter cannot be in both `params` and `inputs`";
+            return Err(ParseError::new(name, message));
+        }
+        if let Some((name, _)) = params.iter().find(|(_, value)| value.is_null()) {
+            return Err(ParseError::new(name, "null is not supported"));
+        }
+        let inputs = inputs
             .into_iter()
-            .map(|(name, value)| match Param::parse(&name, value) {
-                Ok(param) => Ok((name, param)),
-                Err(message) => Err(ParseError {
-                    param: name,
-                    message,
-                }),
+            .map(|(name, input)| match input_fields(input) {
+                Ok(fields) => Ok((name, fields)),
+                Err(message) => Err(ParseError::new(&name, message)),
             })
-            .collect::<Result<_, _>>()
-            .map(Self)
-    }
-}
-
-impl Param {
-    fn parse(name: &str, value: Value) -> Result<Self, String> {
-        if value.is_null() {
-            return Err("null is not supported".to_owned());
-        }
-        if value.get("input").is_none() && value.get("if").is_none() {
-            return Ok(Self::Literal(value));
-        }
-
-        let raw: RawParam = serde_json::from_value(value).map_err(|error| error.to_string())?;
-        let is_scalar =
-            |value: &Value| value.is_boolean() || value.is_number() || value.is_string();
-        if let Some((other, _)) = raw.r#if.iter().find(|(_, value)| !is_scalar(value)) {
-            return Err(format!(
-                "`if` can only compare `{other}` with a single value"
-            ));
-        }
-        let input = Input::parse(name, raw.input).map_err(|error| error.to_string())?;
-        Ok(Self::Input {
-            condition: raw.r#if,
-            input,
-        })
+            .collect::<Result<_, _>>()?;
+        Ok(Self { params, inputs })
     }
 
-    /// Returns the names of the parameters in the condition.
-    fn dependencies(&self) -> impl Iterator<Item = &String> {
-        let condition = match self {
-            Self::Literal(_) => None,
-            Self::Input { condition, .. } => Some(condition),
-        };
-        condition.into_iter().flat_map(Map::keys)
+    /// Returns the ids that are written in this layer.
+    pub fn input_ids(&self) -> impl Iterator<Item = &str> {
+        self.inputs
+            .values()
+            .filter_map(|input| input.get("id")?.as_str())
     }
 }
 
 impl ParamsTemplate {
-    /// Returns the ids of all inputs, including those whose condition may not be met.
-    pub fn input_ids(&self) -> BTreeSet<&str> {
-        self.0
-            .values()
-            .filter_map(|param| match param {
-                Param::Literal(_) => None,
-                Param::Input { input, .. } => input.id(),
-            })
-            .collect()
+    /// Returns the template with the parameters of a layer added.
+    ///
+    /// Objects in `params` are merged recursively, and an input that exists already keeps the
+    /// fields that the layer does not mention. Anything else is replaced, including an input by a
+    /// value and the other way around. New inputs are asked for after the existing ones.
+    pub fn with_layer(&self, layer: &ParamsLayer) -> Result<Self, ParseError> {
+        let mut template = self.clone();
+        for (name, value) in &layer.params {
+            template.inputs.shift_remove(name);
+            merge(template.params.entry(name).or_insert(Value::Null), value);
+        }
+        for (name, fields) in &layer.inputs {
+            template.params.shift_remove(name);
+            let input = match template.inputs.get(name) {
+                Some(input) => input.with_fields(fields),
+                None => Input::parse(name, fields.clone()).map_err(|error| error.to_string()),
+            };
+            let input = input.map_err(|message| ParseError::new(name, message))?;
+            template.inputs.insert(name.clone(), input);
+        }
+        Ok(template)
     }
 
-    /// Resolves the template to a JSON object, omitting inputs whose condition is not met.
+    /// Returns the ids of all inputs.
+    pub fn input_ids(&self) -> BTreeSet<&str> {
+        self.inputs.values().filter_map(Input::id).collect()
+    }
+
+    /// Asks for the inputs in order and returns all parameters.
     ///
     /// Each call evaluates the template independently using the supplied resolver.
-    /// A parameter is resolved after those it depends on. An omitted parameter does not meet any
-    /// condition.
-    pub fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Map<String, Value>, ResolveError> {
-        let mut resolved = Map::with_capacity(self.0.len());
-        for (name, param) in self.dependency_order()? {
-            let value = match param {
-                Param::Literal(value) => value.clone(),
-                Param::Input { condition, input } => {
-                    let mut condition = condition.iter();
-                    if !condition.all(|(other, expected)| resolved.get(other) == Some(expected)) {
-                        continue;
-                    }
-                    input.resolve(resolver)?
-                }
-            };
-            resolved.insert(name.to_owned(), value);
+    pub fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Map<String, Value>, Error> {
+        let mut params = self.params.clone();
+        for (name, input) in &self.inputs {
+            params.insert(name.clone(), input.resolve(resolver)?);
         }
-        Ok(resolved)
+        Ok(params)
     }
+}
 
-    /// Moves parameters behind those they depend on, otherwise keeping their order.
-    fn dependency_order(&self) -> Result<Vec<(&str, &Param)>, ResolveError> {
-        let mut pending: Vec<_> = self.0.iter().map(|(k, v)| (k.as_str(), v)).collect();
-        for (name, param) in &pending {
-            if let Some(dependency) = param.dependencies().find(|k| !self.0.contains_key(*k)) {
-                return Err(ResolveError::UnknownDependency {
-                    param: (*name).to_owned(),
-                    dependency: dependency.clone(),
-                });
+fn input_fields(input: Value) -> Result<Map<String, Value>, String> {
+    let Value::Object(fields) = input else {
+        return Err("an input must be an object, such as `{ default: 1 }`".to_owned());
+    };
+    if let Some((field, _)) = fields.iter().find(|(_, value)| value.is_null()) {
+        return Err(format!("`{field}` cannot be null"));
+    }
+    // Presets are given as `id=answer` on the command line.
+    if let Some(id) = fields.get("id").and_then(Value::as_str)
+        && (id.is_empty() || id.trim() != id || id.contains('='))
+    {
+        return Err("`id` cannot be empty, contain `=`, or start or end with a space".to_owned());
+    }
+    Ok(fields)
+}
+
+/// Merges objects recursively and replaces any other value.
+fn merge(current: &mut Value, new: &Value) {
+    match (current, new) {
+        (Value::Object(current), Value::Object(new)) => {
+            for (name, value) in new {
+                merge(current.entry(name).or_insert(Value::Null), value);
             }
         }
-
-        let mut order = Vec::with_capacity(pending.len());
-        while !pending.is_empty() {
-            let is_pending = |name: &String| pending.iter().any(|(other, _)| other == name);
-            let is_ready = |(_, param): &(_, &Param)| !param.dependencies().any(is_pending);
-            match pending.iter().position(is_ready) {
-                Some(next) => order.push(pending.remove(next)),
-                None => return Err(ResolveError::CircularDependency(pending[0].0.to_owned())),
-            }
-        }
-        Ok(order)
+        (current, new) => *current = new.clone(),
     }
 }
 
@@ -166,12 +143,34 @@ impl ParamsTemplate {
 mod tests {
     use std::io;
 
+    use serde::Deserialize;
     use serde_json::json;
 
     use super::*;
 
+    fn layer(yaml: &str) -> Result<ParamsLayer, ParseError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct RawLayer {
+            #[serde(default)]
+            params: Map<String, Value>,
+            #[serde(default)]
+            inputs: Map<String, Value>,
+        }
+        let RawLayer { params, inputs } = yaml_serde::from_str(yaml).unwrap();
+        ParamsLayer::new(params, inputs)
+    }
+
+    /// Applies layers separated by `---`.
+    fn try_parse(yaml: &str) -> Result<ParamsTemplate, ParseError> {
+        yaml.split("---")
+            .try_fold(ParamsTemplate::default(), |template, yaml| {
+                template.with_layer(&layer(yaml)?)
+            })
+    }
+
     fn parse(yaml: &str) -> ParamsTemplate {
-        yaml_serde::from_str(yaml).unwrap()
+        try_parse(yaml).unwrap()
     }
 
     fn batch(answers: &[(&str, &str)]) -> Resolver<'static> {
@@ -182,265 +181,290 @@ mod tests {
         Resolver::batch().with_presets(answers)
     }
 
-    fn resolve(yaml: &str, answers: &[(&str, &str)]) -> Result<Value, ResolveError> {
+    fn resolve(yaml: &str, answers: &[(&str, &str)]) -> Result<Value, Error> {
         parse(yaml).resolve(&mut batch(answers)).map(Value::Object)
     }
 
-    fn prompt(template: &ParamsTemplate, input: &str) -> Result<Value, ResolveError> {
+    fn prompt(template: &ParamsTemplate, input: &str) -> Result<Value, Error> {
         template
             .resolve(&mut Resolver::io(&mut input.as_bytes(), &mut io::sink()))
             .map(Value::Object)
     }
 
     const FIGHT: &str = "
-stage: { input: { id: stage, options: [CE-5, CE-6], default_index: 2 } }
-medicine: { if: { stage: CE-6 }, input: { id: medicine, default: 3 } }
-series: { if: { stage: CE-5 }, input: { default: 0 } }
+params: { series: 0 }
+inputs:
+  stage: { id: stage, options: [CE-5, CE-6], default_index: 2 }
+  medicine: { id: medicine, default: 3 }
 ";
 
     #[test]
-    fn plain_data_is_unchanged() {
-        let yaml = "
-stage: CE-6
-select: [4, 5]
-recruitment_time: { '3': 540 }
-input: 1
-if: true
-nested: { value: 1, default: 2, description: text }
-";
+    fn params_are_plain_data() {
+        let params = json!({
+            "stage": "CE-6",
+            "select": [4, 5, null],
+            "recruitment_time": {"3": 540, "4": null},
+            "input": {"type": "int"},
+            "if": {"stage": "CE-6"},
+            "default": 1,
+            "nested": {"input": {"default": 2}, "if": {"a": 1}, "value": 1},
+        });
+        assert_eq!(resolve(&format!("params: {params}"), &[]).unwrap(), params);
+    }
+
+    #[test]
+    fn inputs_are_asked_for_in_order() {
+        let template = parse("inputs: { z: { type: int }, a: { type: int }, m: { type: int } }");
         assert_eq!(
-            resolve(yaml, &[]).unwrap(),
-            json!({
-                "stage": "CE-6",
-                "select": [4, 5],
-                "recruitment_time": {"3": 540},
-                "input": 1,
-                "if": true,
-                "nested": {"value": 1, "default": 2, "description": "text"},
-            })
+            prompt(&template, "1\n2\n3\n").unwrap(),
+            json!({"z": 1, "a": 2, "m": 3})
         );
     }
 
     #[test]
-    fn prompts_follow_source_order_after_dependencies() -> Result<(), ResolveError> {
-        let template = parse(
-            "
-z: { if: { a: 1 }, input: { type: int } }
-y: { input: { type: int } }
-a: { input: { type: int } }
-",
-        );
-        assert_eq!(
-            prompt(&template, "3\n1\n2\n")?,
-            json!({"y": 3, "a": 1, "z": 2})
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn conditions_follow_answers() {
-        assert_eq!(
-            resolve(FIGHT, &[]).unwrap(),
-            json!({"stage": "CE-6", "medicine": 3})
-        );
-        assert_eq!(
-            resolve(FIGHT, &[("stage", "CE-5"), ("medicine", "1")]).unwrap(),
-            json!({"stage": "CE-5", "series": 0})
-        );
-    }
-
-    #[test]
-    fn shared_template_resolves_independently_for_each_preset_map() -> Result<(), ResolveError> {
+    fn shared_template_resolves_independently_for_each_preset_map() {
         let template = parse(FIGHT);
-        let mut first = batch(&[("stage", "CE-5"), ("medicine", "unused")]);
-        let mut second = batch(&[("stage", "CE-6"), ("medicine", "4")]);
+        let mut first = batch(&[("stage", "CE-5")]);
+        let mut second = batch(&[("medicine", "4")]);
 
         assert_eq!(
-            Value::Object(template.resolve(&mut first)?),
-            json!({"stage": "CE-5", "series": 0})
+            Value::Object(template.resolve(&mut first).unwrap()),
+            json!({"series": 0, "stage": "CE-5", "medicine": 3})
         );
         assert_eq!(
-            Value::Object(template.resolve(&mut second)?),
-            json!({"stage": "CE-6", "medicine": 4})
+            Value::Object(template.resolve(&mut second).unwrap()),
+            json!({"series": 0, "stage": "CE-6", "medicine": 4})
         );
-        Ok(())
     }
 
     #[test]
-    fn preset_selection_can_enable_an_interactive_question() -> Result<(), ResolveError> {
-        let answers = [("stage".to_owned(), "CE-6".to_owned())].into();
+    fn presets_can_be_mixed_with_questions() {
+        let answers = [("stage".to_owned(), "CE-5".to_owned())].into();
         let mut input = "4\n".as_bytes();
         let mut output = io::sink();
         let mut resolver = Resolver::io(&mut input, &mut output).with_presets(answers);
         assert_eq!(
-            Value::Object(parse(FIGHT).resolve(&mut resolver)?),
-            json!({"stage": "CE-6", "medicine": 4})
+            Value::Object(parse(FIGHT).resolve(&mut resolver).unwrap()),
+            json!({"series": 0, "stage": "CE-5", "medicine": 4})
         );
-        Ok(())
     }
 
     #[test]
-    fn custom_integers_are_distinct_from_menu_indices() -> Result<(), ResolveError> {
-        let yaml = "times: { input: { id: times, options: [10, 20], allow_custom: true } }";
+    fn custom_integers_are_distinct_from_menu_indices() {
+        let yaml = "inputs: { times: { id: times, options: [10, 20], allow_custom: true } }";
         let template = parse(yaml);
         for (input, expected) in [("2\n", 20), ("3\n2\n", 2)] {
-            assert_eq!(prompt(&template, input)?, json!({"times": expected}));
+            assert_eq!(
+                prompt(&template, input).unwrap(),
+                json!({"times": expected})
+            );
         }
-        assert_eq!(resolve(yaml, &[("times", "2")])?, json!({"times": 2}));
-        assert!(matches!(
-            resolve(yaml, &[("times", "2.5")]),
-            Err(ResolveError::Input(_))
-        ));
+        assert_eq!(
+            resolve(yaml, &[("times", "2")]).unwrap(),
+            json!({"times": 2})
+        );
+        assert!(resolve(yaml, &[("times", "2.5")]).is_err());
 
-        let strict = "times: { input: { id: times, options: [10, 20] } }";
-        assert!(matches!(resolve(strict, &[]), Err(ResolveError::Input(_))));
+        let strict = "inputs: { times: { id: times, options: [10, 20] } }";
+        assert!(resolve(strict, &[]).is_err());
         assert!(matches!(
             resolve(strict, &[("times", "2")]),
-            Err(ResolveError::Input(maa_question::Error::InvalidPreset { id, .. })) if id == "times"
+            Err(Error::InvalidPreset { id, .. }) if id == "times"
         ));
-        Ok(())
     }
 
     #[test]
-    fn default_index_and_preset_values_are_independent() -> Result<(), ResolveError> {
-        let yaml = "n: { input: { id: n, options: [2, 3], default_index: 2 } }";
-        assert_eq!(resolve(yaml, &[])?["n"], 3);
-        assert_eq!(prompt(&parse(yaml), "\n")?["n"], 3);
-        assert_eq!(resolve(yaml, &[("n", "2")])?["n"], 2);
-        Ok(())
+    fn default_index_and_preset_values_are_independent() {
+        let yaml = "inputs: { n: { id: n, options: [2, 3], default_index: 2 } }";
+        assert_eq!(resolve(yaml, &[]).unwrap()["n"], 3);
+        assert_eq!(prompt(&parse(yaml), "\n").unwrap()["n"], 3);
+        assert_eq!(resolve(yaml, &[("n", "2")]).unwrap()["n"], 2);
     }
 
     #[test]
-    fn float_selection_uses_a_listed_default_and_accepts_custom_presets() -> Result<(), ResolveError>
-    {
-        let yaml = "
-ratio:
-  input: { id: ratio, type: float, options: [0.5, 1], default_index: 1, allow_custom: true }
-";
-        assert_eq!(resolve(yaml, &[])?, json!({"ratio": 0.5}));
-        assert_eq!(resolve(yaml, &[("ratio", "2.5")])?, json!({"ratio": 2.5}));
-        Ok(())
-    }
-
-    #[test]
-    fn invalid_float_answers_are_asked_again() -> Result<(), ResolveError> {
-        let template = parse("ratio: { input: { type: float } }");
-        assert_eq!(prompt(&template, "NaN\n0.5\n")?, json!({"ratio": 0.5}));
-        Ok(())
-    }
-
-    #[test]
-    fn dependencies_are_resolved_first() {
-        let yaml = "
-c: { if: { b: 1 }, input: { default: 1 } }
-b: { if: { a: 1 }, input: { default: 1 } }
-a: { input: { id: a, default: 1 } }
-";
-        assert_eq!(resolve(yaml, &[]).unwrap(), json!({"a": 1, "b": 1, "c": 1}));
-        assert_eq!(resolve(yaml, &[("a", "2")]).unwrap(), json!({"a": 2}));
-    }
-
-    #[test]
-    fn lists_and_objects_are_plain_data() {
-        let yaml = "a: [{ input: { default: 1 } }]\nb: { c: { if: { d: 1 } } }";
+    fn floats_accept_any_json_number() {
+        let yaml = "inputs: { ratio: { id: ratio, type: float, default: 1 } }";
+        assert_eq!(resolve(yaml, &[]).unwrap(), json!({"ratio": 1}));
         assert_eq!(
-            resolve(yaml, &[]).unwrap(),
-            json!({
-                "a": [{"input": {"default": 1}}],
-                "b": {"c": {"if": {"d": 1}}},
-            })
+            resolve(yaml, &[("ratio", "2.5")]).unwrap(),
+            json!({"ratio": 2.5})
         );
-    }
-
-    #[test]
-    fn invalid_dependencies_are_errors() {
         assert_eq!(
-            resolve("a: { if: { b: 1 }, input: { type: int } }", &[])
-                .unwrap_err()
-                .to_string(),
-            "`a` depends on `b`, which does not exist"
+            prompt(&parse(yaml), "NaN\n0.5\n").unwrap(),
+            json!({"ratio": 0.5})
         );
-        assert!(matches!(
-            resolve(
-                "{ a: { if: { b: 1 }, input: { type: int } }, b: { if: { a: 1 }, input: { type: int } } }",
-                &[]
-            ),
-            Err(ResolveError::CircularDependency(_))
-        ));
     }
 
     #[test]
     fn missing_answer_is_an_error_in_batch_mode() {
-        let error = resolve("medicine: { input: { type: int } }", &[]).unwrap_err();
-        let source = std::error::Error::source(&error).unwrap();
         assert_eq!(
-            source.to_string(),
+            resolve("inputs: { medicine: { type: int } }", &[])
+                .unwrap_err()
+                .to_string(),
             "No default answer for question `medicine`"
         );
-        assert_eq!(
-            resolve("medicine: { input: { type: int, id: m } }", &[("m", "3")]).unwrap(),
-            json!({"medicine": 3})
-        );
     }
 
     #[test]
-    fn input_ids_include_unmet_params() {
+    fn params_of_a_layer_are_merged() {
         let yaml = "
-a: { if: { b: 1 }, input: { id: x, default: 1 } }
-b: 2
-c: { input: { id: y, default: 1 } }
-d: { input: { default: 1 } }
+params: { series: 0, select: [4, 5], drops: { a: 1, b: 2 } }
+---
+params: { select: [3], drops: { b: 3, c: 4 }, stone: 1 }
 ";
-        assert_eq!(parse(yaml).input_ids(), BTreeSet::from(["x", "y"]));
-    }
-
-    #[test]
-    fn formats_are_equivalent() {
-        let toml = r#"
-stage.input = { id = "stage", options = ["CE-5", "CE-6"], default_index = 2 }
-medicine = { if = { stage = "CE-6" }, input = { id = "medicine", default = 3 } }
-series = { if = { stage = "CE-5" }, input = { default = 0 } }
-"#;
-        let json = r#"{
-  "stage": { "input": { "id": "stage", "options": ["CE-5", "CE-6"], "default_index": 2 } },
-  "medicine": { "if": { "stage": "CE-6" }, "input": { "id": "medicine", "default": 3 } },
-  "series": { "if": { "stage": "CE-5" }, "input": { "default": 0 } }
-}"#;
         assert_eq!(
-            toml::from_str::<ParamsTemplate>(toml).unwrap(),
-            parse(FIGHT)
-        );
-        assert_eq!(
-            serde_json::from_str::<ParamsTemplate>(json).unwrap(),
-            parse(FIGHT)
+            resolve(yaml, &[]).unwrap(),
+            json!({"series": 0, "select": [3], "drops": {"a": 1, "b": 3, "c": 4}, "stone": 1})
         );
     }
 
     #[test]
-    fn invalid_params() {
-        for (yaml, expected) in [
-            ("a: null", "`a`: null is not supported"),
+    fn a_layer_changes_single_fields_of_an_input() {
+        let yaml = format!(
+            "{FIGHT}---
+inputs: {{ medicine: {{ default: 5 }}, stage: {{ default_index: 1 }} }}"
+        );
+        assert_eq!(
+            resolve(&yaml, &[]).unwrap(),
+            json!({"series": 0, "stage": "CE-5", "medicine": 5})
+        );
+        assert_eq!(
+            resolve(&yaml, &[("stage", "CE-6"), ("medicine", "1")]).unwrap(),
+            json!({"series": 0, "stage": "CE-6", "medicine": 1})
+        );
+        assert_eq!(
+            prompt(&parse(&yaml), "2\n1\n").unwrap(),
+            json!({"series": 0, "stage": "CE-6", "medicine": 1})
+        );
+    }
+
+    #[test]
+    fn a_layer_replaces_inputs_by_values_and_values_by_inputs() {
+        let yaml = format!(
+            "{FIGHT}---
+params: {{ stage: '' }}
+inputs: {{ series: {{ id: series, default: 1 }} }}"
+        );
+        let template = parse(&yaml);
+        assert_eq!(template.input_ids(), BTreeSet::from(["medicine", "series"]));
+        assert_eq!(
+            prompt(&template, "4\n6\n").unwrap(),
+            json!({"stage": "", "medicine": 4, "series": 6})
+        );
+        assert_eq!(
+            resolve(&yaml, &[("stage", "CE-5")]).unwrap(),
+            json!({"stage": "", "medicine": 3, "series": 1})
+        );
+    }
+
+    #[test]
+    fn an_input_can_return_after_it_was_replaced_by_a_value() {
+        let yaml = "
+inputs: { a: { id: a, default: 1 } }
+---
+params: { a: 2 }
+---
+inputs: { a: { type: string, default: x } }
+";
+        assert_eq!(resolve(yaml, &[("a", "3")]).unwrap(), json!({"a": "x"}));
+    }
+
+    #[test]
+    fn incompatible_changes_of_an_input() {
+        let select_fields = "expected one of `id`, `description`, `options`, `default_index`, \
+                             `allow_custom`";
+        for (original, change, expected) in [
             (
-                "a: { input: 3 }",
-                "`a`: invalid type: integer `3`, expected a map",
+                "{ default: 1 }",
+                "{ default: x }",
+                "\"int\" input like this: invalid type: string \"x\", expected i64",
             ),
             (
-                "a: { input: { default: 1 }, default: 1 }",
-                "`a`: unknown field `default`, expected `if` or `input`",
-            ),
-            ("a: { if: { b: 1 } }", "`a`: missing field `input`"),
-            (
-                "a: { if: { b: 1 }, value: 1 }",
-                "`a`: unknown field `value`, expected `if` or `input`",
+                "{ default: 1 }",
+                "{ default: 0.5 }",
+                "\"int\" input like this: invalid type: floating point `0.5`, expected i64",
             ),
             (
-                "a: { if: { b: [1] }, input: { default: 1 } }",
-                "`a`: `if` can only compare `b` with a single value",
+                "{ default: 1 }",
+                "{ type: string }",
+                "\"int\" input like this: invalid type: integer `1`, expected a string",
             ),
-            ("a: { input: {} }", "`a`: missing field `type`"),
+            (
+                "{ default: x }",
+                "{ options: [x, y] }",
+                &format!("\"string\" input like this: unknown field `default`, {select_fields}"),
+            ),
+            (
+                "{ options: [x, y] }",
+                "{ default: x }",
+                &format!("\"string\" input like this: unknown field `default`, {select_fields}"),
+            ),
+            (
+                "{ options: [1, 2], default_index: 2 }",
+                "{ options: [3] }",
+                "\"int\" input like this: `default_index` must be the position of an option",
+            ),
         ] {
-            let error = yaml_serde::from_str::<ParamsTemplate>(yaml).unwrap_err();
-            assert_eq!(error.to_string(), expected);
+            let yaml = format!("inputs: {{ a: {original} }}\n---\ninputs: {{ a: {change} }}");
+            assert_eq!(
+                try_parse(&yaml).unwrap_err().to_string(),
+                format!("`a`: cannot change the {expected}")
+            );
         }
+        let yaml = "params: { a: 1 }\n---\ninputs: { a: { id: a } }";
+        assert_eq!(
+            try_parse(yaml).unwrap_err().to_string(),
+            "`a`: missing field `type`"
+        );
+    }
+
+    #[test]
+    fn invalid_layers() {
+        for (yaml, expected) in [
+            ("params: { a: null }", "null is not supported"),
+            (
+                "{ params: { a: 1 }, inputs: { a: { default: 1 } } }",
+                "a parameter cannot be in both `params` and `inputs`",
+            ),
+            (
+                "inputs: { a: 1 }",
+                "an input must be an object, such as `{ default: 1 }`",
+            ),
+            (
+                "inputs: { a: null }",
+                "an input must be an object, such as `{ default: 1 }`",
+            ),
+            (
+                "inputs: { a: { type: int, default: null } }",
+                "`default` cannot be null",
+            ),
+            (
+                "inputs: { a: { id: '' } }",
+                "`id` cannot be empty, contain `=`, or start or end with a space",
+            ),
+            (
+                "inputs: { a: { id: 'a=b' } }",
+                "`id` cannot be empty, contain `=`, or start or end with a space",
+            ),
+            (
+                "inputs: { a: { id: ' a' } }",
+                "`id` cannot be empty, contain `=`, or start or end with a space",
+            ),
+        ] {
+            assert_eq!(
+                layer(yaml).unwrap_err().to_string(),
+                format!("`a`: {expected}")
+            );
+        }
+        assert_eq!(
+            try_parse("inputs: { a: {} }").unwrap_err().to_string(),
+            "`a`: missing field `type`"
+        );
+    }
+
+    #[test]
+    fn layers_list_the_ids_they_contain() {
+        let layer = layer("inputs: { a: { id: x }, b: { default: 1 }, c: { id: y } }").unwrap();
+        assert_eq!(layer.input_ids().collect::<Vec<_>>(), ["x", "y"]);
     }
 }

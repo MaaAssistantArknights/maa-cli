@@ -4,10 +4,17 @@ use maa_question::{Confirm, Error, Inquiry, Resolver, Select};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Number, Value};
 
+/// An input as written, with its type and description filled in, and the question it stands for.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Input {
+    fields: Map<String, Value>,
+    question: Question,
+}
+
 /// A question whose answer becomes the value of a parameter.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
-pub(crate) enum Input {
+enum Question {
     Bool(Confirm),
     Int(Ask<i64>),
     Float(Ask<Number>),
@@ -17,48 +24,62 @@ pub(crate) enum Input {
 /// A question that offers a selection if it has `options`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(try_from = "Map<String, Value>", bound = "T: DeserializeOwned")]
-pub(crate) enum Ask<T> {
+enum Ask<T> {
     Inquiry(Inquiry<T>),
     Select(Select<T>),
 }
 
 impl Input {
-    /// Parses the `input` of a parameter, filling in its type and description if omitted.
-    pub(crate) fn parse(name: &str, mut input: Map<String, Value>) -> serde_json::Result<Self> {
-        input.entry("description").or_insert_with(|| name.into());
-        if !input.contains_key("type")
-            && let Some(inferred) = infer_type(&input)
+    /// Parses the input of a parameter, filling in its type and description if omitted.
+    pub(crate) fn parse(name: &str, mut fields: Map<String, Value>) -> serde_json::Result<Self> {
+        fields.entry("description").or_insert_with(|| name.into());
+        if !fields.contains_key("type")
+            && let Some(inferred) = infer_type(&fields)
         {
-            input.insert("type".to_owned(), inferred.into());
+            fields.insert("type".to_owned(), inferred.into());
         }
-        serde_json::from_value(input.into())
+        let question = serde_json::from_value(fields.clone().into())?;
+        Ok(Self { fields, question })
+    }
+
+    /// Replaces some fields. The type stays the same unless it is among them.
+    pub(crate) fn with_fields(&self, changes: &Map<String, Value>) -> Result<Self, String> {
+        let mut fields = self.fields.clone();
+        fields.extend(changes.clone());
+        match serde_json::from_value(fields.clone().into()) {
+            Ok(question) => Ok(Self { fields, question }),
+            Err(error) => Err(format!(
+                "cannot change the {} input like this: {error}",
+                self.fields["type"]
+            )),
+        }
     }
 
     pub(crate) fn id(&self) -> Option<&str> {
-        match self {
-            Self::Bool(question) => question.id(),
-            Self::Int(ask) => ask.id(),
-            Self::Float(ask) => ask.id(),
-            Self::String(ask) => ask.id(),
+        match &self.question {
+            Question::Bool(question) => question.id(),
+            Question::Int(ask) => ask.id(),
+            Question::Float(ask) => ask.id(),
+            Question::String(ask) => ask.id(),
         }
     }
 
     pub(crate) fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Value, Error> {
-        Ok(match self {
-            Self::Bool(question) => question.resolve(resolver)?.into(),
-            Self::Int(ask) => ask.resolve(resolver)?.into(),
-            Self::Float(ask) => ask.resolve(resolver)?.into(),
-            Self::String(ask) => ask.resolve(resolver)?.into(),
+        Ok(match &self.question {
+            Question::Bool(question) => question.resolve(resolver)?.into(),
+            Question::Int(ask) => ask.resolve(resolver)?.into(),
+            Question::Float(ask) => ask.resolve(resolver)?.into(),
+            Question::String(ask) => ask.resolve(resolver)?.into(),
         })
     }
 }
 
 /// Infers the type from the default or the options. Numbers are floats if any of them is one.
-fn infer_type(input: &Map<String, Value>) -> Option<&'static str> {
-    let options = input.get("options").and_then(Value::as_array);
+fn infer_type(fields: &Map<String, Value>) -> Option<&'static str> {
+    let options = fields.get("options").and_then(Value::as_array);
     let options = options.into_iter().flatten();
     let options = options.map(|option| option.get("value").unwrap_or(option));
-    let mut values = input.get("default").into_iter().chain(options);
+    let mut values = fields.get("default").into_iter().chain(options);
     match values.next()? {
         Value::Bool(_) => Some("bool"),
         Value::Number(n) if n.is_f64() || values.any(Value::is_f64) => Some("float"),
@@ -122,11 +143,11 @@ mod tests {
             ("{ type: float, default: 1 }", "float"),
             ("{ type: string }", "string"),
         ] {
-            let actual = match parse(input).unwrap() {
-                Input::Bool(_) => "bool",
-                Input::Int(_) => "int",
-                Input::Float(_) => "float",
-                Input::String(_) => "string",
+            let actual = match parse(input).unwrap().question {
+                Question::Bool(_) => "bool",
+                Question::Int(_) => "int",
+                Question::Float(_) => "float",
+                Question::String(_) => "string",
             };
             assert_eq!(actual, expected, "{input}");
         }

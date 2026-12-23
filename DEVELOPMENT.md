@@ -159,7 +159,7 @@ graph TD
 - `maa-value`：配置值模型，支持条件参数、用户输入和动态合并，主要服务于任务参数与配置系统。
 - `maa-value-macro`：`maa-value` 的 proc-macro 辅助 crate，用于更方便地在代码中构造复杂值。
 - `maa-question`：带类型的提问，以及交互、默认值和预设答案等回答方式。供配置 v2 使用，目前尚未接入 `maa-cli`。
-- `maa-task-params`：解析配置 v2 的任务参数模板，通过 `maa-question` 获取输入并求值，生成 JSON 参数对象。尚未接入 `maa-cli`，v1 仍使用 `maa-value`。
+- `maa-task-params`：解析配置 v2 任务的 `params` 和 `inputs`，合并 `overrides`，再通过 `maa-question` 提问，生成 JSON 参数对象。尚未接入 `maa-cli`，v1 仍使用 `maa-value`。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
 - `maa-version`：版本号与 manifest 解析、比较逻辑。

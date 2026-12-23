@@ -15,7 +15,6 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-toml = { workspace = true }
 yaml_serde = { workspace = true }
 
 [lints]
