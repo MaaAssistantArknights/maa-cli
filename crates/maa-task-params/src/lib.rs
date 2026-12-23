@@ -61,8 +61,16 @@
 //! assert_eq!(params["medicine"], 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! ## Feature Flags
+//!
+//! - `schema`: Generate JSON Schemas of inputs via `schemars`, see `InputType`
 
 mod input;
+#[cfg(feature = "schema")]
+mod schema;
 mod template;
 
+#[cfg(feature = "schema")]
+pub use schema::InputType;
 pub use template::{ParamsLayer, ParamsTemplate, ParseError};

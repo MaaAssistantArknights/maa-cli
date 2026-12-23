@@ -10,12 +10,16 @@ license.workspace = true
 [dependencies]
 indexmap = { workspace = true }
 maa-question = { workspace = true, features = ["serde"] }
+schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 yaml_serde = { workspace = true }
+
+[features]
+schema = ["dep:schemars", "maa-question/schema"]
 
 [lints]
 workspace = true
