@@ -28,7 +28,7 @@ use std::{
     path::Path,
 };
 
-use tempfile::{NamedTempFile, TempPath};
+use tempfile::NamedTempFile;
 
 /// Atomically replaces `path` with `content`.
 pub fn write(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> io::Result<()> {
@@ -63,10 +63,7 @@ where
     F: FnOnce(&mut File) -> Result<T, E>,
     E: From<io::Error>,
 {
-    let path = path.as_ref();
-    let (temp, result) = stage(path, fill)?;
-    temp.persist_noclobber(path).map_err(|error| error.error)?;
-    Ok(result)
+    write_with_inner(path.as_ref(), WriteMode::CreateNew, fill)
 }
 
 /// Atomically replaces `path` after `fill` populates a staging file.
@@ -80,8 +77,41 @@ where
     F: FnOnce(&mut File) -> Result<T, E>,
     E: From<io::Error>,
 {
-    let path = resolve_symlink(path.as_ref())?;
-    let (temp, result) = stage(&path, fill)?;
+    write_with_inner(path.as_ref(), WriteMode::Replace, fill)
+}
+
+enum WriteMode {
+    Replace,
+    CreateNew,
+}
+
+fn write_with_inner<T, E: From<io::Error>>(
+    path: &Path,
+    mode: WriteMode,
+    fill: impl FnOnce(&mut File) -> Result<T, E>,
+) -> Result<T, E> {
+    let path = match mode {
+        WriteMode::Replace => resolve_symlink(path)?,
+        WriteMode::CreateNew => Cow::Borrowed(path),
+    };
+
+    let mut temp = create_temp(&path)?;
+    #[cfg(unix)]
+    if let WriteMode::Replace = mode {
+        match fs::metadata(&path) {
+            Ok(metadata) => temp.as_file().set_permissions(metadata.permissions())?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let result = fill(temp.as_file_mut())?;
+    temp.as_file().sync_all()?;
+
+    let temp = temp.into_temp_path();
+    if let WriteMode::CreateNew = mode {
+        temp.persist_noclobber(&path).map_err(|error| error.error)?;
+        return Ok(result);
+    }
     // Unlike `persist`, `fs::rename` can replace a file that is open on Windows.
     let temp = temp.keep().map_err(|error| error.error)?;
     if let Err(error) = fs::rename(&temp, &path) {
@@ -89,16 +119,6 @@ where
         return Err(error.into());
     }
     Ok(result)
-}
-
-fn stage<T, E: From<io::Error>>(
-    path: &Path,
-    fill: impl FnOnce(&mut File) -> Result<T, E>,
-) -> Result<(TempPath, T), E> {
-    let mut temp = create_temp(path)?;
-    let result = fill(temp.as_file_mut())?;
-    temp.as_file().sync_all()?;
-    Ok((temp.into_temp_path(), result))
 }
 
 /// Returns the file a symbolic link points to, so that the link is kept.
@@ -121,25 +141,15 @@ fn create_temp(path: &Path) -> io::Result<NamedTempFile> {
     let parent = parent_dir(path)?;
 
     // tempfile creates files with mode 0o600 on Unix, which would make the
-    // replaced file private. Use regular creation permissions instead and
-    // carry over the mode of an existing destination.
+    // replaced file private. Use regular creation permissions instead.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
 
-        let existing = match fs::metadata(path) {
-            Ok(metadata) => Some(metadata.permissions()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
         // The creation mode is filtered by the umask, like a regular new file.
-        let temp = tempfile::Builder::new()
+        tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o666))
-            .tempfile_in(parent)?;
-        if let Some(permissions) = existing {
-            temp.as_file().set_permissions(permissions)?;
-        }
-        Ok(temp)
+            .tempfile_in(parent)
     }
 
     // Elsewhere the default already matches a regular new file: on Windows the
@@ -192,14 +202,20 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn create_new_preserves_a_dangling_symlink() -> io::Result<()> {
+    fn create_new_preserves_symlinks_without_following_them() -> io::Result<()> {
         let dir = tempdir()?;
         let path = dir.path().join("config.json");
         let target = dir.path().join("missing.json");
         std::os::unix::fs::symlink(&target, &path)?;
         assert!(create_new_with(&path, |file| file.write_all(b"new")).is_err());
-        assert_eq!(fs::read_link(path)?, target);
+        assert_eq!(fs::read_link(&path)?, target);
         assert!(!target.exists());
+
+        // Close the loop so following the link would fail before publication.
+        std::os::unix::fs::symlink(&path, &target)?;
+        let result = create_new_with(&path, |file| file.write_all(b"new"));
+        assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::AlreadyExists));
+        assert_eq!(fs::read_link(path)?, target);
         Ok(())
     }
 
