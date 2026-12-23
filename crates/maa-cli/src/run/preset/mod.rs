@@ -2,18 +2,14 @@ use anyhow::{Context, Result};
 use maa_types::TaskType;
 use maa_value::prelude::*;
 
+use super::RunContext;
 use crate::config::{
     FindFileOrDefault,
-    asst::ResolvedProfile,
     task::{ClientType, Task, TaskConfig},
 };
 
-fn default_file(task_type: TaskType) -> std::path::PathBuf {
-    maa_dirs::join!(
-        maa_dirs::config(),
-        "overlays",
-        task_type.to_str().to_lowercase()
-    )
+fn default_file(dirs: &maa_dirs::Dirs, task_type: TaskType) -> std::path::PathBuf {
+    maa_dirs::join!(dirs.config(), "overlays", task_type.to_str().to_lowercase())
 }
 
 trait ToTaskType {
@@ -21,36 +17,39 @@ trait ToTaskType {
 }
 
 struct TaskContext<'c> {
+    run: &'c RunContext<'c>,
     default: MAAValue,
-    profile: &'c ResolvedProfile,
 }
 
 trait IntoParameters {
-    #[allow(unused_variables)]
-    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue>
-    where
-        Self: Sized,
-    {
-        context.default.merge(self.into_parameters_no_context()?);
+    fn into_parameters(self, context: TaskContext<'_>) -> Result<MAAValue>;
+}
+
+/// Command line arguments that are converted to parameters without a [`TaskContext`].
+trait IntoOverrides {
+    fn into_overrides(self) -> Result<MAAValue>;
+}
+
+impl<T: IntoOverrides> IntoParameters for T {
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+        context.default.merge(self.into_overrides()?);
         Ok(context.default)
     }
-
-    fn into_parameters_no_context(self) -> Result<MAAValue>;
 }
 
 pub trait IntoTaskConfig {
-    fn into_task_config(self, profile: &ResolvedProfile) -> Result<TaskConfig>;
+    fn into_task_config(self, cx: &RunContext) -> Result<TaskConfig>;
 }
 
 impl<T> IntoTaskConfig for T
 where
     T: ToTaskType + IntoParameters,
 {
-    fn into_task_config(self, profile: &ResolvedProfile) -> Result<TaskConfig> {
+    fn into_task_config(self, cx: &RunContext) -> Result<TaskConfig> {
         let task_type = self.to_task_type();
-        let default = MAAValue::find_file_or_default(default_file(task_type))
+        let default = MAAValue::find_file_or_default(default_file(cx.app.dirs(), task_type))
             .context("Failed to load default task config")?;
-        let context = TaskContext { default, profile };
+        let context = TaskContext { run: cx, default };
         let params: MAAValue = self.into_parameters(context)?;
         let task = Task::new(task_type, params);
         TaskConfig::new_with_task(task)
@@ -70,8 +69,8 @@ impl ToTaskType for StartUpParams {
     }
 }
 
-impl IntoParameters for StartUpParams {
-    fn into_parameters_no_context(self) -> Result<MAAValue> {
+impl IntoOverrides for StartUpParams {
+    fn into_overrides(self) -> Result<MAAValue> {
         let mut value = MAAValue::default();
 
         if let Some(client_type) = self.client_type {
@@ -96,8 +95,8 @@ impl ToTaskType for CloseDownParams {
     }
 }
 
-impl IntoParameters for CloseDownParams {
-    fn into_parameters_no_context(self) -> Result<MAAValue> {
+impl IntoOverrides for CloseDownParams {
+    fn into_overrides(self) -> Result<MAAValue> {
         Ok(object! { "client_type" => self.client.to_str() })
     }
 }
@@ -115,28 +114,18 @@ mod reclamation;
 pub use reclamation::ReclamationParams;
 
 #[cfg(test)]
-fn test_context() -> TaskContext<'static> {
-    use std::sync::LazyLock;
-
-    static TEST_PROFILE: LazyLock<ResolvedProfile> =
-        LazyLock::new(|| crate::config::asst::AsstConfig::default().resolve());
-
-    TaskContext {
-        default: MAAValue::default(),
-        profile: &TEST_PROFILE,
-    }
-}
-
-#[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use maa_dirs::Ensure;
 
     use super::*;
-    use crate::command::{Command, parse_from};
+    use crate::{
+        command::{Command, parse_from},
+        config::asst::AsstConfig,
+        context::AppContext,
+    };
 
     #[test]
-    #[ignore = "write to user directory"]
     fn into_task_config() {
         struct TestParams {
             bar: Option<i32>,
@@ -148,8 +137,8 @@ mod tests {
             }
         }
 
-        impl IntoParameters for TestParams {
-            fn into_parameters_no_context(self) -> Result<MAAValue> {
+        impl IntoOverrides for TestParams {
+            fn into_overrides(self) -> Result<MAAValue> {
                 let mut value = MAAValue::default();
                 if let Some(bar) = self.bar {
                     insert!(value, "bar" => bar);
@@ -158,15 +147,15 @@ mod tests {
             }
         }
 
-        let profile = crate::config::asst::AsstConfig::default().resolve();
-        let default = default_file(TaskType::Custom).with_extension("toml");
-
-        // Ensure clean state - remove overlay file if it exists
-        let _ = std::fs::remove_file(&default);
+        let tmp = tempfile::tempdir().unwrap();
+        let app = AppContext::for_test_at(tmp.path());
+        let profile = AsstConfig::default().resolve(&app).unwrap();
+        let cx = RunContext { app: &app, profile };
+        let default = default_file(app.dirs(), TaskType::Custom).with_extension("toml");
 
         // Test without overlay file and without CLI args
         let task_config = TestParams { bar: None }
-            .into_task_config(&profile)
+            .into_task_config(&cx)
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);
@@ -182,7 +171,7 @@ mod tests {
 
         // Test with overlay file but without CLI args - should use overlay values
         let task_config = TestParams { bar: None }
-            .into_task_config(&profile)
+            .into_task_config(&cx)
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);
@@ -196,7 +185,7 @@ mod tests {
         drop(file);
 
         let task_config = TestParams { bar: Some(200) }
-            .into_task_config(&profile)
+            .into_task_config(&cx)
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);
@@ -204,9 +193,6 @@ mod tests {
         // CLI arg "bar = 200" should override overlay "bar = 100"
         // Overlay "foo = 42" should be preserved
         assert_eq!(task_config[0].params, object!("foo" => 42, "bar" => 200));
-
-        // Clean up
-        let _ = std::fs::remove_file(&default);
     }
 
     #[test]
@@ -220,7 +206,7 @@ mod tests {
             match command {
                 Command::StartUp { params, .. } => {
                     assert_eq!(params.to_task_type(), TaskType::StartUp);
-                    params.into_parameters(test_context()).unwrap()
+                    params.into_overrides().unwrap()
                 }
                 _ => panic!("Not a StartUp command"),
             }
@@ -257,7 +243,7 @@ mod tests {
             match cmd {
                 Command::CloseDown { params, .. } => {
                     assert_eq!(params.to_task_type(), TaskType::CloseDown);
-                    params.into_parameters(test_context()).unwrap()
+                    params.into_overrides().unwrap()
                 }
                 _ => panic!("Not a CloseDown command"),
             }

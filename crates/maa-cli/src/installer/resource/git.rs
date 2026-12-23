@@ -1,10 +1,7 @@
 use anyhow::{Result, bail};
 use log::{debug, warn};
 
-use crate::{
-    config::cli::resource::{Certificate, GitBackend, GitConfig},
-    dirs,
-};
+use crate::config::cli::resource::{Certificate, GitBackend, GitConfig};
 
 trait StatusExt {
     /// If error, return the error, otherwise return an error if the status is not successful
@@ -23,12 +20,15 @@ impl StatusExt for std::io::Result<std::process::ExitStatus> {
     }
 }
 
-pub(super) fn update(config: &GitConfig, warn_on_failure: bool) -> Result<()> {
+pub(super) fn update(
+    config: &GitConfig,
+    dest: &std::path::Path,
+    warn_on_failure: bool,
+) -> Result<()> {
     let backend = config.backend;
     let url = config.remote.url();
     let branch = config.remote.branch();
     let cert = config.remote.certificate();
-    let dest = dirs::maa_resource();
 
     // check if git is available when using git backend
     let backend = match backend {
@@ -299,7 +299,7 @@ mod tests {
             toml::from_str("url = \"git@example.invalid:resource.git\"").unwrap();
         for warn in [true, false] {
             assert!(
-                update(&config, warn)
+                update(&config, std::path::Path::new(""), warn)
                     .unwrap_err()
                     .to_string()
                     .contains("Certificate is required")

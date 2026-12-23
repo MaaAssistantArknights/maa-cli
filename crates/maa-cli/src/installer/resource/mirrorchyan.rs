@@ -8,6 +8,7 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail};
 use fs2::FileExt;
+use maa_dirs::Dirs;
 use maa_installer::{
     download::{DownloadOptions, download},
     extract::Archive,
@@ -16,17 +17,17 @@ use maa_installer::{
 use serde::{Deserialize, Serialize};
 use ureq::Agent;
 
-use crate::{config::cli::resource::MirrorChyanConfig, state::AGENT};
+use crate::{config::cli::resource::MirrorChyanConfig, context::AppContext};
 
 const ENDPOINT: &str = "https://mirrorchyan.com/api/resources/MaaResource/latest";
 const MARKER: &str = "mirrorchyan.json";
 
-fn snapshot_root() -> PathBuf {
-    maa_dirs::data().join("MirrorChyan").join("MaaResource")
+fn snapshot_root(dirs: &Dirs) -> PathBuf {
+    dirs.data().join("MirrorChyan").join("MaaResource")
 }
 
-pub fn resource_dir() -> PathBuf {
-    active_snapshot(&snapshot_root())
+pub fn resource_dir(dirs: &Dirs) -> PathBuf {
+    active_snapshot(&snapshot_root(dirs))
 }
 
 /// Immutable generations let existing readers keep using their selected snapshot.
@@ -47,8 +48,8 @@ fn active_snapshot(root: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
-pub fn usable_snapshot() -> bool {
-    let dest = resource_dir();
+pub fn usable_snapshot(dirs: &Dirs) -> bool {
+    let dest = resource_dir(dirs);
     installed_version(&dest)
         .is_some_and(|installed| validate_snapshot(&dest, &installed.version).is_ok())
 }
@@ -319,16 +320,17 @@ fn acquire_lock(parent: &Path) -> Result<UpdateLock> {
     Ok(UpdateLock(file))
 }
 
-pub fn update(config: &MirrorChyanConfig, is_auto: bool) -> Result<()> {
+pub fn update(cx: &AppContext, config: &MirrorChyanConfig, is_auto: bool) -> Result<()> {
+    let http = cx.http()?.config();
     let agent = Agent::config_builder()
-        .tls_config(AGENT.config().tls_config().clone())
-        .user_agent(AGENT.config().user_agent().clone())
+        .tls_config(http.tls_config().clone())
+        .user_agent(http.user_agent().clone())
         .https_only(true)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(600)))
         .build()
         .into();
-    update_at(config, is_auto, &snapshot_root(), &agent, ENDPOINT)
+    update_at(config, is_auto, &snapshot_root(cx.dirs()), &agent, ENDPOINT)
 }
 
 fn update_at(

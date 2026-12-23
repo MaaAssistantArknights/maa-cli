@@ -54,8 +54,8 @@ impl Config {
         }
     }
 
-    pub fn resource_files(&self) -> impl IndexedParallelIterator<Item = PathBuf> {
-        let resource_dir = maa_dirs::hot_update_resource().to_path_buf();
+    pub fn resource_files(&self, root: &Path) -> impl IndexedParallelIterator<Item = PathBuf> {
+        let resource_dir = root.to_path_buf();
         Self::RESOURCE_TARGETS.par_iter().map(move |target| {
             resource_dir
                 .clone()
@@ -193,7 +193,9 @@ pub mod tests {
         #[test]
         fn resource_files() {
             let config = Config::default();
-            let files: Vec<PathBuf> = config.resource_files().collect();
+            let files: Vec<PathBuf> = config
+                .resource_files(maa_dirs::hot_update_resource())
+                .collect();
 
             assert_eq!(files.len(), 6);
 

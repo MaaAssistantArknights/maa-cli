@@ -14,8 +14,6 @@ use ureq::http::StatusCode;
 
 use super::{IntoParameters, TaskContext, ToTaskType};
 use crate::dirs::{self, Ensure};
-#[cfg(not(test))]
-use crate::state::AGENT;
 
 #[cfg(not(test))]
 const COPILOT_API: &str = "https://prts.maa.plus/copilot/get/";
@@ -26,10 +24,6 @@ const COPILOT_SET_API: &str = "https://prts.maa.plus/set/get?id=";
 const COPILOT_API: &str = "http://127.0.0.1:18080/copilot/get/";
 #[cfg(test)]
 const COPILOT_SET_API: &str = "http://127.0.0.1:18080/set/get?id=";
-
-#[cfg(test)]
-static AGENT: std::sync::LazyLock<ureq::Agent> =
-    std::sync::LazyLock::new(ureq::Agent::new_with_defaults);
 
 static LEGACY_URI_WARNING: Once = Once::new();
 
@@ -265,15 +259,13 @@ impl ToTaskType for CopilotParams {
 }
 
 impl IntoParameters for CopilotParams {
-    fn into_parameters_no_context(self) -> Result<MAAValue> {
-        unreachable!("This method should not be called");
-    }
-
     fn into_parameters(self, context: TaskContext<'_>) -> Result<MAAValue> {
+        let app = context.run.app;
         self.into_parameters_with_paths(
             context.default,
-            context.profile.resources.base_dirs(),
-            dirs::copilot(),
+            context.run.profile.resources.base_dirs(),
+            app.dirs().copilot(),
+            app.http()?,
         )
     }
 }
@@ -284,6 +276,7 @@ impl CopilotParams {
         default: MAAValue,
         base_dirs: &[PathBuf],
         copilot_dir: &Path,
+        http: &ureq::Agent,
     ) -> Result<MAAValue> {
         let loop_times = self
             .loop_times
@@ -294,7 +287,7 @@ impl CopilotParams {
         let contains_set = files
             .iter()
             .any(|file| matches!(file, CopilotFile::RemoteSet(_)));
-        let copilot_files = resolve_copilot_files(files, copilot_dir)?;
+        let copilot_files = resolve_copilot_files(files, copilot_dir, http)?;
 
         let use_sanity_potion =
             self.use_sanity_potion || default.get_or("use_sanity_potion", false);
@@ -401,19 +394,27 @@ impl ToTaskType for SSSCopilotParams {
 }
 
 impl IntoParameters for SSSCopilotParams {
-    fn into_parameters_no_context(self) -> Result<MAAValue> {
-        self.into_parameters_with_cache(dirs::copilot())
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+        let app = context.run.app;
+        context
+            .default
+            .merge(self.into_parameters_with_cache(app.dirs().copilot(), app.http()?)?);
+        Ok(context.default)
     }
 }
 
 impl SSSCopilotParams {
-    fn into_parameters_with_cache(self, copilot_dir: &Path) -> Result<MAAValue> {
+    fn into_parameters_with_cache(
+        self,
+        copilot_dir: &Path,
+        http: &ureq::Agent,
+    ) -> Result<MAAValue> {
         let copilot_dir = copilot_dir.ensure()?;
         let loop_times = validate_loop_times(self.loop_times)?;
 
         let copilot_file = CopilotFile::from_uri(&self.uri)?;
         let mut files = Vec::new();
-        copilot_file.push_path_into::<CopilotTask>(0, copilot_dir, &mut files)?;
+        copilot_file.push_path_into::<CopilotTask>(0, copilot_dir, http, &mut files)?;
 
         if files.len() != 1 {
             bail!("SSS Copilot don't support task set");
@@ -504,6 +505,7 @@ impl CopilotFile {
         self,
         index: usize,
         base_dir: impl AsRef<Path>,
+        http: &ureq::Agent,
         files: &mut Vec<(usize, PathBuf, T)>,
     ) -> Result<()>
     where
@@ -556,7 +558,7 @@ impl CopilotFile {
 
                 let url = format!("{COPILOT_API}{code}");
                 debug!("Cache miss, downloading copilot from {url}");
-                let mut response = AGENT
+                let mut response = http
                     .get(&url)
                     .call()
                     .with_context(|| format!("Failed to send request to {url}"))?;
@@ -611,7 +613,7 @@ impl CopilotFile {
             CopilotFile::RemoteSet(code) => {
                 let url = format!("{COPILOT_SET_API}{code}");
                 debug!("Get copilot set from {url}");
-                let mut response = AGENT
+                let mut response = http
                     .get(&url)
                     .call()
                     .with_context(|| format!("Failed to send request to {url}"))?;
@@ -631,7 +633,7 @@ impl CopilotFile {
                         .into_par_iter()
                         .try_fold(Vec::new, |mut files, id| {
                             CopilotFile::Remote(id)
-                                .push_path_into::<T>(index, base_dir, &mut files)?;
+                                .push_path_into::<T>(index, base_dir, http, &mut files)?;
                             Ok::<_, anyhow::Error>(files)
                         })
                         .try_reduce(Vec::new, |mut a, b| {
@@ -707,6 +709,7 @@ fn parse_copilot_uris(uris: &[String]) -> Result<Vec<CopilotFile>> {
 fn resolve_copilot_files(
     files: Vec<CopilotFile>,
     copilot_dir: &Path,
+    http: &ureq::Agent,
 ) -> Result<Vec<(usize, PathBuf, CopilotTask)>> {
     let copilot_dir = copilot_dir.ensure()?;
 
@@ -714,7 +717,7 @@ fn resolve_copilot_files(
         .into_par_iter()
         .enumerate()
         .try_fold(Vec::new, |mut files, (index, file)| {
-            file.push_path_into::<CopilotTask>(index, copilot_dir, &mut files)?;
+            file.push_path_into::<CopilotTask>(index, copilot_dir, http, &mut files)?;
             Ok::<_, anyhow::Error>(files)
         })
         .try_reduce(Vec::new, |mut a, b| {
@@ -745,15 +748,23 @@ impl ToTaskType for ParadoxCopilotParams {
 }
 
 impl IntoParameters for ParadoxCopilotParams {
-    fn into_parameters_no_context(self) -> Result<MAAValue> {
-        self.into_parameters_with_cache(dirs::copilot())
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+        let app = context.run.app;
+        context
+            .default
+            .merge(self.into_parameters_with_cache(app.dirs().copilot(), app.http()?)?);
+        Ok(context.default)
     }
 }
 
 impl ParadoxCopilotParams {
-    fn into_parameters_with_cache(self, copilot_dir: &Path) -> Result<MAAValue> {
+    fn into_parameters_with_cache(
+        self,
+        copilot_dir: &Path,
+        http: &ureq::Agent,
+    ) -> Result<MAAValue> {
         let files = parse_copilot_uris(&self.uri_list)?;
-        let copilot_files = resolve_copilot_files(files, copilot_dir)?;
+        let copilot_files = resolve_copilot_files(files, copilot_dir, http)?;
 
         let file_paths: Vec<PathBuf> = copilot_files.into_iter().map(|(_, file, _)| file).collect();
 
@@ -764,14 +775,24 @@ impl ParadoxCopilotParams {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{env::temp_dir, fs, path::PathBuf, sync::Once, thread};
+    use std::{
+        env::temp_dir,
+        fs,
+        path::PathBuf,
+        sync::{LazyLock, Once},
+        thread,
+    };
 
     use super::*;
-    use crate::config::asst::AsstConfig;
+    use crate::{config::asst::AsstConfig, context::AppContext, state::http_agent};
 
     const TEST_SERVER_PORT: u16 = 18080;
 
     static INIT_SERVER: Once = Once::new();
+
+    /// Shared by all tests: every idle connection occupies a thread of the test server, and it
+    /// stops answering when separate clients occupy all of them.
+    static HTTP: LazyLock<ureq::Agent> = LazyLock::new(|| http_agent(None));
 
     /// Ensures the test HTTP server is started.
     /// The server is started once and runs for the lifetime of the test process.
@@ -1033,13 +1054,16 @@ found"}"#,
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
             {
-                let profile = AsstConfig::default().resolve();
+                let app = AppContext::new(dirs::Dirs::default());
+                let profile = AsstConfig::default().resolve(&app)?;
                 let command = crate::command::parse_from(args).command;
                 match command {
-                    crate::Command::Copilot { params, .. } => params.into_parameters(TaskContext {
+                    crate::Command::Copilot { params, .. } => params.into_parameters_with_paths(
                         default,
-                        profile: &profile,
-                    }),
+                        profile.resources.base_dirs(),
+                        app.dirs().copilot(),
+                        &HTTP,
+                    ),
                     _ => panic!("Not a Copilot command"),
                 }
             }
@@ -1059,7 +1083,7 @@ found"}"#,
                 fs::create_dir_all(&cache)?;
                 let mut tasks = Vec::new();
                 CopilotFile::Remote(40052)
-                    .push_path_into::<serde_json::Value>(0, &cache, &mut tasks)?;
+                    .push_path_into::<serde_json::Value>(0, &cache, &HTTP, &mut tasks)?;
                 let (_, path, mut task) = tasks.pop().context("Missing copilot fixture")?;
                 task["difficulty"] = serde_json::json!(2);
                 maa_atomic_fs::write(&path, serde_json::to_vec(&task)?)?;
@@ -1074,6 +1098,7 @@ found"}"#,
                                 MAAValue::default(),
                                 std::slice::from_ref(&resources),
                                 &cache,
+                                &HTTP,
                             ),
                         _ => panic!("Not a Copilot command"),
                     }
@@ -1155,6 +1180,7 @@ found"}"#,
                         MAAValue::default(),
                         std::slice::from_ref(&resources),
                         &cache,
+                        &HTTP,
                     )?,
                     _ => panic!("Not a Copilot command"),
                 };
@@ -1759,16 +1785,6 @@ found"}"#,
                     ),
                 );
             }
-
-            #[test]
-            #[should_panic]
-            fn into_parameters_no_context_should_panic() {
-                let cmd = crate::command::parse_from(["maa", "copilot", "maa://40051"]).command;
-                let _ = match cmd {
-                    crate::Command::Copilot { params, .. } => params.into_parameters_no_context(),
-                    _ => panic!("Unexpected command"),
-                };
-            }
         }
 
         mod get_stage_info {
@@ -1825,7 +1841,7 @@ found"}"#,
                 let command = crate::command::parse_from(args).command;
                 match command {
                     crate::Command::SSSCopilot { params, .. } => {
-                        params.into_parameters_with_cache(copilot_dir)
+                        params.into_parameters_with_cache(copilot_dir, &HTTP)
                     }
                     _ => panic!("Not a SSSCopilot command"),
                 }
@@ -1992,7 +2008,7 @@ found"}"#,
                 let mut files = Vec::new();
                 CopilotFile::from_uri(uri)
                     .unwrap()
-                    .push_path_into::<CopilotTask>(index, base_dir, &mut files)
+                    .push_path_into::<CopilotTask>(index, base_dir, &HTTP, &mut files)
                     .unwrap();
 
                 assert_eq!(files.len(), expected_paths.len());
@@ -2154,7 +2170,7 @@ found"}"#,
                 let result =
                     CopilotFile::from_uri(test_root.join("nonexistent.json").to_str().unwrap())
                         .unwrap()
-                        .push_path_into::<CopilotTask>(0, &test_root, &mut files);
+                        .push_path_into::<CopilotTask>(0, &test_root, &HTTP, &mut files);
 
                 assert!(result.is_err());
                 assert!(files.is_empty());
@@ -2173,7 +2189,7 @@ found"}"#,
                 let mut files = Vec::new();
                 let result = CopilotFile::from_uri(bad_file.to_str().unwrap())
                     .unwrap()
-                    .push_path_into::<CopilotTask>(0, &test_root, &mut files);
+                    .push_path_into::<CopilotTask>(0, &test_root, &HTTP, &mut files);
 
                 assert!(result.is_err());
                 assert!(files.is_empty());
@@ -2195,7 +2211,7 @@ found"}"#,
                     let mut files = Vec::new();
                     CopilotFile::from_uri("maa://40051")
                         .unwrap()
-                        .push_path_into::<CopilotTask>(index, &test_root, &mut files)
+                        .push_path_into::<CopilotTask>(index, &test_root, &HTTP, &mut files)
                         .unwrap();
 
                     assert_eq!(files[0].0, index);
@@ -2214,7 +2230,7 @@ found"}"#,
                 let mut files = Vec::new();
                 let result = CopilotFile::from_uri("maa://999999")
                     .unwrap()
-                    .push_path_into::<CopilotTask>(0, &test_root, &mut files);
+                    .push_path_into::<CopilotTask>(0, &test_root, &HTTP, &mut files);
 
                 assert!(result.is_err());
                 assert!(files.is_empty());
@@ -2232,7 +2248,7 @@ found"}"#,
                 let mut files = Vec::new();
                 let result = CopilotFile::from_uri("maa://999999s")
                     .unwrap()
-                    .push_path_into::<CopilotTask>(0, &test_root, &mut files);
+                    .push_path_into::<CopilotTask>(0, &test_root, &HTTP, &mut files);
 
                 assert!(result.is_err());
                 assert!(files.is_empty());
@@ -2338,7 +2354,7 @@ found"}"#,
                 let command = crate::command::parse_from(args).command;
                 match command {
                     crate::Command::ParadoxCopilot { params, .. } => {
-                        params.into_parameters_with_cache(copilot_dir)
+                        params.into_parameters_with_cache(copilot_dir, &HTTP)
                     }
                     _ => panic!("Not a ParadoxCopilot command"),
                 }

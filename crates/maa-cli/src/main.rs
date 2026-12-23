@@ -12,6 +12,7 @@ mod activity;
 mod cleanup;
 mod command;
 mod config;
+mod context;
 mod installer;
 mod run;
 mod tasks;
@@ -19,7 +20,10 @@ mod tasks;
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
 
-use crate::command::{Cli, Command, Component, Dir};
+use crate::{
+    command::{Cli, Command, Component, Dir},
+    context::AppContext,
+};
 
 fn main() -> Result<()> {
     CompleteEnv::with_factory(Cli::command)
@@ -34,28 +38,30 @@ fn main() -> Result<()> {
         maa_value::userinput::enable_batch_mode()
     }
 
+    let cx = &AppContext::new(dirs::Dirs::default());
+
     match cli.command {
         #[cfg(feature = "core_installer")]
         Command::Install { force, common } => {
-            installer::maa_core::install(force, &common)?;
-            installer::hot_update::update()?;
-            installer::resource::update(false)?;
+            installer::maa_core::install(cx, force, &common)?;
+            installer::hot_update::update(cx)?;
+            installer::resource::update(cx, false)?;
         }
         #[cfg(feature = "core_installer")]
         Command::Update { common } => {
-            installer::maa_core::update(&common)?;
-            installer::hot_update::update()?;
-            installer::resource::update(false)?;
+            installer::maa_core::update(cx, &common)?;
+            installer::hot_update::update(cx)?;
+            installer::resource::update(cx, false)?;
         }
         #[cfg(feature = "cli_installer")]
         Command::SelfC(self_c) => match self_c {
             command::SelfCommand::Update { common, force } => {
-                installer::maa_cli::update(&common, force)?
+                installer::maa_cli::update(cx, &common, force)?
             }
         },
         Command::HotUpdate => {
-            installer::hot_update::update()?;
-            installer::resource::update(false)?;
+            installer::hot_update::update(cx)?;
+            installer::resource::update(cx, false)?;
         }
         Command::Dir { dir } => match dir {
             Dir::Data => println!("{}", dirs::data().display()),
@@ -95,15 +101,15 @@ fn main() -> Result<()> {
                 _ => {}
             }
         }
-        Command::Run { task, common } => run::run_custom(task, common)?,
-        Command::StartUp { params, common } => run::run_preset(params, common)?,
-        Command::CloseDown { params, common } => run::run_preset(params, common)?,
-        Command::Fight { params, common } => run::run_preset(params, common)?,
-        Command::Roguelike { params, common } => run::run_preset(params, common)?,
-        Command::Copilot { params, common } => run::run_preset(params, common)?,
-        Command::SSSCopilot { params, common } => run::run_preset(params, common)?,
-        Command::ParadoxCopilot { params, common } => run::run_preset(params, common)?,
-        Command::Reclamation { params, common } => run::run_preset(params, common)?,
+        Command::Run { task, common } => run::run_custom(cx, task, common)?,
+        Command::StartUp { params, common } => run::run_preset(cx, params, common)?,
+        Command::CloseDown { params, common } => run::run_preset(cx, params, common)?,
+        Command::Fight { params, common } => run::run_preset(cx, params, common)?,
+        Command::Roguelike { params, common } => run::run_preset(cx, params, common)?,
+        Command::Copilot { params, common } => run::run_preset(cx, params, common)?,
+        Command::SSSCopilot { params, common } => run::run_preset(cx, params, common)?,
+        Command::ParadoxCopilot { params, common } => run::run_preset(cx, params, common)?,
+        Command::Reclamation { params, common } => run::run_preset(cx, params, common)?,
         Command::Convert {
             input,
             output,
@@ -135,7 +141,7 @@ fn main() -> Result<()> {
         Command::List => {
             print!("{}", tasks::Tasks::new()?)
         }
-        Command::Import(opts) => config::import::import(opts)?,
+        Command::Import(opts) => config::import::import(cx, opts)?,
         Command::Complete { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "maa", &mut std::io::stdout());
         }

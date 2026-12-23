@@ -69,8 +69,8 @@ impl super::ToTaskType for FightParams {
     }
 }
 
-impl super::IntoParameters for FightParams {
-    fn into_parameters_no_context(self) -> anyhow::Result<MAAValue> {
+impl super::IntoOverrides for FightParams {
+    fn into_overrides(self) -> anyhow::Result<MAAValue> {
         if self.expiring_medicine.is_some() {
             log::warn!(
                 "--expiring-medicine is deprecated; use --medicine together with --medicine-expire-days instead"
@@ -163,9 +163,9 @@ mod tests {
             let command = parse_from(args).command;
             match command {
                 Command::Fight { params, .. } => {
-                    use super::super::{IntoParameters, TaskType, ToTaskType};
+                    use super::super::{IntoOverrides, TaskType, ToTaskType};
                     assert_eq!(params.to_task_type(), TaskType::Fight);
-                    params.into_parameters_no_context()
+                    params.into_overrides()
                 }
                 _ => panic!("Not a Fight command"),
             }
