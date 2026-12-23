@@ -1,5 +1,33 @@
 # Release Notes
 
+## Release 0.7.9
+
+### Features
+
+- 支持卫戍协议任务 by [@JIAFALSEDREAM](https://github.com/JIAFALSEDREAM) in [#649](https://github.com/MaaAssistantArknights/maa-cli/pull/649)
+- Accept MaaCore device selector strings in gpu_ocr by [@rex-zsd](https://github.com/rex-zsd) in [#656](https://github.com/MaaAssistantArknights/maa-cli/pull/656)
+- Add experimental support for migrating WPF GUI task configurations by [@nan-mu](https://github.com/nan-mu) in [#559](https://github.com/MaaAssistantArknights/maa-cli/pull/559)
+- Support automatic difficulty for copilot task by [@hesperine](https://github.com/hesperine) in [#660](https://github.com/MaaAssistantArknights/maa-cli/pull/660)
+
+### Bug Fixes
+
+- Resolve cargo-deny advisories by [@wangl-cc](https://github.com/wangl-cc) in [#650](https://github.com/MaaAssistantArknights/maa-cli/pull/650)
+- Set the report server for custom tasks from the client type by [@wangl-cc](https://github.com/wangl-cc) in [#661](https://github.com/MaaAssistantArknights/maa-cli/pull/661)
+- Disable terminal echo when prompting for secrets by [@wangl-cc](https://github.com/wangl-cc) in [#669](https://github.com/MaaAssistantArknights/maa-cli/pull/669)
+- Upgrade git2 to resolve a cargo-deny advisory by [@wangl-cc](https://github.com/wangl-cc) in [#681](https://github.com/MaaAssistantArknights/maa-cli/pull/681)
+- Bound session startup and let MaaCore connect by [@wangl-cc](https://github.com/wangl-cc) in [#670](https://github.com/MaaAssistantArknights/maa-cli/pull/670)
+- Allow replacing open files on Windows by [@wangl-cc](https://github.com/wangl-cc) in [#688](https://github.com/MaaAssistantArknights/maa-cli/pull/688)
+- Protect config files during import by [@zephyr-zdz](https://github.com/zephyr-zdz) in [#637](https://github.com/MaaAssistantArknights/maa-cli/pull/637)
+- Stop prompting when input ends before an answer by [@wangl-cc](https://github.com/wangl-cc) in [#691](https://github.com/MaaAssistantArknights/maa-cli/pull/691)
+- Preserve existing files during WPF migration by [@wangl-cc](https://github.com/wangl-cc) in [#692](https://github.com/MaaAssistantArknights/maa-cli/pull/692)
+
+### Documentation
+
+- Have agents remind authors to review AI-generated PRs by [@wangl-cc](https://github.com/wangl-cc) in [#657](https://github.com/MaaAssistantArknights/maa-cli/pull/657)
+- Correct the ssscopilot command in usage guides by [@wangl-cc](https://github.com/wangl-cc) in [#672](https://github.com/MaaAssistantArknights/maa-cli/pull/672)
+
+**Full Changelog**: <https://github.com/MaaAssistantArknights/maa-cli/compare/v0.7.8...v0.7.9>
+
 ## Release 0.7.8
 
 ### Features
