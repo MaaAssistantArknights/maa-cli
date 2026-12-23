@@ -272,7 +272,7 @@ impl IntoParameters for CopilotParams {
     fn into_parameters(self, context: TaskContext<'_>) -> Result<MAAValue> {
         self.into_parameters_with_paths(
             context.default,
-            context.config.resource.base_dirs(),
+            context.profile.resources.base_dirs(),
             dirs::copilot(),
         )
     }
@@ -1033,12 +1033,12 @@ found"}"#,
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
             {
-                let config = AsstConfig::default();
+                let profile = AsstConfig::default().resolve();
                 let command = crate::command::parse_from(args).command;
                 match command {
                     crate::Command::Copilot { params, .. } => params.into_parameters(TaskContext {
                         default,
-                        config: &config,
+                        profile: &profile,
                     }),
                     _ => panic!("Not a Copilot command"),
                 }
