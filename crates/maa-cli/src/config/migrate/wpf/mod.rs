@@ -120,7 +120,7 @@ pub(crate) fn wpf(
         use maa_dirs::Ensure;
         dir.ensure()?;
     }
-    ft.write(out, &value)
+    maa_atomic_fs::create_new_with(out, |file| ft.write_to(file, &value))
         .with_context(|| format!("Failed to write migrated file {}", out.display()))?;
 
     eprint!("{summary}");

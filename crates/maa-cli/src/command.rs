@@ -271,7 +271,7 @@ pub(crate) enum MigrateCommand {
         /// Path of the input GUI profile
         input: PathBuf,
         /// Path of the output file; defaults to the input path with its extension replaced by
-        /// .toml
+        /// .toml. The output file must not already exist.
         output: Option<PathBuf>,
         /// Select a named configuration when migrating a multi-profile GUI export
         #[arg(long = "profile-name")]

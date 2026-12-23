@@ -82,7 +82,7 @@ maa migrate wpf gui.json
 maa migrate wpf gui.json daily.yaml --profile-name Default
 ```
 
-默认在输入文件旁生成同名的 `.toml` 文件（如 `gui.toml`）。第二个参数可指定输出文件，`--profile-name` 可在多个配置中按名称选择。
+默认在输入文件旁生成同名的 `.toml` 文件（如 `gui.toml`）。如果输出文件已存在，命令会报错并保留原文件。可用第二个参数指定新的输出路径，用 `--profile-name` 可在多个配置中按名称选择。
 
 关闭的任务会保留并带有 `enable = false`。关卡开放时间默认按官服处理，活动时间取自迁移时的本地活动表，不会自动更新。无法读取活动表时，对应关卡会使用 `Always`。基建排班文件路径原样写入，请检查新位置能否访问该文件。
 
