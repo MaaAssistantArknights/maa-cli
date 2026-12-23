@@ -5,8 +5,8 @@
 //! A parameter is plain data unless it is an object with one of these keys:
 //!
 //! - `input`: the value is asked for when the task is resolved.
-//! - `if`: the parameter is kept only if other parameters have the given values. It must come with
-//!   either `input` or `value`.
+//! - `if`: the input is asked for only if other parameters have the given values. Otherwise the
+//!   parameter is omitted. It must come with `input`.
 //!
 //! Values inside lists and objects are always plain data.
 //!
@@ -23,9 +23,6 @@
 //! medicine:
 //!   if: { stage: CE-6 }
 //!   input: { type: int }        # asked again until answered, an error in batch mode
-//! series:
-//!   if: { stage: CE-6 }
-//!   value: 0
 //! ```
 //!
 //! `type` is `bool`, `int`, `float` or `string`. It can be omitted if `default` or `options` tells
@@ -50,7 +47,7 @@
 //!
 //! let template = serde_json::from_value::<ParamsTemplate>(json!({
 //!     "stage": { "input": { "options": ["CE-5", "CE-6"], "default_index": 2 } },
-//!     "medicine": { "if": { "stage": "CE-6" }, "value": 3 }
+//!     "medicine": { "if": { "stage": "CE-6" }, "input": { "default": 3 } }
 //! }))?;
 //! let params: Map<String, Value> = template.resolve(&mut Resolver::batch())?;
 //! assert_eq!(params["medicine"], 3);

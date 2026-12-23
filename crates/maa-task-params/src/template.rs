@@ -13,16 +13,13 @@ use crate::input::Input;
 pub struct ParamsTemplate(IndexMap<String, Param>);
 
 #[derive(Debug, Clone, PartialEq)]
-struct Param {
-    /// Expected values of other parameters.
-    condition: Map<String, Value>,
-    value: ParamValue,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum ParamValue {
+enum Param {
     Literal(Value),
-    Input(Input),
+    Input {
+        /// Expected values of other parameters.
+        condition: Map<String, Value>,
+        input: Input,
+    },
 }
 
 /// A parameter written with `input` or `if`.
@@ -31,8 +28,7 @@ enum ParamValue {
 struct RawParam {
     #[serde(default)]
     r#if: Map<String, Value>,
-    input: Option<Map<String, Value>>,
-    value: Option<Value>,
+    input: Map<String, Value>,
 }
 
 /// A parameter that does not follow the format.
@@ -77,10 +73,7 @@ impl Param {
             return Err("null is not supported".to_owned());
         }
         if value.get("input").is_none() && value.get("if").is_none() {
-            return Ok(Self {
-                condition: Map::new(),
-                value: ParamValue::Literal(value),
-            });
+            return Ok(Self::Literal(value));
         }
 
         let raw: RawParam = serde_json::from_value(value).map_err(|error| error.to_string())?;
@@ -91,17 +84,20 @@ impl Param {
                 "`if` can only compare `{other}` with a single value"
             ));
         }
-        let value = match (raw.input, raw.value) {
-            (Some(input), None) => Input::parse(name, input)
-                .map(ParamValue::Input)
-                .map_err(|error| error.to_string())?,
-            (None, Some(value)) => ParamValue::Literal(value),
-            _ => return Err("expected either `input` or `value`".to_owned()),
-        };
-        Ok(Self {
+        let input = Input::parse(name, raw.input).map_err(|error| error.to_string())?;
+        Ok(Self::Input {
             condition: raw.r#if,
-            value,
+            input,
         })
+    }
+
+    /// Returns the names of the parameters in the condition.
+    fn dependencies(&self) -> impl Iterator<Item = &String> {
+        let condition = match self {
+            Self::Literal(_) => None,
+            Self::Input { condition, .. } => Some(condition),
+        };
+        condition.into_iter().flat_map(Map::keys)
     }
 }
 
@@ -110,14 +106,14 @@ impl ParamsTemplate {
     pub fn input_ids(&self) -> BTreeSet<&str> {
         self.0
             .values()
-            .filter_map(|param| match &param.value {
-                ParamValue::Literal(_) => None,
-                ParamValue::Input(input) => input.id(),
+            .filter_map(|param| match param {
+                Param::Literal(_) => None,
+                Param::Input { input, .. } => input.id(),
             })
             .collect()
     }
 
-    /// Resolves the template to a JSON object, omitting parameters whose condition is not met.
+    /// Resolves the template to a JSON object, omitting inputs whose condition is not met.
     ///
     /// Each call evaluates the template independently using the supplied resolver.
     /// A parameter is resolved after those it depends on. An omitted parameter does not meet any
@@ -125,14 +121,17 @@ impl ParamsTemplate {
     pub fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Map<String, Value>, ResolveError> {
         let mut resolved = Map::with_capacity(self.0.len());
         for (name, param) in self.dependency_order()? {
-            let mut condition = param.condition.iter();
-            if condition.all(|(other, expected)| resolved.get(other) == Some(expected)) {
-                let value = match &param.value {
-                    ParamValue::Literal(value) => value.clone(),
-                    ParamValue::Input(input) => input.resolve(resolver)?,
-                };
-                resolved.insert(name.to_owned(), value);
-            }
+            let value = match param {
+                Param::Literal(value) => value.clone(),
+                Param::Input { condition, input } => {
+                    let mut condition = condition.iter();
+                    if !condition.all(|(other, expected)| resolved.get(other) == Some(expected)) {
+                        continue;
+                    }
+                    input.resolve(resolver)?
+                }
+            };
+            resolved.insert(name.to_owned(), value);
         }
         Ok(resolved)
     }
@@ -141,7 +140,7 @@ impl ParamsTemplate {
     fn dependency_order(&self) -> Result<Vec<(&str, &Param)>, ResolveError> {
         let mut pending: Vec<_> = self.0.iter().map(|(k, v)| (k.as_str(), v)).collect();
         for (name, param) in &pending {
-            if let Some(dependency) = param.condition.keys().find(|k| !self.0.contains_key(*k)) {
+            if let Some(dependency) = param.dependencies().find(|k| !self.0.contains_key(*k)) {
                 return Err(ResolveError::UnknownDependency {
                     param: (*name).to_owned(),
                     dependency: dependency.clone(),
@@ -152,7 +151,7 @@ impl ParamsTemplate {
         let mut order = Vec::with_capacity(pending.len());
         while !pending.is_empty() {
             let is_pending = |name: &String| pending.iter().any(|(other, _)| other == name);
-            let is_ready = |(_, param): &(_, &Param)| !param.condition.keys().any(is_pending);
+            let is_ready = |(_, param): &(_, &Param)| !param.dependencies().any(is_pending);
             match pending.iter().position(is_ready) {
                 Some(next) => order.push(pending.remove(next)),
                 None => return Err(ResolveError::CircularDependency(pending[0].0.to_owned())),
@@ -196,7 +195,7 @@ mod tests {
     const FIGHT: &str = "
 stage: { input: { id: stage, options: [CE-5, CE-6], default_index: 2 } }
 medicine: { if: { stage: CE-6 }, input: { id: medicine, default: 3 } }
-series: { if: { stage: CE-5 }, value: 0 }
+series: { if: { stage: CE-5 }, input: { default: 0 } }
 ";
 
     #[test]
@@ -333,8 +332,8 @@ ratio:
     #[test]
     fn dependencies_are_resolved_first() {
         let yaml = "
-c: { if: { b: 1 }, value: 1 }
-b: { if: { a: 1 }, value: 1 }
+c: { if: { b: 1 }, input: { default: 1 } }
+b: { if: { a: 1 }, input: { default: 1 } }
 a: { input: { id: a, default: 1 } }
 ";
         assert_eq!(resolve(yaml, &[]).unwrap(), json!({"a": 1, "b": 1, "c": 1}));
@@ -343,12 +342,12 @@ a: { input: { id: a, default: 1 } }
 
     #[test]
     fn lists_and_objects_are_plain_data() {
-        let yaml = "a: [{ input: { default: 1 } }]\nb: { c: { if: { d: 1 }, value: 1 } }";
+        let yaml = "a: [{ input: { default: 1 } }]\nb: { c: { if: { d: 1 } } }";
         assert_eq!(
             resolve(yaml, &[]).unwrap(),
             json!({
                 "a": [{"input": {"default": 1}}],
-                "b": {"c": {"if": {"d": 1}, "value": 1}},
+                "b": {"c": {"if": {"d": 1}}},
             })
         );
     }
@@ -356,14 +355,14 @@ a: { input: { id: a, default: 1 } }
     #[test]
     fn invalid_dependencies_are_errors() {
         assert_eq!(
-            resolve("a: { if: { b: 1 }, value: 1 }", &[])
+            resolve("a: { if: { b: 1 }, input: { type: int } }", &[])
                 .unwrap_err()
                 .to_string(),
             "`a` depends on `b`, which does not exist"
         );
         assert!(matches!(
             resolve(
-                "{ a: { if: { b: 1 }, value: 1 }, b: { if: { a: 1 }, value: 1 } }",
+                "{ a: { if: { b: 1 }, input: { type: int } }, b: { if: { a: 1 }, input: { type: int } } }",
                 &[]
             ),
             Err(ResolveError::CircularDependency(_))
@@ -400,12 +399,12 @@ d: { input: { default: 1 } }
         let toml = r#"
 stage.input = { id = "stage", options = ["CE-5", "CE-6"], default_index = 2 }
 medicine = { if = { stage = "CE-6" }, input = { id = "medicine", default = 3 } }
-series = { if = { stage = "CE-5" }, value = 0 }
+series = { if = { stage = "CE-5" }, input = { default = 0 } }
 "#;
         let json = r#"{
   "stage": { "input": { "id": "stage", "options": ["CE-5", "CE-6"], "default_index": 2 } },
   "medicine": { "if": { "stage": "CE-6" }, "input": { "id": "medicine", "default": 3 } },
-  "series": { "if": { "stage": "CE-5" }, "value": 0 }
+  "series": { "if": { "stage": "CE-5" }, "input": { "default": 0 } }
 }"#;
         assert_eq!(
             toml::from_str::<ParamsTemplate>(toml).unwrap(),
@@ -427,18 +426,15 @@ series = { if = { stage = "CE-5" }, value = 0 }
             ),
             (
                 "a: { input: { default: 1 }, default: 1 }",
-                "`a`: unknown field `default`, expected one of `if`, `input`, `value`",
+                "`a`: unknown field `default`, expected `if` or `input`",
+            ),
+            ("a: { if: { b: 1 } }", "`a`: missing field `input`"),
+            (
+                "a: { if: { b: 1 }, value: 1 }",
+                "`a`: unknown field `value`, expected `if` or `input`",
             ),
             (
-                "a: { if: { b: 1 } }",
-                "`a`: expected either `input` or `value`",
-            ),
-            (
-                "a: { input: { default: 1 }, value: 1 }",
-                "`a`: expected either `input` or `value`",
-            ),
-            (
-                "a: { if: { b: [1] }, value: 1 }",
+                "a: { if: { b: [1] }, input: { default: 1 } }",
                 "`a`: `if` can only compare `b` with a single value",
             ),
             ("a: { input: {} }", "`a`: missing field `type`"),
