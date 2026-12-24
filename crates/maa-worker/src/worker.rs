@@ -62,7 +62,7 @@ pub struct Launcher {
     program: PathBuf,
     args: Vec<OsString>,
     /// Whether the process first prints the output of the test harness.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) in_test_harness: bool,
 }
 
@@ -77,7 +77,7 @@ impl Launcher {
         Self {
             program: program.into(),
             args: args.into_iter().map(Into::into).collect(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "testing"))]
             in_test_harness: false,
         }
     }
@@ -132,9 +132,9 @@ impl Launcher {
         timeouts: Timeouts,
     ) -> Result<(Worker, Events)> {
         let process = self.spawn().map_err(|error| Lost::Spawn(Arc::new(error)))?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "testing"))]
         let process = if self.in_test_harness {
-            crate::testing::skip_test_harness(process).await
+            crate::fake::skip_test_harness(process).await
         } else {
             process
         };
@@ -177,10 +177,10 @@ type Reply = Result<(Value, Vec<u8>), Rejected>;
 
 /// A handle to a process that has loaded MaaCore.
 ///
-/// While a task is running, all operations except [`version`](Self::version), [`stop`](Self::stop),
-/// [`shutdown`](Self::shutdown) and [`kill`](Self::kill) return [`Rejected::Busy`]. Without a
-/// connection, [`start`](Self::start), [`screenshot`](Self::screenshot) and [`click`](Self::click)
-/// return [`Rejected::NotConnected`].
+/// While a task is running, all operations except [`version`](Self::version),
+/// [`is_lost`](Self::is_lost), [`stop`](Self::stop), [`shutdown`](Self::shutdown) and
+/// [`kill`](Self::kill) return [`Rejected::Busy`]. Without a connection, [`start`](Self::start),
+/// [`screenshot`](Self::screenshot) and [`click`](Self::click) return [`Rejected::NotConnected`].
 ///
 /// Dropping the `Worker` kills the process, but does not wait until it has ended, unlike
 /// [`shutdown`](Self::shutdown) and [`kill`](Self::kill).
@@ -366,13 +366,24 @@ impl Worker {
         Ok(())
     }
 
+    /// Returns whether the worker is lost, for example because MaaCore has crashed in the meantime.
+    ///
+    /// Every operation returns [`Error::Lost`] then.
+    pub fn is_lost(&self) -> bool {
+        self.alive.is_none() || self.ended.borrow().is_some()
+    }
+
     /// Shuts MaaCore down and waits until the process has ended. A running task is aborted.
     ///
     /// # Errors
     ///
     /// Returns an error if the process crashed, or had to be killed because it took too long. It
     /// has ended in these cases as well.
-    pub async fn shutdown(mut self) -> Result<(), Lost> {
+    ///
+    /// # Cancel safety
+    ///
+    /// The process is killed if the future is dropped. Call this again to wait until it has ended.
+    pub async fn shutdown(&mut self) -> Result<(), Lost> {
         if let Some(alive) = self.alive.take() {
             let request = protocol::encode(&Request::Shutdown, &[])?;
             let limit = self.timeouts.call;
@@ -679,25 +690,25 @@ mod tests {
         let kinds: Vec<_> = messages.into_iter().map(|(kind, _)| kind).collect();
         assert_eq!(kinds, [TaskChainStart, ConnectionInfo, TaskChainStopped]);
         assert_eq!(finished, Some(false));
-
-        worker.connect(&connection("resized")).await.unwrap();
-        worker.screenshot().await.unwrap();
-        assert_rejected(worker.start(&task("a")).await, &Rejected::NotConnected);
     }
 
     #[tokio::test]
     async fn screenshot_and_click() {
-        let (mut worker, _events) = connected().await;
+        let (mut worker, mut events) = connected().await;
         let frame = worker.screenshot().await.unwrap();
-        assert_eq!(frame.png(), testing::IMAGE);
+        assert_eq!(frame.png(), crate::fake::IMAGE);
         worker.click(640, 360).await.unwrap();
         assert_rejected(worker.click(0, 0).await, &Rejected::ClickFailed);
         for (x, y) in [(1280, 0), (0, 720), (-1, 0), (0, -1)] {
             assert_rejected(worker.click(x, y).await, &Rejected::OutsideFrame);
         }
 
-        worker.connect(&connection("blind")).await.unwrap();
-        assert_rejected(worker.screenshot().await, &Rejected::ScreenshotFailed);
+        for address in ["blind", "resized"] {
+            worker.connect(&connection(address)).await.unwrap();
+            assert_rejected(worker.screenshot().await, &Rejected::ScreenshotFailed);
+        }
+        wait_for(&mut events, ConnectionInfo, 1).await;
+        assert_rejected(worker.screenshot().await, &Rejected::NotConnected);
     }
 
     #[tokio::test]
@@ -819,13 +830,14 @@ mod tests {
             call: SHORT,
             ..Timeouts::default()
         };
-        let (worker, _events) = testing::launch_with("stuck", "missing".as_ref(), &[], timeouts)
-            .await
-            .unwrap();
+        let (mut worker, _events) =
+            testing::launch_with("stuck", "missing".as_ref(), &[], timeouts)
+                .await
+                .unwrap();
         let result = worker.shutdown().await;
         assert!(matches!(result, Err(Lost::Timeout(SHORT))), "{result:?}");
 
-        let (worker, _events) = launch("crash").await.unwrap();
+        let (mut worker, _events) = launch("crash").await.unwrap();
         let result = worker.shutdown().await;
         assert!(matches!(result, Err(Lost::Exited(_))), "{result:?}");
     }
@@ -838,6 +850,13 @@ mod tests {
                 let (mut worker, mut events) = launch("crash").await.unwrap();
                 let (messages, finished) = until_finished(&mut events).await;
                 assert_eq!((messages.len(), finished), (testing::CRASH_MESSAGES, None));
+                timeout(Duration::from_secs(10), async {
+                    while !worker.is_lost() {
+                        sleep(Duration::from_millis(1)).await;
+                    }
+                })
+                .await
+                .unwrap();
 
                 let result = worker.stop().await;
                 assert!(matches!(result, Err(Error::Lost(Lost::Exited(_)))));
@@ -873,6 +892,7 @@ mod tests {
         let (mut worker, mut events) = launch("fake").await.unwrap();
         let connection = connection("hang");
         assert!(timeout(SHORT, worker.connect(&connection)).await.is_err());
+        assert!(worker.is_lost());
         // Nobody has to ask for it.
         assert!(events.recv().await.is_none());
         assert!(matches!(
@@ -994,10 +1014,10 @@ mod tests {
     #[tokio::test]
     async fn version() {
         let (worker, _events) = launch("fake").await.unwrap();
-        assert_eq!(worker.version(), testing::VERSION);
+        assert_eq!(worker.version(), crate::fake::VERSION);
         let launcher = testing::launcher("fake");
         let version = launcher.core_version("missing".as_ref()).await.unwrap();
-        assert_eq!(version, testing::VERSION);
+        assert_eq!(version, crate::fake::VERSION);
     }
 
     #[tokio::test]
@@ -1025,7 +1045,7 @@ mod tests {
         assert_rejected(launch().await, &Rejected::VersionRemoved);
         drop(deleting);
 
-        let (first, _) = launch().await.unwrap();
+        let (mut first, _) = launch().await.unwrap();
         let (mut second, mut events) = launch().await.unwrap();
         first.shutdown().await.unwrap();
         assert!(!try_lock(&locks[1]));
@@ -1039,7 +1059,7 @@ mod tests {
         assert!(locks.iter().all(|path| try_lock(path)));
         assert!(start.elapsed() < testing::ORPHAN_LIFETIME);
 
-        let (third, _) = launch().await.unwrap();
+        let (mut third, _) = launch().await.unwrap();
         third.shutdown().await.unwrap();
         assert!(locks.iter().all(|path| try_lock(path)));
     }

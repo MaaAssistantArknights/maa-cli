@@ -18,6 +18,7 @@ const QUERY_LIMIT: Duration = Duration::from_secs(3);
 /// success.
 const STATUS_DELAY: Duration = Duration::from_secs(3);
 
+#[derive(Clone)]
 pub(crate) struct Waydroid {
     pub(super) programs: Programs,
     /// The path of the adb executable.
@@ -245,7 +246,7 @@ fn parse_status(output: &str) -> Result<Status> {
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -281,7 +282,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    mod fake {
+    pub mod fake {
         use std::{fs, path::Path};
 
         use super::*;
@@ -319,16 +320,16 @@ case "$0 $*" in
     *) exit 2 ;;
 esac"#;
 
-        const START: &str = "echo RUNNING > container; echo 192.168.240.112 > ip; \
+        pub const START: &str = "echo RUNNING > container; echo 192.168.240.112 > ip; \
                              touch booted; touch session";
 
-        struct Fake {
+        pub struct Fake {
             dir: tempfile::TempDir,
-            waydroid: Waydroid,
+            pub waydroid: Waydroid,
         }
 
         impl Fake {
-            fn stopped(start: &str) -> Self {
+            pub fn stopped(start: &str) -> Self {
                 let dir = tempfile::tempdir().unwrap();
                 let programs = script(dir.path(), WAYDROID);
                 let fake = Self {
@@ -360,7 +361,7 @@ esac"#;
                 fs::write(self.path().join(name), content).unwrap();
             }
 
-            fn calls(&self) -> String {
+            pub fn calls(&self) -> String {
                 fs::read_to_string(self.path().join("calls")).unwrap_or_default()
             }
 
