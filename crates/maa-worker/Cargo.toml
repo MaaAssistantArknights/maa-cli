@@ -1,0 +1,43 @@
+[package]
+name = "maa-worker"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Run MaaCore in a separate process"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+log = { workspace = true }
+maa-core = { workspace = true, features = ["runtime"] }
+maa-types = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = [
+  "io-util",
+  "macros",
+  "process",
+  "rt",
+  "sync",
+  "time",
+] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process", "stdio"] }
+
+[target.'cfg(windows)'.dependencies]
+libc = { workspace = true }
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_System_Console",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+libc = { workspace = true }
+maa-dirs = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
