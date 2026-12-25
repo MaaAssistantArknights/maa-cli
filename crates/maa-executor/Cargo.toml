@@ -1,0 +1,25 @@
+[package]
+name = "maa-executor"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Execute the tasks of maa-cli on a device"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true }
+log = { workspace = true }
+maa-types = { workspace = true }
+maa-worker = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+tokio = { workspace = true, features = ["sync", "time"] }
+ureq = { workspace = true }
+
+[dev-dependencies]
+tiny_http = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

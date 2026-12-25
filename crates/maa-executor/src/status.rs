@@ -1,0 +1,350 @@
+use jiff::Timestamp;
+use maa_types::TaskType;
+use maa_worker::CoreMessage;
+
+use crate::{RunPlan, SessionPlan, TaskDetail, TaskPlan};
+
+/// The progress of a run, which is also its result once it has finished.
+///
+/// It is determined by the plan and the [`Event`]s alone, so applying the same events always
+/// results in the same status.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunStatus {
+    /// The current phase of the run.
+    pub phase: Phase,
+    /// The status of each session, in the order of the plan.
+    pub sessions: Vec<SessionStatus>,
+    /// The errors that do not belong to a task, such as a failed connection.
+    pub errors: Vec<String>,
+}
+
+/// The status of a session.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionStatus {
+    /// The name from the plan.
+    pub name: Option<String>,
+    /// The status of each task, starting with the setup if there is one.
+    pub tasks: Vec<TaskStatus>,
+}
+
+/// The status of a task.
+///
+/// It does not include the parameters, because they can contain accounts and user IDs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaskStatus {
+    /// The name from the plan.
+    pub name: Option<String>,
+    /// The type of the task.
+    pub kind: TaskType,
+    /// The current state of the task.
+    pub state: TaskState,
+    /// The time when the task started for the first time, or `None` if it has not started.
+    pub started_at: Option<Timestamp>,
+    /// The time when the task ended, or `None` if it has not started or not ended.
+    pub ended_at: Option<Timestamp>,
+    /// The results collected so far, or `None` if this type of task does not report any.
+    pub detail: Option<TaskDetail>,
+}
+
+/// A phase of a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// The run has not begun yet.
+    Waiting,
+    /// The plan is checked, the environment started and the device connected.
+    Preparing,
+    /// The sessions are executed.
+    Running,
+    /// The game is closed or the environment stopped.
+    Finishing,
+    /// The run has ended with this outcome.
+    Finished(Outcome),
+}
+
+/// The outcome of a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// All tasks have succeeded, and no other error has occurred.
+    Succeeded,
+    /// A task has not succeeded, or another error has occurred.
+    Failed,
+    /// The run was cancelled before it could succeed.
+    Cancelled,
+}
+
+/// The state of a task.
+///
+/// All states except [`Pending`](Self::Pending) and [`Running`](Self::Running) are final.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskState {
+    /// The task has not started yet.
+    Pending,
+    /// The task is running, or continues as soon as the game has logged in again.
+    Running,
+    /// MaaCore has completed the task, or the task had already reached a limit when the game went
+    /// offline.
+    Succeeded,
+    /// MaaCore has reported an error, or the task was not continued after the game went offline.
+    Failed,
+    /// The task was stopped before it was complete.
+    Stopped,
+    /// The task was never started.
+    Skipped,
+    /// The result is unknown, for example because MaaCore crashed. Even whether the task was
+    /// started can be unknown.
+    Unknown,
+}
+
+/// The position of a task in a [`RunPlan`] and its [`RunStatus`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TaskPosition {
+    /// The index of the session.
+    pub session: usize,
+    /// The index of the task in the session. The setup is the first task if there is one.
+    pub task: usize,
+}
+
+/// An event of a run.
+#[derive(Clone, Debug)]
+pub enum Event {
+    /// The run has entered this phase.
+    Phase(Phase),
+    /// A task has entered another state.
+    Task {
+        at: TaskPosition,
+        state: TaskState,
+        time: Timestamp,
+    },
+    /// MaaCore sent a message. It is only useful for display if it does not belong to a task.
+    Message {
+        at: Option<TaskPosition>,
+        message: CoreMessage,
+    },
+    /// An error has occurred that does not belong to a task.
+    Error(String),
+}
+
+impl RunStatus {
+    /// Creates the status of a run that has not begun yet.
+    pub fn new(plan: &RunPlan) -> Self {
+        Self {
+            phase: Phase::Waiting,
+            sessions: plan.sessions.iter().map(SessionStatus::new).collect(),
+            errors: Vec::new(),
+        }
+    }
+
+    /// Updates the status with the next event of the run.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the event is about a task that is not part of the plan.
+    pub fn apply(&mut self, event: &Event) {
+        match event {
+            Event::Phase(phase) => self.phase = *phase,
+            Event::Task { at, state, time } => self.task_mut(*at).set_state(*state, *time),
+            Event::Message { at, message } => {
+                if let Some(at) = at
+                    && let Some(detail) = &mut self.task_mut(*at).detail
+                {
+                    detail.update(message);
+                }
+            }
+            Event::Error(error) => self.errors.push(error.clone()),
+        }
+    }
+
+    fn task_mut(&mut self, at: TaskPosition) -> &mut TaskStatus {
+        &mut self.sessions[at.session].tasks[at.task]
+    }
+}
+
+impl SessionStatus {
+    fn new(plan: &SessionPlan) -> Self {
+        let tasks = plan.setup.iter().chain(&plan.tasks);
+        Self {
+            name: plan.name.clone(),
+            tasks: tasks.map(TaskStatus::new).collect(),
+        }
+    }
+}
+
+impl TaskStatus {
+    fn new(plan: &TaskPlan) -> Self {
+        Self {
+            name: plan.name.clone(),
+            kind: plan.kind,
+            state: TaskState::Pending,
+            started_at: None,
+            ended_at: None,
+            detail: TaskDetail::new(plan.kind),
+        }
+    }
+
+    fn set_state(&mut self, state: TaskState, time: Timestamp) {
+        if state == TaskState::Running {
+            self.started_at.get_or_insert(time);
+        } else if self.state == TaskState::Running {
+            self.ended_at = Some(time);
+        }
+        self.state = state;
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use maa_types::MessageKind;
+    use serde_json::{Map, json, value::to_raw_value};
+
+    use super::*;
+    use crate::{AutoReconnect, Finish, RunOptions};
+
+    fn task(kind: TaskType) -> TaskPlan {
+        TaskPlan {
+            name: Some(format!("my {kind}")),
+            kind,
+            params: Map::new(),
+        }
+    }
+
+    /// Two accounts, of which only the first one has a setup.
+    fn status() -> RunStatus {
+        let session = |name: &str, setup, tasks: &[TaskType]| SessionPlan {
+            name: Some(name.to_owned()),
+            setup,
+            tasks: tasks.iter().copied().map(task).collect(),
+        };
+        RunStatus::new(&RunPlan {
+            start_env: true,
+            sessions: vec![
+                session("a", Some(task(TaskType::StartUp)), &[
+                    TaskType::Fight,
+                    TaskType::Mall,
+                ]),
+                session("b", None, &[TaskType::Fight]),
+            ],
+            finish: Finish::KeepRunning,
+            options: RunOptions {
+                auto_reconnect: AutoReconnect::Never,
+                deployment_with_pause: false,
+            },
+        })
+    }
+
+    const fn at(session: usize, task: usize) -> TaskPosition {
+        TaskPosition { session, task }
+    }
+
+    fn time(second: i64) -> Timestamp {
+        Timestamp::from_second(second).unwrap()
+    }
+
+    #[test]
+    fn follow_the_plan() {
+        let status = status();
+        assert_eq!(status.phase, Phase::Waiting);
+        let names: Vec<_> = status
+            .sessions
+            .iter()
+            .map(|session| {
+                let tasks = session.tasks.iter().map(|task| task.name.as_deref());
+                (session.name.as_deref(), tasks.collect::<Vec<_>>())
+            })
+            .collect();
+        assert_eq!(names, [
+            (Some("a"), vec![
+                Some("my StartUp"),
+                Some("my Fight"),
+                Some("my Mall")
+            ]),
+            (Some("b"), vec![Some("my Fight")]),
+        ]);
+        let mut tasks = status.sessions.iter().flat_map(|session| &session.tasks);
+        assert!(tasks.all(|task| task.state == TaskState::Pending));
+    }
+
+    #[test]
+    fn track_time_of_started_tasks() {
+        let mut status = status();
+        for (task, state, second) in [
+            (0, TaskState::Running, 1),
+            (0, TaskState::Succeeded, 2),
+            (1, TaskState::Running, 3),
+            // Started again.
+            (1, TaskState::Running, 4),
+            (2, TaskState::Skipped, 5),
+        ] {
+            status.apply(&Event::Task {
+                at: at(0, task),
+                state,
+                time: time(second),
+            });
+        }
+        let tasks: Vec<_> = status.sessions[0]
+            .tasks
+            .iter()
+            .map(|task| (task.state, task.started_at, task.ended_at))
+            .collect();
+        assert_eq!(tasks, [
+            (TaskState::Succeeded, Some(time(1)), Some(time(2))),
+            (TaskState::Running, Some(time(3)), None),
+            (TaskState::Skipped, None, None),
+        ]);
+    }
+
+    #[test]
+    fn collect_details_per_task() {
+        let mut status = status();
+        let drops = |at, stage| Event::Message {
+            at,
+            message: CoreMessage {
+                kind: MessageKind::SubTaskExtraInfo,
+                details: to_raw_value(&json!({
+                    "what": "StageDrops",
+                    "details": { "stage": { "stageCode": stage }, "drops": [] },
+                }))
+                .unwrap(),
+            },
+        };
+        for event in [
+            drops(Some(at(0, 1)), "1-7"),
+            drops(Some(at(1, 0)), "CE-6"),
+            drops(Some(at(0, 1)), "1-7"),
+            // Neither of them has a detail to update.
+            drops(Some(at(0, 2)), "SK-5"),
+            drops(None, "SK-5"),
+        ] {
+            status.apply(&event);
+        }
+
+        let detail = |at: TaskPosition| {
+            let detail = &status.sessions[at.session].tasks[at.task].detail;
+            detail.as_ref().map(ToString::to_string)
+        };
+        assert_eq!(
+            detail(at(0, 1)).unwrap(),
+            "Fight 1-7, drops:\n1.\n2.\ntotal drops:\n"
+        );
+        assert_eq!(
+            detail(at(1, 0)).unwrap(),
+            "Fight CE-6, drops:\n1.\ntotal drops:\n"
+        );
+        assert_eq!(detail(at(0, 0)), None);
+        assert_eq!(detail(at(0, 2)), None);
+    }
+
+    #[test]
+    fn keep_errors_and_outcome() {
+        let mut status = status();
+        for event in [
+            Event::Phase(Phase::Preparing),
+            Event::Error("no device".to_owned()),
+            Event::Phase(Phase::Finished(Outcome::Failed)),
+        ] {
+            status.apply(&event);
+        }
+        assert_eq!(status.phase, Phase::Finished(Outcome::Failed));
+        assert_eq!(status.errors, ["no device"]);
+    }
+}

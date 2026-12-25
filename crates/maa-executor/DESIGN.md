@@ -1,0 +1,64 @@
+# maa-executor 设计
+
+对外行为见 [SPEC.md](SPEC.md)。
+
+## 1. 组成
+
+```mermaid
+flowchart LR
+    X["Executor"] -->|open| D["Device"]
+    D -->|"移交 Control"| T["运行任务"]
+    T -->|"归还 Control"| D
+    R["Run"] -->|取消| T
+    T -->|状态| R
+    T -->|事件| E["Events"]
+```
+
+`Control` 包含控制设备所需的全部内容：设备锁、环境、Worker 和上报队列。它始终只有一个所有者，空闲时是 `Device`，运行期间是运行任务，因此两者不会同时操作设备。
+
+每次运行是一个独立的 Tokio 任务，不由调用方读取事件来推动。使用多线程运行时的调用方阻塞时，例如 `maa run | less` 停留在某一页，后续任务和停止任务的时限仍然有效。
+
+所有进度都经过 `Progress::emit`：先用事件更新 `RunStatus`，再发送同一个事件，因此状态和事件始终一致。
+
+## 2. 一次运行
+
+以登录后刷理智为例：
+
+```text
+检查计划    MaaCore 检查 StartUp 和 Fight 的参数
+准备设备    启动环境 → 启动 Worker → 连接
+StartUp     start → 消息 → Finished
+Fight       start → 消息 → Finished
+收尾        CloseDown
+归还 Control，然后发出 Finished 事件
+```
+
+取消的方式取决于当前任务是否已经提交给 MaaCore：
+
+- **提交之前：** 丢弃正在进行的操作。`Worker` 的操作被丢弃时，子进程随之结束。
+- **提交之后：** 调用 `Worker::stop`，等待任务结束，超过时限则结束子进程。游戏掉线和设备连接断开时，也用这种方式停止任务。
+
+## 3. Worker 的更换
+
+```mermaid
+stateDiagram-v2
+    [*] --> New: 启动
+    New --> Connected: 连接成功
+    New --> Broken: 连接失败或被取消
+    Connected --> Broken: 任务未成功、操作失败或环境重启
+    Broken --> [*]: 关闭
+```
+
+每个 Worker 只连接一次。出现任何失败后，下一次操作前启动新的 Worker，不区分失败的原因：MaaCore 不能检测所有断线（例如 PlayCover），也不能从所有错误中恢复（例如显卡重置），而更换 Worker 只比重新连接多约 0.2 秒。
+
+上次运行留下的连接，先通过截图确认有效，再继续使用。
+
+`Broken` 的 Worker 保留在 `Control` 中，直到它的进程退出，才启动新的 Worker 或由 `close` 释放设备锁。否则两个 MaaCore 进程会同时使用一个 `user_dir`，或者旧进程仍在操作已经释放的设备。
+
+## 4. 掉线后继续
+
+掉线由子任务 `OfflineConfirm` 或 `OfflineConfirmAfterBattle` 开始的消息判断。`StartUp` 会处理该提示并重新登录，其他任务则在此结束，而且 MaaCore 通常仍报告完成。因此检测到掉线后，不再采用 MaaCore 报告的结局。
+
+重新登录之前，先由任务的原始参数和 `TaskDetail` 计算剩余部分，没有剩余时不需要登录。MaaCore 每次开始任务都重新计数，因此从各项上限中减去 `TaskDetail` 的累计数量。`TaskDetail` 在多次执行之间持续累计，再次掉线时计算方法不变。
+
+只有能够确定剩余部分的任务才会继续，新的任务类型默认不继续。MaaCore 崩溃后不继续任何任务，因为最后的消息可能已经丢失，继续执行可能超额使用理智药或源石。

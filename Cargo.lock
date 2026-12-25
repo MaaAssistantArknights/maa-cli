@@ -1193,6 +1193,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-executor"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "log",
+ "maa-types",
+ "maa-worker",
+ "serde",
+ "serde_json",
+ "tiny_http",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
 name = "maa-ffi-string"
 version = "0.1.0"
 dependencies = [
