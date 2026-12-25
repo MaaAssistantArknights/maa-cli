@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=../../schemas/v2/task.schema.json
+
+version: 2
+# Start the game and log in before the first task
+start_game: true
+# Close the game after the last task
+close_game: true
+
+tasks:
+  - type: Fight
+    name: Fight Daily
+    inputs:
+      # Asked for before the run, or answered by `maa run daily -S stage=1-7`
+      stage:
+        id: stage
+        description: a stage to fight
+        options:
+          - "1-7"
+          - { value: CE-6, description: LMD }
+        default_index: 1
+        allow_custom: true
+    override_strategy: merge
+    overrides:
+      # Fight the current or the last stage while a side story is open, without asking
+      - if: { on_side_story: true }
+        params: { stage: "" }
+      # Use up to 5 medicines expiring within one day on Sunday
+      - if: { weekdays: [Sun] }
+        params: { medicine: 5, medicine_expire_days: 1 }
+
+  - type: Recruit
+    params:
+      refresh: true
+      select: [4, 5]
+      confirm: [3, 4, 5]
+      times: 4
+
+  # Only from 16:00 to 24:00 in the time of the game server
+  - type: Mall
+    if: { time_from: "16:00" }
+    params:
+      shopping: true
+      credit_fight: true
+      buy_first: [招聘许可, 龙门币]
+      blacklist: [碳, 家具, 加急许可]
+
+  - type: Award
+
+# Remove the comments to execute the tasks for several accounts, one after another
+# sessions:
+#   - account: "1234"
+#   - account: "5678"
+#     set: { stage: CE-6 }

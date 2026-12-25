@@ -73,9 +73,22 @@ maa init
 maa startup && maa fight BB-7 -m 3 && maa closedown
 ```
 
-### 自定义任务
+### 自訂任務
 
-由于MAA支持的任务繁多，maa-cli无法提供所有任务的预定义选项。除此之外，你可能需要像上述的例子一样运行多个任务。为了解决这个问题，maa-cli提供了自定义任务的功能。自定义任务能够组合不同的任务，并且更精细地控制每个任务的参数以及执行顺序。此外，自定义任务支持条件判断，可以根据条件来决定是否执行某个任务，或者以何种参数执行某个任务。这可以用于自动化你的日常任务。自定义任务通过配置文件定义，具体配置文件的位置和编写方式请参考 [自定义任务文档][custom-task]。在编写好配置文件后，你可以通过 `maa run <task>` 来运行自定义任务，这里的 `<task>` 是一个自定义任务文件名，不包括扩展名。
+由於 MAA 支援的任務繁多，maa-cli 無法提供所有任務的預先定義選項。此外，你可能需要像上面的例子一樣執行多個任務。自訂任務可以組合不同的任務，根據條件決定是否執行某個任務以及使用的參數，並且可以依次登入多個帳號，因此適合自動化日常任務。自訂任務透過設定檔案定義，設定檔案的位置和編寫方式請參考[自訂任務文件][custom-task]。
+
+編寫好設定檔案後，你可以透過 `maa run <task>` 執行自訂任務，其中 `<task>` 是不包括副檔名的檔名：
+
+```bash
+maa run daily --dry-run    # 預覽將要執行的任務
+maa run daily              # 執行 `daily` 任務
+maa run daily -p mumu      # 使用名為 `mumu` 的 profile
+maa run daily -S stage=1-7 # 提前回答 `id` 為 `stage` 的輸入
+```
+
+`--dry-run` 不會連線裝置，只會列出每個帳號的任務、最終的參數以及跳過任務的原因。輸出中的帳號和上報 ID 只保留首尾的字元。
+
+執行過程中按下 `Ctrl+C` 會停止目前的任務並退出，遊戲保持目前狀態。如果有任務執行失敗，`maa run` 會以非零狀態退出。
 
 ### 遷移 v1 設定
 
@@ -107,7 +120,7 @@ maa run daily-v2 -p main-v2 --dry-run
 - `recruit`: 每次公招的 tag ，星级以及状态，以及总共的招募次数；
 - `roguelike`: 探索次数，投资次数。
 
-如果你不想要任务总结，可以通过 `--no-summary` 参数来关闭。
+有多个账号时，任务总结按账号分组。如果你不想要任务总结，可以通过 `--no-summary` 参数来关闭。
 
 ### 任务日志
 
@@ -116,6 +129,8 @@ maa-cli 会输出日志，日志输出级别从低到高分别为 `Error`，`War
 maa-cli 默认会向标准误 (stderr) 输出日志。`--log-file` 选项可以将日志输出到文件中，日志保存在 `$(maa dir log)/YYYY/MM/DD/HH-MM-SS.log` 中，其中 `$(maa dir log)` 是日志目录，你可以通过 `maa dir log` 获取。你也可以通过 `--log-file=path/to/log` 来指定日志文件的路径。
 
 默认情况下，所有输出的日志会包含时间戳和日志级别的前缀。你可以通过环境变量 `MAA_LOG_PREFIX` 来改变这个行为。设置为 `Always` 时，总是会包含前缀，设置为 `Auto` 时输出到日志文件时会包含前缀，而输出到 stderr 时不会包含前缀，而设置为 `Never` 时即使是写入日志文件时也不会包含前缀。
+
+MaaCore 的日誌和除錯圖片儲存在 `$(maa dir log)/../devices/<device>/debug` 中，其中 `<device>` 由裝置的地址決定，例如 `127.0.0.1_16384`，使用 Waydroid 時為 `waydroid`。使用 v1 設定時，MaaCore 的日誌儲存在 `$(maa dir log)` 中。
 
 ### 其他子命令
 
@@ -132,4 +147,4 @@ maa-cli 默认会向标准误 (stderr) 输出日志。`--log-file` 选项可以�
 
 更多命令的使用方法可以通过 `maa help` 查看，具体命令的使用方法可以 通过 `maa help <command>` 查看。
 
-[custom-task]: config.md#自定义任务
+[custom-task]: config.md#自訂任務
