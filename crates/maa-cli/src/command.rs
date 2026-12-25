@@ -196,7 +196,7 @@ pub(crate) enum Command {
         #[arg(short, long)]
         format: Option<config::Filetype>,
     },
-    /// Migrate configuration from an external model into maa-cli config
+    /// Migrate configuration from config v1 or an external model into maa-cli config
     ///
     /// Unlike `convert` (same data structure, different format) and `import`
     /// (install an existing maa-cli config into the config directory), `migrate`
@@ -245,7 +245,7 @@ pub(crate) enum Command {
         /// Format of the configuration file
         ///
         /// The type of the configuration file to save can be one of "toml", "yaml" and "json".
-        /// If not specified, default to "json".
+        /// If not specified, default to "toml".
         #[arg(short, long)]
         format: Option<config::Filetype>,
         /// Force to initialize even if the profile already exists
@@ -269,7 +269,7 @@ fn parse_answer(answer: &str) -> Result<(String, String), &'static str> {
 
 #[derive(Subcommand)]
 pub(crate) enum MigrateCommand {
-    /// Migrate a MAA WPF GUI profile TaskQueue into maa-cli task config
+    /// Migrate a MAA WPF GUI profile TaskQueue into a task file of config v2
     ///
     /// Experimental: results may be inaccurate. Review the generated configuration before use.
     ///
@@ -292,6 +292,40 @@ pub(crate) enum MigrateCommand {
         /// or a non-empty `Filename`). Otherwise the command exits with an error.
         #[arg(long, value_name = "JSON")]
         custom_schedule: Option<PathBuf>,
+    },
+    /// Migrate a file of config v1 to config v2
+    ///
+    /// The original file is kept. Comments are not copied to the new file.
+    #[command(subcommand)]
+    V1(MigrateV1Command),
+}
+
+#[derive(Subcommand)]
+pub(crate) enum MigrateV1Command {
+    /// Migrate a profile
+    ///
+    /// Settings that config v1 does not have, such as the client, are listed for you to check.
+    Profile {
+        /// Path of the profile of config v1
+        input: PathBuf,
+        /// Path of the output file, which must not exist yet
+        ///
+        /// The format is decided by the extension. A different extension than the original is not
+        /// enough, because maa-cli finds only one of the files with the same name.
+        output: PathBuf,
+    },
+    /// Migrate a task file
+    ///
+    /// The settings that have to be in the profile are listed for you to check. If the file does
+    /// something that config v2 cannot do, nothing is written.
+    Task {
+        /// Path of the task file of config v1
+        input: PathBuf,
+        /// Path of the output file, which must not exist yet
+        ///
+        /// The format is decided by the extension. A different extension than the original is not
+        /// enough, because maa-cli finds only one of the files with the same name.
+        output: PathBuf,
     },
 }
 

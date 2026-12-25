@@ -43,7 +43,7 @@ maa self update stable --force
 maa init
 ```
 
-通过这个命令，你可以交互式地配置 [MaaCore 的相关配置][config-core]。
+このコマンドは、ゲームクライアントと接続方法を含む `version = 2` の profile を対話形式で作成します。デフォルトでは `profiles/default.toml` に書き込みます。別の名前にするには `--name` を使います。`version = 1` またはバージョンのないタスクファイルがある場合、それらは新しい profile と一緒に使えないため、デフォルトの profile はすぐには作成されません。先に[移行](#v1-の設定を移行する)してください。
 
 ## 运行任务
 
@@ -77,9 +77,25 @@ maa startup && maa fight BB-7 -m 3 && maa closedown
 
 由于MAA支持的任务繁多，maa-cli无法提供所有任务的预定义选项。除此之外，你可能需要像上述的例子一样运行多个任务。为了解决这个问题，maa-cli提供了自定义任务的功能。自定义任务能够组合不同的任务，并且更精细地控制每个任务的参数以及执行顺序。此外，自定义任务支持条件判断，可以根据条件来决定是否执行某个任务，或者以何种参数执行某个任务。这可以用于自动化你的日常任务。自定义任务通过配置文件定义，具体配置文件的位置和编写方式请参考 [自定义任务文档][custom-task]。在编写好配置文件后，你可以通过 `maa run <task>` 来运行自定义任务，这里的 `<task>` 是一个自定义任务文件名，不包括扩展名。
 
+### v1 の設定を移行する
+
+`version` のない profile とタスクファイルは v1 形式です。`maa run` ではまだ使えますが、0.9 でサポートを終了します。1 回の実行では、profile とタスクファイルのバージョンが同じでなければなりません。次のコマンドは、これらを v2 形式に変換し、変換後のタスクをプレビューします：
+
+```bash
+cd "$(maa dir config)"
+maa migrate v1 profile profiles/default.toml profiles/main-v2.toml
+maa migrate v1 task tasks/daily.yaml tasks/daily-v2.yaml
+maa run daily-v2 -p main-v2 --dry-run
+```
+
+- 1 回に 1 つのファイルを変換し、元のファイルはそのまま残します。コメントは新しいファイルにコピーされません。
+- 新しいファイルには別の名前が必要です。拡張子だけが異なる場合は、maa-cli が片方しか読み込まないため、エラーになります。
+- v2 では、クライアント、レポート設定、外部環境は profile で決まります。変換後、profile で確認が必要な設定が一覧表示されます。
+- 実行時のクライアント選択など、v2 で表現できない内容がタスクファイルにある場合は、その位置を示し、何も書き込みません。
+
 ### WPF GUI のタスクを移行する
 
-`maa migrate wpf gui.json` は同じディレクトリに `gui.toml` を作成します。実験的な機能のため、タスクを実行する前に設定を確認してください。出力ファイルがすでに存在する場合は上書きせずにエラーで終了します。別の出力先を指定するには `maa migrate wpf gui.json daily.yaml` を実行してください。
+`maa migrate wpf gui.json` は同じディレクトリに `gui.toml` を作成します。作成されるタスクファイルは v2 形式です。クライアントは profile で決まるため、GUI で使用しているクライアントが表示されます。profile と一致しているか確認してください。実験的な機能のため、タスクを実行する前に設定を確認してください。出力ファイルがすでに存在する場合は上書きせずにエラーで終了します。別の出力先を指定するには `maa migrate wpf gui.json daily.yaml` を実行してください。
 
 ### 任务总结
 
@@ -116,5 +132,4 @@ maa-cli 默认会向标准误 (stderr) 输出日志。`--log-file` 选项可以�
 
 更多命令的使用方法可以通过 `maa help` 查看，具体命令的使用方法可以 通过 `maa help <command>` 查看。
 
-[config-core]: config.md#maacore-相关配置
 [custom-task]: config.md#自定义任务

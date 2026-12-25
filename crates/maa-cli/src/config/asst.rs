@@ -172,6 +172,16 @@ impl<'de> Deserialize<'de> for Preset {
 }
 
 impl Preset {
+    pub(super) const fn to_str(self) -> &'static str {
+        match self {
+            Preset::MuMuPro => "MuMuPro",
+            Preset::PlayCover => "PlayCover",
+            Preset::Waydroid => "Waydroid",
+            Preset::Androws => "Androws",
+            Preset::Adb => "ADB",
+        }
+    }
+
     fn default_adb_path(self) -> Cow<'static, str> {
         match self {
             Preset::MuMuPro => Cow::Borrowed(
@@ -289,12 +299,12 @@ fn get_androws_adb_path() -> Option<String> {
 #[serde(default)]
 pub struct ResourceConfig {
     /// Resources used by global arknights client, e.g. `YostarEN`
-    global_resource: Option<PathBuf>,
+    pub(super) global_resource: Option<PathBuf>,
     /// Resources used by platform diff, subdirectories of the base directories, e.g.
     /// `platform_diff/iOS`
-    platform_diff_resource: Option<PathBuf>,
+    pub(super) platform_diff_resource: Option<PathBuf>,
     /// Whether to load resources from `MAA_CONFIG_DIR/resource` after all other base directories
-    user_resource: bool,
+    pub(super) user_resource: bool,
 }
 
 /// The directories that MaaCore loads resources from.
