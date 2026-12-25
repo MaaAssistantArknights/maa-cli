@@ -59,6 +59,11 @@ impl ClientType {
         }
     }
 
+    /// Returns whether MaaCore can switch to another account of the client.
+    pub const fn can_switch_account(self) -> bool {
+        matches!(self, Official | Bilibili | Txwy | YoStarKR)
+    }
+
     pub const fn server_time_zone(self) -> i8 {
         match self {
             Official | Bilibili | Txwy => 4,

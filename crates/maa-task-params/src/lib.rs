@@ -64,13 +64,12 @@
 //!
 //! ## Feature Flags
 //!
-//! - `schema`: Generate JSON Schemas of inputs via `schemars`, see `InputType`
+//! - `schema`: Generate JSON Schemas of inputs via `schemars`, see [`InputType`]
 
 mod input;
 #[cfg(feature = "schema")]
 mod schema;
 mod template;
 
-#[cfg(feature = "schema")]
-pub use schema::InputType;
+pub use input::{Input, InputType};
 pub use template::{ParamsLayer, ParamsTemplate, ParseError};

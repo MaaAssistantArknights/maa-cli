@@ -2264,6 +2264,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-config"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "log",
+ "maa-dirs",
+ "maa-executor",
+ "maa-question",
+ "maa-str-ext",
+ "maa-task-params",
+ "maa-types",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+ "winreg",
+ "yaml_serde",
+]
+
+[[package]]
 name = "maa-core"
 version = "0.1.0"
 dependencies = [
