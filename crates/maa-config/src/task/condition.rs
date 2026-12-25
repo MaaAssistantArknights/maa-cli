@@ -14,6 +14,11 @@ use serde_json::Value;
 ///
 /// It is displayed as in the YAML file. Ranges include their start and exclude their end.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(with = "RawCondition"))]
+#[cfg_attr(
+    test,
+    schemars(description = "When to execute a task or apply an override.")
+)]
 #[serde(try_from = "RawCondition")]
 pub struct Condition(Kind);
 
@@ -57,19 +62,43 @@ enum TimeZone {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(test, schemars(transform = crate::schema::single_condition))]
 #[serde(deny_unknown_fields)]
 struct RawCondition {
+    /// Met on these weekdays.
+    #[cfg_attr(test, schemars(default, schema_with = "crate::schema::weekdays"))]
     weekdays: Option<Vec<String>>,
+    /// Met on the days whose number, which is 1 for 0001-01-01, leaves `remainder` when divided by
+    /// this.
+    #[cfg_attr(test, schemars(range(min = 1)))]
     divisor: Option<u32>,
+    /// Less than `divisor`, 0 if omitted.
     remainder: Option<u32>,
+    /// Met from this time on, such as `16:00`.
+    #[cfg_attr(test, schemars(regex(pattern = crate::schema::TIME)))]
     time_from: Option<String>,
+    /// Met before this time, which is on the next day if it is earlier than `time_from`.
+    #[cfg_attr(test, schemars(regex(pattern = crate::schema::TIME)))]
     time_until: Option<String>,
+    /// Met from this date and time on, such as `2026-12-24T16:00`.
+    #[cfg_attr(test, schemars(regex(pattern = crate::schema::DATE)))]
     date_from: Option<String>,
+    /// Met before this date and time, such as `2026-12-24T16:00`.
+    #[cfg_attr(test, schemars(regex(pattern = crate::schema::DATE)))]
     date_until: Option<String>,
+    /// Met while a side story is open, or while none is open if this is `false`.
     on_side_story: Option<bool>,
+    /// Met if all of these are met.
+    #[cfg_attr(test, schemars(length(min = 1)))]
     all: Option<Vec<Condition>>,
+    /// Met if at least one of these is met.
+    #[cfg_attr(test, schemars(length(min = 1)))]
     any: Option<Vec<Condition>>,
+    /// Met if this is not met.
     not: Option<Box<Condition>>,
+    /// `Local` or the hours ahead of UTC, the time of the game server if omitted.
+    #[cfg_attr(test, schemars(default, schema_with = "crate::schema::timezone"))]
     timezone: Option<Value>,
 }
 

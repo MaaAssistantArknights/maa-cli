@@ -7,8 +7,9 @@ use super::{Error, adb};
 const MUMU_PRO_ADB: &str =
     "/Applications/MuMuPlayer.app/Contents/MacOS/MuMuEmulator.app/Contents/MacOS/tools/adb";
 
-/// The `connection` of a profile.
+/// How to connect to the device.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Connection"))]
 #[serde(tag = "type")]
 pub(super) enum ConnectionConfig {
     #[serde(rename = "ADB")]
@@ -20,33 +21,60 @@ pub(super) enum ConnectionConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct AdbConfig {
+    /// The serial number or network address of the device.
     address: Option<String>,
+    /// The path of the ADB executable.
     adb_path: Option<String>,
+    /// How MaaCore touches the screen.
     #[serde(default = "default_touch_mode")]
+    #[cfg_attr(
+        test,
+        schemars(
+            default = "crate::schema::default_touch_mode",
+            schema_with = "crate::schema::touch_mode"
+        )
+    )]
     touch_mode: TouchMode,
+    /// Whether to use the ADB client of MaaCore instead of the executable where possible.
     #[serde(default)]
     adb_lite: bool,
+    /// The name of a connection config of MaaCore.
     config: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct WaydroidConfig {
+    /// The path of the ADB executable.
     adb_path: Option<String>,
+    /// How MaaCore touches the screen.
     #[serde(default = "default_touch_mode")]
+    #[cfg_attr(
+        test,
+        schemars(
+            default = "crate::schema::default_touch_mode",
+            schema_with = "crate::schema::touch_mode"
+        )
+    )]
     touch_mode: TouchMode,
+    /// Whether to use the ADB client of MaaCore instead of the executable where possible.
     #[serde(default)]
     adb_lite: bool,
+    /// The name of a connection config of MaaCore.
     config: Option<String>,
     #[serde(default)]
     lifecycle: Lifecycle,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct PlayCoverConfig {
+    /// The address of PlayTools.
     address: Option<String>,
     #[serde(default)]
     screencap_mode: ScreencapMode,
@@ -58,6 +86,7 @@ fn default_touch_mode() -> TouchMode {
 
 /// Who starts and stops the environment that the game runs in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Lifecycle {
     /// Start it, and stop it only if this run has started it.
@@ -73,6 +102,7 @@ pub(super) enum Lifecycle {
 
 /// The method that PlayCover uses to take screenshots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(super) enum ScreencapMode {
     #[default]
     Default,
