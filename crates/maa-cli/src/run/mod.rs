@@ -25,7 +25,7 @@ use crate::{
         task::{TaskConfig, TaskConfigTemplate},
     },
     context::AppContext,
-    installer::{self, resource::MaaResource},
+    installer::{self, core_files::CoreFiles, resource::MaaResource},
 };
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -129,16 +129,19 @@ fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstCon
 pub(crate) struct RunContext<'a> {
     pub app: &'a AppContext,
     pub profile: ResolvedProfile,
-    /// Keeps the files that the profile refers to on disk.
+    // These keep the files that the profile refers to on disk.
+    core: CoreFiles,
     _maa_resource: Option<MaaResource>,
 }
 
 impl<'a> RunContext<'a> {
     fn new(app: &'a AppContext, config: AsstConfig) -> Result<Self> {
+        let core = CoreFiles::find(app.dirs())?;
         let maa_resource = installer::resource::installed(app)?;
         Ok(Self {
             app,
-            profile: config.resolve(app.dirs(), maa_resource.as_ref()),
+            profile: config.resolve(app.dirs(), core.resource(), maa_resource.as_ref()),
+            core,
             _maa_resource: maa_resource,
         })
     }
@@ -165,7 +168,7 @@ where
     }
 
     // Load and setup MaaCore
-    load_core(app.dirs()).context("Failed to load MaaCore!")?;
+    load_core(&cx.core).context("Failed to load MaaCore!")?;
     setup_core(&cx)?;
     let profile = &cx.profile;
 
@@ -323,7 +326,7 @@ pub fn run_custom(app: &AppContext, path: impl AsRef<Path>, args: CommonArgs) ->
 }
 
 pub fn core_version() -> Result<String> {
-    load_core(&Dirs::default())?;
+    load_core(&CoreFiles::find(&Dirs::default())?)?;
 
     let v_str = Assistant::get_version().context("Failed to get MaaCore version!")?;
 
@@ -332,13 +335,13 @@ pub fn core_version() -> Result<String> {
     Ok(v_str)
 }
 
-fn load_core(dirs: &Dirs) -> Result<()> {
+fn load_core(core: &CoreFiles) -> Result<()> {
     if Assistant::loaded() {
         debug!("MaaCore already loaded");
         return Ok(());
     }
 
-    if let Some(lib_dir) = dirs.find_library() {
+    if let Some(lib_dir) = core.library() {
         debug!("Loading MaaCore from: {}", lib_dir.display());
         Assistant::load(lib_dir.join(MAA_CORE_LIB))
     } else {
@@ -377,9 +380,10 @@ mod tests {
         core_version().unwrap();
 
         assert!(!Assistant::loaded());
-        load_core(&Dirs::default()).unwrap();
+        let core = CoreFiles::find(&Dirs::default()).unwrap();
+        load_core(&core).unwrap();
         assert!(Assistant::loaded());
-        load_core(&Dirs::default()).unwrap();
+        load_core(&core).unwrap();
         assert!(Assistant::loaded());
         Assistant::unload().unwrap();
         assert!(!Assistant::loaded());

@@ -23,6 +23,7 @@ use clap::{CommandFactory, Parser};
 use crate::{
     command::{Cli, Command, Component, Dir},
     context::AppContext,
+    installer::core_files::CoreFiles,
 };
 
 fn main() -> Result<()> {
@@ -64,13 +65,17 @@ fn main() -> Result<()> {
             Dir::Library => {
                 println!(
                     "{}",
-                    dirs::find_library().context("Library not found")?.display()
+                    CoreFiles::find(cx.dirs())?
+                        .library()
+                        .context("Library not found")?
+                        .display()
                 )
             }
             Dir::Resource => {
                 println!(
                     "{}",
-                    dirs::find_resource()
+                    CoreFiles::find(cx.dirs())?
+                        .resource()
                         .context("Resource not found")?
                         .display()
                 )

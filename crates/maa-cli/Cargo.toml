@@ -37,7 +37,7 @@ prettytable = { workspace = true }
 rayon = { workspace = true }
 rpassword = { workspace = true }
 self-replace = { workspace = true }
-semver = { workspace = true }
+semver = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true, optional = true }
@@ -60,9 +60,11 @@ webpki-roots = { workspace = true, optional = true }
 winreg = { workspace = true }
 
 [dev-dependencies]
+flate2 = { workspace = true }
 maa-task-params-v1 = { workspace = true, features = ["default_batch_mode"] }
 regex = { workspace = true }
 serde_test = { workspace = true }
+tar = { workspace = true }
 tiny_http = { workspace = true }
 
 [features]

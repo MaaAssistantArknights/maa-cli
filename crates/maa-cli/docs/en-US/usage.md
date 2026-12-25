@@ -11,6 +11,10 @@ maa install # Install MaaCore and resources
 maa update # Update MaaCore and resources
 ```
 
+An update installs the new version into its own directory and switches to it when it is complete. It does not affect running tasks, and the installed version stays usable if the update fails. Later updates remove old versions that are no longer in use. Versions share the files that did not change, so do not edit the installed files.
+
+Get the directories of the current version with `maa dir library` and `maa dir resource`. They change with every update.
+
 ## Update maa-cli Itself
 
 maa-cli can update itself by running the following command:

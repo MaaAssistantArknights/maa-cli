@@ -117,7 +117,7 @@ mod tests {
     use std::{
         fs,
         os::unix::fs::PermissionsExt,
-        path::Path,
+        path::{Path, PathBuf},
         time::{Duration, Instant},
     };
 
@@ -142,13 +142,13 @@ esac
 "#;
 
     async fn launch(dir: &Path) -> (Worker, Events) {
-        let library = maa_dirs::find_library().unwrap();
-        let resource = maa_dirs::find_resource().unwrap();
+        // Set by `cargo x test`. The resources are next to the directory of the library.
+        let library = PathBuf::from(std::env::var_os("MAA_CORE_DIR").unwrap());
         let lock = dir.join("core.lock");
         fs::write(&lock, "").unwrap();
         let core = CoreSpec {
             library: library.join(maa_dirs::MAA_CORE_LIB),
-            resources: vec![resource.parent().unwrap().to_owned()],
+            resources: vec![library.parent().unwrap().to_owned()],
             locks: vec![lock],
             ocr: None,
         };

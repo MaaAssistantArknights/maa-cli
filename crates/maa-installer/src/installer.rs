@@ -30,8 +30,7 @@ pub struct Installer<'a, M, MP, E> {
     allow_downgrade: bool,
     extractor: E,
     progress_style: InstallerStyle,
-    pre_install_hook: Option<Box<dyn FnOnce() -> Result<()> + 'a>>,
-    post_install_hook: Option<Box<dyn FnOnce() -> Result<()> + 'a>>,
+    previous: Option<(&'a Path, &'a Path)>,
     min_check_interval: Option<Duration>,
     _marker: std::marker::PhantomData<M>,
 }
@@ -95,20 +94,15 @@ where
             current_version: None,
             allow_downgrade: false,
             progress_style: InstallerStyle::default(),
-            pre_install_hook: None,
-            post_install_hook: None,
+            previous: None,
             min_check_interval: None,
             _marker: std::marker::PhantomData,
         }
     }
 
-    pub fn with_pre_install_hook(mut self, hook: impl FnOnce() -> Result<()> + 'a) -> Self {
-        self.pre_install_hook = Some(Box::new(hook));
-        self
-    }
-
-    pub fn with_post_install_hook(mut self, hook: impl FnOnce() -> Result<()> + 'a) -> Self {
-        self.post_install_hook = Some(Box::new(hook));
+    /// Shares the unchanged files, see [`ArchiveFile::with_previous`].
+    pub fn with_previous(mut self, root: &'a Path, previous: &'a Path) -> Self {
+        self.previous = Some((root, previous));
         self
     }
 
@@ -138,7 +132,10 @@ where
         self
     }
 
-    pub fn exec(self, cache_dir: &Path, manifest_name: &str) -> Result<()> {
+    /// Downloads and extracts the package.
+    ///
+    /// Returns its version, or `None` if there is nothing to install.
+    pub fn exec(self, cache_dir: &Path, manifest_name: &str) -> Result<Option<Version>> {
         let fetching_ui = self.progress_style.init_spinner();
 
         // Fetch and process manifest
@@ -162,7 +159,7 @@ where
         {
             fetching_ui
                 .finish_with_message(format_skipped_message(current_version, manifest.version()));
-            return Ok(());
+            return Ok(None);
         }
 
         // Check if asset exists
@@ -175,7 +172,7 @@ where
             asset
         } else {
             fetching_ui.finish_with_message("No asset found for current platform");
-            return Ok(());
+            return Ok(None);
         };
 
         // Download asset
@@ -190,20 +187,16 @@ where
             asset.verifier()?,
         )?;
 
-        if let Some(pre_install_hook) = self.pre_install_hook {
-            pre_install_hook()?;
-        }
-
-        // Extract asset (Install)
+        // Extract asset
         let extract_ui = self.progress_style.init_spinner();
-        let archive = ArchiveFile::new(&dest);
-        archive.extract(extract_ui.clone(), self.extractor)?;
-        if let Some(post_install_hook) = self.post_install_hook {
-            post_install_hook()?;
+        let mut archive = ArchiveFile::new(&dest);
+        if let Some((root, previous)) = self.previous {
+            archive = archive.with_previous(root, previous);
         }
-        extract_ui.finish_with_message("Installation completed successfully!");
+        archive.extract(extract_ui.clone(), self.extractor)?;
+        extract_ui.finish_with_message("Extraction completed successfully!");
 
-        Ok(())
+        Ok(Some(manifest.version().clone()))
     }
 }
 
@@ -343,8 +336,6 @@ mod tests {
 
     #[test]
     fn test_installer_builder() {
-        use std::{cell::RefCell, rc::Rc};
-
         let agent = ureq::Agent::new_with_defaults();
         let version_1_2_3 = Version::new(1, 2, 3);
         let version_2_0_0 = Version::new(2, 0, 0);
@@ -382,31 +373,6 @@ mod tests {
         assert_eq!(installer.current_version, Some(&version_1_2_3));
         assert_eq!(installer.current_version.unwrap(), &Version::new(1, 2, 3));
 
-        // Test that hooks can be set and are not called during construction
-        let pre_hook_called = Rc::new(RefCell::new(false));
-        let pre_hook_called_clone = pre_hook_called.clone();
-        let post_hook_called = Rc::new(RefCell::new(false));
-        let post_hook_called_clone = post_hook_called.clone();
-
-        let _installer = Installer::new(
-            agent.clone(),
-            "https://example.com/manifest.json",
-            |_body| -> Result<TestManifest> { unreachable!() },
-            |_path| None,
-        )
-        .with_pre_install_hook(move || {
-            *pre_hook_called_clone.borrow_mut() = true;
-            Ok(())
-        })
-        .with_post_install_hook(move || {
-            *post_hook_called_clone.borrow_mut() = true;
-            Ok(())
-        });
-
-        // Hooks should not be called during construction
-        assert!(!*pre_hook_called.borrow());
-        assert!(!*post_hook_called.borrow());
-
         // Test method chaining preserves all configured values
         let installer = Installer::new(
             agent,
@@ -418,9 +384,7 @@ mod tests {
         .with_current_version(&version_2_0_0)
         .with_allow_downgrade(true)
         .with_progress_style(InstallerStyle::default())
-        .with_min_check_interval(Duration::from_secs(300))
-        .with_pre_install_hook(|| Ok(()))
-        .with_post_install_hook(|| Ok(()));
+        .with_min_check_interval(Duration::from_secs(300));
 
         assert_eq!(installer.test_duration, 5);
         assert_eq!(installer.current_version, Some(&version_2_0_0));

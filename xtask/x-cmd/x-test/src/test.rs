@@ -1,8 +1,13 @@
 //! Test automation for CI.
 
-use std::{env, ffi::OsString, path::Path};
+use std::{
+    env,
+    ffi::OsString,
+    path::{Path, PathBuf},
+    process::Stdio,
+};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use tempfile::TempDir;
 use x_lib::{
     command::{CommandExt, EnvVars, cargo, rustup_up},
@@ -58,17 +63,23 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
         })?;
     }
 
+    let maa = |args: &[&str], env_vars: &EnvVars| {
+        let mut cmd = cargo();
+        if coverage.coverage_run() {
+            cmd.args(llvm_cov_args);
+            cmd.arg("--no-report");
+        }
+        cmd.args(["run", "--package", "maa-cli", "--"]);
+        cmd.args(args);
+        cmd.env_vars(env_vars);
+        cmd
+    };
+
     if opts.install_core {
         Group::new("Install MaaCore").run(|| {
-            let mut cmd = cargo();
-            if coverage.coverage_run() {
-                cmd.args(llvm_cov_args);
-                cmd.arg("--no-report");
-            }
-            cmd.args(["run", "--package", "maa-cli", "--"]);
-            cmd.args(["install", "beta"]);
-            cmd.env_vars(&env_vars);
-            cmd.run().context("Failed to install MaaCore")
+            maa(&["install", "beta"], &env_vars)
+                .run()
+                .context("Failed to install MaaCore")
         })?;
     }
 
@@ -78,8 +89,11 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
         });
     } else {
         Group::new("Find MaaCore").run(|| -> Result<()> {
-            let core_dir = maa_dirs::find_library()
-                .ok_or_else(|| anyhow::anyhow!("Failed to find MaaCore"))?;
+            let output = maa(&["dir", "library"], &env_vars)
+                .stderr(Stdio::inherit())
+                .output()?;
+            ensure!(output.status.success(), "Failed to find MaaCore");
+            let core_dir = PathBuf::from(String::from_utf8(output.stdout)?.trim_end());
             env_vars.push("MAA_CORE_DIR", core_dir.display().to_string());
             if opts.runtime_library_path {
                 push_runtime_library_path(&mut env_vars, &core_dir)?;

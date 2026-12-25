@@ -6,7 +6,11 @@ use log::warn;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
-use crate::{config::task::ClientType, context::AppContext, installer};
+use crate::{
+    config::task::ClientType,
+    context::AppContext,
+    installer::{self, core_files::CoreFiles},
+};
 
 static STAGE_ACTIVITY: LazyLock<Option<StageActivityJson>> =
     LazyLock::new(|| load_stage_activity(maa_dirs::activity()).warn_err());
@@ -282,12 +286,13 @@ impl TimeInfo {
 
 fn load_item_index(cx: &AppContext, client: ClientType) -> Result<JsonValue> {
     let maa_resource = installer::resource::installed(cx)?;
+    let core = CoreFiles::find(cx.dirs())?;
     let base_resource_dir = match &maa_resource {
-        Some(maa_resource) => maa_resource.root().join("resource").into(),
-        None => cx
-            .dirs()
-            .find_resource()
-            .context("Failed to find resource dir")?,
+        Some(maa_resource) => maa_resource.root().join("resource"),
+        None => core
+            .resource()
+            .context("Failed to find resource dir")?
+            .to_owned(),
     };
 
     let item_index_path = match client.resource() {
