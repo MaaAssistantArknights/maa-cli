@@ -1,6 +1,8 @@
 use maa_types::TaskType;
 use serde_json::{Map, Value};
 
+use crate::TaskPosition;
+
 /// The sessions to execute on a device, and what to do before and after them.
 ///
 /// All values are final: nothing is read from the configuration or asked during a run.
@@ -15,6 +17,17 @@ pub struct RunPlan {
     pub finish: Finish,
     /// The settings of the run.
     pub options: RunOptions,
+}
+
+impl RunPlan {
+    /// Returns all tasks in order, including the setups.
+    pub(crate) fn tasks(&self) -> impl Iterator<Item = (TaskPosition, &TaskPlan)> {
+        let sessions = self.sessions.iter().enumerate();
+        sessions.flat_map(|(session, tasks)| {
+            let tasks = tasks.setup.iter().chain(&tasks.tasks).enumerate();
+            tasks.map(move |(task, plan)| (TaskPosition { session, task }, plan))
+        })
+    }
 }
 
 /// A group of tasks that depend on the same login, usually those of one account.

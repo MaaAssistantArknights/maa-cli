@@ -16,12 +16,19 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["net", "process", "sync", "time"] }
+tokio = { workspace = true, features = [
+  "macros",
+  "net",
+  "process",
+  "rt",
+  "sync",
+  "time",
+] }
 ureq = { workspace = true }
 
 [dev-dependencies]
+maa-worker = { workspace = true, features = ["testing"] }
 tiny_http = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

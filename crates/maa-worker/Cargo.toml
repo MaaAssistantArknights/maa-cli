@@ -39,5 +39,9 @@ libc = { workspace = true }
 maa-dirs = { workspace = true }
 tempfile = { workspace = true }
 
+[features]
+# A fake MaaCore for the tests of other crates.
+testing = []
+
 [lints]
 workspace = true

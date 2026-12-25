@@ -159,7 +159,7 @@ graph TD
 - `maa-cli`：最终的 CLI 应用，负责命令解析、任务编排、配置加载、安装更新入口，以及把各个库拼装成面向用户的行为。
 - `maa-core`：MaaCore 的安全 Rust 封装，提供 `Assistant`、错误类型和 callback 抽象。
 - `maa-worker`：在独立进程中运行 MaaCore，包括子进程本身和持有它的异步客户端。行为见 [SPEC.md](crates/maa-worker/SPEC.md)，实现见 [DESIGN.md](crates/maa-worker/DESIGN.md)，尚未接入 `maa-cli`。
-- `maa-executor`：在一台设备上按计划执行任务，记录每个任务的结果。行为见 [SPEC.md](crates/maa-executor/SPEC.md)，实现见 [DESIGN.md](crates/maa-executor/DESIGN.md)，执行部分还没有实现，也尚未接入 `maa-cli`。
+- `maa-executor`：在一台设备上按计划执行任务，记录每个任务的结果。行为见 [SPEC.md](crates/maa-executor/SPEC.md)，实现见 [DESIGN.md](crates/maa-executor/DESIGN.md)，尚未接入 `maa-cli`。
 - `maa-sys`：MaaCore 的原始 FFI bindings，只负责暴露 C API 和链接行为，不提供高层接口。
 - `maa-types`：共享类型定义层，包含任务类型、客户端类型、消息类型、Option key 等可被 CLI 和封装层共同使用的枚举与基础类型。
 - `maa-ffi-types`：最底层的 FFI primitive aliases，如 `AsstBool`、`AsstId`、`AsstSize` 等。
