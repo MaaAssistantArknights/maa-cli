@@ -114,7 +114,7 @@ pub mod tests {
 
     pub fn example_config() -> Config {
         Config {
-            api_url: "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/MaaAssistantArknights/api".to_string(),
+            api_url: "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api".to_string(),
             check_interval: 3600, // 1 hour
         }
     }

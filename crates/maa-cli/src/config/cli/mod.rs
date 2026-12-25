@@ -103,7 +103,7 @@ mod tests {
                 Token::I64(0),
                 Token::Str("api_url"),
                 Token::Str(
-                    "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/MaaAssistantArknights/api/version/",
+                    "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api/version/",
                 ),
                 Token::Str("components"),
                 Token::Map { len: Some(2) },
