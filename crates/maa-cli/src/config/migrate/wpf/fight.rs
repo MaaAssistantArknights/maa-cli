@@ -3,12 +3,12 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, bail};
 use jiff::civil::Weekday;
 use log::warn;
-use maa_types::TaskType;
+use maa_types::{ClientType, TaskType};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{MigrationSummary, report_unknown_fields};
-use crate::config::task::{ClientType, Condition, TimeOffset};
+use crate::legacy::task::{Condition, TimeOffset};
 
 pub(super) const EXPECTED: &[&str] = &[
     "Name",

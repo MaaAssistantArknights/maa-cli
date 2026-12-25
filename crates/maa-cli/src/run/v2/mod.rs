@@ -4,6 +4,7 @@
 //! `maa-config` and `maa-executor`.
 
 mod follow;
+mod messages;
 mod preview;
 mod summary;
 
@@ -30,19 +31,14 @@ use serde_json::Value;
 use tokio::select;
 
 use super::{
-    CommonArgs,
+    CommonArgs, Files, migrate_legacy_tasks_json,
     preset::{Preset, PresetContext},
 };
 use crate::{
     activity,
-    config::{
-        FromFile,
-        asst::{ResourceConfig, migrate_legacy_tasks_json},
-        find_config_file, is_v2, read_version,
-        task::ClientType,
-    },
+    config::{FromFile, find_config_file, is_v2, read_version},
     context::AppContext,
-    installer::{self, core_files::CoreFiles, resource::MaaResource},
+    installer::{self, resource::MaaResource},
 };
 
 /// The argument for running `maa` as the process that MaaCore is loaded in.
@@ -113,7 +109,7 @@ impl<'a> Runner<'a> {
         // The conditions may depend on the current activities.
         self.update_resources()?;
 
-        let client: ClientType = self.profile.task_context().client_type.to_str().parse()?;
+        let client = self.profile.task_context().client_type;
         let now = Timestamp::now();
         let mut resolver = if self.app.batch() || !std::io::stdin().is_terminal() {
             Resolver::batch()
@@ -214,10 +210,9 @@ impl<'a> Runner<'a> {
             return Ok(());
         }
 
-        let logger = follow::logger(self.app.http()?);
         self.with_device(files, async |device, interrupt| {
             let (run, events) = device.run(plan)?;
-            let status = follow::follow(&run, events, interrupt, &logger).await;
+            let status = follow::follow(&run, events, interrupt).await;
             if !self.args.no_summary {
                 print!("{}", summary::Summary::new(&status));
             }
@@ -296,30 +291,5 @@ impl<'a> Runner<'a> {
 
     fn files(&self) -> Result<Files> {
         Files::find(self.app, self.profile.uses_user_resource())
-    }
-}
-
-/// The installed files, which stay on disk until this is dropped.
-pub struct Files {
-    core: CoreFiles,
-    maa_resource: Option<MaaResource>,
-    /// The `resource` directories, later ones override earlier ones.
-    pub resources: Vec<PathBuf>,
-}
-
-impl Files {
-    pub fn find(app: &AppContext, user_resource: bool) -> Result<Self> {
-        let core = CoreFiles::find(app.dirs())?;
-        let maa_resource = installer::resource::installed(app)?;
-        let mut config = ResourceConfig::default();
-        if user_resource {
-            config.use_user_resource();
-        }
-        let resources = config.resolve(app.dirs(), core.resource(), maa_resource.as_ref());
-        Ok(Self {
-            resources: resources.base_dirs().to_vec(),
-            core,
-            maa_resource,
-        })
     }
 }

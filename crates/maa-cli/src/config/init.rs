@@ -4,8 +4,8 @@ use anyhow::{Context, Result, bail};
 use maa_json_ext::{Value, insert, object};
 use maa_question::{Choice, Confirm, Inquiry, Resolver, Select};
 
-use super::{Filetype, FromFile, is_v2, read_version, task::TaskConfigTemplate};
-use crate::context::AppContext;
+use super::{Filetype, FromFile, is_v2, read_version};
+use crate::{context::AppContext, legacy::task::TaskConfigTemplate};
 
 fn confirm(resolver: &mut Resolver<'_>, description: &'static str, default: bool) -> Result<bool> {
     Ok(Confirm::new()

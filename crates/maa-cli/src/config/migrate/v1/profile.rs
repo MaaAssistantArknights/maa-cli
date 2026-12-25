@@ -1,13 +1,11 @@
 use anyhow::{Context, Result};
 use maa_config::profile::Profile;
 use maa_json_ext::{insert, object};
+use maa_types::ClientType;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::config::{
-    asst::{AsstConfig, Preset},
-    task::ClientType,
-};
+use crate::legacy::asst::{AsstConfig, Preset};
 
 /// Converts a profile. Settings that it does not mention get the defaults of config v2.
 pub(super) fn convert(value: Value, notes: &mut Vec<String>) -> Result<Value> {

@@ -753,7 +753,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{context::AppContext, run::v2::Files, state::http_agent};
+    use crate::{context::AppContext, run::Files, state::http_agent};
 
     const TEST_SERVER_PORT: u16 = 18080;
 

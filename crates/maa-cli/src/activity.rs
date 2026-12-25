@@ -3,11 +3,11 @@ use std::{collections::BTreeMap, io::Write, path::Path, sync::LazyLock};
 use anyhow::{Context, Result, anyhow};
 use jiff::{Timestamp, civil::DateTime, tz};
 use log::warn;
+use maa_types::ClientType;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
 use crate::{
-    config::task::ClientType,
     context::AppContext,
     installer::{self, core_files::CoreFiles},
 };
@@ -311,7 +311,7 @@ fn load_item_index(cx: &AppContext, client: ClientType) -> Result<JsonValue> {
             .to_owned(),
     };
 
-    let item_index_path = match client.resource() {
+    let item_index_path = match client.to_resource() {
         Some(global_resource) => join!(
             base_resource_dir,
             "global",

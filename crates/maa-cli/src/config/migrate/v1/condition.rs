@@ -1,8 +1,9 @@
 use anyhow::{Result, bail};
 use maa_json_ext::object;
+use maa_types::ClientType;
 use serde_json::Value;
 
-use crate::config::task::{ClientType, Condition, TimeOffset};
+use crate::legacy::task::{Condition, TimeOffset};
 
 /// Returns a condition in the format of config v2, or `None` if it is always met.
 pub(super) fn convert(
@@ -52,7 +53,7 @@ pub(super) fn convert(
             "timezone" => timezone_of_clock(*timezone),
         ),
         Condition::OnSideStory { client: other } => {
-            if other.resource() != client.resource() {
+            if other.to_resource() != client.to_resource() {
                 notes.push(format!(
                     "`on_side_story` checks the client of the profile, but it was `{other}` before"
                 ));
@@ -137,7 +138,7 @@ mod tests {
         }));
         let args = EvaluateArgs {
             context: &TaskContext {
-                client_type: client.to_str().parse().unwrap(),
+                client_type: client,
                 ..TaskContext::default()
             },
             now: Timestamp::now(),
