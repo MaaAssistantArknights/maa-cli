@@ -23,8 +23,10 @@ indicatif = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
 maa-atomic-fs = { workspace = true }
+maa-config = { workspace = true }
 maa-core = { workspace = true, features = ["runtime"] }
 maa-dirs = { workspace = true }
+maa-executor = { workspace = true }
 maa-installer = { workspace = true }
 maa-json-ext = { workspace = true }
 maa-question = { workspace = true }
@@ -33,6 +35,7 @@ maa-str-ext = { workspace = true }
 maa-task-params-v1 = { workspace = true }
 maa-types = { workspace = true, features = ["serde"] }
 maa-version = { workspace = true, features = ["clap"], optional = true }
+maa-worker = { workspace = true }
 prettytable = { workspace = true }
 rayon = { workspace = true }
 rpassword = { workspace = true }
@@ -43,6 +46,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true, optional = true }
 signal-hook = { workspace = true }
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 toml = { workspace = true }
 ureq = { workspace = true, features = ["json"] }
 yaml_serde = { workspace = true }

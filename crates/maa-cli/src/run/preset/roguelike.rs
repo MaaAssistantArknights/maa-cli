@@ -141,14 +141,12 @@ pub struct RoguelikeParams {
     start_with_seed: Option<String>,
 }
 
-impl super::ToTaskType for RoguelikeParams {
+impl super::Preset for RoguelikeParams {
     fn to_task_type(&self) -> super::TaskType {
         super::TaskType::Roguelike
     }
-}
 
-impl super::IntoOverrides for RoguelikeParams {
-    fn into_overrides(self) -> anyhow::Result<Value> {
+    fn into_parameters(self, _: &super::PresetContext<'_>) -> anyhow::Result<Value> {
         let theme = self.theme;
         let mode = self.mode;
 
@@ -313,9 +311,9 @@ mod tests {
             let command = parse_from(args).command;
             match command {
                 Command::Roguelike { params, .. } => {
-                    use super::super::{IntoOverrides, TaskType, ToTaskType};
+                    use super::super::{Preset, TaskType, parameters};
                     assert_eq!(params.to_task_type(), TaskType::Roguelike);
-                    params.into_overrides()
+                    parameters(params)
                 }
                 _ => panic!("Not a Roguelike command"),
             }

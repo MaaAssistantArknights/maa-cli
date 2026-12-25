@@ -14,6 +14,11 @@ pub trait PathProvider {
     /// Path to a directory to be cleaned up
     fn target_dir<'a>(&'a self, dirs: &'a Dirs) -> Cow<'a, Path>;
 
+    /// Name of a directory to be cleaned up as well in the state directory of every device
+    fn device_dir(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Determine whether an entry in the directory should be deleted
     ///
     /// Default implementation always returns true, meaning all files and directories will be
@@ -63,6 +68,14 @@ impl PathProvider for CleanupTarget {
             CliCache => dirs.cache().into(),
             CoreCache => join!(dirs.state(), "cache").into(),
             Debug | Log => dirs.log().into(),
+        }
+    }
+
+    fn device_dir(&self) -> Option<&'static str> {
+        match self {
+            CliCache => None,
+            CoreCache => Some("cache"),
+            Debug | Log => Some("debug"),
         }
     }
 
@@ -117,25 +130,25 @@ fn collect<T>(targets: &[T], dirs: &Dirs) -> Vec<PathBuf>
 where
     T: PathProvider,
 {
-    targets
-        .iter()
-        .flat_map(|target| {
-            let target_dir = target.target_dir(dirs);
-            if let Ok(dir) = read_dir(target_dir.as_ref()) {
-                dir.filter_map(|entry| {
-                    let entry = entry.ok()?;
-                    if target.should_delete(&entry) && !target.should_keep(&entry) {
-                        Some(entry.path())
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-            } else {
-                Vec::new()
-            }
-        })
-        .collect()
+    let mut paths = Vec::new();
+    for target in targets {
+        let mut target_dirs = vec![target.target_dir(dirs).into_owned()];
+        if let Some(name) = target.device_dir() {
+            let devices = entries(&dirs.state().join("devices"));
+            target_dirs.extend(devices.map(|device| device.path().join(name)));
+        }
+        for dir in target_dirs {
+            let entries = entries(&dir)
+                .filter(|entry| target.should_delete(entry) && !target.should_keep(entry));
+            paths.extend(entries.map(|entry| entry.path()));
+        }
+    }
+    paths
+}
+
+/// List the entries of a directory, or nothing if it cannot be read
+fn entries(dir: &Path) -> impl Iterator<Item = DirEntry> + use<> {
+    read_dir(dir).into_iter().flatten().flatten()
 }
 
 /// List the paths, ask for confirmation and delete them

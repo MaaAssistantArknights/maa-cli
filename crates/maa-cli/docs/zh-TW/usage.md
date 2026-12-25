@@ -53,8 +53,8 @@ maa init
 
 对于常见任务，maa-cli 提供了一些预定义的任务：
 
-- `maa startup [client]`: 启动游戏并进入主界面，`[client]` 是客户端类型，如果留空则不会启动游戏客户端。
-- `maa closedown [client]`: 关闭游戏客户端，`[client]` 是客户端类型，默认为 `Official`。
+- `maa startup`: 启动游戏并进入主界面。
+- `maa closedown`: 关闭游戏客户端。使用 Waydroid 时，加上 `--runtime` 会同时停止 Waydroid。
 - `maa fight [stage]`: 运行战斗任务，`[stage]` 是关卡名称，例如 `1-7`；留空选择上次或者当前关卡。
 - `maa copilot <maa_uri>...`: 自动抄作业，其中 `<maa_uri>` 是作业的 URI，多个 URI 会依次执行，`maa_uri` 可以是 `maa://1234` 或者 本地文件路径 `./1234.json`。
 - `maa ssscopilot <maa_uri>`: 自动保全派驻，其中 `<maa_uri>` 是保全派驻作业的 URI。
@@ -63,12 +63,14 @@ maa init
 
 上述任务接受一些参数，你可以通过 `maa <task> --help` 来查看具体的参数。
 
+预定义任务需要 `version = 2` 的 profile，客户端、账号和上报设置都从 profile 中读取。除 `maa startup` 外，这些任务直接操作当前的游戏，不会启动游戏或切换账号。
+
 使用 `maa copilot 'prts://s12345' --raid auto` 可依照作業集內每份作業宣告的難度執行普通和／或突襲；未宣告難度時按普通處理。作業集使用多作業模式，請從同一區域的關卡地圖開始。預設仍為 `--raid normal`。
 
-对于官服玩家，如果你想要打开游戏，使用 3 个理智药刷 BB-7，然后关闭游戏，你可以运行以下命令：
+如果你想要打开游戏，使用 3 个理智药刷 BB-7，然后关闭游戏，你可以运行以下命令：
 
 ```bash
-maa startup Official && maa fight BB-7 -m 3 && maa closedown
+maa startup && maa fight BB-7 -m 3 && maa closedown
 ```
 
 ### 自定义任务

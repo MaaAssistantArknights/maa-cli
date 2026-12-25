@@ -6,7 +6,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 use tempfile::TempDir;
@@ -151,14 +151,27 @@ fn cleanup() {
     let cli_cache = sandbox.dir("cache").join("foo.zip");
     let core_cache = sandbox.dir("state").join("cache").join("foo");
     let debug = sandbox.dir("state").join("debug").join("asst.log");
-    for path in [&cli_cache, &core_cache, &debug] {
+    let device = sandbox.dir("state").join("devices").join("127.0.0.1_5555");
+    let device_cache = device.join("cache").join("foo");
+    let device_debug = device.join("debug").join("asst.log");
+    let lock = device.join("device.lock");
+    let paths = [
+        &cli_cache,
+        &core_cache,
+        &debug,
+        &device_cache,
+        &device_debug,
+    ];
+    for path in paths {
         touch(path);
     }
+    touch(&lock);
 
     sandbox.run(&["cleanup"]);
-    for path in [&cli_cache, &core_cache, &debug] {
+    for path in paths {
         assert!(!path.exists(), "{} was not deleted", path.display());
     }
+    assert!(lock.exists());
 
     assert!(
         sandbox
@@ -288,4 +301,317 @@ fn migrate_wpf_without_activity_data() {
         "Always"
     );
     assert_eq!(config["tasks"][1]["params"]["reception_send_clue"], true);
+}
+
+const PROFILE_V2: &str = r#"
+version = 2
+account = "1234"
+
+[connection]
+type = "ADB"
+address = "127.0.0.1:5555"
+
+[report.penguin]
+enable = true
+id = "12345678"
+"#;
+
+const TASKS_V2: &str = r#"
+version = 2
+close_game = true
+
+[[tasks]]
+type = "Fight"
+params = { series = 1 }
+
+[tasks.inputs]
+stage = { id = "stage", options = ["1-7", "CE-6"], default_index = 1 }
+medicine = { id = "medicine", default = 0 }
+
+[[tasks.overrides]]
+if = { date_from = "2020-01-01T00:00:00" }
+params = { times = 2 }
+
+[[tasks]]
+type = "Mall"
+name = "shop"
+if = { date_until = "2020-01-01T00:00:00" }
+
+[[sessions]]
+account = "1234"
+
+[[sessions]]
+account = "5678"
+set = { stage = "CE-6", medicine = 3 }
+"#;
+
+impl Sandbox {
+    fn write(&self, path: &str, content: &str) {
+        let path = self.dir("config").join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    /// Runs `maa`, asserts that it fails and returns its stderr.
+    fn fail(&self, args: &[&str]) -> String {
+        let output = self.maa(args);
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{stderr}");
+        assert!(!stderr.contains("panicked"), "{stderr}");
+        stderr
+    }
+}
+
+#[test]
+fn preview_task_file_of_v2() {
+    let sandbox = Sandbox::new();
+    sandbox.write("profiles/default.toml", PROFILE_V2);
+    sandbox.write("tasks/daily.toml", TASKS_V2);
+
+    let report = r#""client_type":"Official","server":"CN","report_to_penguin":true,"penguin_id":"1******8""#;
+    let login = r#"{"start_game_enabled":true,"client_type":"Official","account_name""#;
+    let skipped = r#"skipped, condition not met: date_until: "2020-01-01T00:00:00""#;
+    assert_eq!(
+        sandbox.run(&["run", "daily", "--dry-run", "-S", "medicine=1"]),
+        format!(
+            r#"Account 1**4
+- StartUp: {login}:"1**4"}}
+- Fight: {{"series":1,"times":2,"stage":"1-7","medicine":1,{report}}}
+  overrides[0] applies
+  stage comes from its input
+  medicine comes from `--set`
+- Mall (shop): {skipped}
+Account 5**8
+- StartUp: {login}:"5**8"}}
+- Fight: {{"series":1,"times":2,"stage":"CE-6","medicine":1,{report}}}
+  overrides[0] applies
+  stage comes from `set` of the session
+  medicine comes from `--set`
+- Mall (shop): {skipped}
+Close the game
+"#
+        )
+    );
+    // Nothing was downloaded or started.
+    assert!(!sandbox.dir("cache").exists());
+    assert!(!sandbox.dir("state").exists());
+
+    // Without a terminal, there is nobody to ask.
+    let mut command = sandbox.command(&["run", "daily", "--dry-run"]);
+    let output = command.stdin(Stdio::null()).output().unwrap();
+    assert!(output.status.success());
+
+    let skipped =
+        "version = 2\ntasks = [{ type = 'Mall', if = { date_until = '2020-01-01T00:00:00' } }]";
+    sandbox.write("tasks/skipped.toml", skipped);
+    sandbox.write("cli.toml", "resource.auto_update = false");
+    assert!(
+        sandbox
+            .run(&["run", "skipped", "--dry-run"])
+            .ends_with("Nothing to do\n")
+    );
+}
+
+#[test]
+fn side_stories_decide_conditions_of_v2() {
+    let sandbox = Sandbox::new();
+    sandbox.write("profiles/default.toml", PROFILE_V2);
+    sandbox.write(
+        "tasks/daily.yaml",
+        r"{ version: 2, tasks: [
+            { type: Mall, if: { on_side_story: true } },
+            { type: Award, params: { enable: false } },
+        ] }",
+    );
+    let args = ["run", "daily", "--dry-run"];
+    let stderr = sandbox.fail(&args);
+    assert!(stderr.contains("run `maa hot-update`"), "{stderr}");
+
+    let preview = |expire: &str| {
+        let time = format!(
+            r#""Tip": "", "UtcStartTime": "2020/01/01 00:00:00", "UtcExpireTime": "{expire}", "TimeZone": 8"#
+        );
+        let activities = format!(
+            r#"{{ "Official": {{
+                "sideStoryStage": {{ "SS": {{ "Activity": {{ {time} }}, "Stages": [] }} }},
+                "resourceCollection": {{ {time} }}
+            }} }}"#
+        );
+        fs::create_dir_all(sandbox.dir("cache")).unwrap();
+        fs::write(sandbox.dir("cache/StageActivityV2.json"), activities).unwrap();
+        sandbox.run(&args)
+    };
+    let open = preview("2999/01/01 00:00:00");
+    assert!(open.contains("- Mall: {}\n"), "{open}");
+    assert!(open.contains("- Award: skipped, disabled\n"), "{open}");
+    let closed = preview("2020/01/02 00:00:00");
+    assert!(
+        closed.contains("- Mall: skipped, condition not met: on_side_story: true\n"),
+        "{closed}"
+    );
+}
+
+#[test]
+fn preset_commands() {
+    let sandbox = Sandbox::new();
+    sandbox.write("profiles/default.toml", PROFILE_V2);
+
+    let output = sandbox.maa(&["fight", "1-7", "--dry-run"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.starts_with("Account (current)\n- Fight: "),
+        "{stdout}"
+    );
+    assert!(stdout.contains(r#""stage":"1-7""#), "{stdout}");
+    assert!(stdout.contains(r#""penguin_id":"1******8""#), "{stdout}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("current account of the game"), "{stderr}");
+
+    assert_eq!(
+        sandbox.run(&["startup", "--dry-run"]),
+        "Account 1**4\n- StartUp: {\"start_game_enabled\":true,\"client_type\":\"Official\",\"account_name\":\"1**4\"}\n"
+    );
+    assert_eq!(
+        sandbox.run(&["closedown", "--dry-run"]),
+        "Account (current)\n- CloseDown: {\"client_type\":\"Official\"}\n"
+    );
+    assert_eq!(
+        sandbox.run(&["closedown", "--runtime", "--dry-run"]),
+        "Stop the environment\n"
+    );
+
+    // The profile decides these.
+    for args in [
+        ["startup", "Official"],
+        ["closedown", "Official"],
+        ["fight", "--client-type=Official"],
+        ["fight", "--report-to-penguin"],
+    ] {
+        let stderr = sandbox.fail(&args);
+        assert!(stderr.contains("unexpected argument"), "{stderr}");
+    }
+
+    sandbox.write("overlays/fight.toml", "stone = 0");
+    let stderr = sandbox.fail(&["fight", "--dry-run"]);
+    assert!(
+        stderr.contains("fight.toml has no effect any more"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn commands_check_the_version_of_config() {
+    let sandbox = Sandbox::new();
+    sandbox.write("tasks/daily.toml", TASKS_V2);
+    sandbox.write("tasks/old.toml", "tasks = []");
+    let assert_error = |args: &[&str], expected: &str| {
+        let stderr = sandbox.fail(args);
+        assert!(stderr.contains(expected), "{stderr}");
+    };
+
+    assert_error(&["run", "daily"], "There is no profile `default` in ");
+    sandbox.write("profiles/old.toml", "version = 1\n[connection]");
+    assert_error(&["run", "daily", "-p", "old"], "old.toml uses config v1");
+    for command in [&["fight"][..], &["closedown", "--runtime"]] {
+        let expected = "old.toml uses config v1, but config v2 is required";
+        assert_error(&[command, &["-p", "old"]].concat(), expected);
+    }
+    assert_error(
+        &["run", "old", "-S", "stage=1-7"],
+        "`--set` requires config v2",
+    );
+
+    sandbox.write("profiles/default.toml", PROFILE_V2);
+    assert_error(
+        &["run", "old"],
+        "The profile uses config v2, but the task file ",
+    );
+    assert_error(&["run", "missing"], "File not found");
+    assert_error(
+        &["run", "daily", "-S", "stag=1-7", "--dry-run"],
+        "no input has the id `stag`",
+    );
+
+    sandbox.write("profiles/new.toml", "version = 3");
+    assert_error(&["run", "daily", "-p", "new"], "unsupported version 3");
+}
+
+/// Uses the real MaaCore with a program that pretends to be adb and shows a white screen.
+#[cfg(unix)]
+#[test]
+#[ignore = "need installed MaaCore"]
+fn run_v2_with_real_core() {
+    use std::{
+        os::unix::fs::PermissionsExt,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    if std::env::var_os("SKIP_CORE_TEST").is_some() {
+        return;
+    }
+    let sandbox = Sandbox::new();
+    let adb = sandbox.dir("adb");
+    let script = r#"case "$*" in
+connect*) echo connected ;;
+*android_id) echo 0123456789abcdef ;;
+*version.release) echo 11 ;;
+*'wm size'*) printf '1920\n1080\n' ;;
+*gzip*) gzip -1 < screen ;;
+esac
+"#;
+    let dir = sandbox.root.path().display();
+    fs::write(&adb, format!("#!/bin/sh\ncd '{dir}'\n{script}")).unwrap();
+    fs::set_permissions(&adb, fs::Permissions::from_mode(0o755)).unwrap();
+    // Width, height, format and opaque pixels.
+    let mut screen: Vec<u8> = [1920u32, 1080, 1].map(u32::to_le_bytes).concat();
+    screen.resize(screen.len() + 1920 * 1080 * 4, 0xff);
+    fs::write(sandbox.dir("screen"), screen).unwrap();
+
+    let connection = format!("adb_path = {adb:?}\ntouch_mode = 'Adb'\nconfig = 'General'\n[report");
+    let profile = PROFILE_V2.replace("[report", &connection);
+    sandbox.write("profiles/default.toml", &profile);
+    sandbox.write("tasks/daily.toml", TASKS_V2);
+    sandbox.write("cli.toml", "resource.auto_update = false");
+    let command = |args: &[&str]| {
+        let mut command = sandbox.command(args);
+        // MaaCore is installed there.
+        command.env_remove("MAA_DATA_DIR");
+        command
+    };
+
+    // There is nothing to fight on a white screen.
+    let output = command(&["fight", "1-7"]).output().unwrap();
+    let summary = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Some error occurred"), "{stderr}");
+    assert!(summary.contains("[Fight] "), "{summary}");
+    assert!(summary.contains(" Error\n"), "{summary}");
+
+    let log = sandbox.dir("log");
+    let mut child = command(&["run", "daily", "-v"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !fs::read_to_string(&log).unwrap().contains("StartUp Start") {
+        assert!(Instant::now() < deadline && child.try_wait().unwrap().is_none());
+        thread::sleep(Duration::from_millis(50));
+    }
+    let mut kill = Command::new("kill");
+    let kill = kill.args(["-INT", &child.id().to_string()]).status();
+    assert!(kill.unwrap().success());
+
+    let output = child.wait_with_output().unwrap();
+    let stderr = fs::read_to_string(&log).unwrap();
+    assert!(!output.status.success());
+    assert!(stderr.contains("Interrupted by user!"), "{stderr}");
+    assert!(stderr.contains("Account 1**4"), "{stderr}");
+    assert!(!stderr.contains("1234"), "{stderr}");
+    let summary = String::from_utf8_lossy(&output.stdout);
+    assert!(summary.contains(" Stopped\n"), "{summary}");
+    assert!(summary.contains("Account 5**8\n"), "{summary}");
+    assert!(summary.contains("[Fight] Unstarted\n"), "{summary}");
 }

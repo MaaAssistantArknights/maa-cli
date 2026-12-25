@@ -1,0 +1,80 @@
+use std::fmt;
+
+use maa_config::{
+    mask,
+    task::{AccountTasks, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome},
+};
+use maa_executor::{Finish, RunPlan};
+use serde_json::{Map, Value};
+
+/// What a run would do, for `--dry-run`.
+pub struct Preview<'a> {
+    pub accounts: &'a [AccountTasks],
+    pub plan: &'a RunPlan,
+}
+
+impl fmt::Display for Preview<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for AccountTasks { account, tasks } in self.accounts {
+            writeln!(f, "Account {}", account.as_deref().unwrap_or("(current)"))?;
+            for task in tasks {
+                write_task(f, task)?;
+            }
+        }
+        if self.plan.sessions.is_empty() {
+            return writeln!(f, "Nothing to do");
+        }
+        let finish = match self.plan.finish {
+            Finish::KeepRunning => return Ok(()),
+            Finish::CloseGame => "Close the game",
+            Finish::StopEnv => "Stop the environment",
+            Finish::StopEnvIfStarted => {
+                "Stop the environment if this run has started it, otherwise close the game"
+            }
+        };
+        writeln!(f, "{finish}")
+    }
+}
+
+fn write_task(f: &mut fmt::Formatter, task: &EvaluatedTask) -> fmt::Result {
+    write!(f, "- {}", task.kind.to_str())?;
+    if let Some(name) = &task.name {
+        write!(f, " ({name})")?;
+    }
+    match &task.outcome {
+        TaskOutcome::Skipped(SkipReason::Condition(condition)) => {
+            writeln!(f, ": skipped, condition not met: {condition}")
+        }
+        TaskOutcome::Skipped(SkipReason::Disabled) => writeln!(f, ": skipped, disabled"),
+        TaskOutcome::Planned {
+            params,
+            overrides,
+            answers,
+        } => {
+            writeln!(f, ": {}", Value::Object(masked(params)))?;
+            for index in overrides {
+                writeln!(f, "  overrides[{index}] applies")?;
+            }
+            for answer in answers {
+                let source = match answer.source {
+                    AnswerSource::CommandLine => "`--set`",
+                    AnswerSource::Session => "`set` of the session",
+                    AnswerSource::Resolver => "its input",
+                };
+                writeln!(f, "  {} comes from {source}", answer.param)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Hides most of the account and the report IDs.
+fn masked(params: &Map<String, Value>) -> Map<String, Value> {
+    let mut params = params.clone();
+    for name in ["account_name", "penguin_id", "yituliu_id"] {
+        if let Some(Value::String(secret)) = params.get_mut(name) {
+            *secret = mask(secret);
+        }
+    }
+    params
+}

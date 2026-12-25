@@ -5,7 +5,7 @@ use std::{
 
 use jiff::ZonedDateTime;
 
-#[derive(clap::Args)]
+#[derive(Default, clap::Args)]
 pub struct Args {
     #[arg(
         short = 'v',

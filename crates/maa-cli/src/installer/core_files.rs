@@ -23,7 +23,7 @@ pub(super) fn store(dirs: &Dirs) -> Store {
 pub struct CoreFiles {
     library: Option<PathBuf>,
     resource: Option<PathBuf>,
-    _snapshot: Option<Snapshot>,
+    snapshot: Option<Snapshot>,
 }
 
 impl CoreFiles {
@@ -39,7 +39,7 @@ impl CoreFiles {
         Ok(Self {
             library: installed(LIBRARY).or_else(|| Some(dirs.find_library()?.into_owned())),
             resource: installed(RESOURCE).or_else(|| Some(dirs.find_resource()?.into_owned())),
-            _snapshot: snapshot,
+            snapshot,
         })
     }
 
@@ -51,5 +51,10 @@ impl CoreFiles {
     /// Returns the directory of the basic resources.
     pub fn resource(&self) -> Option<&Path> {
         self.resource.as_deref()
+    }
+
+    /// Returns the version that was installed as a snapshot.
+    pub fn snapshot(&self) -> Option<&Snapshot> {
+        self.snapshot.as_ref()
     }
 }
