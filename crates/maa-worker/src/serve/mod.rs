@@ -22,15 +22,21 @@ mod stdio;
 pub(crate) use self::core::Core;
 use self::server::{Input, Server};
 
-/// The entry point of the worker process. Returns when its owner has asked for a shutdown, or has
-/// been told the version of MaaCore or that it cannot be loaded.
+/// Runs the worker process.
 ///
-/// Call this from the main thread before anything has been written to standard output, which
-/// carries the protocol from now on. Everything else that is written to it later, for example by
-/// MaaCore, goes to standard error.
+/// A program that was started by a [`Launcher`](crate::Launcher) must call this from its main
+/// thread before anything is written to standard output, which carries the protocol from now on.
+/// Everything that is written to it later, for example by MaaCore, goes to standard error.
 ///
-/// The process is killed as soon as standard input is closed, even in the middle of a call: its
-/// owner is gone and nobody else can stop MaaCore.
+/// Returns once the owner has requested a shutdown, has received only the version of MaaCore, or
+/// has been told that MaaCore cannot be loaded.
+///
+/// The process is killed as soon as standard input is closed, even in the middle of a call, because
+/// its owner is gone and nobody else can stop MaaCore.
+///
+/// # Errors
+///
+/// Returns an error if the communication with the owner fails.
 pub fn serve() -> io::Result<()> {
     run::<Assistant>()
 }
@@ -64,7 +70,8 @@ pub(crate) fn run<C: Core>() -> io::Result<()> {
     Ok(())
 }
 
-/// Returns the version, and the instance unless only the version was asked for.
+/// Loads MaaCore and returns its version, and also the instance unless only the version was
+/// requested.
 fn load<C: Core>(launch: &Launch, inputs: Sender<Input>) -> Result<(String, Option<C>), Rejected> {
     match launch {
         Launch::Version { library } => Ok((C::load(library)?, None)),
@@ -80,7 +87,7 @@ fn load<C: Core>(launch: &Launch, inputs: Sender<Input>) -> Result<(String, Opti
     }
 }
 
-/// Only returns if standard input is closed or broken.
+/// Forwards the launch message and all requests until standard input is closed or broken.
 fn read_requests(launch: &Sender<Launch>, requests: &Sender<Input>) -> io::Result<()> {
     let mut stdin = io::stdin().lock();
     // The receivers only disappear when the process is about to end.
@@ -102,8 +109,10 @@ fn message(kind: MessageKind, details: Option<&str>) -> CoreMessage {
     CoreMessage { kind, details }
 }
 
-/// End this process at once. A regular exit runs the destructors of MaaCore while its threads are
-/// still working, which can crash or never return.
+/// Ends this process immediately.
+///
+/// A regular exit would run the destructors of MaaCore while its threads are still working, which
+/// can crash or never return.
 fn kill_this_process() -> ! {
     #[cfg(unix)]
     let _ = rustix::process::kill_process(rustix::process::getpid(), rustix::process::Signal::KILL);

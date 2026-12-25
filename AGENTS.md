@@ -161,6 +161,15 @@ graph TD
   - `SPEC.md`: what the crate guarantees and what its callers must do. It stays true for any other implementation. Agree on a change with a maintainer before writing the code.
   - `DESIGN.md`: how the crate works as a whole and why.
   - What concerns only a few lines of code belongs in a comment there.
+- Write `SPEC.md` and `DESIGN.md` as technical documentation, not like a conversation:
+  - State the mechanism first, then the reason in a sentence. Use noun phrases as headings and one term per concept.
+  - Leave out questions and answers, colloquial wording, options that only came up in a discussion, and anything about the document itself or its progress.
+- Write Rust documentation like the standard library:
+  - The first line is a summary that makes sense on its own. For a function, it says what the function does and starts with a verb in the third person, e.g. `Converts the screenshot into a buffer encoded as PNG.` instead of `The content of a PNG file.` For anything else, it says what the item is or means.
+  - Details follow after an empty line. `Returns None if …` or `Fails if …` does not replace the summary.
+  - Describe errors, panics and what happens if a future is dropped under `# Errors`, `# Panics` and `# Cancel safety`.
+  - Document all members of a public type, or none of them if the names say everything.
+  - Do not document the variants of a `thiserror` enum, because `#[error("…")]` already explains them. Describe when an error occurs in the `# Errors` section of the functions that return it.
 
 ## Contributing on Behalf of a Human (Follow This)
 

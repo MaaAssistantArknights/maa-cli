@@ -6,7 +6,7 @@ use std::{
 
 use crate::Rejected;
 
-/// Lock all files for reading until the process ends.
+/// Holds a shared lock on all files until the process ends.
 ///
 /// Programs started by MaaCore, such as the adb server, do not inherit the locks: the standard
 /// library opens files so that they are closed on exec on Unix and not inherited on Windows.
@@ -28,7 +28,8 @@ pub(crate) fn hold_shared(paths: &[PathBuf]) -> Result<(), Rejected> {
     Ok(())
 }
 
-/// Returns `None` if the file is missing or locked by a process that is about to delete it.
+/// Locks a file for reading. Returns `None` if it is missing or locked by a process that is about
+/// to delete it.
 fn lock_shared(path: &Path) -> io::Result<Option<File>> {
     // Reading is enough, the file may belong to another user.
     let file = match File::open(path) {

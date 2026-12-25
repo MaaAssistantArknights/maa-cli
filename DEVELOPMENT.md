@@ -197,4 +197,5 @@ graph TD
 - 命令及配置的新增或修改需同步更新文档。
 - 文档以简体中文为主，英文为辅，其他语言（繁体、韩文、日文）尽量翻译，无法翻译时可用简体中文占位。
 - 所有文档为 Markdown 格式，使用 [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2) 检查。
+- `SPEC.md`、`DESIGN.md` 和 Rust 代码文档的写法见 [AGENTS.md](AGENTS.md#documentation-rules)。
 - 段落内不换行，每段仅一行，段落间空行分隔。非段落换行请用 `<br>`，不要用尾随空格。

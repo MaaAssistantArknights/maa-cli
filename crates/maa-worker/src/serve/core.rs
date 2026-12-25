@@ -5,25 +5,25 @@ use maa_types::{InstanceOptionKey, MessageKind, StaticOptionKey, primitive::Asst
 
 use crate::{Connection, CoreSpec, OcrDevice, Rejected, Task};
 
-/// The part of MaaCore that a worker uses, so that tests can replace it.
+/// The part of MaaCore that a worker uses, which tests can replace.
 pub(crate) trait Core: Sized {
-    /// Load the library and return its version.
+    /// Loads the library and returns its version.
     fn load(library: &Path) -> Result<String, Rejected>;
 
-    /// Load the resources and create the instance. The library must be loaded.
+    /// Loads the resources and creates the instance. The library must be loaded.
     ///
-    /// The callback is called by a thread of MaaCore, in the order in which things happened.
+    /// MaaCore calls the callback from a thread of its own, in the order in which things happened.
     fn init(
         spec: &CoreSpec,
         user_dir: &Path,
         callback: impl Fn(MessageKind, Option<&str>) + Send + Sync + 'static,
     ) -> Result<Self, Rejected>;
 
-    /// Start connecting. An `AsyncCallInfo` reports the result, also for the next two.
+    /// Starts connecting. An `AsyncCallInfo` reports the result, also for the next two.
     fn connect(&self, connection: &Connection) -> Result<()>;
     fn screencap(&self) -> Result<()>;
     fn click(&self, x: i32, y: i32) -> Result<()>;
-    /// The last screenshot as a PNG.
+    /// Returns the last screenshot encoded as PNG.
     fn image(&self) -> Result<Option<Vec<u8>>>;
 
     fn append(&self, task: &Task) -> Result<AsstTaskId>;
