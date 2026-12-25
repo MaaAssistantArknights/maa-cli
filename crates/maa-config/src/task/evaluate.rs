@@ -41,6 +41,18 @@ pub struct AccountTasks {
     pub tasks: Vec<EvaluatedTask>,
 }
 
+impl AccountTasks {
+    /// Returns whether a task is executed with the answer to the input that has this id.
+    pub fn uses_answer(&self, id: &str) -> bool {
+        self.tasks.iter().any(|task| match &task.outcome {
+            TaskOutcome::Planned { answers, .. } => answers
+                .iter()
+                .any(|answer| answer.id.as_deref() == Some(id)),
+            TaskOutcome::Skipped(_) => false,
+        })
+    }
+}
+
 /// A task whose conditions are decided and whose questions are answered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EvaluatedTask {
@@ -82,6 +94,8 @@ pub enum SkipReason {
 pub struct Answer {
     /// The name of the parameter.
     pub param: String,
+    /// The id of the input, if it has any.
+    pub id: Option<String>,
     /// The source of the value.
     pub source: AnswerSource,
 }
@@ -148,6 +162,9 @@ impl fmt::Display for TaskLocation {
 impl TaskFile {
     /// Decides all conditions and gets all inputs, separately for each account.
     ///
+    /// Without `sessions`, the tasks before the login are separate because they run with the
+    /// current account.
+    ///
     /// Inputs without an answer in `args` or in the file are left to the resolver, whose own
     /// presets are replaced.
     ///
@@ -180,9 +197,22 @@ impl TaskFile {
             start_game: self.start_game,
         };
         if self.sessions.is_empty() {
-            let tasks =
+            let AccountTasks { account, mut tasks } =
                 evaluation.account(None, args.context, &BTreeMap::new(), &self.tasks, resolver)?;
-            return Ok(vec![tasks]);
+            let is_login = |task: &EvaluatedTask| {
+                task.kind == TaskType::StartUp
+                    && matches!(task.outcome, TaskOutcome::Planned { .. })
+            };
+            let login = tasks
+                .iter()
+                .position(is_login)
+                .filter(|_| account.is_some());
+            let after = tasks.split_off(login.unwrap_or(tasks.len()));
+            return Ok([(None, tasks), (account, after)]
+                .into_iter()
+                .filter(|(_, tasks)| !tasks.is_empty())
+                .map(|(account, tasks)| AccountTasks { account, tasks })
+                .collect());
         }
         if !args.context.client_type.can_switch_account() {
             return Err(EvaluateError::AccountNotSupported(args.context.client_type));
@@ -284,11 +314,8 @@ impl Evaluation<'_> {
                 outcome,
             });
         }
-        let logs_in = evaluated.iter().any(|task| {
-            task.kind == TaskType::StartUp && matches!(task.outcome, TaskOutcome::Planned { .. })
-        });
         Ok(AccountTasks {
-            account: account.filter(|_| logs_in || session.is_some()),
+            account,
             tasks: evaluated,
         })
     }
@@ -309,11 +336,18 @@ impl Evaluation<'_> {
             )));
         }
 
+        let is_disabled =
+            |params: &Map<String, Value>| params.get("enable") == Some(&Value::Bool(false));
+
         let (template, overrides) = self.apply_overrides(location, task)?;
+        if is_disabled(template.params()) {
+            return Ok(TaskOutcome::Skipped(SkipReason::Disabled));
+        }
         let answers = template
             .inputs()
             .map(|(name, input)| Answer {
                 param: name.to_owned(),
+                id: input.id().map(str::to_owned),
                 source: match input.id() {
                     Some(id) if self.args.answers.contains_key(id) => AnswerSource::CommandLine,
                     Some(id) if set.contains_key(id) => AnswerSource::Session,
@@ -327,7 +361,7 @@ impl Evaluation<'_> {
                 task: location,
                 source,
             })?;
-        if params.get("enable") == Some(&Value::Bool(false)) {
+        if is_disabled(&params) {
             return Ok(TaskOutcome::Skipped(SkipReason::Disabled));
         }
         if let Some(Value::String(filename)) = params.get_mut("filename") {
@@ -682,7 +716,10 @@ tasks:
         let run = Run::new(yaml).answer("stage", "CE-6");
         assert_eq!(sessions(&run.batch())[0].tasks, [fight("AP-5", 5)]);
         let run = run.answer("medicine", "1");
-        assert_eq!(sessions(&run.batch())[0].tasks, [fight("AP-5", 1)]);
+        let accounts = run.batch();
+        assert_eq!(sessions(&accounts)[0].tasks, [fight("AP-5", 1)]);
+        assert!(accounts[0].uses_answer("medicine"));
+        assert!(!accounts[0].uses_answer("stage"));
     }
 
     #[test]
@@ -745,7 +782,9 @@ tasks:
     fn accounts_without_tasks_are_left_out() {
         let yaml = r#"
 version: 2
-tasks: [{ type: Mall, if: { weekdays: [Mon] } }, { type: Fight, params: { enable: false } }]
+tasks:
+  - { type: Mall, if: { weekdays: [Mon] } }
+  - { type: Fight, params: { enable: false }, inputs: { stage: { type: string } } }
 sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
 "#;
         let accounts = Run::new(yaml).batch();
@@ -796,7 +835,10 @@ tasks:
         let mut silent = start_up("1234");
         silent.params.remove("start_game_enabled");
         let accounts = Run::new(yaml).account("1234").batch();
-        assert_eq!(accounts[0].account.as_deref(), Some("1**4"));
+        let lists = accounts
+            .iter()
+            .map(|account| (account.account.as_deref(), account.tasks.len()));
+        assert!(lists.eq([(None, 1), (Some("1**4"), 3)]));
         assert_eq!(sessions(&accounts), [
             session(None, None, vec![award]),
             session(Some("1**4"), Some(start_up("1234")), vec![close]),
