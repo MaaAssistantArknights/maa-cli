@@ -220,7 +220,7 @@ pub mod tests {
         Config {
             channel: Channel::Beta,
             test_time: 0,
-            api_url: "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/MaaAssistantArknights/api/version/".to_string(),
+            api_url: "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api/version/".to_string(),
             components: Components {
                 library: true,
                 resource: true,
