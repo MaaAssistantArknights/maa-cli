@@ -4,7 +4,7 @@ use maa_value::prelude::*;
 
 use crate::config::{
     FindFileOrDefault,
-    asst::AsstConfig,
+    asst::ResolvedProfile,
     task::{ClientType, Task, TaskConfig},
 };
 
@@ -22,7 +22,7 @@ trait ToTaskType {
 
 struct TaskContext<'c> {
     default: MAAValue,
-    config: &'c AsstConfig,
+    profile: &'c ResolvedProfile,
 }
 
 trait IntoParameters {
@@ -39,18 +39,18 @@ trait IntoParameters {
 }
 
 pub trait IntoTaskConfig {
-    fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig>;
+    fn into_task_config(self, profile: &ResolvedProfile) -> Result<TaskConfig>;
 }
 
 impl<T> IntoTaskConfig for T
 where
     T: ToTaskType + IntoParameters,
 {
-    fn into_task_config(self, config: &AsstConfig) -> Result<TaskConfig> {
+    fn into_task_config(self, profile: &ResolvedProfile) -> Result<TaskConfig> {
         let task_type = self.to_task_type();
         let default = MAAValue::find_file_or_default(default_file(task_type))
             .context("Failed to load default task config")?;
-        let context = TaskContext { default, config };
+        let context = TaskContext { default, profile };
         let params: MAAValue = self.into_parameters(context)?;
         let task = Task::new(task_type, params);
         TaskConfig::new_with_task(task)
@@ -118,11 +118,12 @@ pub use reclamation::ReclamationParams;
 fn test_context() -> TaskContext<'static> {
     use std::sync::LazyLock;
 
-    static TEST_ASST_CONFIG: LazyLock<AsstConfig> = LazyLock::new(AsstConfig::default);
+    static TEST_PROFILE: LazyLock<ResolvedProfile> =
+        LazyLock::new(|| crate::config::asst::AsstConfig::default().resolve());
 
     TaskContext {
         default: MAAValue::default(),
-        config: &TEST_ASST_CONFIG,
+        profile: &TEST_PROFILE,
     }
 }
 
@@ -157,7 +158,7 @@ mod tests {
             }
         }
 
-        let config = AsstConfig::default();
+        let profile = crate::config::asst::AsstConfig::default().resolve();
         let default = default_file(TaskType::Custom).with_extension("toml");
 
         // Ensure clean state - remove overlay file if it exists
@@ -165,7 +166,7 @@ mod tests {
 
         // Test without overlay file and without CLI args
         let task_config = TestParams { bar: None }
-            .into_task_config(&config)
+            .into_task_config(&profile)
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);
@@ -181,7 +182,7 @@ mod tests {
 
         // Test with overlay file but without CLI args - should use overlay values
         let task_config = TestParams { bar: None }
-            .into_task_config(&config)
+            .into_task_config(&profile)
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);
@@ -195,7 +196,7 @@ mod tests {
         drop(file);
 
         let task_config = TestParams { bar: Some(200) }
-            .into_task_config(&config)
+            .into_task_config(&profile)
             .unwrap()
             .tasks;
         assert_eq!(task_config.len(), 1);

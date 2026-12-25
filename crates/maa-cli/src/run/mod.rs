@@ -21,7 +21,7 @@ use signal_hook::consts::TERM_SIGNALS;
 use crate::{
     config::{
         FindFile,
-        asst::AsstConfig,
+        asst::{AsstConfig, ResolvedProfile},
         task::{TaskConfig, TaskConfigTemplate},
     },
     installer,
@@ -124,25 +124,27 @@ fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstCon
 
 fn run_core<F>(f: F, args: CommonArgs) -> Result<()>
 where
-    F: FnOnce(&AsstConfig) -> Result<TaskConfig>,
+    F: FnOnce(&ResolvedProfile) -> Result<TaskConfig>,
 {
-    // Auto update hot update resource
-    installer::hot_update::update()?;
-    installer::resource::update(true)?;
-
     // Load asst config
     let mut asst_config = find_profile(dirs::config(), args.profile.as_deref())?;
 
     args.apply_to(&mut asst_config);
 
-    let task_config = f(&asst_config)?;
+    // Auto update hot update resource
+    installer::hot_update::update()?;
+    installer::resource::update(true)?;
+
+    let mut profile = asst_config.resolve();
+
+    let task_config = f(&profile)?;
     if let Some(resource) = task_config.client_type.resource() {
-        asst_config.resource.use_global_resource(resource);
+        profile.resources.use_global_resource(resource);
     }
 
     // Load and setup MaaCore
     load_core().context("Failed to load MaaCore!")?;
-    setup_core(&asst_config)?;
+    setup_core(&profile)?;
 
     // Register signal handlers
     let stop_bool = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -154,11 +156,11 @@ where
     }
 
     // Create and setup Assistant
-    let auto_reconnect = asst_config.behavior.auto_reconnect && !args.no_auto_reconnect;
+    let auto_reconnect = profile.behavior.auto_reconnect && !args.no_auto_reconnect;
     let (maa_callback, offline_stop) = callback::MaaCallback::new(auto_reconnect);
     let asst = Assistant::new_with_callback(maa_callback)
         .context("Failed to create Assistant: resources may not be loaded")?;
-    asst_config.instance_options.apply_to(&asst)?;
+    profile.instance_options.apply_to(&asst)?;
     debug!("Setting client type to {}", task_config.client_type);
     asst.set_instance_option(
         InstanceOptionKey::ClientType,
@@ -194,10 +196,10 @@ where
 
     if !args.dry_run {
         // Prepare connection
-        let (adb_path, address, config) = asst_config.connection.connect_args();
+        let (adb_path, address, config) = profile.connection.connect_args();
 
         // Launch external apps
-        let app: Option<Box<dyn external::ExternalApp>> = match asst_config.connection.preset() {
+        let app: Option<Box<dyn external::ExternalApp>> = match profile.connection.preset() {
             #[cfg(target_os = "macos")]
             crate::config::asst::Preset::PlayCover => Some(Box::new(external::PlayCoverApp::new(
                 task_config.client_type,
@@ -255,7 +257,7 @@ where
 // It's safe to display summary even if summary is not initialized
 pub fn run<F>(f: F, args: CommonArgs) -> Result<()>
 where
-    F: FnOnce(&AsstConfig) -> Result<TaskConfig>,
+    F: FnOnce(&ResolvedProfile) -> Result<TaskConfig>,
 {
     let ret = run_core(f, args);
 
@@ -271,7 +273,7 @@ where
 }
 
 pub fn run_preset(params: impl preset::IntoTaskConfig, args: CommonArgs) -> Result<()> {
-    run(|config| params.into_task_config(config), args)
+    run(|profile| params.into_task_config(profile), args)
 }
 
 pub fn run_custom(path: impl AsRef<Path>, args: CommonArgs) -> Result<()> {
@@ -319,12 +321,12 @@ fn load_core() -> Result<()> {
     Ok(())
 }
 
-fn setup_core(config: &AsstConfig) -> Result<()> {
+fn setup_core(profile: &ResolvedProfile) -> Result<()> {
     debug!("Setting user directory: {}", dirs::state().display());
     Assistant::set_user_dir(dirs::state().ensure()?).context("Failed to set user directory!")?;
 
-    config.static_options.apply()?;
-    config.resource.load()?;
+    profile.static_options.apply()?;
+    profile.resources.load()?;
 
     Ok(())
 }
