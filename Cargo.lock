@@ -2224,6 +2224,7 @@ dependencies = [
  "color-print",
  "dunce",
  "env_logger",
+ "flate2",
  "gix",
  "indicatif",
  "jiff",
@@ -2251,6 +2252,7 @@ dependencies = [
  "serde_test",
  "sha2",
  "signal-hook",
+ "tar",
  "tempfile",
  "tiny_http",
  "toml",
@@ -4184,7 +4186,6 @@ name = "x-test"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "maa-dirs",
  "tempfile",
  "x-lib",
  "xflags",

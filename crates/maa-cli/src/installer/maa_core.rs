@@ -2,19 +2,24 @@
 
 use std::{
     env::consts::{ARCH, DLL_PREFIX, DLL_SUFFIX, OS},
+    fs,
+    io::ErrorKind,
     path::{self, Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail};
-use maa_dirs::{self, Ensure, MAA_CORE_LIB};
+use anyhow::{Context, Result, bail, ensure};
+use log::warn;
+use maa_dirs::Ensure;
 use maa_installer::{
+    installer::Installer,
     manifest::{Asset, Manifest},
+    reuse,
     verify::SizeVerifier,
 };
 use maa_version::{VersionManifest, core};
 use semver::Version;
 
-// use super::reporter::StepReporter;
+use super::core_files::{self, CoreFiles, LIBRARY, RESOURCE};
 use crate::{
     config::cli::maa_core::{CommonArgs, Components},
     context::AppContext,
@@ -157,93 +162,119 @@ fn extract_mapper(
     None
 }
 
-fn create_and_exec_installer(
-    cx: &AppContext,
-    args: &CommonArgs,
-    current_version: Option<&Version>,
-) -> Result<()> {
+/// Installs the latest version next to the current one, which is not changed.
+fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Result<()> {
     let config = cx.config()?.core_config().apply_args(args);
-    let lib_dir = cx.dirs().library();
-    let resource_dir = cx.dirs().resource();
     let components = config.components();
+    if !(components.library || components.resource) {
+        bail!("No component specified, aborting");
+    }
 
-    let installer = maa_installer::installer::Installer::new(
+    let dirs = cx.dirs();
+    let store = core_files::store(dirs);
+    let writer = store.lock()?;
+    let (installed_version, installed) = writer.current()?.unzip();
+    let current_version = if only_newer {
+        installed_version.as_ref().or_else(|| CORE_VERSION.as_ref())
+    } else {
+        None
+    };
+
+    let staging = writer.stage()?;
+    let root = staging.path();
+    let (lib_dir, resource_dir) = (root.join(LIBRARY), root.join(RESOURCE));
+    let mut installer = Installer::new(
         cx.http()?.clone(),
         config.api_url(),
         CoreManifest::from_reader,
-        |src| extract_mapper(src, lib_dir, resource_dir, components),
+        |src| extract_mapper(src, &lib_dir, &resource_dir, components),
     )
     .with_test_duration(config.test_time())
-    .with_pre_install_hook(move || {
-        if components.library {
-            lib_dir.ensure_clean()?;
-        }
-        if components.resource {
-            resource_dir.ensure_clean()?;
-        }
-        Ok(())
-    });
-
-    let installer = if let Some(version) = current_version {
-        installer.with_current_version(version)
-    } else {
-        installer
-    };
-
-    installer
+    .with_previous(root, installed.as_deref().unwrap_or(dirs.data()));
+    if let Some(version) = current_version {
+        installer = installer.with_current_version(version);
+    }
+    let version = installer
         .exec(
-            cx.dirs().cache().ensure()?,
+            dirs.cache().ensure()?,
             &format!("core-manifest-{}.json", config.channel()),
         )
         .context("Failed to install MaaCore")?;
+    let Some(version) = version else {
+        drop(staging);
+        return Ok(writer.confirm()?);
+    };
 
+    for (selected, name) in [
+        (components.library, LIBRARY),
+        (components.resource, RESOURCE),
+    ] {
+        let dest = root.join(name);
+        if selected {
+            ensure!(dest.is_dir(), "The package has no directory `{name}`");
+        } else if let Some(dir) = installed.as_ref().map(|installed| installed.join(name))
+            && dir.is_dir()
+        {
+            reuse::copy_dir(&dir, &dest)
+                .with_context(|| format!("Failed to copy {}", dir.display()))?;
+        }
+    }
+    writer.publish(staging, version.clone())?;
+    println!("Installed MaaCore v{version}");
+
+    // The files installed before 0.8 are not used any more. A component that is not selected may
+    // be managed by the user.
+    for (selected, dir) in [
+        (components.library, dirs.library()),
+        (components.resource, dirs.resource()),
+    ] {
+        if selected
+            && let Err(e) = fs::remove_dir_all(dir)
+            && e.kind() != ErrorKind::NotFound
+        {
+            warn!("Failed to remove {}: {e}", dir.display());
+        }
+    }
     Ok(())
 }
 
 pub fn install(cx: &AppContext, force: bool, args: &CommonArgs) -> Result<()> {
-    let lib_dir = cx.dirs().library();
-    let lib_name = MAA_CORE_LIB;
-
-    if lib_dir.join(lib_name).exists() && !force {
+    let installed_by_maa = |dir: &Path| dir.starts_with(cx.dirs().data());
+    if !force
+        && CoreFiles::find(cx.dirs())?
+            .library()
+            .is_some_and(installed_by_maa)
+    {
         bail!(
             "MaaCore already exists, use `maa update` to update it or `maa install --force` to force reinstall"
         )
     }
 
-    create_and_exec_installer(cx, args, None)
+    install_latest(cx, args, false)
 }
 
 pub fn update(cx: &AppContext, args: &CommonArgs) -> Result<()> {
     let config = cx.config()?.core_config().apply_args(args);
-
     let components = config.components();
-    // Check if any component is specified
-    if !(components.library || components.resource) {
-        bail!("No component specified, aborting");
-    }
     // Check if MaaCore is installed and installed by maa
-    let lib_dir = cx.dirs().library();
-    let resource_dir = cx.dirs().resource();
-    if components.library
-        && let Some(dir) = cx.dirs().find_library()
-        && dir != lib_dir
-    {
-        bail!(
-            "MaaCore found at {} but not installed by maa, aborting",
-            dir.display()
-        )
+    let core = CoreFiles::find(cx.dirs())?;
+    for (selected, name, dir) in [
+        (components.library, "MaaCore", core.library()),
+        (components.resource, "MaaCore resource", core.resource()),
+    ] {
+        if selected
+            && let Some(dir) = dir
+            && !dir.starts_with(cx.dirs().data())
+        {
+            bail!(
+                "{name} found at {} but not installed by maa, aborting",
+                dir.display()
+            )
+        }
     }
-    if components.resource
-        && let Some(dir) = cx.dirs().find_resource()
-        && dir != resource_dir
-    {
-        bail!(
-            "MaaCore resource found at {} but not installed by maa, aborting",
-            dir.display()
-        )
-    }
+    drop(core);
 
-    create_and_exec_installer(cx, args, CORE_VERSION.as_ref())
+    install_latest(cx, args, true)
 }
 
 #[cfg(test)]
@@ -492,6 +523,218 @@ mod tests {
             assert!(asset.url().contains("macos-runtime-universal.zip"));
             assert!(asset.verifier().is_ok());
             assert!(asset.mirror_opts().is_some());
+        }
+    }
+    /// Installs packages from a local server.
+    mod install {
+        use std::{
+            io::{Cursor, Write},
+            sync::{Arc, Mutex},
+            thread,
+        };
+
+        use super::*;
+
+        fn package(files: &[(&str, &str)]) -> Vec<u8> {
+            if cfg!(target_os = "linux") {
+                let gz = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+                let mut tar = tar::Builder::new(gz);
+                for (name, content) in files {
+                    let mut header = tar::Header::new_gnu();
+                    header.set_size(content.len() as u64);
+                    header.set_mode(0o644);
+                    tar.append_data(&mut header, name, content.as_bytes())
+                        .unwrap();
+                }
+                tar.into_inner().unwrap().finish().unwrap()
+            } else {
+                let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+                for (name, content) in files {
+                    zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                        .unwrap();
+                    zip.write_all(content.as_bytes()).unwrap();
+                }
+                zip.finish().unwrap().into_inner()
+            }
+        }
+
+        struct Fixture {
+            root: tempfile::TempDir,
+            server: Arc<tiny_http::Server>,
+            release: Arc<Mutex<(String, Vec<u8>)>>,
+        }
+
+        impl Fixture {
+            fn new() -> Self {
+                let root = tempfile::tempdir().unwrap();
+                let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+                let url = format!("http://{}", server.server_addr());
+                fs::create_dir(root.path().join("config")).unwrap();
+                fs::write(
+                    root.path().join("config/cli.toml"),
+                    format!("[core]\ntest_time = 0\napi_url = '{url}'"),
+                )
+                .unwrap();
+                let release = Arc::new(Mutex::new((String::new(), Vec::new())));
+                thread::spawn({
+                    let (server, release) = (server.clone(), release.clone());
+                    move || {
+                        for request in server.incoming_requests() {
+                            let (version, package) = release.lock().unwrap().clone();
+                            let body = if request.url().ends_with(".json") {
+                                let name = this_asset_name(&Version::parse(&version).unwrap());
+                                let manifest = serde_json::json!({
+                                    "version": version,
+                                    "details": { "assets": [{
+                                        "name": name,
+                                        "size": package.len(),
+                                        "browser_download_url": format!("{url}/{name}"),
+                                        "mirrors": [],
+                                    }] },
+                                });
+                                serde_json::to_vec(&manifest).unwrap()
+                            } else {
+                                package
+                            };
+                            let _ = request.respond(tiny_http::Response::from_data(body));
+                        }
+                    }
+                });
+                Self {
+                    root,
+                    server,
+                    release,
+                }
+            }
+
+            /// Releases a version with the given library and resources.
+            fn release(&self, version: &str, files: &[(&str, &str)]) {
+                *self.release.lock().unwrap() = (version.to_owned(), package(files));
+            }
+
+            fn install(&self, force: bool, args: &CommonArgs) -> Result<()> {
+                let cx = AppContext::for_test_at(self.root.path());
+                super::super::install(&cx, force, args)
+            }
+
+            fn update(&self, args: &CommonArgs) -> Result<()> {
+                update(&AppContext::for_test_at(self.root.path()), args)
+            }
+
+            fn core(&self) -> CoreFiles {
+                CoreFiles::find(AppContext::for_test_at(self.root.path()).dirs()).unwrap()
+            }
+
+            fn count_versions(&self) -> usize {
+                let versions = self.root.path().join("data/core/versions");
+                fs::read_dir(versions).unwrap().count()
+            }
+        }
+
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                self.server.unblock();
+            }
+        }
+
+        fn read(core: &CoreFiles) -> [String; 2] {
+            [
+                core.library().unwrap().join(MAA_CORE_LIB),
+                core.resource().unwrap().join("tasks.json"),
+            ]
+            .map(|path| fs::read_to_string(path).unwrap())
+        }
+
+        const TASKS: &str = "resource/tasks.json";
+        const ALL: CommonArgs = CommonArgs {
+            channel: None,
+            no_resource: false,
+            test_time: None,
+            api_url: None,
+        };
+        const NO_RESOURCE: CommonArgs = CommonArgs {
+            no_resource: true,
+            ..ALL
+        };
+
+        #[test]
+        fn updates_do_not_change_the_version_in_use() {
+            let fixture = Fixture::new();
+            fixture.release("1.0.0", &[
+                (MAA_CORE_LIB, "lib 1"),
+                (TASKS, "tasks 1"),
+                ("resource/old.png", "old"),
+                ("README.md", "ignored"),
+            ]);
+            fixture.install(false, &ALL).unwrap();
+            assert!(fixture.install(false, &ALL).is_err());
+
+            let running = fixture.core();
+            fixture.release("1.1.0", &[(MAA_CORE_LIB, "lib 2"), (TASKS, "tasks 2")]);
+            fixture.update(&ALL).unwrap();
+            assert_eq!(read(&running), ["lib 1", "tasks 1"]);
+            assert!(running.resource().unwrap().join("old.png").exists());
+            assert_eq!(read(&fixture.core()), ["lib 2", "tasks 2"]);
+            assert!(!fixture.core().resource().unwrap().join("old.png").exists());
+
+            assert_eq!(fixture.count_versions(), 2);
+            drop(running);
+            fixture.update(&ALL).unwrap();
+            assert_eq!(fixture.count_versions(), 1);
+            assert_eq!(read(&fixture.core()), ["lib 2", "tasks 2"]);
+        }
+
+        #[test]
+        fn failed_updates_keep_the_installed_version() {
+            let fixture = Fixture::new();
+            let files = [(MAA_CORE_LIB, "lib"), (TASKS, "tasks")];
+            fixture.release("1.0.0", &files);
+            fixture.install(false, &ALL).unwrap();
+
+            for (version, files) in [("1.1.0", &files[..1]), ("1.2.0", &files[1..])] {
+                fixture.release(version, files);
+                assert!(fixture.update(&ALL).is_err());
+            }
+            *fixture.release.lock().unwrap() = ("1.3.0".to_owned(), b"no archive".to_vec());
+            assert!(fixture.update(&ALL).is_err());
+            assert_eq!(read(&fixture.core()), ["lib", "tasks"]);
+            assert_eq!(fixture.count_versions(), 1);
+        }
+
+        #[test]
+        fn files_of_older_versions_are_replaced() {
+            let fixture = Fixture::new();
+            let data = fixture.root.path().join("data");
+            fs::create_dir_all(data.join("lib")).unwrap();
+            fs::create_dir_all(data.join("resource")).unwrap();
+            fs::write(data.join("lib").join(MAA_CORE_LIB), "lib 0").unwrap();
+            fs::write(data.join(TASKS), "tasks 0").unwrap();
+            assert_eq!(read(&fixture.core()), ["lib 0", "tasks 0"]);
+
+            fixture.release("1.0.0", &[(MAA_CORE_LIB, "lib 1"), (TASKS, "tasks 1")]);
+            assert!(fixture.install(false, &ALL).is_err());
+            fixture.install(true, &ALL).unwrap();
+            assert_eq!(read(&fixture.core()), ["lib 1", "tasks 1"]);
+            assert!(!data.join("lib").exists() && !data.join("resource").exists());
+        }
+
+        #[test]
+        fn resources_that_are_not_selected_are_kept() {
+            let fixture = Fixture::new();
+            let own = fixture.root.path().join("data/resource");
+            fs::create_dir_all(&own).unwrap();
+            fs::write(own.join("tasks.json"), "own").unwrap();
+            let release =
+                |version| fixture.release(version, &[(MAA_CORE_LIB, version), (TASKS, version)]);
+            release("1.0.0");
+            fixture.install(false, &NO_RESOURCE).unwrap();
+            assert_eq!(read(&fixture.core()), ["1.0.0", "own"]);
+            release("1.1.0");
+            fixture.update(&ALL).unwrap();
+            assert_eq!(read(&fixture.core()), ["1.1.0", "1.1.0"]);
+            release("1.2.0");
+            fixture.update(&NO_RESOURCE).unwrap();
+            assert_eq!(read(&fixture.core()), ["1.2.0", "1.1.0"]);
         }
     }
 }

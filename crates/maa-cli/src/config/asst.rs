@@ -37,8 +37,13 @@ impl AsstConfig {
     /// Looks up the resource directories and applies the settings that PlayCover requires.
     ///
     /// Update the resources first, because the update may create the directories. The profile
-    /// refers to the files of `maa_resource`.
-    pub fn resolve(mut self, dirs: &Dirs, maa_resource: Option<&MaaResource>) -> ResolvedProfile {
+    /// refers to `core_resource` and to the files of `maa_resource`.
+    pub fn resolve(
+        mut self,
+        dirs: &Dirs,
+        core_resource: Option<&Path>,
+        maa_resource: Option<&MaaResource>,
+    ) -> ResolvedProfile {
         if matches!(self.connection.preset, Preset::PlayCover) {
             info!("Detected connection with PlayTools");
             self.instance_options.force_playtools();
@@ -47,7 +52,7 @@ impl AsstConfig {
 
         ResolvedProfile {
             connection: self.connection,
-            resources: self.resource.resolve(dirs, maa_resource),
+            resources: self.resource.resolve(dirs, core_resource, maa_resource),
             static_options: self.static_options,
             instance_options: self.instance_options,
             behavior: self.behavior,
@@ -302,12 +307,17 @@ pub struct Resources {
 }
 
 impl ResourceConfig {
-    fn resolve(self, dirs: &Dirs, maa_resource: Option<&MaaResource>) -> Resources {
+    fn resolve(
+        self,
+        dirs: &Dirs,
+        core_resource: Option<&Path>,
+        maa_resource: Option<&MaaResource>,
+    ) -> Resources {
         let mut base_dirs = Vec::new();
 
-        if let Some(resource_dir) = dirs.find_resource() {
+        if let Some(resource_dir) = core_resource {
             debug!("Found resource directory: {}", resource_dir.display());
-            base_dirs.push(resource_dir.into_owned());
+            base_dirs.push(resource_dir.to_owned());
         } else {
             warn!("Resource directory not found!")
         }
@@ -622,10 +632,11 @@ mod tests {
             let mut config = ResourceConfig::default();
             let cx = AppContext::for_test_at(root);
             let maa_resource = installed(&cx)?;
-            let resources = config
-                .use_user_resource()
-                .clone()
-                .resolve(cx.dirs(), maa_resource.as_ref());
+            let resources = config.use_user_resource().clone().resolve(
+                cx.dirs(),
+                Some(&root.join("data/resource")),
+                maa_resource.as_ref(),
+            );
             assert_eq!(resources.base_dirs(), &[
                 root.join("data/resource"),
                 root.join(selected),
@@ -641,7 +652,7 @@ mod tests {
         let config: AsstConfig = toml::from_str("connection.type = 'PlayCover'")?;
         let tmp = tempfile::tempdir()?;
         let cx = AppContext::for_test_at(tmp.path());
-        let profile = config.resolve(cx.dirs(), None);
+        let profile = config.resolve(cx.dirs(), None, None);
         assert_eq!(
             profile.instance_options.touch_mode,
             Some(TouchMode::MacPlayTools)

@@ -25,6 +25,27 @@ pub fn write(dest: &Path, data: &[u8], previous: Option<&Path>) -> io::Result<()
     File::create_new(dest)?.write_all(data)
 }
 
+/// Creates the directory `dest` with the content of the directory `src`.
+///
+/// The files are shared in the same way as by [`write`].
+///
+/// # Errors
+///
+/// Fails if `dest` already exists or if a file cannot be read or written.
+pub fn copy_dir(src: &Path, dest: &Path) -> io::Result<()> {
+    fs::create_dir(dest)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let (src, dest) = (entry.path(), dest.join(entry.file_name()));
+        if src.is_dir() {
+            copy_dir(&src, &dest)?;
+        } else if share(&src, &dest).is_err() {
+            fs::copy(&src, &dest)?;
+        }
+    }
+    Ok(())
+}
+
 fn has_content(path: &Path, data: &[u8]) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == data.len() as u64)
         && fs::read(path).is_ok_and(|content| content == data)
@@ -70,5 +91,17 @@ mod tests {
         write(&dest, b"first", None).unwrap();
         assert!(write(&dest, b"second", None).is_err());
         assert_eq!(fs::read(&dest).unwrap(), b"first");
+    }
+    #[test]
+    fn directories_are_copied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dest) = (tmp.path().join("src"), tmp.path().join("dest"));
+        fs::create_dir_all(src.join("nested")).unwrap();
+        fs::write(src.join("file"), "a").unwrap();
+        fs::write(src.join("nested/file"), "b").unwrap();
+        copy_dir(&src, &dest).unwrap();
+        assert_eq!(fs::read(dest.join("file")).unwrap(), b"a");
+        assert_eq!(fs::read(dest.join("nested/file")).unwrap(), b"b");
+        assert!(copy_dir(&src, &dest).is_err());
     }
 }
