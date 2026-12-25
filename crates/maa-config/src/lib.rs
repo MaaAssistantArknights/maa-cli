@@ -1,12 +1,18 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
-//! The profiles of config v2.
+//! The profiles and task files of config v2.
 //!
-//! A [`Profile`](profile::Profile) describes the device and the game client. It becomes the
-//! [`DeviceSpec`](maa_executor::DeviceSpec) for `maa-executor`.
+//! A [`Profile`](profile::Profile) describes the device and the game client, a
+//! [`TaskFile`](task::TaskFile) what to do for each account. Together they become the
+//! [`DeviceSpec`](maa_executor::DeviceSpec) and the [`RunPlan`](maa_executor::RunPlan) for
+//! `maa-executor`, in which all conditions are decided and all questions are answered.
+//!
+//! Both can be deserialized from TOML, YAML or JSON. Finding the files, MaaCore and its resources
+//! is up to the caller.
 
 mod context;
 pub mod profile;
+pub mod task;
 mod version;
 
 pub use context::{PROFILE_PARAMS, Report, TaskContext, mask};
