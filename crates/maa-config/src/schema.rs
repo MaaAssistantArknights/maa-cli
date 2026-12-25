@@ -319,7 +319,9 @@ fn profiles() {
             .map(|settings| format!("version: 2\n{settings}"))
             .collect()
     };
-    let valid = profiles(&[
+    let example = include_str!("../../maa-cli/config_examples/profiles/default.toml");
+    let example: Value = toml::from_str(example).unwrap();
+    let mut valid = profiles(&[
         "connection: { type: ADB }",
         "\
 $schema: ./profile.schema.json
@@ -341,6 +343,7 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "connection: { type: MuMuPro, touch_mode: MiniTouch }",
         "connection: { type: Androws, touch_mode: MaaTouch }",
     ]);
+    valid.push(example.to_string());
     assert_accepted::<Profile>(valid, true, true);
 
     let adb = "connection: { type: ADB }";
@@ -385,6 +388,7 @@ fn valid_task_files() {
     let example: Value = toml::from_str(example).unwrap();
     let files = [
         &example.to_string(),
+        include_str!("../../maa-cli/config_examples/tasks/daily.yaml"),
         "\
 $schema: ./task.schema.json
 version: 2

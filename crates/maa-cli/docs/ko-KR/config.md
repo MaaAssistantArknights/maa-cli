@@ -2,375 +2,362 @@
 
 ## 설정 경로
 
-maa-cli 설정 파일은 특정 설정 경로에 위치하며, `maa dir config` 명령어를 통해 설정 경로를 확인할 수 있습니다. 설정 경로는 환경 변수 `MAA_CONFIG_DIR`을 통해 변경할 수 있습니다. 아래 예시에서는 설정 경로를 `$MAA_CONFIG_DIR`로 표시하겠습니다.
+maa-cli의 설정 파일은 설정 디렉터리에 있습니다. 경로는 `maa dir config`로 확인할 수 있으며, 환경 변수 `MAA_CONFIG_DIR`로 변경할 수 있습니다. 아래에서는 설정 디렉터리를 `$MAA_CONFIG_DIR`로 표시합니다. 주요 내용은 다음과 같습니다:
 
-모든 설정 파일은 TOML, YAML 또는 JSON 형식을 사용할 수 있으며, 아래 예시에서는 TOML 형식을 사용하고 파일 확장자는 `.toml`을 사용하겠습니다. 하지만 파일 확장자가 올바르면 이 세 가지 형식을 혼합해서 사용할 수 있습니다.
+| 경로 | 내용 |
+| --- | --- |
+| `profiles/` | [Profile](#profile): 게임 클라이언트, 연결 방식, 보고 설정 |
+| `tasks/` | [사용자 정의 작업](#사용자-정의-작업) |
+| `cli.toml` | [CLI 관련 설정](#cli-관련-설정): MaaCore, 리소스, maa-cli의 업데이트 방식 등 |
+| `infrast/`, `copilot/`, `ssscopilot/` 등 | 사용자 정의 기반시설 계획이나 작전 파일 등 작업이 사용하는 파일 |
+| `resource/` | 사용자 정의 MaaCore 리소스 |
 
-또한 일부 작업은 `filename`을 매개변수로 받아들이며, 상대 경로를 사용할 경우 설정 경로의 해당 하위 경로를 기준으로 합니다. 예를 들어, 사용자 정의 기반 시설 계획 파일의 상대 경로는 `$MAA_CONFIG_DIR/infrast`를 기준으로 해야 하고, 보안 파견 작업 파일은 `$MAA_CONFIG_DIR/ssscopilot`를 기준으로 해야 합니다.
+모든 설정 파일은 TOML, YAML 또는 JSON 형식을 사용할 수 있으며, 형식은 확장자로 결정됩니다. 아래 예시에서는 profile에 TOML, 작업 파일에 YAML을 사용합니다. `maa convert`로 파일 형식을 변환할 수 있습니다.
+
+Profile과 작업 파일에는 `version = 2`가 필요합니다. `version`이 없는 파일은 이전 v1 형식이며, 이에 대한 설명은 [0.7.9 문서][v1-doc]를 참고하세요. v1 형식의 파일은 아직 `maa run`으로 실행할 수 있지만 0.9부터는 지원하지 않습니다. 변환 방법은 [v1 설정 마이그레이션](usage.md#v1-설정-마이그레이션)을 참고하세요.
+
+## Profile
+
+Profile은 기기 한 대와 그 안의 게임 클라이언트를 나타내며, `$MAA_CONFIG_DIR/profiles` 디렉터리에 있습니다. `-p` 또는 `--profile` 옵션으로 profile 이름을 지정하며, 지정하지 않으면 `default`를 사용합니다. `maa init`으로 profile을 대화형으로 만들 수 있습니다.
+
+Profile에는 최소한 버전과 연결 방식이 필요합니다:
+
+```toml
+version = 2
+
+[connection]
+type = "MuMuPro"
+```
+
+연결 방식이 `ADB`일 때 모든 필드는 다음과 같습니다:
+
+```toml
+version = 2
+client_type = "Official" # 게임 클라이언트, 기본값은 "Official"
+account = "1234"         # 로그인할 계정, 선택 사항
+
+[connection]
+type = "ADB"               # 연결 방식
+address = "127.0.0.1:5555" # 기기 주소
+adb_path = "adb"           # adb 실행 파일 경로
+touch_mode = "MaaTouch"    # 터치 모드, 기본값은 "MaaTouch"
+adb_lite = false           # ADB Lite 사용 여부, 기본값은 false
+config = "General"         # MaaCore 연결 설정, 보통 필요하지 않음
+
+[behavior]
+auto_reconnect = "once"       # 게임 연결이 끊긴 후 다시 로그인할지 여부, 기본값은 "once"
+deployment_with_pause = false # 오퍼레이터 배치 중 일시 정지 여부, 기본값은 false
+
+[advanced]
+inference_engine = "cpu" # 문자 인식에 사용할 장치, 기본값은 CPU
+user_resource = false    # 사용자 정의 리소스를 불러올지 여부, 기본값은 false
+
+[report.penguin] # 펭귄 물류에 보고
+enable = true
+id = "12345678"  # 사용자 ID, 선택 사항
+
+[report.yituliu] # Yituliu에 보고
+enable = true
+id = "12345678"  # 사용자 ID, 선택 사항
+```
+
+### 클라이언트와 계정
+
+`client_type`은 MaaCore가 불러올 리소스, 보고에 사용할 서버, [조건](#작업-조건)의 게임 시간을 결정합니다:
+
+| `client_type` | 클라이언트 | 서버 시간대 | 계정 전환 | 보고 |
+| --- | --- | --- | --- | --- |
+| `Official` | 중국 공식 서버 | UTC+8 | 지원 | 지원 |
+| `Bilibili` | 중국 Bilibili 서버 | UTC+8 | 지원 | 지원 |
+| `txwy` | 중국어 번체 서버 | UTC+8 | 지원 | 미지원 |
+| `YoStarEN` | 글로벌 서버 | UTC-7 | 미지원 | 지원 |
+| `YoStarJP` | 일본 서버 | UTC+9 | 미지원 | 지원 |
+| `YoStarKR` | 한국 서버 | UTC+9 | 지원 | 지원 |
+
+`account`를 설정하면 게임을 시작할 때 해당 계정으로 전환합니다. 설정하지 않으면 게임에 현재 로그인된 계정을 사용합니다. `account`는 전화번호 뒤 네 자리처럼 로그인 이름의 일부이며, 기기에 로그인된 모든 계정 중 정확히 하나와 일치해야 합니다. 기기에서 로그인한 적이 있는 계정으로만 전환할 수 있습니다. 계정은 문자열이므로 숫자로만 이루어져 있어도 따옴표가 필요합니다.
+
+### 연결 방식
+
+`connection.type`으로 연결 방식을 지정합니다:
+
+| `type` | 기기 | `address`의 기본값 |
+| --- | --- | --- |
+| `ADB` | ADB로 연결할 수 있는 모든 기기 | 유일하게 온라인인 기기 |
+| `MuMuPro` | macOS의 MuMu Player Pro | `127.0.0.1:16384` |
+| `Androws` | Windows의 Tencent Androws | `127.0.0.1:5555` |
+| `Waydroid` | Linux의 Waydroid | 실행할 때 자동으로 가져오며 설정할 수 없음 |
+| `PlayCover` | macOS에서 PlayCover로 실행하는 iOS 클라이언트 | `127.0.0.1:1717` |
+
+`PlayCover`를 제외한 연결 방식은 모두 ADB로 기기에 연결하며 다음 필드를 사용할 수 있습니다:
+
+- `address`: `127.0.0.1:5555`나 `emulator-5554` 같은 기기의 주소 또는 일련번호입니다. 자주 쓰는 에뮬레이터의 포트 번호는 [에뮬레이터 포트][emulator-ports]를 참고하세요. 연결 방식이 `ADB`이면 온라인 기기가 정확히 한 대일 때 생략할 수 있습니다. 명령줄 옵션 `-a` 또는 `--addr`가 우선합니다.
+- `adb_path`: `adb` 실행 파일의 경로입니다. `MuMuPro`와 `Androws`는 기본적으로 에뮬레이터에 포함된 `adb`를 사용하고, 나머지는 환경 변수 `PATH`의 `adb`를 사용합니다.
+- `touch_mode`: `MaaTouch`, `MiniTouch`, `ADB`, `MaaFwAdb` 중 하나입니다. 차이점은 [터치 모드][touch-modes]를 참고하세요. `MaaFwAdb`는 MaaFramework의 ADB 컨트롤러를 사용합니다.
+- `adb_lite`: `adb` 실행 파일 대신 MaaCore에 내장된 ADB 클라이언트를 사용할지 여부입니다.
+- `config`: MaaCore의 연결 설정으로, MaaCore 리소스의 `config.json`에 있는 `configName`입니다. `Waydroid`와 `Androws`에는 각각의 기본값이 있습니다. 나머지의 기본값은 Linux에서 `CompatPOSIXShell`, macOS에서 `CompatMac`, Windows에서 `General`입니다.
+
+#### Waydroid
+
+maa-cli는 Waydroid 세션을 시작하고 중지할 수 있으며, `lifecycle`로 관리 방식을 지정합니다:
+
+```toml
+[connection]
+type = "Waydroid"
+lifecycle = "auto"
+```
+
+| `lifecycle` | Waydroid가 실행 중이 아닐 때 | 작업 파일에 `close_game: true`가 있을 때 |
+| --- | --- | --- |
+| `auto`(기본값) | 시작 | 이번 실행에서 시작했으면 Waydroid를 중지하고, 아니면 게임만 종료 |
+| `managed` | 시작 | Waydroid를 중지 |
+| `keep` | 시작 | 게임만 종료 |
+| `manual` | 오류 | 게임만 종료 |
+
+`close_game`이 `false`이면 게임과 Waydroid가 모두 계속 실행됩니다. `maa startup`을 제외한 [사전 정의 작업](usage.md#사전-정의-작업)은 Waydroid를 시작하지 않습니다. Waydroid의 설치와 설정은 [Waydroid 문서][waydroid-doc]를 참고하세요.
+
+#### PlayCover
+
+```toml
+[connection]
+type = "PlayCover"
+address = "127.0.0.1:1717" # MaaTools 주소, 게임 창의 제목 표시줄에 표시됨
+screencap_mode = "Default" # 스크린샷 방식, 기본값은 "Default"
+```
+
+사용자 정의 작업을 실행할 때 게임이 실행 중이 아니면 maa-cli가 자동으로 게임을 엽니다. `screencap_mode`는 `Default`, `BGR`, `SCK` 중 하나이며, `SCK`는 macOS의 ScreenCaptureKit을 사용합니다. PlayCover의 설치와 설정은 [PlayCover 문서][playcover-doc]를 참고하세요.
+
+### 기타 옵션
+
+- `behavior.auto_reconnect`: 게임과 서버의 연결이 끊긴 후 다시 로그인하여 작업을 계속할지 여부입니다. `never`(안 함), `once`(계정마다 최대 한 번), `always`(항상) 중 하나입니다. 이번 실행에서 게임에 로그인한 경우, 즉 `start_game`이 `true`이거나 작업에 `StartUp`이 있는 경우에만 다시 로그인할 수 있습니다. 명령줄 옵션 `--no-auto-reconnect`는 `never`와 같습니다.
+- `behavior.deployment_with_pause`: 자동 지휘, 보안 파견, 통합 전략에서 오퍼레이터를 배치하는 동안 게임을 일시 정지할지 여부입니다.
+- `advanced.inference_engine`: `cpu` 또는 `webgpu:0` 같은 GPU이며, 숫자는 GPU의 번호입니다. Windows에서는 `"0"`처럼 번호만 쓸 수도 있으며, 이때는 DirectML을 사용합니다.
+- `advanced.user_resource`: `$MAA_CONFIG_DIR/resource`의 리소스를 불러올지 여부입니다. 이름이 같은 MaaCore 리소스보다 우선합니다. 명령줄 옵션 `--user-resource`로 일시적으로 켤 수 있습니다.
+
+### 보고
+
+`report.penguin`과 `report.yituliu`는 전투의 드롭과 공개모집 결과를 각각 펭귄 물류(Penguin Statistics)와 Yituliu에 보고합니다. `enable`을 `true`로 설정하지 않으면 보고하지 않습니다. `id`가 없으면 익명으로 보고합니다.
 
 ## 사용자 정의 작업
 
-각 사용자 정의 작업은 개별 파일로, `$MAA_CONFIG_DIR/tasks` 경로에 위치해야 합니다.
+사용자 정의 작업은 `$MAA_CONFIG_DIR/tasks` 디렉터리에 있는 파일입니다. `maa run <task>`로 실행하며, `<task>`는 확장자를 제외한 파일 이름입니다.
 
 ### 기본 구조
 
-작업 파일은 여러 하위 작업을 포함하며, 각 하위 작업은 MAA 작업으로 다음과 같은 옵션을 포함합니다:
+```yaml
+version: 2
+start_game: true  # 작업 전에 게임을 시작하고 로그인할지 여부, 기본값은 true
+close_game: false # 모든 작업 후에 게임을 종료할지 여부, 기본값은 false
 
-```toml
-[[tasks]]
-name = "게임 시작" # 작업 이름, 선택 사항, 기본값은 작업 유형
-type = "StartUp" # 작업 유형
-params = { client_type = "Official", start_game_enabled = true } # 해당 작업의 매개변수
+tasks:
+  - type: Fight      # 작업 유형
+    name: 1-7 반복   # 작업 이름, 선택 사항, 기본값은 작업 유형
+    params:          # 작업의 매개변수
+      stage: "1-7"
+      medicine: 1
+  - type: Mall
+    params:
+      shopping: true
+      buy_first: [모집 허가증, 용문폐]
+  - type: Award
 ```
 
-구체적인 작업 유형과 매개변수는 [MAA 통합 문서][task-types]에서 찾을 수 있습니다. 주의할 점은 현재 maa-cli는 매개변수 이름과 값이 올바른지 확인하지 않으며, 실행 중 오류가 발생하지 않는 한 MaaCore가 실행 시 오류를 감지하지 않습니다.
+`tasks`의 작업은 순서대로 실행됩니다. 작업 유형과 매개변수는 [MAA 통합 문서][task-types]를 참고하세요. 그 밖의 규칙은 다음과 같습니다:
+
+- 클라이언트, 계정, 보고는 profile이 결정합니다. 따라서 `client_type`, `account_name`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, `yituliu_id`는 작업의 매개변수에 쓸 수 없습니다.
+- 매개변수 값의 유형이 잘못되면 오류가 발생합니다. 알 수 없는 매개변수는 경고만 표시하고 그대로 MaaCore에 전달합니다.
+- 매개변수 `enable`이 `false`인 작업은 건너뜁니다.
+- 매개변수 `filename`이 상대 경로이면, `$MAA_CONFIG_DIR`에서 작업 유형을 소문자로 쓴 이름의 하위 디렉터리를 기준으로 합니다. 예를 들어 사용자 정의 기반시설 계획 파일은 `$MAA_CONFIG_DIR/infrast`, 보안 파견 작전 파일은 `$MAA_CONFIG_DIR/ssscopilot`가 기준입니다. 이 파일들은 MaaCore가 읽으므로 JSON 형식이어야 합니다.
+
+### 게임 시작과 종료
+
+`start_game`이 `true`이면 첫 작업 전에 게임을 시작하고 profile의 계정으로 전환합니다. `close_game`이 `true`이면 모든 작업 후에 게임을 종료합니다. 모든 작업을 건너뛰면 게임을 시작하지 않습니다.
+
+게임을 시작하거나 종료할 시점을 직접 정하려면 해당 옵션을 `false`로 설정하고 `tasks`에 `StartUp` 또는 `CloseDown` 작업을 추가하세요. `start_game`이 `false`이고 `StartUp` 작업도 없으면 다른 작업은 현재 게임을 그대로 사용하며 계정을 전환하지 않습니다.
 
 ### 작업 조건
 
-조건에 따라 다른 매개변수로 작업을 실행하려면 여러 작업 변형을 정의할 수 있습니다:
+작업의 `if` 필드는 그 작업을 실행할 조건입니다. 예를 들어 다음 작업은 매일 16:00부터 24:00까지만 실행됩니다:
 
-```toml
-[[tasks]]
-name = "기반 시설 교대"
-type = "Infrast"
-
-[tasks.params]
-mode = 10000
-facility = ["Trade", "Reception", "Mfg", "Control", "Power", "Office", "Dorm"]
-dorm_trust_enabled = true
-filename = "normal.json" # 사용자 정의 기반 시설 계획 파일 이름은 `$MAA_CONFIG_DIR/infrast`에 있어야 합니다.
-
-# 18:00:00부터 다음 날 04:00:00까지 계획 0, 12:00:00 이전에는 계획 1, 그 이후에는 계획 2 사용
-[[tasks.variants]]
-condition = { type = "Time", start = "18:00:00", end = "04:00:00" } # 종료 시간이 시작 시간보다 작으면 종료 시간은 다음 날로 간주됩니다.
-params = { plan_index = 0 }
-
-[[tasks.variants]]
-condition = { type = "Time", end = "12:00:00" } # 시작 시간이 생략되면 현재 시간이 종료 시간보다 작을 때 이 조건이 일치합니다.
-params = { plan_index = 1 }
-
-[[tasks.variants]]
-condition = { type = "Time", start = "12:00:00" } # 종료 시간이 생략되면 현재 시간이 시작 시간보다 클 때 이 조건이 일치합니다.
-params = { plan_index = 2 }
+```yaml
+version: 2
+tasks:
+  - type: Mall
+    if: { time_from: "16:00" }
+    params: { shopping: true }
 ```
 
-`condition` 필드는 어떤 변형이 사용될지를 결정하는 데 사용되며, 일치하는 변형의 `params` 필드는 작업의 매개변수에 합쳐집니다.
+다음 조건을 사용할 수 있습니다:
 
-**주의**: 사용자 정의 기반 시설 계획 파일이 상대 경로를 사용하는 경우, `$MAA_CONFIG_DIR/infrast`를 기준으로 해야 합니다. 또한, 기반 시설 파일은 maa-cli가 아닌 MaaCore가 읽기 때문에 해당 파일 형식은 반드시 JSON이어야 합니다. maa-cli는 기반 시설 파일을 읽지 않으며, 파일에 정의된 시간대에 따라 적절한 서브 계획을 선택하지 않습니다. 따라서 `condition` 필드를 통해 적절한 시간대에 올바른 기반 시설 계획의 `plan_index` 매개변수를 지정해야 합니다. 이렇게 하면 적절한 시간대에 올바른 기반 시설 계획이 사용될 수 있습니다.
+| 조건 | 예시 |
+| --- | --- |
+| 특정 요일 | `weekdays: [Mon, Wed, Fri]` |
+| 임의의 주기 중 특정한 날 | `{ divisor: 3, remainder: 1 }` |
+| 하루 중 시간대 | `{ time_from: "16:00", time_until: "23:00" }` |
+| 날짜 범위 | `{ date_from: "2026-12-24T16:00", date_until: "2027-01-07T04:00" }` |
+| 사이드 스토리가 열려 있는지 여부 | `on_side_story: true` |
+| 모든 조건을 만족 | `all: [{ weekdays: [Mon] }, { on_side_story: false }]` |
+| 하나 이상의 조건을 만족 | `any: [{ weekdays: [Mon] }, { on_side_story: true }]` |
+| 조건을 만족하지 않음 | `not: { weekdays: [Sat, Sun] }` |
 
-`Time` 조건 외에도 `DateTime`, `Weekday`, `DayMod` 조건이 있습니다. `DateTime` 조건은 특정 시간대를 지정하는 데 사용되고, `Weekday` 조건은 일주일 중 특정 요일을 지정하는 데 사용됩니다. `DayMod`는 사용자 정의 주기의 특정 일을 지정하는 데 사용됩니다.
+- 하나의 조건에는 이 중 한 가지만 쓸 수 있습니다. 여러 조건을 조합하려면 `all` 또는 `any`를 사용하세요.
+- 시간대와 날짜 범위는 시작 시각을 포함하고 종료 시각은 포함하지 않으며, 둘 중 하나는 생략할 수 있습니다. 시간대는 기본적으로 00:00에 시작하고 24:00에 끝납니다. `time_from`이 `time_until`보다 늦으면 시간대가 자정을 넘깁니다.
+- `divisor`는 주기의 일수이고, `remainder`는 그날의 번호를 `divisor`로 나눈 나머지이며 기본값은 0입니다. 0001-01-01의 번호는 1입니다. 그날의 나머지는 `maa remainder <divisor> --timezone=<timezone>`으로 확인할 수 있습니다. 게임 시간을 사용할 때 `<timezone>`은 `Official`, `Bilibili`, `txwy`에서 4, `YoStarJP`, `YoStarKR`에서 5, `YoStarEN`에서 -11입니다.
+- `on_side_story`는 리소스 핫 업데이트로 내려받은 이벤트 정보를 사용합니다. 현재 열려 있는 이벤트는 `maa activity`로 확인할 수 있습니다. 이벤트 정보가 없으면 오류가 발생하며, 이때는 `maa hot-update`를 실행해야 합니다.
 
-```toml
-[[tasks]]
-type = "Fight"
+**시간대**: 기본적으로 게임 시간, 즉 클라이언트에 해당하는 서버의 시간을 사용하며 하루는 04:00에 시작합니다. 예를 들어 화요일 03:00은 아직 월요일에 속합니다. 날짜와 시간 조건에는 `timezone`으로 다른 시간대를 지정할 수 있습니다. 값은 현지 시간대를 나타내는 `Local` 또는 UTC와의 시차이며, `{ weekdays: [Tue], timezone: 8 }`처럼 씁니다. 이때 하루는 00:00에 시작합니다.
 
-# 여름 이벤트 기간 동안 SL-8 파밍
-[[tasks.variants]]
-params = { stage = "SL-8" }
-condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
+모든 조건은 실행을 시작한 시각을 기준으로 판단하며, 작업을 실행하는 동안 다시 판단하지 않습니다.
 
-# 여름 이벤트 기간 외의 화요일, 목요일, 토요일에는 CE-6 파밍
-[[tasks.variants]]
-condition = { type = "Weekday", weekdays = ["Tue", "Thu", "Sat"], timezone = "Official"}
-params = { stage = "CE-6" }
+### 조건에 따른 매개변수 변경
 
-# 그 외 시간에는 1-7 파밍
-[[tasks.variants]]
-params = { stage = "1-7" }
+조건에 따라 다른 매개변수를 사용하려면 `overrides`를 사용하세요:
+
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    params: { stage: "1-7" }
+    overrides:
+      # 사이드 스토리가 열려 있으면 현재 또는 마지막 스테이지를 반복
+      - if: { on_side_story: true }
+        params: { stage: "" }
+      # 그 밖의 화요일, 목요일, 토요일에는 CE-6을 반복
+      - if: { weekdays: [Tue, Thu, Sat] }
+        params: { stage: CE-6 }
 ```
 
-위와 같은 모든 시간 관련 조건에는 `timezone` 매개변수를 통해 시간대를 지정할 수 있습니다. 이 매개변수 값은 숫자일 수 있으며, UTC의 오프셋을 나타냅니다. 만약 사용자의 시간대가 동부 8구역이라면 `timezone = 8`로 지정할 수 있습니다. 이 매개변수는 클라이언트 유형일 수도 있으며, 예를 들어 `timezone = "Official"`로 지정하면 공식 서버의 시간을 사용하여 판단하게 됩니다. **주의**: 공식 서버의 시간대는 동부 8구역이 아닌 동부 4구역입니다. 게임에서 하루의 시작 시간은 00:00:00이 아닌 04:00:00이기 때문입니다. 시간대를 지정하지 않으면 사용자의 로컬 시간대를 사용하게 됩니다.
+기본적으로 조건을 만족하는 첫 번째 항목만 적용되며, 그 매개변수가 작업의 매개변수에 병합됩니다. `drops` 같은 객체는 재귀적으로 병합되고, 배열을 포함한 다른 값은 교체됩니다. 조건을 만족하는 항목이 없으면 작업은 원래 매개변수로 실행됩니다. 작업을 건너뛰려면 작업의 `if`를 사용하세요.
 
-위의 특정 조건 외에도, `OnSideStory`라는 조건이 있으며, 이 조건을 활성화하면 maa-cli는 해당 리소스를 읽어 현재 이벤트가 진행 중인지 판단합니다. 만약 진행 중인 이벤트가 있으면 해당 변형이 일치하게 됩니다. 예를 들어, 여름 이벤트 기간 동안 SL-8 파밍을 위한 조건은 `{ type = "OnSideStory", client = "Official" }`로 간단히 할 수 있습니다. 여기서 `client` 매개변수는 사용 중인 클라이언트를 나타내며, 각 클라이언트의 이벤트 시간은 다릅니다. 공식 서버나 b 서버를 사용하는 경우 이 매개변수를 생략할 수 있습니다. 이 조건을 통해 매번 이벤트가 업데이트될 때마다 이벤트의 열림 시간을 수동으로 수정할 필요 없이 해당 이벤트의 스테이지만 업데이트하면 됩니다.
+`override_strategy`를 `merge`(기본값은 `first`)로 설정하면 조건을 만족하는 모든 항목이 순서대로 적용되며, 뒤의 매개변수가 앞의 매개변수를 덮어씁니다. 다음 예시는 주말에 하루 안에 만료되는 이성 회복제를 사용하며, 토요일에는 CE-6, 일요일에는 1-7을 반복합니다:
 
-위의 기본 조건 외에도 `{ type = "And", conditions = [...] }`, `{ type = "Or", conditions = [...] }`, `{ type = "Not", condition = ... }`를 사용하여 조건을 논리적으로 결합할 수 있습니다.
-여러 날에 걸친 기반 시설 교대를 원하는 사용자는 `DayMod`와 `Time`을 조합하여 여러 날에 걸친 교대를 설정할 수 있습니다. 예를 들어, 매 이틀마다 6번 교대를 원한다면 다음과 같이 작성할 수 있습니다:
-
-```toml
-[[tasks]]
-name = "기반 시설 교대 (2일 6교대)"
-type = "Infrast"
-
-[tasks.params]
-mode = 10000
-facility = ["Trade", "Reception", "Mfg", "Control", "Power", "Office", "Dorm"]
-dorm_trust_enabled = true
-filename = "normal.json"
-
-# 첫 번째 교대, 첫날 4:00:00 - 12:00:00
-[[tasks.variants]]
-params = { plan_index = 0 }
-[tasks.variants.condition]
-type = "And"
-conditions = [
-    # 여기서 divisor는 주기를, remainder는 오프셋을 지정합니다.
-    # 오프셋은 num_days_since_ce % divisor와 같습니다.
-    # 여기서 num_days_since_ce는 공원 이후의 일 수이며, 0001-01-01이 첫날입니다.
-    # 현재 오프셋은 `maa remainder <divisor>` 명령어를 통해 확인할 수 있습니다.
-    # 예를 들어, 2024-01-27은 738,912일이며, 738912 % 2 = 0입니다.
-    # 이 경우 오프셋은 0이며, 이 조건이 일치합니다.
-    { type = "DayMod", divisor = 2, remainder = 0 },
-    { type = "Time", start = "04:00:00", end = "12:00:00" },
-]
-
-# 두 번째 교대, 첫날 12:00:00 - 20:00:00
-[[tasks.variants]]
-params = { plan_index = 1 }
-[tasks.variants.condition]
-type = "And"
-conditions = [
-  { type = "DayMod", divisor = 2, remainder = 0 },
-  { type = "Time", start = "12:00:00", end = "20:00:00" },
-]
-
-# 세 번째 교대, 첫날 20:00:00 - 다음날 4:00:00
-[[tasks.variants]]
-params = { plan_index = 2 }
-[tasks.variants.condition]
-# 여기서는 반드시 Or 조건을 사용해야 하며, Time { start = "20:00:00", end = "04:00:00" }를 직접 사용하면 안 됩니다.
-# 이 경우 다음날 00:00:00 - 04:00:00이 일치하지 않습니다.
-# 물론 교대 시간을 조정하여 하루를 넘기지 않는 것이 더 좋습니다. 이 예시는 단지 설명을 위한 것입니다.
-type = "Or"
-conditions = [
-  { type = "And", conditions = [
-     { type = "DayMod", divisor = 2, remainder = 0 },
-     { type = "Time", start = "20:00:00" },
-  ] },
-  { type = "And", conditions = [
-     { type = "DayMod", divisor = 2, remainder = 1 },
-     { type = "Time", end = "04:00:00" },
-  ] },
-]
-
-# 네 번째 교대, 둘째 날 4:00:00 - 12:00:00
-[[tasks.variants]]
-params = { plan_index = 3 }
-[tasks.variants.condition]
-type = "And"
-conditions = [
-  { type = "DayMod", divisor = 2, remainder = 1 },
-  { type = "Time", start = "04:00:00", end = "12:00:00" },
-]
-
-# 다섯 번째 교대, 둘째 날 12:00:00 - 20:00:00
-[[tasks.variants]]
-params = { plan_index = 4 }
-[tasks.variants.condition]
-type = "And"
-conditions = [
-  { type = "DayMod", divisor = 2, remainder = 1 },
-  { type = "Time", start = "12:00:00", end = "20:00:00" },
-]
-
-# 여섯 번째 교대, 둘째 날 20:00:00 - 셋째 날(새로운 첫날) 4:00:00
-[[tasks.variants]]
-params = { plan_index = 5 }
-[tasks.variants.condition]
-type = "Or"
-conditions = [
-  { type = "And", conditions = [
-     { type = "DayMod", divisor = 2, remainder = 1 },
-     { type = "Time", start = "20:00:00" },
-  ] },
-  { type = "And", conditions = [
-     { type = "DayMod", divisor = 2, remainder = 0 },
-     { type = "Time", end = "04:00:00" },
-  ] },
-]
-
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    params: { stage: "1-7" }
+    override_strategy: merge
+    overrides:
+      - if: { weekdays: [Tue, Thu, Sat] }
+        params: { stage: CE-6 }
+      # medicine은 사용 개수를, medicine_expire_days는 만료까지 남은 일수를 제한
+      - if: { weekdays: [Sat, Sun] }
+        params: { medicine: 1000, medicine_expire_days: 1 }
 ```
 
-기본 전략에서는 여러 변형이 일치하면 첫 번째 변형이 사용됩니다. 조건이 주어지지 않으면 변형은 항상 일치하므로 조건이 없는 변형을 마지막에 두어 기본값으로 사용할 수 있습니다.
+maa-cli는 사용자 정의 기반시설 계획에 적힌 시간대를 읽지 않으므로 조건으로 `plan_index`를 선택해야 합니다. 다음 예시는 이틀마다 여섯 번 교대합니다:
 
-`strategy` 필드를 사용하여 매칭 전략을 변경할 수 있습니다:
-
-```toml
-[[tasks]]
-type = "Fight"
-strategy = "merge" # 또는 "first" (기본값)
-
-# 일요일 저녁에는 하루 안에 만료되는 모든 약물을 사용
-[[tasks.variants]]
-params = { medicine_expire_days = 1 }
-
-[tasks.variants.condition]
-type = "And"
-conditions = [
-  { type = "Time", start = "18:00:00" },
-  { type = "Weekday", weekdays = ["Sun"] },
-]
-
-# 기본 1-7 파밍
-[[tasks.variants]]
-params = { stage = "1-7" }
-
-# 화요일, 목요일, 토요일에는 CE-6 파밍
-[[tasks.variants]]
-condition = { type = "Weekday", weekdays = ["Tue", "Thu", "Sat"] }
-params = { stage = "CE-6" }
-
-# 여름 이벤트 기간에는 SL-8 파밍
-[[tasks.variants]]
-params = { stage = "SL-8" }
-condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
+```yaml
+version: 2
+tasks:
+  - type: Infrast
+    name: 기반시설 교대(2일 6교대)
+    params:
+      mode: 10000
+      facility: [Trade, Reception, Mfg, Control, Power, Office, Dorm]
+      filename: normal.json # `$MAA_CONFIG_DIR/infrast`에 있는 파일
+    overrides:
+      # 첫째 날 04:00 - 12:00, 12:00 - 20:00, 20:00 - 04:00
+      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "04:00", time_until: "12:00" }] }
+        params: { plan_index: 0 }
+      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "12:00", time_until: "20:00" }] }
+        params: { plan_index: 1 }
+      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "20:00", time_until: "04:00" }] }
+        params: { plan_index: 2 }
+      # 둘째 날
+      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "04:00", time_until: "12:00" }] }
+        params: { plan_index: 3 }
+      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "12:00", time_until: "20:00" }] }
+        params: { plan_index: 4 }
+      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "20:00", time_until: "04:00" }] }
+        params: { plan_index: 5 }
 ```
 
-이 예시와 위의 예시는 동일한 스테이지를 파밍하지만, 일요일 저녁에는 하루 안에 만료되는 모든 약물을 사용합니다. `medicine_expire_days`만 설정하면 지정한 일수 안에 만료되는 약물만 수량 제한 없이 사용합니다. `medicine`도 설정하면 만료 기간과 관계없이 먼저 최대 그 수량만큼 약물을 사용합니다. `merge` 전략에서는 여러 변형이 일치하면 후속 변형의 매개변수가 앞선 변형의 매개변수에 합쳐집니다. 여러 변형에 동일한 매개변수가 있으면 후속 변형의 매개변수가 앞선 변형의 매개변수를 덮어씁니다.
-
-어떤 변형도 일치하지 않으면 작업이 실행되지 않으며, 이는 특정 조건에서만 하위 작업을 실행하는 데 사용할 수 있습니다:
-
-```toml
-# 18:00:00 이후에만 크레딧 상점 관련 작업 수행
-[[tasks]]
-type = "Mall"
-
-[[tasks.variants]]
-condition = { type = "Time", start = "18:00:00" }
-```
+게임 시간에서는 하루가 04:00에 시작하므로 20:00부터 다음 날 04:00까지의 교대는 같은 날에 속합니다.
 
 ### 사용자 입력
 
-일부 작업에서는 실행 시 매개변수를 입력해야 할 수도 있습니다. 예를 들어, 스테이지 이름을 입력할 수 있습니다. 해당 매개변수를 `Input` 또는 `Select` 유형으로 설정할 수 있습니다:
+스테이지처럼 실행할 때 입력하려는 매개변수는 `inputs`에 씁니다:
 
-```toml
-[[tasks]]
-type = "Fight"
-
-# 스테이지 선택
-[[tasks.variants]]
-condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
-[tasks.variants.params.stage]
-# 선택 가능한 스테이지, 적어도 하나의 선택 값을 제공해야 합니다.
-# 선택 값은 값일 수도 있고, 값과 설명을 포함하는 테이블일 수도 있습니다.
-alternatives = [
-    "SL-7", # "1. SL-7"로 표시됨
-    { value = "SL-8", desc = "경맹광물" } # "2. SL-8 (경맹광물)"로 표시됨
-]
-default_index = 1 # 기본값의 인덱스, 1부터 시작, 설정하지 않으면 빈 값 입력 시 다시 입력하라는 메시지가 표시됨
-description = "여름 이벤트에서 싸울 스테이지" # 설명, 선택 사항
-allow_custom = true # 사용자 정의 값을 입력할 수 있는지 여부, 기본값은 false, 허용하면 정수가 아닌 값이 사용자 정의 값으로 간주됨
-
-# 입력 불필요
-[[tasks.variants]]
-condition = { type = "Weekday", weekdays = ["Tue", "Thu", "Sat"] }
-params = { stage = "CE-6" }
-
-# 스테이지 입력
-[[tasks.variants]]
-[tasks.variants.params.stage]
-default = "1-7" # 기본 스테이지, 선택 사항 (기본값이 없으면 빈 값 입력 시 다시 입력하라는 메시지가 표시됨)
-description = "싸울 스테이지" # 설명, 선택 사항
-[tasks.variants.params.medicine]
-# 의존 매개변수, 키는 매개변수 이름, 값은 의존 매개변수의 예상 값
-# 설정 시 모든 의존 매개변수가 예상 값을 만족할 때만 이 매개변수를 입력해야 함
-deps = { stage = "1-7" }
-default = 1000
-description = "사용할 이성 회복제"
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    params: { series: 0 }
+    inputs:
+      # 스테이지 선택
+      stage:
+        id: stage                    # 미리 답할 때 사용하는 ID, 선택 사항
+        description: 반복할 스테이지 # 설명, 선택 사항, 기본값은 매개변수 이름
+        options:                     # 선택지, 값만 쓰거나 값과 설명을 함께 씀
+          - "1-7"
+          - { value: CE-6, description: 용문폐 }
+        default_index: 1             # 기본 선택지의 번호, 1부터 시작, 선택 사항
+        allow_custom: true           # 다른 값의 입력을 허용할지 여부, 기본값은 false
+      # 정수 입력
+      medicine:
+        id: medicine
+        type: int                    # 값의 유형: bool, int, float, string
+        default: 0                   # 기본값, 선택 사항
 ```
 
-`Input` 유형의 경우, 작업 실행 시 값을 입력하라는 메시지가 표시됩니다. 빈 값을 입력하면 기본값이 있으면 기본값이 사용되며, 없으면 다시 입력하라는 메시지가 표시됩니다. `Select` 유형의 경우, 작업 실행 시 인덱스 또는 사용자 정의 값을 입력하라는 메시지가 표시됩니다(허용할 경우). 빈 값을 입력하면 기본값이 있으면 기본값이 사용되며, 없으면 다시 입력하라는 메시지가 표시됩니다.
+- 키는 매개변수 이름입니다. 같은 매개변수를 `params`와 `inputs`에 함께 쓸 수 없습니다.
+- `default` 또는 `options`에서 유추할 수 있으면 `type`을 생략할 수 있습니다. 배열과 객체는 입력할 수 없습니다.
+- 아무것도 입력하지 않고 Enter 키를 누르면 기본값을 사용하며, 기본값이 없으면 다시 입력을 요청합니다. `--batch` 옵션을 사용하거나 터미널에서 실행하지 않으면 입력을 요청하지 않고 기본값을 사용하며, 기본값이 없으면 오류가 발생합니다.
+- `id`가 있는 입력에는 `maa run daily -S stage=1-7 -S medicine=3`처럼 미리 답할 수 있습니다.
 
-`--batch` 옵션은 작업 실행 시 모든 입력을 건너뛰고 기본값을 사용하도록 할 수 있습니다. 입력에 기본값이 없으면 오류가 발생합니다.
+`overrides`의 항목에도 `inputs`를 쓸 수 있으며, 변경할 필드만 쓰면 됩니다. 항목의 `params`에 쓴 매개변수는 더 이상 입력을 요청하지 않습니다:
 
-## MaaCore 관련 설정
-
-MaaCore 관련 설정은 `$MAA_CONFIG_DIR/profiles` 경로에 있어야 합니다. 이 경로의 각 파일은 설정 파일이며, `-p` 또는 `--profile` 옵션을 통해 설정 파일 이름을 지정할 수 있습니다. 지정하지 않으면 `default` 설정 파일을 읽으려고 시도합니다.
-
-현재 지원되는 설정 필드는 다음과 같습니다:
-
-```toml
-[connection]
-preset = "MuMuPro"
-adb_path = "adb"
-device = "emulator-5554"
-config = "CompatMac"
-
-[resource]
-global_resource = "YoStarEN"
-platform_diff_resource = "iOS"
-user_resource = true
-
-[static_options]
-cpu_ocr = false
-gpu_ocr = 1
-
-[instance_options]
-touch_mode = "MaaTouch"
-deployment_with_pause = false
-adb_lite_enabled = false
-kill_adb_on_exit = false
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    inputs:
+      stage: { id: stage, options: ["1-7", CE-6], default_index: 1 }
+      medicine: { id: medicine, default: 0 }
+    override_strategy: merge
+    overrides:
+      # 사이드 스토리가 열려 있으면 스테이지를 선택하지 않음
+      - if: { on_side_story: true }
+        params: { stage: "" }
+      # 일요일에는 기본적으로 이성 회복제 5개를 사용
+      - if: { weekdays: [Sun] }
+        inputs: { medicine: { default: 5 } }
 ```
 
-### 연결 설정
+### 여러 계정
 
-`[connection]` 관련 필드는 MaaCore가 게임에 연결하는 매개변수를 지정하는 데 사용됩니다:
+`sessions`에는 여러 계정을 나열하며, 계정은 순서대로 로그인하여 작업을 실행합니다:
 
-```toml
-[connection]
-adb_path = "adb" # adb 실행 파일 경로, 기본값은 "adb", 이는 adb 실행 파일이 환경 변수 PATH에 포함된다는 의미
-address = "emulator-5554" # 연결 주소, 예: "emulator-5554" 또는 "127.0.0.1:5555"
-config = "General" # 연결 설정, 일반적으로 변경할 필요 없음
+```yaml
+version: 2
+close_game: true
+
+tasks:
+  - type: Fight
+    inputs:
+      stage: { id: stage, options: ["1-7", CE-6], default_index: 1 }
+      medicine: { id: medicine, default: 0 }
+  - type: Mall
+    if: { time_from: "16:00" }
+    params: { shopping: true }
+
+sessions:
+  - account: "1234"
+  # id로 입력에 미리 답하기
+  - account: "5678"
+    set: { stage: CE-6, medicine: 3 }
+  # 별도의 작업 사용
+  - account: "9012"
+    tasks:
+      - type: Recruit
+        params: { select: [4, 5], confirm: [3, 4, 5] }
 ```
 
-`adb_path`는 `adb` 실행 파일의 경로입니다. 경로를 지정하거나 환경 변수 `PATH`에 추가하여 MaaCore가 찾을 수 있도록 할 수 있습니다. 대부분의 에뮬레이터는 자체적으로 `adb`를 포함하고 있어 별도의 설치가 필요 없습니다. 그렇지 않으면 직접 `adb`를 설치해야 합니다. `address`는 `adb`의 연결 주소입니다. 에뮬레이터의 경우 `127.0.0.1:[포트 번호]`를 사용할 수 있습니다. 일반적인 에뮬레이터 포트 번호는 [자주 묻는 질문][emulator-ports]을 참고하세요. `address`를 지정하지 않으면 `adb devices` 명령어를 통해 연결된 장치를 검색하며, 여러 장치가 연결된 경우 첫 번째 장치를 사용합니다. 장치를 찾을 수 없으면 `emulator-5554`에 연결을 시도합니다. `config`는 플랫폼 및 에뮬레이터 관련 설정을 지정하는 데 사용됩니다. Linux에서는 기본값이 `CompatPOSIXShell`, macOS에서는 `CompatMac`, Windows에서는 `General`입니다. 추가 설정은 리소스 폴더의 `config.json` 파일에서 찾을 수 있습니다.
-
-일부 일반적인 에뮬레이터의 경우 `preset`을 사용하여 사전 설정된 구성을 사용할 수 있습니다:
-
-```toml
-[connection]
-preset = "MuMuPro" # MuMuPro 사전 설정 연결 구성 사용
-adb_path = "/path/to/adb" # 필요 시 사전 설정된 adb 경로를 재정의할 수 있으며, 대부분의 경우 필요하지 않습니다.
-address = "127.0.0.1:7777" # 필요 시 사전 설정된 주소를 재정의할 수 있습니다.
-```
-
-현재 `MuMuPro` 한 가지 에뮬레이터만 사전 설정이 있으며, 다른 일반적인 에뮬레이터의 사전 설정을 추가하고 싶다면 issue나 PR을 제출하세요。
-
-#### 특수 프리셋
-
-여기에는 두 가지 특수 프리셋이 있습니다: `PlayCover`(macOS) 및 `Waydroid`(Linux)
-
-- `PlayCover`는 macOS에서 `PlayCover`를 통해 iOS 앱을 실행하는 데 사용됩니다。이 경우 `adb_path`는 무시되고 `address`는 `PlayTools` 주소입니다。자세한 내용은 [PlayCover 지원 문서][playcover-doc]을 참고하세요。
-
-- Linux에서 Waydroid로 실행한 게임에 연결하려면 `Waydroid` 프리셋을 사용하세요. maa-cli가 세션을 자동으로 관리하고 기기 주소를 찾습니다. 대상 기기가 오프라인이면 maa-cli가 해당 기기의 기존 연결을 먼저 끊습니다. maa-cli와 MaaCore는 기본적으로 `adb`를 사용해 기기에 연결합니다. 다른 경로를 사용하려면 `adb_path`를 설정하세요. 자세한 내용은 [Waydroid 문서][waydroid-doc]를 참조하세요.
-
-### 리소스 설정
-
-`[resource]` 관련 필드는 MaaCore가 로드하는 리소스를 지정하는 데 사용됩니다:
-
-```toml
-[resource]
-global_resource = "YoStarEN" # 비 중국어 버전의 리소스
-platform_diff_resource = "iOS" # 비 안드로이드 버전의 리소스
-user_resource = true # 사용자 정의 리소스를 로드할지 여부
-```
-
-비 중국어 게임 클라이언트를 사용할 때, MaaCore는 기본적으로 간체 중국어 리소스를 로드하기 때문에 `global_resource` 필드를 지정하여 비중문 버전의 리소스를 로드해야 합니다. iOS 버전의 게임 클라이언트를 사용할 때는 `platform_diff_resource` 필드를 지정하여 iOS 버전의 리소스를 로드해야 합니다. 이 두 필드는 선택 사항이며, 리소스를 로드할 필요가 없는 경우 두 필드를 비워둘 수 있습니다. 또한, `startup` 작업에서 `client_type` 필드를 지정한 경우 `global_resource`는 해당 클라이언트의 리소스로 설정되며, `PlayTools` 연결을 사용하는 경우 `platform_diff_resource`는 iOS로 설정됩니다. 마지막으로 사용자 정의 리소스를 로드하려는 경우 `user_resource` 필드를 `true`로 설정해야 합니다.
-
-### 정적 옵션
-
-`[static_options]` 관련 필드는 MaaCore 정적 옵션을 지정하는 데 사용됩니다:
-
-```toml
-[static_options]
-cpu_ocr = false # CPU OCR을 사용할지 여부, 기본값은 CPU OCR 사용
-gpu_ocr = 1 # GPU OCR을 사용할 때 사용하는 GPU ID, 이 값이 비어 있으면 CPU OCR을 사용
-```
-
-`gpu_ocr`에는 MaaCore 장치 선택 문자열도 지정할 수 있습니다. 예: `gpu_ocr = "webgpu:0"`. Linux와 macOS에서는 이 형식을 사용해야 GPU OCR이 활성화되며, 정수 ID를 지정하면 CPU OCR로 대체됩니다.
-
-### 인스턴스 옵션
-
-`[instance_options]` 관련 필드는 MaaCore 인스턴스 옵션을 지정하는 데 사용됩니다:
-
-```toml
-[instance_options]
-touch_mode = "ADB" # 사용할 터치 모드, 가능한 값은 "ADB", "MiniTouch", "MaaTouch", "MacPlayTools"
-deployment_with_pause = false # 배포 시 게임을 일시 중지할지 여부
-adb_lite_enabled = false # adb-lite를 사용할지 여부
-kill_adb_on_exit = false # 종료 시 adb를 종료할지 여부
-```
-
-`touch_mode`의 `MacPlayTools` 옵션은 연결 방식 `PlayTools`와 연동됩니다. `PlayTools`로 연결할 때 `touch_mode`는 강제로 `MacPlayTools`로 설정됩니다.
+- `tasks`가 있는 계정은 자신의 작업을, 나머지 계정은 최상위 `tasks`를 실행합니다. 모든 계정에 `tasks`가 있으면 최상위 `tasks`를 생략할 수 있습니다.
+- 명령줄 옵션 `-S`는 모든 계정에 적용되며 `set`보다 우선합니다. 미리 답하지 않은 입력은 계정마다 따로 요청합니다.
+- 모든 계정은 같은 profile을 사용하지만 그 안의 `account`는 사용하지 않습니다. `Official`과 `Bilibili`처럼 클라이언트가 다르면 서로 다른 profile로 따로 실행해야 합니다.
+- 모든 작업을 건너뛰는 계정에는 로그인하지 않습니다. 로그인에 실패하면 그 계정의 작업을 건너뛰고 다음 계정으로 넘어갑니다.
+- `start_game`이 `false`이면 각 계정에서 처음 실행하는 작업은 `StartUp`이어야 합니다.
 
 ## CLI 관련 설정
 
@@ -432,21 +419,25 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 ## 참고 설정
 
 - [예시 설정][example-config]
-- [사용자 설정][wangl-cc-dotfiles]
+- [개인 설정][wangl-cc-dotfiles]
 
 ## JSON Schema
 
-[`schemas` 경로][schema-dir]에서 maa-cli의 JSON Schema 파일을 찾을 수 있으며, 이 파일을 사용하여 설정 파일을 검증하거나 편집기에서 자동 완성을 받을 수 있습니다.
+[`schemas` 디렉터리][schema-dir]에서 maa-cli의 JSON Schema 파일을 찾을 수 있으며, 이 파일을 사용하여 설정 파일을 검증하거나 편집기에서 자동 완성을 사용할 수 있습니다:
 
-- 사용자 정의 작업 파일의 JSON Schema 파일은 [`task.schema.json`][task-schema]입니다.
-- MaaCore 설정의 JSON Schema 파일은 [`asst.schema.json`][asst-schema]입니다.
-- CLI 설정의 JSON Schema 파일은 [`cli.schema.json`][cli-schema]입니다.
-- `version = 2`인 profile과 작업 파일에는 [`v2/profile.schema.json`][profile-v2-schema]과 [`v2/task.schema.json`][task-v2-schema]을 사용합니다.
+- Profile: [`v2/profile.schema.json`][profile-v2-schema]
+- 작업 파일: [`v2/task.schema.json`][task-v2-schema]
+- CLI 설정: [`cli.schema.json`][cli-schema]
+- v1 형식의 profile과 작업 파일: [`asst.schema.json`][asst-schema], [`task.schema.json`][task-schema]
 
+편집기는 파일의 `$schema`로 해당 JSON Schema를 찾으며, 값은 경로 또는 URL입니다. TOML과 JSON 파일에서 `$schema`는 필드입니다. YAML 파일에서는 주석 `# yaml-language-server: $schema=<경로 또는 URL>`을 사용합니다.
+
+[v1-doc]: https://github.com/MaaAssistantArknights/maa-cli/blob/v0.7.9/crates/maa-cli/docs/ko-KR/config.md
 [task-types]: https://maa.plus/docs/ko-kr/protocol/integration.html#작업-유형-목록
 [emulator-ports]: https://maa.plus/docs/ko-kr/manual/connection.html#포트-번호-입력
+[touch-modes]: https://maa.plus/docs/ko-kr/manual/connection.html#터치-모드
 [playcover-doc]: https://maa.plus/docs/ko-kr/manual/device/macos.html#✅-playcover-제일-부드럽습니다-🚀
-[waydroid-doc]: https://maa.plus/docs/zh-cn/manual/device/linux.html#✅-waydroid
+[waydroid-doc]: https://maa.plus/docs/ko-kr/manual/device/linux.html#✅-waydroid
 [example-config]: ../../config_examples
 [wangl-cc-dotfiles]: https://github.com/wangl-cc/dotfiles/tree/main/home/dot_config/maa
 [schema-dir]: ../../schemas/

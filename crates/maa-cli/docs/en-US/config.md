@@ -2,392 +2,362 @@
 
 ## Configuration Directory
 
-The maa-cli configuration files are located in a specific configuration directory, which you can get by running `maa dir config`. The configuration directory can also be changed by the environment variable `MAA_CONFIG_DIR`. In the following examples, we will use `$MAA_CONFIG_DIR` to represent the configuration directory.
+The configuration files of maa-cli are located in a configuration directory. `maa dir config` prints its path, and the environment variable `MAA_CONFIG_DIR` changes it. Below, `$MAA_CONFIG_DIR` stands for the configuration directory, which mainly contains:
 
-All configuration files can be in TOML, YAML, or JSON format. In the following examples, we will use the TOML format and use `.toml` as the file extension. But you can mix these three formats, as long as your file extension is correct.
+| Path | Content |
+| --- | --- |
+| `profiles/` | [Profiles](#profile) with the game client, the connection and the reports |
+| `tasks/` | [Custom tasks](#custom-tasks) |
+| `cli.toml` | [CLI related configurations](#cli-related-configurations), such as how to update MaaCore, the resources and maa-cli |
+| `infrast/`, `copilot/`, `ssscopilot/`, ... | Files used by tasks, such as custom infrastructure plans and copilot files |
+| `resource/` | Your own resources for MaaCore |
 
-In addition, some tasks accept `filename` as a parameter. When the relative path is used, the relative path will be relative to the corresponding subdirectory of the configuration directory. For example, the custom infrastructure plan files should be relative to `$MAA_CONFIG_DIR/infrast`, while the copilot files of Stationary Security Service should be relative to `$MAA_CONFIG_DIR/ssscopilot`.
+All configuration files can be in TOML, YAML or JSON format, which is determined by the extension. The examples below use TOML for profiles and YAML for task files. `maa convert` converts a file to another format.
 
-## Custom Tasks
+Profiles and task files must contain `version = 2`. Files without `version` use the old format v1, see the [documentation of 0.7.9][v1-doc]. `maa run` still supports them, but 0.9 will not. See [Migrate Config v1](usage.md#migrate-config-v1) to convert them.
 
-A custom task is a separate file located in the `$MAA_CONFIG_DIR/tasks` directory.
+## Profile
 
-### Basic Structure
+A profile describes a device and the game client on it. Profiles are located in the `$MAA_CONFIG_DIR/profiles` directory. Select one by its name with `-p` or `--profile`, otherwise `default` is used. `maa init` creates a profile interactively.
 
-A task file contains multiple subtasks, each of which is an MAA task, which contains the following options:
-
-```toml
-[[tasks]]
-name = "Start the game" # The name of the task, optional, defaults to the task type
-type = "StartUp" # The type of the task
-params = { client_type = "Official", start_game_enabled = true } # The parameters of the task
-```
-
-The specific task types and parameters can be found in the [MAA Integration Document][task-types]. Note that maa-cli does not validate parameter names and values, and no error message will be generated even if an error occurs unless MaaCore detects an error at runtime.
-
-### Task variants and conditions
-
-In some cases, you may want to run a task with different parameters in different conditions. You can define multiple variants for a task, and use the `condition` field to determine whether the variant should be used. For example, you may want to use a different infrastructure plan at different periods of the day:
+A profile needs at least the version and the type of the connection:
 
 ```toml
-[[tasks]]
-type = "Infrast"
+version = 2
 
-[tasks.params]
-mode = 10000
-facility = ["Trade", "Reception", "Mfg", "Control", "Power", "Office", "Dorm"]
-dorm_trust_enabled = true
-filename = "normal.json" # the filename of custom infrast plan
-
-# use plan 0 from 18:00:00 to 04:00:00 of next day, use plan 1 before 12:00:00, use plan 2 after 12:00:00
-[[tasks.variants]]
-condition = { type = "Time", start = "18:00:00", end = "04:00:00" } # when end time is less than start time, end time will be treated as time of next day
-params = { plan_index = 0 }
-
-[[tasks.variants]]
-condition = { type = "Time", end = "12:00:00" } # if start time is omitted, this condition will be matched if current time is less than end time
-params = { plan_index = 1 }
-
-[[tasks.variants]]
-condition = { type = "Time", start = "12:00:00" } # if end time is omitted, this condition will be matched if current time is greater than start time
-params = { plan_index = 2 }
-```
-
-The `condition` field is used to determine whether the variant should be used,
-and the `params` field of the matched variant will be merged into the parameters of the task.
-
-**Note**: If the `filename` field is a relative path, it will be relative to `$MAA_CONFIG_DIR/infrast`. Additionally, the custom infrastructure plan file will not be read by `maa-cli` but by MaaCore. Therefore, the file format must be `JSON` and the time period defined in the file will not be used to select the corresponding sub-plan. You must specify the `plan_index` field in the task parameters to use the correct infrastructure plan in the corresponding time period. This ensures that the correct infrastructure plan is used at the appropriate time.
-
-Besides the `Time` condition, there are also `DateTime`, `Weekday`, and `DayMod` conditions.
-`DateTime` condition is used to specify a specific date-time period,
-`Weekday` condition is used to specify some days in a week,
-`DayMod` condition is similar to `Weekday`, but the period can be specified by `divisor` and `remainder`.
-
-```toml
-[[tasks]]
-type = "Fight"
-
-# fight SL-8 on summer event
-[[tasks.variants]]
-params = { stage = "SL-8" }
-condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
-# fight CE-6 on Tue, Thu, Sat if not on summer event
-[[tasks.variants]]
-condition = { type = "Weekday", weekdays = ["Tue", "Thu", "Sat"], timezone = "Official"}
-params = { stage = "CE-6" }
-# fight 1-7 otherwise
-[[tasks.variants]]
-params = { stage = "1-7" }
-```
-
-All the above conditions related to time have a `timezone` field, which can be an offset from UTC (e.g., `8` for UTC+8) or a client type (e.g., `"Official"`). Note that the official server timezone is UTC+4, not UTC+8, because the game day starts at 04:00:00 rather than 00:00:00. If timezone is omitted, your local system timezone is used.
-
-In addition to the above conditions, there's a `OnSideStory` condition that uses hot-update resources to check if there are any active events. For example, the condition to farm `SL-8` during a summer event can be simplified to `{ type = "OnSideStory", client = "Official" }`, where `client` is your game client type. Using this condition means you only need to update the stage to farm when an event changes, without manually editing event dates.
-
-Besides the basic conditions, you can use `{ type = "And", conditions = [...] }`, `{ type = "Or", conditions = [...] }`, and `{ type = "Not", condition = ... }` for logical combinations.
-
-By combining these conditions, you can define infrastructure plans spanning multiple days. Here's an example of 6 plans for 2 days:
-
-```toml
-[[tasks]]
-name = "Infrast (6 plan for 2 days)"
-type = "Infrast"
-
-[tasks.params]
-mode = 10000
-facility = ["Trade", "Reception", "Mfg", "Control", "Power", "Office", "Dorm"]
-dorm_trust_enabled = true
-filename = "normal.json"
-
-# First shift, 04:00:00 - 12:00:00 on the first day
-[[tasks.variants]]
-condition = {
-    type = "And",
-    conditions = [
-        # The divisor specifies the period, the remainder specifies the offset
-        # The offset equals num_days_since_ce % divisor
-        # num_days_since_ce is the number of days since Common Era (0001-01-01 is day 1)
-        # You can get the current day's offset with `maa remainder <divisor>`
-        # For 2024-01-27, num_days_since_ce is 738,912
-        # The offset is 738,912 % 2 = 0, so this condition matches on 2024-01-27
-        { type = "DayMod", divisor = 2, remainder = 0 },
-        { type = "Time", start = "04:00:00", end = "12:00:00" },
-    ]
-}
-params = { plan_index = 0 }
-
-# The second shift, 12:00:00 - 20:00:00 on the first day
-[[tasks.variants]]
-condition = {
-   type = "And",
-   conditions = [
-      { type = "DayMod", divisor = 2, remainder = 0 },
-      { type = "Time", start = "12:00:00", end = "20:00:00" },
-   ]
-}
-params = { plan_index = 1 }
-
-# The third shift, 20:00:00 (first day) - 04:00:00 (second day)
-[[tasks.variants]]
-# Note: we must use Or condition here to properly handle the time across midnight
-condition = {
-   type = "Or",
-   conditions = [
-      { type = "And", conditions = [
-         { type = "DayMod", divisor = 2, remainder = 0 },
-         { type = "Time", start = "20:00:00" },
-      ] },
-      { type = "And", conditions = [
-         { type = "DayMod", divisor = 2, remainder = 1 },
-         { type = "Time", end = "04:00:00" },
-      ] },
-   ]
-}
-params = { plan_index = 2 }
-
-# The fourth shift, 04:00:00 - 12:00:00 on the second day
-[[tasks.variants]]
-condition = {
-   type = "And",
-   conditions = [
-      { type = "DayMod", divisor = 2, remainder = 1 },
-      { type = "Time", start = "04:00:00", end = "12:00:00" },
-   ]
-}
-params = { plan_index = 3 }
-
-# The fifth shift, 12:00:00 - 20:00:00 on the second day
-[[tasks.variants]]
-condition = {
-   type = "And",
-   conditions = [
-      { type = "DayMod", divisor = 2, remainder = 1 },
-      { type = "Time", start = "12:00:00", end = "20:00:00" },
-   ]
-}
-params = { plan_index = 4 }
-
-# The sixth shift, 20:00:00 (second day) - 04:00:00 (new first day)
-[[tasks.variants]]
-condition = {
-   type = "Or",
-   conditions = [
-      { type = "And", conditions = [
-         { type = "DayMod", divisor = 2, remainder = 1 },
-         { type = "Time", start = "20:00:00" },
-      ] },
-      { type = "And", conditions = [
-         { type = "DayMod", divisor = 2, remainder = 0 },
-         { type = "Time", end = "04:00:00" },
-      ] },
-   ]
-}
-params = { plan_index = 5 }
-```
-
-With the default strategy, if multiple variants are matched, only the first one will be used. If no condition is given, the variant will always be matched. So you can put a variant without condition at the end as a default case.
-
-The strategy for matching variants can be changed with the `strategy` field:
-
-```toml
-[[tasks]]
-type = "Fight"
-strategy = "merge" # or "first" (default)
-
-# use all medicine expiring within one day on Sunday night
-[[tasks.variants]]
-params = { medicine_expire_days = 1 }
-[tasks.variants.condition]
-type = "And"
-conditions = [
-  { type = "Time", start = "18:00:00" },
-  { type = "Weekday", weekdays = ["Sun"] },
-]
-
-# fight 1-7 by default
-[[tasks.variants]]
-params = { stage = "1-7" }
-
-# fight CE-6 on Tue, Thu, Sat if not on summer event
-[[tasks.variants]]
-condition = { type = "Weekday", weekdays = ["Tue", "Thu", "Sat"] }
-params = { stage = "CE-6" }
-
-# fight SL-8 on summer event
-[[tasks.variants]]
-params = { stage = "SL-8" }
-condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
-```
-
-This example will yield the same stage selection as the previous one, but will additionally use all medicine expiring within one day on Sunday night. With `medicine_expire_days` alone, only medicine that expires within the given number of days is used, without a limit on its number. If `medicine` is set as well, up to that many are used first, no matter when they expire.
-With the `merge` strategy, if multiple variants are matched, the parameters of all matched variants will be merged. If multiple variants have the same parameter keys, the later ones will override earlier ones.
-
-If no variant is matched, the task will not be executed,
-which is useful when you want to only run a task under certain conditions:
-
-```toml
-# Mall after 18:00
-[[tasks]]
-type = "Mall"
-
-[[tasks.variants]]
-condition = { type = "Time", start = "18:00:00" }
-```
-
-### User Input
-
-For some tasks, you might want to input values at runtime rather than hardcoding them in the task file. You can set parameters to `Input` or `Select` type:
-
-```toml
-[[tasks]]
-type = "Fight"
-
-# Select a stage to fight
-[[tasks.variants]]
-condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
-
-# Set the stage to a `Select` type with alternatives and description
-[tasks.variants.params.stage]
-# the alternatives of stage, at least one alternative should be given
-# the element of alternatives can be a single value or a table with `value` and `desc` fields·
-alternatives = [
-    "SL-7", # will be displayed as "1. SL-7"
-    { value = "SL-8", desc = "Manganese Ore" } # will be displayed as "2. SL-8 (Manganese Ore)"
-]
-default_index = 1 # the index of default value, start from 1, if not given, empty input will re-prompt
-description = "a stage to fight in summer event" # description of the input, optional
-allow_custom = true # whether to allow custom value input, default is false; if true, non-integer inputs are treated as custom values
-
-# Task without input
-[[tasks.variants]]
-condition = { type = "Weekday", weekdays = ["Tue", "Thu", "Sat"] }
-params = { stage = "CE-6" }
-
-# Input a stage to fight
-[[tasks.variants]]
-
-# Set the stage to an `Input` type with default value and description
-[tasks.variants.params.stage]
-default = "1-7" # default value of stage, optional (if not given, empty input will re-prompt)
-description = "a stage to fight" # description of the input, optional
-
-# query the medicine to use only when stage is 1-7
-[tasks.variants.params.medicine]
-# a parameter can be conditional based on other parameter values
-# the condition uses a table where keys are other parameter names and values are the expected values
-# this condition means "only prompt for medicine when stage is 1-7"
-conditions = { stage = "1-7" }
-default = 1000
-description = "medicine to use"
-```
-
-For an `Input` type, a prompt will be shown to ask the user to input a value. If a default value is given, it will be used when the user inputs an empty value; otherwise, it will re-prompt.
-For a `Select` type, a prompt will be shown to ask the user to input an index or custom value (if `allow_custom` is `true`). If a default index is given, it will be used when the user inputs an empty value; otherwise, it will re-prompt.
-
-The `--batch` option can be used to run tasks in batch mode, which will use default values for all inputs and error if no default value is given.
-
-## MaaCore Related Configurations
-
-The MaaCore configuration files are called "Profiles" and located in the `$MAA_CONFIG_DIR/profiles` directory. Each file in this directory is a profile, with the default being `default.toml`. To use a different profile, specify it with the `-p` or `--profile` option.
-
-The currently available configurations are:
-
-```toml
 [connection]
-preset = "MuMuPro"
-adb_path = "adb"
-device = "emulator-5554"
-config = "CompatMac"
-
-[resource]
-global_resource = "YoStarEN"
-platform_diff_resource = "iOS"
-user_resource = true
-
-[static_options]
-cpu_ocr = false
-gpu_ocr = 1
-
-[instance_options]
-touch_mode = "MaaTouch"
-deployment_with_pause = false
-adb_lite_enabled = false
-kill_adb_on_exit = false
+type = "MuMuPro"
 ```
+
+These are all fields, for a connection of the type `ADB`:
+
+```toml
+version = 2
+client_type = "Official" # game client, "Official" by default
+account = "1234"         # account to log in to, optional
+
+[connection]
+type = "ADB"               # type of the connection
+address = "127.0.0.1:5555" # address of the device
+adb_path = "adb"           # path of the adb executable
+touch_mode = "MaaTouch"    # touch mode, "MaaTouch" by default
+adb_lite = false           # whether to use ADB Lite, false by default
+config = "General"         # connection config of MaaCore, rarely needed
+
+[behavior]
+auto_reconnect = "once"       # whether to log in again after the game went offline, "once" by default
+deployment_with_pause = false # whether to pause the game while deploying operators, false by default
+
+[advanced]
+inference_engine = "cpu" # device for text recognition, the CPU by default
+user_resource = false    # whether to load your own resources, false by default
+
+[report.penguin] # report to Penguin Statistics
+enable = true
+id = "12345678"  # user ID, optional
+
+[report.yituliu] # report to Yituliu
+enable = true
+id = "12345678"  # user ID, optional
+```
+
+### Client and Account
+
+`client_type` determines the resources that MaaCore loads, the server to report for, and the game time of [conditions](#task-conditions):
+
+| `client_type` | Client | Time zone of the server | Switching accounts | Reports |
+| --- | --- | --- | --- | --- |
+| `Official` | China, official | UTC+8 | Yes | Yes |
+| `Bilibili` | China, Bilibili | UTC+8 | Yes | Yes |
+| `txwy` | Traditional Chinese | UTC+8 | Yes | No |
+| `YoStarEN` | Global | UTC-7 | No | Yes |
+| `YoStarJP` | Japan | UTC+9 | No | Yes |
+| `YoStarKR` | Korea | UTC+9 | Yes | Yes |
+
+If `account` is set, starting the game also switches to this account. Otherwise, the game stays with its current account. `account` is a part of the login name, such as the last four digits of a phone number. It must match exactly one of the accounts that are logged in on the device, because MaaCore can only switch between those. An account is a string, so even digits need quotes.
 
 ### Connection
 
-The `connection` section specifies how to connect to the game:
+`connection.type` specifies the type of the connection:
+
+| `type` | Device | Default of `address` |
+| --- | --- | --- |
+| `ADB` | Any device that is available through ADB | The only online device |
+| `MuMuPro` | MuMu Player Pro on macOS | `127.0.0.1:16384` |
+| `Androws` | Tencent Androws on Windows | `127.0.0.1:5555` |
+| `Waydroid` | Waydroid on Linux | Detected at runtime, cannot be set |
+| `PlayCover` | The iOS client in PlayCover on macOS | `127.0.0.1:1717` |
+
+All of them except `PlayCover` use ADB and accept these fields:
+
+- `address`: The address or the serial number of the device, such as `127.0.0.1:5555` or `emulator-5554`. See [emulator ports][emulator-ports] for the ports of common emulators. It can be omitted for `ADB` if exactly one device is online. The option `-a` or `--addr` of the command line takes precedence.
+- `adb_path`: The path of the `adb` executable. `MuMuPro` and `Androws` use the one of the emulator by default, the others look for `adb` in the environment variable `PATH`.
+- `touch_mode`: `MaaTouch`, `MiniTouch`, `ADB` or `MaaFwAdb`. See [touch modes][touch-modes] for the differences. `MaaFwAdb` uses the ADB controller of MaaFramework.
+- `adb_lite`: Whether to use the ADB client of MaaCore instead of the `adb` executable.
+- `config`: The connection config of MaaCore, which is a `configName` in `config.json` of its resources. `Waydroid` and `Androws` have their own default. For the others, it is `CompatPOSIXShell` on Linux, `CompatMac` on macOS and `General` on Windows.
+
+#### Waydroid
+
+maa-cli can start and stop the session of Waydroid, depending on `lifecycle`:
 
 ```toml
 [connection]
-adb_path = "adb" # path to adb executable, default is "adb" (uses PATH)
-address = "emulator-5554" # device address like "emulator-5554" or "127.0.0.1:5555"
-config = "General" # connection configuration, rarely needs changing
+type = "Waydroid"
+lifecycle = "auto"
 ```
 
-`adb_path` is the path to the `adb` executable - you can set its absolute path or leave it empty to use it from PATH. Most emulators include `adb`, so you can use their built-in version without installing separately. `address` is the address used by `adb`. For emulators, use `127.0.0.1:[port]` - common emulator ports are listed in the [FAQ][emulator-ports]. If no address is specified, maa-cli tries to find a device with `adb devices`, using the first one found or defaulting to `emulator-5554` if none are found. `config` specifies platform/emulator configurations - defaults to `CompatPOSIXShell` on Linux, `CompatMac` on macOS, and `General` on other platforms. More options are in the resource folder's `config.json`.
+| `lifecycle` | If Waydroid is not running | If the task file contains `close_game: true` |
+| --- | --- | --- |
+| `auto` (default) | Start it | Stop Waydroid if this run has started it, otherwise only close the game |
+| `managed` | Start it | Stop Waydroid |
+| `keep` | Start it | Only close the game |
+| `manual` | Fail | Only close the game |
 
-For common emulators, you can use `preset` for predefined configurations:
+If `close_game` is `false`, both the game and Waydroid keep running. Except for `maa startup`, [predefined tasks](usage.md#predefined-tasks) do not start Waydroid. See the [documentation about Waydroid][waydroid-doc] for its installation and setup.
+
+#### PlayCover
 
 ```toml
 [connection]
-preset = "MuMuPro" # Use MuMu Pro emulator preset
-adb_path = "/path/to/adb" # Override the preset's adb path if needed (optional)
-address = "127.0.0.1:7777" # Override the preset's address if needed (optional)
+type = "PlayCover"
+address = "127.0.0.1:1717" # address of MaaTools, shown in the title bar of the game
+screencap_mode = "Default" # how to take screenshots, "Default" by default
 ```
 
-Currently only `MuMuPro` preset is available. Issues and PRs for more presets are welcome.
+Custom tasks open the game if it is not running. `screencap_mode` can be `Default`, `BGR` or `SCK`, which uses ScreenCaptureKit of macOS. See the [documentation about PlayCover][playcover-doc] for its installation and setup.
 
-#### Special Presets
+### Other Options
 
-There are two special presets: `PlayCover` (macOS) and `Waydroid` (Linux)
+- `behavior.auto_reconnect`: Whether to log in again and continue the tasks after the game lost its connection to the server. It can be `never`, `once` for each account, or `always`. This requires that the run has logged in to the game, either because `start_game` is `true` or by a `StartUp` task. The option `--no-auto-reconnect` of the command line has the same effect as `never`.
+- `behavior.deployment_with_pause`: Whether to pause the game while deploying operators in copilot tasks, Stationary Security Service and Integrated Strategies.
+- `advanced.inference_engine`: `cpu`, or a GPU such as `webgpu:0`, where the number is the index of the GPU. On Windows, the index alone, such as `"0"`, uses DirectML.
+- `advanced.user_resource`: Whether to load the resources in `$MAA_CONFIG_DIR/resource`, which override those of MaaCore with the same name. The option `--user-resource` of the command line enables it for one run.
 
-- `PlayCover` is for connecting to iOS apps running natively on macOS through PlayCover.
+### Reports
 
-   In this case, `adb_path` is ignored and `address` is the address of `PlayTools`.
-   See [PlayCover documentation][playcover-doc] for details.
+`report.penguin` and `report.yituliu` report the drops of fights and the results of recruitments to Penguin Statistics and Yituliu. Nothing is reported unless `enable` is `true`. Reports are anonymous without an `id`.
 
-- Use `Waydroid` to connect to games running in Waydroid on Linux. maa-cli manages the session and detects the device address automatically. If the target device is offline, maa-cli disconnects its stale connection first. Both maa-cli and MaaCore use `adb` by default. To use a different executable, set `adb_path`. See the [Waydroid documentation][waydroid-doc].
+## Custom Tasks
 
-### Resource
+A custom task is a file in the `$MAA_CONFIG_DIR/tasks` directory. Execute it with `maa run <task>`, where `<task>` is the file name without the extension.
 
-The `resource` section specifies which resources MaaCore should load:
+### Basic Structure
 
-```toml
-[resource]
-global_resource = "YoStarEN" # Non-Chinese resources
-platform_diff_resource = "iOS" # Non-Android resources
-user_resource = true # Whether to load user-defined resources
+```yaml
+version: 2
+start_game: true  # whether to start the game and log in before the tasks, true by default
+close_game: false # whether to close the game after all tasks, false by default
+
+tasks:
+  - type: Fight      # type of the task
+    name: Farm 1-7   # name of the task, optional, its type by default
+    params:          # parameters of the task
+      stage: "1-7"
+      medicine: 1
+  - type: Mall
+    params:
+      shopping: true
+      buy_first: [Recruitment Permit, LMD] # names shown in the game
+  - type: Award
 ```
 
-When using a non-Simplified Chinese game client, set `global_resource` to load non-Chinese resources. When using an iOS client, set `platform_diff_resource` to `iOS`. Both are optional - leave empty to not load these resources. These are also auto-set based on your `startup` task's `client_type` and when using `PlayTools` connection. To load user-defined resources, set `user_resource` to `true`, which loads resources from `$MAA_CONFIG_DIR/resource`.
+The `tasks` are executed one after another. See the [MAA integration documentation][task-types] for their types and parameters. In addition:
 
-### Static options
+- The profile determines the client, the account and the reports. Therefore, `client_type`, `account_name`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu` and `yituliu_id` cannot be used as parameters.
+- A parameter with a value of the wrong type is an error. An unknown parameter only causes a warning and is still passed to MaaCore.
+- Tasks whose parameter `enable` is `false` are skipped.
+- A relative path in the parameter `filename` starts from the subdirectory of `$MAA_CONFIG_DIR` whose name is the type of the task in lower case. For example, custom infrastructure plans are relative to `$MAA_CONFIG_DIR/infrast`, and copilot files of Stationary Security Service are relative to `$MAA_CONFIG_DIR/ssscopilot`. MaaCore reads these files, so they must be in JSON format.
 
-The `static_options` section configures MaaCore static options:
+### Start and Close the Game
 
-```toml
-[static_options]
-cpu_ocr = false # Whether to use CPU OCR (enabled by default)
-gpu_ocr = 1 # GPU ID for GPU OCR; leave empty to use CPU OCR
+If `start_game` is `true`, the game is started before the first task and switches to the account of the profile. If `close_game` is `true`, the game is closed after all tasks. The game is not started if all tasks are skipped.
+
+To start or close the game at another time, set the option to `false` and add a `StartUp` or `CloseDown` task to `tasks`. If `start_game` is `false` and there is no `StartUp` task, the other tasks use the game as it is and do not switch the account.
+
+### Task Conditions
+
+The field `if` of a task is the condition for executing it. For example, this task is only executed from 16:00 to 24:00 every day:
+
+```yaml
+version: 2
+tasks:
+  - type: Mall
+    if: { time_from: "16:00" }
+    params: { shopping: true }
 ```
 
-`gpu_ocr` also accepts a MaaCore device selector string, e.g. `gpu_ocr = "webgpu:0"`. On Linux and macOS this form is required to enable GPU OCR; an integer ID falls back to CPU OCR on these platforms.
+These conditions are supported:
 
-### Instance options
+| Condition | Example |
+| --- | --- |
+| Some days of the week | `weekdays: [Mon, Wed, Fri]` |
+| A day of a custom cycle | `{ divisor: 3, remainder: 1 }` |
+| A time range of every day | `{ time_from: "16:00", time_until: "23:00" }` |
+| A date range | `{ date_from: "2026-12-24T16:00", date_until: "2027-01-07T04:00" }` |
+| Whether a side story is open | `on_side_story: true` |
+| All conditions are met | `all: [{ weekdays: [Mon] }, { on_side_story: false }]` |
+| Any condition is met | `any: [{ weekdays: [Mon] }, { on_side_story: true }]` |
+| A condition is not met | `not: { weekdays: [Sat, Sun] }` |
 
-The `instance_options` section configures MaaCore instance options:
+- A condition can only be one of them. Use `all` or `any` to combine several.
+- Ranges include their start and exclude their end, and one of the two can be omitted. A time range starts at 00:00 and ends at 24:00 by default. It crosses midnight if `time_from` is later than `time_until`.
+- `divisor` is the length of the cycle in days. `remainder` is the remainder of dividing the number of the day by `divisor`, 0 by default. The number of 0001-01-01 is 1. `maa remainder <divisor> --timezone=<timezone>` prints the remainder of the current day. For the game time, `<timezone>` is 4 for `Official`, `Bilibili` and `txwy`, 5 for `YoStarJP` and `YoStarKR`, and -11 for `YoStarEN`.
+- `on_side_story` uses the activities that are downloaded by the hot update. `maa activity` prints the current ones. If the activities are missing, the run fails until you execute `maa hot-update`.
 
-```toml
-[instance_options]
-touch_mode = "ADB" # Touch mode: "ADB", "MiniTouch", "MaaTouch", or "MacPlayTools"
-deployment_with_pause = false # Whether to pause game during deployment
-adb_lite_enabled = false # Whether to use adb-lite
-kill_adb_on_exit = false # Whether to kill adb on exit
+**Time zone**: By default, conditions use the game time, which is the time of the server of the client, where each day starts at 04:00. For example, 03:00 on Tuesday still belongs to Monday. `timezone` specifies another time zone for conditions on dates and times. It is either `Local` or the hours ahead of UTC, such as `{ weekdays: [Tue], timezone: 8 }`. Each day then starts at 00:00.
+
+All conditions are decided by the time at the start of the run, and do not change during the run.
+
+### Change Parameters Under Conditions
+
+Use `overrides` for different parameters under different conditions:
+
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    params: { stage: "1-7" }
+    overrides:
+      # Fight the current or the last stage while a side story is open
+      - if: { on_side_story: true }
+        params: { stage: "" }
+      # Otherwise, fight CE-6 on Tuesday, Thursday and Saturday
+      - if: { weekdays: [Tue, Thu, Sat] }
+        params: { stage: CE-6 }
 ```
 
-Note: When using `PlayTools` connection, `touch_mode` is forced to `MacPlayTools` regardless of setting.
+By default, only the first override whose condition is met applies. Its parameters are merged into the parameters of the task. Objects such as `drops` are merged recursively, while any other value is replaced, including arrays. If no override applies, the task is executed with its own parameters. To skip a task, use its `if`.
+
+If `override_strategy` is `merge` instead of `first`, all overrides whose condition is met apply in order, and later parameters replace earlier ones. This example uses the medicines that expire within one day on weekends, to fight CE-6 on Saturday and 1-7 on Sunday:
+
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    params: { stage: "1-7" }
+    override_strategy: merge
+    overrides:
+      - if: { weekdays: [Tue, Thu, Sat] }
+        params: { stage: CE-6 }
+      # medicine limits the number, medicine_expire_days limits the days until they expire
+      - if: { weekdays: [Sat, Sun] }
+        params: { medicine: 1000, medicine_expire_days: 1 }
+```
+
+maa-cli does not read the time ranges in custom infrastructure plans, so `plan_index` has to be selected by conditions. This example has six shifts every two days:
+
+```yaml
+version: 2
+tasks:
+  - type: Infrast
+    name: Six shifts in two days
+    params:
+      mode: 10000
+      facility: [Trade, Reception, Mfg, Control, Power, Office, Dorm]
+      filename: normal.json # in `$MAA_CONFIG_DIR/infrast`
+    overrides:
+      # 04:00 - 12:00, 12:00 - 20:00 and 20:00 - 04:00 of the first day
+      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "04:00", time_until: "12:00" }] }
+        params: { plan_index: 0 }
+      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "12:00", time_until: "20:00" }] }
+        params: { plan_index: 1 }
+      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "20:00", time_until: "04:00" }] }
+        params: { plan_index: 2 }
+      # The second day
+      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "04:00", time_until: "12:00" }] }
+        params: { plan_index: 3 }
+      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "12:00", time_until: "20:00" }] }
+        params: { plan_index: 4 }
+      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "20:00", time_until: "04:00" }] }
+        params: { plan_index: 5 }
+```
+
+With the game time, each day starts at 04:00, so the whole shift from 20:00 to 04:00 belongs to the same day.
+
+### User Input
+
+To enter some parameters at runtime, such as the stage, write them in `inputs`:
+
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    params: { series: 0 }
+    inputs:
+      # Select a stage
+      stage:
+        id: stage                   # for answering in advance, optional
+        description: stage to fight # optional, the name of the parameter by default
+        options:                    # either values, or values with descriptions
+          - "1-7"
+          - { value: CE-6, description: LMD }
+        default_index: 1            # number of the default option, starting from 1, optional
+        allow_custom: true          # whether to allow other values, false by default
+      # Enter an integer
+      medicine:
+        id: medicine
+        type: int                   # bool, int, float or string
+        default: 0                  # default value, optional
+```
+
+- The keys are the names of the parameters. A parameter cannot be in both `params` and `inputs`.
+- `type` can be omitted if it follows from `default` or `options`. Arrays and objects cannot be entered.
+- An empty input selects the default. Without a default, the question is asked again. With the option `--batch` or without a terminal, no question is asked and the default is used. This is an error if there is no default.
+- Inputs with an `id` can be answered in advance, such as `maa run daily -S stage=1-7 -S medicine=3`.
+
+Overrides can also contain `inputs`, with only those fields that change. Parameters in `params` of an override are not asked for any more:
+
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    inputs:
+      stage: { id: stage, options: ["1-7", CE-6], default_index: 1 }
+      medicine: { id: medicine, default: 0 }
+    override_strategy: merge
+    overrides:
+      # No need to select a stage while a side story is open
+      - if: { on_side_story: true }
+        params: { stage: "" }
+      # Use 5 medicines by default on Sunday
+      - if: { weekdays: [Sun] }
+        inputs: { medicine: { default: 5 } }
+```
+
+### Multiple Accounts
+
+`sessions` lists the accounts that log in and execute tasks one after another:
+
+```yaml
+version: 2
+close_game: true
+
+tasks:
+  - type: Fight
+    inputs:
+      stage: { id: stage, options: ["1-7", CE-6], default_index: 1 }
+      medicine: { id: medicine, default: 0 }
+  - type: Mall
+    if: { time_from: "16:00" }
+    params: { shopping: true }
+
+sessions:
+  - account: "1234"
+  # Answer inputs in advance by their id
+  - account: "5678"
+    set: { stage: CE-6, medicine: 3 }
+  # Use other tasks
+  - account: "9012"
+    tasks:
+      - type: Recruit
+        params: { select: [4, 5], confirm: [3, 4, 5] }
+```
+
+- Accounts with their own `tasks` execute these, the others execute the `tasks` at the top level, which can be omitted if all accounts have their own.
+- The option `-S` of the command line applies to all accounts and takes precedence over `set`. Inputs without an answer are asked for separately for each account.
+- All accounts use the same profile, but not its `account`. Different clients, such as `Official` and `Bilibili`, need separate runs with different profiles.
+- An account is not logged in to if all of its tasks are skipped. If the login fails, the tasks of the account are skipped and the next account continues.
+- If `start_game` is `false`, the first task that each account executes must be `StartUp`.
 
 ## CLI Related Configurations
 
@@ -521,19 +491,21 @@ Remove the old `resource.backend` and the entire `[resource.remote]` block, even
 
 ## JSON Schema
 
-JSON schemas for configuration files are in the [`schemas` directory][schema-dir]:
+JSON schemas for configuration files are in the [`schemas` directory][schema-dir]. Use them to validate your files, or for auto-completion in editors:
 
-- Task configuration schema: [`task.schema.json`][task-schema]
-- MaaCore configuration schema: [`asst.schema.json`][asst-schema]
+- Profile schema: [`v2/profile.schema.json`][profile-v2-schema]
+- Task file schema: [`v2/task.schema.json`][task-v2-schema]
 - CLI configuration schema: [`cli.schema.json`][cli-schema]
-- Profiles and task files with `version = 2`: [`v2/profile.schema.json`][profile-v2-schema] and [`v2/task.schema.json`][task-v2-schema]
+- Profiles and task files in the format v1: [`asst.schema.json`][asst-schema] and [`task.schema.json`][task-schema]
 
-With these schemas, you can get auto-completion and validation in supported editors with plugins.
+Editors find the schema of a file by its `$schema`, which is a path or a URL. It is a field in TOML and JSON files. In YAML files, use the comment `# yaml-language-server: $schema=<path or URL>`.
 
-[task-types]: https://maa.plus/docs/zh-cn/protocol/integration.html#list-of-task-types
-[emulator-ports]: https://maa.plus/docs/en-us/manual/connection.html#obtain-port-number
-[playcover-doc]: https://maa.plus/docs/en-us/manual/device/macos.html#%E2%9C%85-playcover-the-software-runs-most-fluently-for-its-nativity-%F0%9F%9A%80
-[waydroid-doc]: https://maa.plus/docs/zh-cn/manual/device/linux.html#✅-waydroid
+[v1-doc]: https://github.com/MaaAssistantArknights/maa-cli/blob/v0.7.9/crates/maa-cli/docs/en-US/config.md
+[task-types]: https://maa.plus/docs/en-us/protocol/integration.html#list-of-task-types
+[emulator-ports]: https://maa.plus/docs/en-us/manual/connection.html#emulator-documentation-and-reference-addresses
+[touch-modes]: https://maa.plus/docs/en-us/manual/connection.html#touch-mode
+[playcover-doc]: https://maa.plus/docs/en-us/manual/device/macos.html#✅-playcover-runs-most-fluently-as-it-s-native-🚀
+[waydroid-doc]: https://maa.plus/docs/en-us/manual/device/linux.html#✅-waydroid
 [example-config]: ../../config_examples
 [wangl-cc-dotfiles]: https://github.com/wangl-cc/dotfiles/tree/main/home/dot_config/maa
 [schema-dir]: ../../schemas/

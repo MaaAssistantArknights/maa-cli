@@ -1631,7 +1631,7 @@ tasks:
 
     #[test]
     fn example() {
-        let example = include_str!("../../../../config_examples/tasks/daily.yml");
+        let example = include_str!("../../../../fixtures/v1/task.yml");
         let question = example.find("      client_type:").unwrap();
         let next = example.find("  - type: Fight").unwrap();
         let yaml = format!(

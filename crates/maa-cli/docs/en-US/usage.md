@@ -71,7 +71,20 @@ maa startup && maa fight BB-7 -m 3 && maa closedown
 
 ### Custom Tasks
 
-Due to MAA's support for numerous tasks, maa-cli cannot provide predefined options for everything. Additionally, you may need to run multiple tasks as in the example above. To address this, maa-cli offers custom task functionality. Custom tasks can combine different tasks, providing finer control over parameters and execution order. They also support conditional execution based on specific criteria, automating your daily routines. Custom tasks are defined via configuration files—see the [Custom Task Documentation][custom-task] for details on location and format. After creating a configuration file, run your custom task with `maa run <task>`, where `<task>` is the filename without extension.
+MAA supports so many tasks that maa-cli cannot provide predefined options for all of them, and you may need to run several tasks as in the example above. Custom tasks combine different tasks, use conditions to decide whether and with which parameters to execute them, and can log in to several accounts one after another, so they are suitable for automating your daily routine. They are defined by configuration files. See the [Custom Task Documentation][custom-task] for their location and format.
+
+Execute a custom task with `maa run <task>`, where `<task>` is the file name without the extension:
+
+```bash
+maa run daily --dry-run    # preview the tasks to execute
+maa run daily              # execute the task `daily`
+maa run daily -p mumu      # use the profile named `mumu`
+maa run daily -S stage=1-7 # answer the input with the `id` `stage` in advance
+```
+
+`--dry-run` does not connect to the device. It lists the tasks of each account with their final parameters, or with the reason for skipping them. Only the first and the last character of accounts and report IDs are shown.
+
+Pressing `Ctrl+C` during a run stops the current task and exits, while the game stays as it is. `maa run` exits with a non-zero status if any task fails.
 
 ### Migrate Config v1
 
@@ -115,7 +128,7 @@ Both predefined and custom tasks output summary information upon completion, inc
 - `recruit`: Tags, star ratings, and status for each recruitment, plus total recruitment count
 - `roguelike`: Exploration count, investment count
 
-If you don't want task summaries, disable them with the `--no-summary` parameter.
+The summary is grouped by account if there are several. If you don't want task summaries, disable them with the `--no-summary` parameter.
 
 ### Task Logging
 
@@ -124,6 +137,8 @@ maa-cli outputs logs with the following levels (low to high): `Error`, `Warn`, `
 By default, logs go to standard error (stderr). The `--log-file` option can redirect logs to a file at `$(maa dir log)/YYYY/MM/DD/HH-MM-SS.log`, where `$(maa dir log)` is the log directory obtainable via `maa dir log`. You can also specify a custom log path with `--log-file=path/to/log`.
 
 All logs normally include a timestamp and level prefix. The `MAA_LOG_PREFIX` environment variable controls this behavior: `Always` always includes prefixes, `Auto` includes prefixes in log files but not in stderr output, and `Never` omits prefixes even in log files.
+
+The logs and debug images of MaaCore are in `$(maa dir log)/../devices/<device>/debug`, where `<device>` depends on the address of the device, such as `127.0.0.1_16384`, or is `waydroid` for Waydroid. With config v1, the logs of MaaCore are in `$(maa dir log)`.
 
 ### Other Subcommands
 

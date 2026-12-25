@@ -1,383 +1,367 @@
-# 配置
+# 設定
 
 ::: important Translation Required
 This page is outdated and maybe still in Simplified Chinese. Translation is needed.
 :::
 
-## 配置目录
+## 設定目錄
 
-maa-cli 配置文件位于特定的配置目录中，你可以通过 `maa dir config` 获取配置目录。配置目录也可以通过环境变量 `MAA_CONFIG_DIR` 更改。在下面的例子中，我们将用 `$MAA_CONFIG_DIR` 来表示配置目录。
+maa-cli 的設定檔案位於設定目錄中。設定目錄的路徑可以透過 `maa dir config` 取得，也可以透過環境變數 `MAA_CONFIG_DIR` 更改。下文用 `$MAA_CONFIG_DIR` 表示設定目錄，其中的主要內容如下：
 
-所有的配置文件都可以使用 TOML，YAML 或者 JSON 格式，在下面的例子中，我们将使用 TOML 格式，并使用 `.toml` 作为文件扩展名。但是你可以混合这三种格式中的任意一种，只要你的文件扩展名正确。
+| 路徑 | 內容 |
+| --- | --- |
+| `profiles/` | [Profile](#profile)，包括遊戲客戶端、連線方式和上報設定 |
+| `tasks/` | [自訂任務](#自訂任務) |
+| `cli.toml` | [CLI 相關設定](#cli-相关配置)，包括 MaaCore、資源和 maa-cli 的更新方式 |
+| `infrast/`、`copilot/`、`ssscopilot/` 等 | 任務使用的檔案，例如自訂基建計劃和作業 |
+| `resource/` | 使用者自訂的 MaaCore 資源 |
 
-此外，部分任务接受 `filename` 作为参数，如果你使用相对路径，那么相对路径将会相对于配置目录的对应子目录。比如自定义基建计划文件的相对路径应该相对于 `$MAA_CONFIG_DIR/infrast`，而保全派驻的作业文件则相对于 `$MAA_CONFIG_DIR/ssscopilot`。
+所有的設定檔案都可以使用 TOML，YAML 或者 JSON 格式，由副檔名決定。下面的例子中，profile 使用 TOML，任務檔案使用 YAML。你可以使用 `maa convert` 轉換檔案的格式。
 
-## 自定义任务
+Profile 和任務檔案需要寫明 `version = 2`。沒有寫 `version` 的檔案使用舊的 v1 格式，參見 [0.7.9 的文件][v1-doc]。v1 格式的檔案仍然可以用 `maa run` 執行，但 0.9 將不再支援，請參考[遷移 v1 設定](usage.md#遷移-v1-設定)轉換它們。
 
-每一个自定义任务都是一个单独的文件，它们应该位于 `$MAA_CONFIG_DIR/tasks` 目录中。
+## Profile
 
-### 基本结构
+Profile 描述一台裝置以及其中的遊戲客戶端，位於 `$MAA_CONFIG_DIR/profiles` 目錄中。你可以透過 `-p` 或者 `--profile` 選項指定 profile 的名字，不指定時使用 `default`。`maa init` 可以互動式地建立 profile。
 
-一个任务文件包含多个子任务，每一个子任务是一个 MAA 任务，其包含一下几个选项：
-
-```toml
-[[tasks]]
-name = "启动游戏" # 任务的名字，可选，默认为任务类型
-type = "StartUp" # 任务的类型
-params = { client_type = "Official", start_game_enabled = true } # 对应任务的参数
-```
-
-具体的任务类型和参数可以在 [MAA 集成文档][task-types] 中找到。注意，目前 maa-cli 并不会验证参数名和参数值是否正确，即使出错也不会产生任何错误信息，除非 MaaCore 在运行时检测到错误。
-
-### 任务条件
-
-如果你想要根据一些条件运行不同参数的任务，你可以定义多个任务的变体：
+一個 profile 至少需要包含版本和連線方式：
 
 ```toml
-[[tasks]]
-name = "基建换班"
-type = "Infrast"
+version = 2
 
-[tasks.params]
-mode = 10000
-facility = ["Trade", "Reception", "Mfg", "Control", "Power", "Office", "Dorm"]
-dorm_trust_enabled = true
-filename = "normal.json" # 自定义的基建计划的文件名应该位于`$MAA_CONFIG_DIR/infrast`
-
-# 在 18:00:00到第二天的 04:00:00 使用计划 0，在 12:00:00 之前使用计划 1，之后使用计划 2
-[[tasks.variants]]
-condition = { type = "Time", start = "18:00:00", end = "04:00:00" } # 当结束时间小于开始时间时，结束时间被视为第二天的时间
-params = { plan_index = 0 }
-
-[[tasks.variants]]
-condition = { type = "Time", end = "12:00:00" } # 如果开始时间被省略，那么只要当前时间小于结束时间时，这个条件就会被匹配
-params = { plan_index = 1 }
-
-[[tasks.variants]]
-condition = { type = "Time", start = "12:00:00" } # 如果结束时间被省略，那么只要当前时间大于开始时间时，这个条件就会被匹配
-params = { plan_index = 2 }
+[connection]
+type = "MuMuPro"
 ```
 
-这里的 `condition` 字段用于确定哪一个变体应该被使用，而匹配的变体的 `params` 字段将会被合并到任务的参数中。
-
-**注意**：如果你的自定义基建计划文件使用相对路径，应该相对于 `$MAA_CONFIG_DIR/infrast`。此外，由于基建文件是由 MaaCore 而不是 maa-cli 读取的，因此这些文件的格式必须是 JSON。同时，maa-cli 不会读取基建文件，也不会根据其中定义的时间段来选择相应的子计划。因此，必须通过 `condition` 字段来指定在相应时间段使用正确的基建计划的参数中的 `plan_index` 字段。这样可以确保在适当的时间段使用正确的基建计划。
-
-除了 `Time` 条件，还有 `DateTime`，`Weekday`，`DayMod`条件。`DateTime` 条件用于指定一个时间段，`Weekday` 条件用于指定一周中的某些天，`DayMod` 用于指定一个自定义周期的某些天。
+以 `ADB` 連線方式為例，所有的欄位如下：
 
 ```toml
-[[tasks]]
-type = "Fight"
+version = 2
+client_type = "Official" # 遊戲客戶端，預設為 "Official"
+account = "1234"         # 需要登入的帳號，可選
 
-# 在夏活期间，刷SL-8
-[[tasks.variants]]
-params = { stage = "SL-8" }
-condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
+[connection]
+type = "ADB"               # 連線方式
+address = "127.0.0.1:5555" # 裝置的地址
+adb_path = "adb"           # adb 執行檔的路徑
+touch_mode = "MaaTouch"    # 觸控模式，預設為 "MaaTouch"
+adb_lite = false           # 是否使用 ADB Lite，預設為 false
+config = "General"         # MaaCore 的連線設定，通常不需要設定
 
-# 在夏活期间以外的周二、周四和周六，刷CE-6
-[[tasks.variants]]
-condition = { type = "Weekday", weekdays = ["Tue", "Thu", "Sat"], timezone = "Official"}
-params = { stage = "CE-6" }
+[behavior]
+auto_reconnect = "once"       # 遊戲斷線後是否重新登入，預設為 "once"
+deployment_with_pause = false # 是否在部署幹員時暫停遊戲，預設為 false
 
-# 其他时间，刷1-7
-[[tasks.variants]]
-params = { stage = "1-7" }
+[advanced]
+inference_engine = "cpu" # 用於文字辨識的裝置，預設為 CPU
+user_resource = false    # 是否載入使用者自訂的資源，預設為 false
+
+[report.penguin] # 上報到企鵝物流
+enable = true
+id = "12345678"  # 使用者 ID，可選
+
+[report.yituliu] # 上報到一圖流
+enable = true
+id = "12345678"  # 使用者 ID，可選
 ```
 
-对与上述所有时间相关的条件，其都可以通过 `timezone` 参数来指定时区，这个参数的值可以是一个数字，表示与 UTC 的偏移量，如果你的时区是东八区，那么你可以指定 `timezone = 8`。这个参数也可以是一个客户端类型，比如 `timezone = "Official"`，这样将会使用官服对应的服务器时间来判断。**注意**，官服的时区不是东八区而是东四区，因为游戏中每天开始时间是 04:00:00 而不是 00:00:00。如果不指定时区，那么直接使用你的本地时区。
+### 客戶端和帳號
 
-除了上述确定的条件之外，还有一个依赖于热更新资源的条件 `OnSideStory`，当你启动该条件后，maa-cli 会尝试读取相应的资源来判断当前是否有正在开启的活动，如果有那么对应的变体会被匹配。 比如上述夏活期间刷 `SL-8` 的条件就可以简化为 `{ type = "OnSideStory", client = "Official" }`，这里的 `client` 参数用于确定你使用的客户端，因为不同的客户端的活动时间不同，对于使用官服或者 b 服的用户，这可以省略。通过这个条件，每次活动更新之后你可以只需要更新需要刷的关卡而不需要手动编辑对应活动的开放时间。
+`client_type` 決定 MaaCore 載入的資源、上報時使用的伺服器以及[條件](#任務條件)中的遊戲時間：
 
-除了以上基础条件之外，你可以使用 `{ type = "And", conditions = [...] }`，`{ type = "Or", conditions = [...] }`, `{ type = "Not", condition = ... }` 来对条件进行逻辑运算。
-对于想要基建多天排班的用户，可以将 `DayMod` 和 `Time` 组合使用，可以实现多天排班。比如，你想要实现每两天换六次班，那么你可以这样写：
+| `client_type` | 客戶端 | 伺服器的時區 | 切換帳號 | 上報 |
+| --- | --- | --- | --- | --- |
+| `Official` | 官服 | UTC+8 | 支援 | 支援 |
+| `Bilibili` | B 服 | UTC+8 | 支援 | 支援 |
+| `txwy` | 繁中服 | UTC+8 | 支援 | 不支援 |
+| `YoStarEN` | 國際服 | UTC-7 | 不支援 | 支援 |
+| `YoStarJP` | 日服 | UTC+9 | 不支援 | 支援 |
+| `YoStarKR` | 韓服 | UTC+9 | 支援 | 支援 |
 
-```toml
-[[tasks]]
-name = "基建换班 (2天6班)"
-type = "Infrast"
+設定 `account` 後，啟動遊戲時會切換到對應的帳號，否則使用遊戲目前登入的帳號。`account` 是登入名的一部分，例如手機號的最後四位，需要能在裝置上所有已登入的帳號中唯一確定一個帳號。只能切換到裝置上已經登入過的帳號。帳號是字串，因此純數字也需要加上引號。
 
-[tasks.params]
-mode = 10000
-facility = ["Trade", "Reception", "Mfg", "Control", "Power", "Office", "Dorm"]
-dorm_trust_enabled = true
-filename = "normal.json"
+### 連線方式
 
-# 第一班，第一天 4:00:00 - 12:00:00
-[[tasks.variants]]
-params = { plan_index = 0 }
-[tasks.variants.condition]
-type = "And"
-conditions = [
-    # 这里的 divisor 用来指定周期，remainder 用来指定偏移量
-    # 偏移量等于 num_days_since_ce % divisor
-    # 这里的 num_days_since_ce 是公元以来的天数，0001-01-01 是第一天
-    # 当天偏移量你可以通过 `maa remainder <divisor>` 来获取.
-    # 比如，2024-1-27 是第 738,912 天，那么 738912 % 2 = 0
-    # 当天的偏移量为 0，那么本条件将会被匹配
-    { type = "DayMod", divisor = 2, remainder = 0 },
-    { type = "Time", start = "04:00:00", end = "12:00:00" },
-]
+`connection.type` 指定連線方式：
 
-# 第二班，第一天 12:00:00 - 20:00:00
-[[tasks.variants]]
-params = { plan_index = 1 }
-[tasks.variants.condition]
-type = "And"
-conditions = [
-  { type = "DayMod", divisor = 2, remainder = 0 },
-  { type = "Time", start = "12:00:00", end = "20:00:00" },
-]
+| `type` | 裝置 | `address` 的預設值 |
+| --- | --- | --- |
+| `ADB` | 可以透過 ADB 連線的任意裝置 | 唯一線上的裝置 |
+| `MuMuPro` | macOS 上的 MuMu 模擬器 Pro | `127.0.0.1:16384` |
+| `Androws` | Windows 上的騰訊應用寶 | `127.0.0.1:5555` |
+| `Waydroid` | Linux 上的 Waydroid | 執行時自動取得，不能設定 |
+| `PlayCover` | macOS 上透過 PlayCover 執行的 iOS 客戶端 | `127.0.0.1:1717` |
 
-# 第三班，第一天 20:00:00 - 第二天 4:00:00
-[[tasks.variants]]
-params = { plan_index = 2 }
-[tasks.variants.condition]
-# 注意这里必须使用 Or 条件，不能直接使用 Time { start = "20:00:00", end = "04:00:00" }
-# 在这种情况下， 第二天的 00:00:00 - 04:00:00 不会被匹配
-# 当然通过调整你的排班时间避免跨天是更好的选择，这里只是为了演示
-type = "Or"
-conditions = [
-  { type = "And", conditions = [
-     { type = "DayMod", divisor = 2, remainder = 0 },
-     { type = "Time", start = "20:00:00" },
-  ] },
-  { type = "And", conditions = [
-     { type = "DayMod", divisor = 2, remainder = 1 },
-     { type = "Time", end = "04:00:00" },
-  ] },
-]
+除 `PlayCover` 外，這些連線方式都透過 ADB 連線裝置，接受以下欄位：
 
-# 第四班，第二天 4:00:00 - 12:00:00
-[[tasks.variants]]
-params = { plan_index = 3 }
-[tasks.variants.condition]
-type = "And"
-conditions = [
-  { type = "DayMod", divisor = 2, remainder = 1 },
-  { type = "Time", start = "04:00:00", end = "12:00:00" },
-]
+- `address`：裝置的地址或者序列號，例如 `127.0.0.1:5555` 或者 `emulator-5554`。常用模擬器的連接埠參見[模擬器連接埠][emulator-ports]。連線方式為 `ADB` 時可以省略，此時必須恰好有一台裝置線上。命令列選項 `-a` 或者 `--addr` 會覆蓋這個欄位。
+- `adb_path`：`adb` 執行檔的路徑。`MuMuPro` 和 `Androws` 預設使用模擬器內建的 `adb`，其他連線方式預設使用環境變數 `PATH` 中的 `adb`。
+- `touch_mode`：觸控模式，可用的值為 `MaaTouch`，`MiniTouch`，`ADB` 和 `MaaFwAdb`，它們的區別參見[觸控模式][touch-modes]。`MaaFwAdb` 使用 MaaFramework 的 ADB 控制器。
+- `adb_lite`：是否使用 MaaCore 內建的 ADB 客戶端代替 `adb` 執行檔。
+- `config`：MaaCore 的連線設定，可用的值為 MaaCore 資源中 `config.json` 的 `configName`。`Waydroid` 和 `Androws` 有各自的預設值，其他連線方式在 Linux 上預設為 `CompatPOSIXShell`，在 macOS 上預設為 `CompatMac`，在 Windows 上預設為 `General`。
 
-# 第五班，第二天 12:00:00 - 20:00:00
-[[tasks.variants]]
-params = { plan_index = 4 }
-[tasks.variants.condition]
-type = "And"
-conditions = [
-  { type = "DayMod", divisor = 2, remainder = 1 },
-  { type = "Time", start = "12:00:00", end = "20:00:00" },
-]
+#### Waydroid
 
-# 第六班，第二天 20:00:00 - 第三天（新的第一天）4:00:00
-[[tasks.variants]]
-params = { plan_index = 5 }
-[tasks.variants.condition]
-type = "Or"
-conditions = [
-  { type = "And", conditions = [
-     { type = "DayMod", divisor = 2, remainder = 1 },
-     { type = "Time", start = "20:00:00" },
-  ] },
-  { type = "And", conditions = [
-     { type = "DayMod", divisor = 2, remainder = 0 },
-     { type = "Time", end = "04:00:00" },
-  ] },
-]
-```
-
-在默认的策略下，如果有多个变体被匹配，第一个将会被使用。如果没有给出条件，那么变体将会总是被匹配，所以你可以把没有条件的变体放在最后，作为默认的情况。
-
-你可以使用 `strategy` 字段来改变匹配策略：
-
-```toml
-[[tasks]]
-type = "Fight"
-strategy = "merge" # 或者 "first" (默认)
-
-# 在週日晚上使用所有將在一天內過期的理智藥
-[[tasks.variants]]
-params = { medicine_expire_days = 1 }
-
-[tasks.variants.condition]
-type = "And"
-conditions = [
-  { type = "Time", start = "18:00:00" },
-  { type = "Weekday", weekdays = ["Sun"] },
-]
-
-# 默认刷1-7
-[[tasks.variants]]
-params = { stage = "1-7" }
-
-# 在周二、周四和周六，刷CE-6
-[[tasks.variants]]
-condition = { type = "Weekday", weekdays = ["Tue", "Thu", "Sat"] }
-params = { stage = "CE-6" }
-
-# 在夏活期间，刷SL-8
-[[tasks.variants]]
-params = { stage = "SL-8" }
-condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
-```
-
-這個例子和上面的例子將刷同樣的關卡，但是在週日晚上，將會使用所有將在一天內過期的理智藥。只設定 `medicine_expire_days` 時，只使用在指定天數內過期的理智藥，不限制數量。同時設定 `medicine` 時，會先使用最多這麼多瓶理智藥，不論何時過期。在 `merge` 策略下，如果有多個變體被匹配，後面的變體的參數將合併入前面的變體的參數中。如果多個變體都有相同的參數，那麼後面的變體的參數將會覆蓋前面的變體的參數。
-
-如果没有变体被匹配，那么任务将不会被执行，这可以用于只在特定的条件下运行子任务：
-
-```toml
-# 只在在18:00:00之后进行信用商店相关的操作
-[[tasks]]
-type = "Mall"
-
-[[tasks.variants]]
-condition = { type = "Time", start = "18:00:00" }
-```
-
-### 用户输入
-
-对于一些任务，你可能想要在运行时输入一些参数，例如关卡名称。 你可以将对应需要输入的参数设置为 `Input` 或者 `Select` 类型：
-
-```toml
-[[tasks]]
-type = "Fight"
-
-# 选择一个关卡
-[[tasks.variants]]
-condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
-[tasks.variants.params.stage]
-# 可选的关卡，必须提供至少一个可选值
-# 可选值可以是一个值，也可以是同时包含值和描述的一个表
-alternatives = [
-    "SL-7", # 将被显示为 "1. SL-7"
-    { value = "SL-8", desc = "轻锰矿" } # 将被显示为 "2. SL-8 (轻锰矿)"
-]
-default_index = 1 # 默认值的索引，从 1 开始，如果没有设置，输入空值将会重新提示输入
-description = "a stage to fight in summer event" # 描述，可选
-allow_custom = true # 是否允许输入自定义的值，默认为 false，如果允许，那么非整数的值将会被视为自定义的值
-
-# 无需任何输入
-[[tasks.variants]]
-condition = { type = "Weekday", weekdays = ["Tue", "Thu", "Sat"] }
-params = { stage = "CE-6" }
-
-# 输入一个关卡
-[[tasks.variants]]
-[tasks.variants.params.stage]
-default = "1-7" # 默认的关卡，可选（如果没有默认值，输入空值将会重新提示输入）
-description = "a stage to fight" # 描述，可选
-
-# 当输入的关卡是 1-7 时，需要输入使用理智药的数量
-[tasks.variants.params.medicine]
-# 参数可以设置为条件参数，这样只有满足条件时才需要输入
-# conditions 字段是一个表，其中键是同一层级下其他参数名，值是期望的值
-# 这里的条件是 stage 是 1-7， 如果存在多个条件，那么所有条件都必须满足
-conditions = { stage = "1-7" }
-default = 1000
-description = "medicine to use"
-```
-
-对于 `Input` 类型，当运行任务时，你将会被提示输入一个值。如果你输入了一个空值，如果有默认值，那么默认值将会被使用，否则你将会被提示重新输入。
-对于 `Select` 类型，当运行任务时，你将会被提示输入一个的索引或者自定义的值（如果允许）。如果你输入了一个空值，如果有默认值，那么默认值将会被使用，否则你将会被提示重新输入。
-
-`--batch` 选项可以用于在运行任务时跳过所有的输入，这将会使用默认值；如果有任何输入没有默认值，那么将会导致错误。
-
-## MaaCore 相关配置
-
-和 MaaCore 相关的配置需要放在 `$MAA_CONFIG_DIR/profiles` 目录中。该目录下的每一个文件都是一个配置文件，你可以通过 `-p` 或者 `--profile` 选项来指定配置文件名，不指定时尝试读取 `default` 配置文件。
-
-目前支持的配置字段如下：
+Waydroid 的會話可以由 maa-cli 啟動和停止，`lifecycle` 指定管理方式：
 
 ```toml
 [connection]
-preset = "MuMuPro"
-adb_path = "adb"
-device = "emulator-5554"
-config = "CompatMac"
-
-[resource]
-global_resource = "YoStarEN"
-platform_diff_resource = "iOS"
-user_resource = true
-
-[static_options]
-cpu_ocr = false
-gpu_ocr = 1
-
-[instance_options]
-touch_mode = "MaaTouch"
-deployment_with_pause = false
-adb_lite_enabled = false
-kill_adb_on_exit = false
+type = "Waydroid"
+lifecycle = "auto"
 ```
 
-### 连接配置
+| `lifecycle` | Waydroid 沒有執行時 | 任務檔案設定 `close_game: true` 時 |
+| --- | --- | --- |
+| `auto`（預設） | 啟動 | 如果由本次執行啟動，則停止 Waydroid，否則只關閉遊戲 |
+| `managed` | 啟動 | 停止 Waydroid |
+| `keep` | 啟動 | 只關閉遊戲 |
+| `manual` | 報錯 | 只關閉遊戲 |
 
-`[connection]` 相关字段用于指定 MaaCore 连接游戏的参数：
+`close_game` 為 `false` 時，遊戲和 Waydroid 都會保持執行。除 `maa startup` 外，[預先定義任務](usage.md#预定义任务)不會啟動 Waydroid。Waydroid 的安裝和設定參見 [Waydroid 支援文件][waydroid-doc]。
+
+#### PlayCover
 
 ```toml
 [connection]
-adb_path = "adb" # adb 可执行文件的路径，默认值为 "adb"，这意味着 adb 可执行文件在环境变量 PATH 中
-address = = "emulator-5554" # 连接地址，比如 "emulator-5554" 或者 "127.0.0.1:5555"
-config = "General" # 连接配置，通常不需要修改
+type = "PlayCover"
+address = "127.0.0.1:1717" # MaaTools 的地址，顯示在遊戲視窗的標題列中
+screencap_mode = "Default" # 截圖方式，預設為 "Default"
 ```
 
-`adb_path` 是 `adb` 可执行文件的路径，你可以指定其路径，或者将其添加到环境变量 `PATH` 中，以便 MaaCore 可以找到它。大多数模拟器自带 `adb`，你可以直接使用其自带的 `adb`，而不需要额外安装，否则你需要自行安装 `adb`。`address` 是 `adb` 的连接地址。对于模拟器，你可以使用 `127.0.0.1:[端口号]`，常用的模拟器端口号参见[常见问题][emulator-ports]。如果你没有指定 `address`，那么会尝试通过 `adb devices` 来获取连接的设备，如果有多个设备连接，那么将会使用第一个设备，如果没有找到任何设备，那么将会尝试连接到 `emulator-5554`。`config` 用于指定一些平台和模拟器相关的配置。对于 Linux 他默认为 `CompatPOSIXShell`，对于 macOS 他默认为 `CompatMac`，对于 Windows 他默认为 `General`。更多可选配置可以在资源文件夹中的 `config.json` 文件中找到。
+執行自訂任務時，如果遊戲沒有執行，maa-cli 會自動開啟遊戲。`screencap_mode` 可以設定為 `Default`，`BGR` 或者 `SCK`，其中 `SCK` 使用 macOS 的 ScreenCaptureKit。PlayCover 的安裝和設定參見 [PlayCover 支援文件][playcover-doc]。
 
-对于一些常用的模拟器，你可以直接使用 `preset` 来使用预设的配置：
+### 其他選項
 
-```toml
-[connection]
-preset = "MuMuPro" # 使用 MuMuPro 预设的连接配置
-adb_path = "/path/to/adb" # 如果你需要的话，你可以覆盖预设的 adb 路径，大多数情况下你不需要这么做
-address = "127.0.0.1:7777" # 如果你需要的话，你可以覆盖预设的地址
+- `behavior.auto_reconnect`：遊戲與伺服器斷開連線後是否重新登入並繼續執行任務，可用的值為 `never`（從不），`once`（每個帳號最多一次）和 `always`（總是）。只有本次執行登入過遊戲時才能重新登入，即 `start_game` 為 `true` 或者任務中包含 `StartUp`。命令列選項 `--no-auto-reconnect` 等同於 `never`。
+- `behavior.deployment_with_pause`：是否在部署幹員時暫停遊戲，用於抄作業、保全派駐和集成戰略。
+- `advanced.inference_engine`：`cpu` 或者 GPU，例如 `webgpu:0`，其中的數字是 GPU 的序號。在 Windows 上可以只寫序號，例如 `"0"`，此時使用 DirectML。
+- `advanced.user_resource`：是否載入 `$MAA_CONFIG_DIR/resource` 中的資源。其中的同名資源會覆蓋 MaaCore 內建的資源。命令列選項 `--user-resource` 可以暫時啟用。
+
+### 上報
+
+`report.penguin` 和 `report.yituliu` 分別將戰鬥的掉落和公招的結果上報到企鵝物流和一圖流。預設不上報，需要將 `enable` 設定為 `true`。沒有設定 `id` 時匿名上報。
+
+## 自訂任務
+
+每一個自訂任務是 `$MAA_CONFIG_DIR/tasks` 目錄中的一個檔案，可以透過 `maa run <task>` 執行，其中 `<task>` 是不包括副檔名的檔名。
+
+### 基本結構
+
+```yaml
+version: 2
+start_game: true  # 是否在執行任務前啟動遊戲並登入，預設為 true
+close_game: false # 是否在執行所有任務後關閉遊戲，預設為 false
+
+tasks:
+  - type: Fight      # 任務的型別
+    name: 刷理智     # 任務的名字，可選，預設為任務型別
+    params:          # 任務的參數
+      stage: "1-7"
+      medicine: 1
+  - type: Mall
+    params:
+      shopping: true
+      buy_first: [招聘許可, 龍門幣]
+  - type: Award
 ```
 
-目前只有 `MuMuPro` 一个模拟器的预设，如果有其他常用模拟器的预设，欢迎提交 issue 或者 PR。
+`tasks` 中的任務依次執行。任務的型別和參數參見 [MAA 整合文件][task-types]，此外：
 
-#### 特殊预设
+- 客戶端、帳號和上報由 profile 決定，因此任務的參數中不能包含 `client_type`，`account_name`，`server`，`report_to_penguin`，`penguin_id`，`report_to_yituliu` 和 `yituliu_id`。
+- 參數值的型別錯誤時會報錯。參數名未知時只會警告，參數仍然會傳給 MaaCore。
+- 參數 `enable` 為 `false` 的任務會被跳過。
+- 參數 `filename` 為相對路徑時，相對於 `$MAA_CONFIG_DIR` 中以任務型別的小寫形式命名的子目錄。例如，自訂基建計劃檔案相對於 `$MAA_CONFIG_DIR/infrast`，保全派駐的作業檔案相對於 `$MAA_CONFIG_DIR/ssscopilot`。這些檔案由 MaaCore 讀取，必須是 JSON 格式。
 
-目前预配置了两种特殊预设：`PlayCover`（macOS）和 `Waydroid`（Linux）
+### 啟動和關閉遊戲
 
-- `PlayCover` 用于在 macOS 上连接直接通过 `PlayCover` 原生运行的游戏客户端。这种情况下不需要指定 `adb_path`，`address` 是 `PlayTools` 的地址。具体使用参见 [PlayCover 支持文档][playcover-doc].
+`start_game` 為 `true` 時，第一個任務執行前會先啟動遊戲，並切換到 profile 中的帳號。`close_game` 為 `true` 時，所有任務執行後會關閉遊戲。所有任務都被跳過時，遊戲不會啟動。
 
-- `Waydroid` 用於連線至 Linux 上透過 Waydroid 執行的遊戲用戶端。maa-cli 會自動管理工作階段並取得裝置位址。若目標裝置離線，maa-cli 會先中斷該裝置的舊連線。maa-cli 和 MaaCore 預設使用 `adb` 連線至裝置，可透過 `adb_path` 指定其他路徑。詳見 [Waydroid 支援文件][waydroid-doc]。
+如果需要自行決定啟動或者關閉遊戲的時機，可以關閉對應的選項，並在 `tasks` 中加入 `StartUp` 或者 `CloseDown` 任務。如果 `start_game` 為 `false` 且沒有 `StartUp` 任務，其他任務會直接操作目前的遊戲，不會切換帳號。
 
-### 资源配置
+### 任務條件
 
-`[resource]` 相关字段用于指定 MaaCore 加载的资源：
+任務的 `if` 欄位指定執行這個任務的條件。例如，下面的任務只在每天的 16:00 到 24:00 執行：
 
-```toml
-[resource]
-global_resource = "YoStarEN" # 非中文版本的资源
-platform_diff_resource = "iOS" # 非安卓版本的资源
-user_resource = true # 是否加载用户自定义的资源
+```yaml
+version: 2
+tasks:
+  - type: Mall
+    if: { time_from: "16:00" }
+    params: { shopping: true }
 ```
 
-当使用非简体中文游戏客户端时，由于 MaaCore 默认加载的资源是简体中文的，你需要指定 `global_resource` 字段来加载非中文版本的资源。当使用 iOS 版本的游戏客户端时，你需要指定 `platform_diff_resource` 字段来加载 iOS 版本的资源。这两者都是可选的，如果你不需要加载这些资源，你可以将这两个字段设置为空。其次，这两者也会被自动设置，如果你的 `startup` 任务中指定了 `client_type` 字段，那么 `global_resource` 将会被设置为对应客户端的资源，而当你使用 `PlayTools` 连接时，`platform_diff_resource` 将会被设置为 `iOS`。最后，当你想要加载用户自定义的资源时，你需要将 `user_resource` 字段设置为 `true`。
+支援的條件如下：
 
-### 静态选项
+| 條件 | 例子 |
+| --- | --- |
+| 一週中的某些天 | `weekdays: [Mon, Wed, Fri]` |
+| 自訂週期中的某一天 | `{ divisor: 3, remainder: 1 }` |
+| 一天中的某個時間段 | `{ time_from: "16:00", time_until: "23:00" }` |
+| 某個日期範圍 | `{ date_from: "2026-12-24T16:00", date_until: "2027-01-07T04:00" }` |
+| 目前是否有開放的活動 | `on_side_story: true` |
+| 所有條件都成立 | `all: [{ weekdays: [Mon] }, { on_side_story: false }]` |
+| 任意一個條件成立 | `any: [{ weekdays: [Mon] }, { on_side_story: true }]` |
+| 條件不成立 | `not: { weekdays: [Sat, Sun] }` |
 
-`[static_options]` 相关字段用于指定 MaaCore 静态选项：
+- 每個條件只能是其中的一種，需要多種時使用 `all` 或者 `any` 組合。
+- 時間段和日期範圍包括開始的時間，不包括結束的時間，兩者可以省略其中之一。時間段預設從 00:00 開始，到 24:00 結束。`time_from` 晚於 `time_until` 時，時間段跨越零點。
+- `divisor` 是週期的天數，`remainder` 是這一天的序號除以 `divisor` 的餘數，預設為 0。0001-01-01 的序號為 1。當天的餘數可以透過 `maa remainder <divisor> --timezone=<timezone>` 取得，使用遊戲時間時，官服、B 服和繁中服的 `<timezone>` 為 4，日服和韓服為 5，國際服為 -11。
+- `on_side_story` 使用資源熱更新下載的活動資訊，可以透過 `maa activity` 檢視目前開放的活動。沒有活動資訊時會報錯，此時需要執行 `maa hot-update`。
 
-```toml
-[static_options]
-cpu_ocr = false # 是否使用 CPU OCR，默认使用 CPU OCR
-gpu_ocr = 1 # 使用 GPU OCR 时使用的 GPU ID，如果这个值被留空，那么将会使用 CPU OCR
+**時區**：預設使用遊戲時間，即客戶端對應的伺服器的時間，並且每天從 04:00 開始。例如，官服星期二的 03:00 仍然屬於星期一。日期和時間相關的條件可以用 `timezone` 指定其他時區，可用的值為表示本地時區的 `Local`，或者與 UTC 相差的小時數，例如 `{ weekdays: [Tue], timezone: 8 }`。指定時區後，每天從 00:00 開始。
+
+所有條件都根據執行開始的時間判斷，執行任務的過程中不會重新判斷。
+
+### 按條件修改參數
+
+如果需要在不同條件下使用不同的參數，可以使用 `overrides`：
+
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    params: { stage: "1-7" }
+    overrides:
+      # 有活動時，刷目前或者上次的關卡
+      - if: { on_side_story: true }
+        params: { stage: "" }
+      # 沒有活動的週二、週四和週六，刷 CE-6
+      - if: { weekdays: [Tue, Thu, Sat] }
+        params: { stage: CE-6 }
 ```
 
-`gpu_ocr` 也可以填 MaaCore 的设备选择字符串，例如 `gpu_ocr = "webgpu:0"`。在 Linux 和 macOS 上需要用这种写法才能启用 GPU OCR，整数 ID 在这些平台上会退回 CPU OCR。
+預設情況下，只有第一個滿足條件的覆蓋項會生效，其中的參數會合併到任務的參數中。物件會逐層合併，例如 `drops`，其他型別的值會被替換，包括陣列。沒有滿足條件的覆蓋項時，任務使用原來的參數執行。如果需要跳過任務，請使用任務的 `if`。
 
-### 实例选项
+將 `override_strategy` 設定為 `merge`（預設為 `first`）後，所有滿足條件的覆蓋項依次生效，後面的參數覆蓋前面的參數。下面的例子在週末使用一天內過期的理智藥，週六刷 CE-6，週日刷 1-7：
 
-`[instance_options]` 相关字段用于指定 MaaCore 实例的选项：
-
-```toml
-[instance_options]
-touch_mode = "ADB" # 使用的触摸模式，可选值为 "ADB"，"MiniTouch"，"MaaTouch" 或者 "MacPlayTools"
-deployment_with_pause = false # 是否在部署时暂停游戏
-adb_lite_enabled = false # 是否使用 adb-lite
-kill_adb_on_exit = false # 是否在退出时杀死 adb
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    params: { stage: "1-7" }
+    override_strategy: merge
+    overrides:
+      - if: { weekdays: [Tue, Thu, Sat] }
+        params: { stage: CE-6 }
+      # medicine 限制使用的數量，medicine_expire_days 限制理智藥的過期時間
+      - if: { weekdays: [Sat, Sun] }
+        params: { medicine: 1000, medicine_expire_days: 1 }
 ```
 
-注意，`touch_mode` 可选项 `MacPlayTools` 和连接方式 `PlayTools` 绑定。当你使用 `PlayTools` 连接时，`touch_mode` 将会被强制设置为 `MacPlayTools`。
+maa-cli 不會讀取自訂基建計劃中的時間段，因此需要透過條件選擇 `plan_index`。下面的例子每兩天換六次班：
+
+```yaml
+version: 2
+tasks:
+  - type: Infrast
+    name: 基建換班（兩天六班）
+    params:
+      mode: 10000
+      facility: [Trade, Reception, Mfg, Control, Power, Office, Dorm]
+      filename: normal.json # 位於 `$MAA_CONFIG_DIR/infrast` 中
+    overrides:
+      # 第一天的 04:00 - 12:00，12:00 - 20:00 和 20:00 - 04:00
+      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "04:00", time_until: "12:00" }] }
+        params: { plan_index: 0 }
+      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "12:00", time_until: "20:00" }] }
+        params: { plan_index: 1 }
+      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "20:00", time_until: "04:00" }] }
+        params: { plan_index: 2 }
+      # 第二天
+      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "04:00", time_until: "12:00" }] }
+        params: { plan_index: 3 }
+      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "12:00", time_until: "20:00" }] }
+        params: { plan_index: 4 }
+      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "20:00", time_until: "04:00" }] }
+        params: { plan_index: 5 }
+```
+
+使用遊戲時間時，每天從 04:00 開始，因此 20:00 到第二天 04:00 的班次屬於同一天。
+
+### 使用者輸入
+
+如果需要在執行時輸入一些參數，例如關卡，可以將它們寫在 `inputs` 中：
+
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    params: { series: 0 }
+    inputs:
+      # 選擇一個關卡
+      stage:
+        id: stage               # 用於提前回答，可選
+        description: 要刷的關卡 # 描述，可選，預設為參數名
+        options:                # 可選項，可以是一個值，也可以同時包含值和描述
+          - "1-7"
+          - { value: CE-6, description: 龍門幣 }
+        default_index: 1        # 預設選項的序號，從 1 開始，可選
+        allow_custom: true      # 是否允許輸入其他值，預設為 false
+      # 輸入一個整數
+      medicine:
+        id: medicine
+        type: int               # 值的型別，可用的值為 bool，int，float 和 string
+        default: 0              # 預設值，可選
+```
+
+- 鍵是參數名，同一個參數不能同時出現在 `params` 和 `inputs` 中。
+- `type` 可以根據 `default` 或者 `options` 推斷時，可以省略。不支援輸入陣列和物件。
+- 直接按回車會使用預設值，沒有預設值時會重新提示輸入。使用 `--batch` 選項，或者不在終端機中執行時，不會提示輸入，而是使用預設值，沒有預設值時會報錯。
+- 設定了 `id` 的輸入可以提前回答，例如 `maa run daily -S stage=1-7 -S medicine=3`。
+
+覆蓋項也可以包含 `inputs`，其中只需要寫出需要修改的欄位。寫在覆蓋項的 `params` 中的參數不再需要輸入：
+
+```yaml
+version: 2
+tasks:
+  - type: Fight
+    inputs:
+      stage: { id: stage, options: ["1-7", CE-6], default_index: 1 }
+      medicine: { id: medicine, default: 0 }
+    override_strategy: merge
+    overrides:
+      # 有活動時不需要選擇關卡
+      - if: { on_side_story: true }
+        params: { stage: "" }
+      # 週日預設使用 5 個理智藥
+      - if: { weekdays: [Sun] }
+        inputs: { medicine: { default: 5 } }
+```
+
+### 多個帳號
+
+`sessions` 列出多個帳號，它們依次登入並執行任務：
+
+```yaml
+version: 2
+close_game: true
+
+tasks:
+  - type: Fight
+    inputs:
+      stage: { id: stage, options: ["1-7", CE-6], default_index: 1 }
+      medicine: { id: medicine, default: 0 }
+  - type: Mall
+    if: { time_from: "16:00" }
+    params: { shopping: true }
+
+sessions:
+  - account: "1234"
+  # 透過 id 提前回答輸入
+  - account: "5678"
+    set: { stage: CE-6, medicine: 3 }
+  # 使用自己的任務
+  - account: "9012"
+    tasks:
+      - type: Recruit
+        params: { select: [4, 5], confirm: [3, 4, 5] }
+```
+
+- 包含 `tasks` 的帳號執行自己的任務，其他帳號執行頂層的 `tasks`。如果所有帳號都包含 `tasks`，頂層的 `tasks` 可以省略。
+- 命令列選項 `-S` 對所有帳號生效，優先於 `set`。沒有提前回答的輸入會對每個帳號分別提示。
+- 所有帳號使用同一個 profile，但不使用其中的 `account`。不同的客戶端，例如官服和 B 服，需要使用不同的 profile 分別執行。
+- 某個帳號的任務全部被跳過時，不會登入這個帳號。某個帳號登入失敗時，跳過它的任務並繼續下一個帳號。
+- `start_game` 為 `false` 時，每個帳號執行的第一個任務必須是 `StartUp`。
 
 ## CLI 相关配置
 
@@ -437,24 +421,28 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 - 每次更新都会将资源写入新的目录，不会影响正在运行的任务，旧的目录会在之后的更新中自动删除。当前资源所在的目录可以通过 `maa dir hot-update` 获取。
 - 0.7 及之前的版本安装的资源会继续使用，直到下次更新。更新后，你可以手动删除数据目录（`maa dir data`）中的 `MaaResource` 和 `MirrorChyan`。
 
-## 参考配置
+## 參考設定
 
-- [示例配置][example-config]
-- [自用配置][wangl-cc-dotfiles]
+- [範例設定][example-config]
+- [自用設定][wangl-cc-dotfiles]
 
 ## JSON Schema
 
-你可以在 [`schemas` 目录][schema-dir] 中找到 maa-cli 的 JSON Schema 文件，你可以使用这些文件来验证你的配置文件，或者在编辑器中获得自动补全。
+你可以在 [`schemas` 目錄][schema-dir] 中找到 maa-cli 的 JSON Schema 檔案，你可以使用這些檔案來驗證你的設定檔案，或者在編輯器中取得自動補全：
 
-- 自定任务文件的 JSON Schema 文件为 [`task.schema.json`][task-schema]；
-- MaaCore 配置的 JSON Schema 文件为 [`asst.schema.json`][asst-schema]；
-- CLI 配置的 JSON Schema 文件为 [`cli.schema.json`][cli-schema]；
-- `version = 2` 的 profile 和任务文件使用 [`v2/profile.schema.json`][profile-v2-schema] 和 [`v2/task.schema.json`][task-v2-schema]。
+- Profile 的 JSON Schema 檔案為 [`v2/profile.schema.json`][profile-v2-schema]；
+- 任務檔案的 JSON Schema 檔案為 [`v2/task.schema.json`][task-v2-schema]；
+- CLI 設定的 JSON Schema 檔案為 [`cli.schema.json`][cli-schema]；
+- v1 格式的 profile 和任務檔案使用 [`asst.schema.json`][asst-schema] 和 [`task.schema.json`][task-schema]。
 
-[task-types]: https://maa.plus/docs/zh-cn/protocol/integration.html#任务类型一览
-[emulator-ports]: https://maa.plus/docs/zh-cn/manual/connection.html#获取端口号
-[playcover-doc]: https://maa.plus/docs/zh-cn/manual/device/macos.html#✅-playcover-原生运行最流畅-🚀
-[waydroid-doc]: https://maa.plus/docs/zh-cn/manual/device/linux.html#✅-waydroid
+編輯器透過檔案中的 `$schema` 找到對應的 JSON Schema，它的值可以是路徑或者 URL。在 TOML 和 JSON 檔案中，`$schema` 是一個欄位；在 YAML 檔案中，使用註解 `# yaml-language-server: $schema=<路徑或 URL>`。
+
+[v1-doc]: https://github.com/MaaAssistantArknights/maa-cli/blob/v0.7.9/crates/maa-cli/docs/zh-TW/config.md
+[task-types]: https://maa.plus/docs/zh-tw/protocol/integration.html#任務類型一覽
+[emulator-ports]: https://maa.plus/docs/zh-tw/manual/connection.html#模擬器連接埠相關文件
+[touch-modes]: https://maa.plus/docs/zh-tw/manual/connection.html#觸控模式
+[playcover-doc]: https://maa.plus/docs/zh-tw/manual/device/macos.html#✅-playcover-原生執行最流暢-🚀
+[waydroid-doc]: https://maa.plus/docs/zh-tw/manual/device/linux.html#✅-waydroid
 [example-config]: ../../config_examples
 [wangl-cc-dotfiles]: https://github.com/wangl-cc/dotfiles/tree/main/home/dot_config/maa
 [schema-dir]: ../../schemas/
