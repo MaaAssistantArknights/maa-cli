@@ -1,5 +1,5 @@
 use jiff::Timestamp;
-use maa_types::TaskType;
+use maa_types::{MessageKind, TaskType};
 use maa_worker::CoreMessage;
 
 use crate::{RunPlan, SessionPlan, TaskDetail, TaskPlan};
@@ -93,6 +93,24 @@ pub enum TaskState {
     /// The result is unknown, for example because MaaCore crashed. Even whether the task was
     /// started can be unknown.
     Unknown,
+}
+
+impl TaskState {
+    /// Returns the state of a task after MaaCore has sent this message about it, or `None` if it
+    /// stays the same.
+    pub(crate) fn after(message: MessageKind) -> Option<Self> {
+        match message {
+            MessageKind::TaskChainStart => Some(Self::Running),
+            MessageKind::TaskChainCompleted => Some(Self::Succeeded),
+            MessageKind::TaskChainError => Some(Self::Failed),
+            MessageKind::TaskChainStopped => Some(Self::Stopped),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_final(self) -> bool {
+        !matches!(self, Self::Pending | Self::Running)
+    }
 }
 
 /// The position of a task in a [`RunPlan`] and its [`RunStatus`].
@@ -194,7 +212,6 @@ impl TaskStatus {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_types::MessageKind;
     use serde_json::{Map, json, value::to_raw_value};
 
     use super::*;

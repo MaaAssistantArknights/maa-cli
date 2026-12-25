@@ -11,6 +11,8 @@ use std::{io, process::ExitStatus, time::Duration};
 
 use tokio::time::timeout;
 
+#[cfg(all(test, unix))]
+pub(crate) use self::waydroid::tests::fake::{Fake as FakeWaydroid, START as START_WAYDROID};
 use self::{playcover::PlayCover, waydroid::Waydroid};
 use crate::{DeviceSpec, Env};
 

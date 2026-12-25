@@ -289,7 +289,7 @@ impl RecruitDetail {
         Ok(())
     }
 
-    fn count(&self, action: RecruitAction) -> usize {
+    pub(crate) fn count(&self, action: RecruitAction) -> usize {
         self.detected
             .iter()
             .filter(|detected| detected.action == Some(action))

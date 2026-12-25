@@ -16,6 +16,9 @@
 //! and `DESIGN.md` how it works.
 
 mod error;
+#[cfg(any(test, feature = "testing"))]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub mod fake;
 mod lock;
 mod protocol;
 mod serve;

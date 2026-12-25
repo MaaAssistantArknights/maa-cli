@@ -115,7 +115,7 @@ graph TD
 - `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
 - `maa-question`: Typed questions and the resolvers that answer them. Not used by `maa-cli` yet; intended for config v2. **Use when**: Changing how v2 inputs are asked or answered.
 - `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `params` and `inputs` of a task, applying its overrides or resolving them to JSON. Config v1 still uses `maa-value`.
-- `maa-executor`: Executes a run plan on a device and keeps its status. Not used by `maa-cli` yet, and the execution itself is not implemented. See its [SPEC.md](crates/maa-executor/SPEC.md) and [DESIGN.md](crates/maa-executor/DESIGN.md). **Use when**: Changing what a run does, how it recovers from failures, or which results it collects.
+- `maa-executor`: Executes a run plan on a device and keeps its status. Not used by `maa-cli` yet. See its [SPEC.md](crates/maa-executor/SPEC.md) and [DESIGN.md](crates/maa-executor/DESIGN.md). **Use when**: Changing what a run does, how it recovers from failures, or which results it collects.
 
 **Utils Layer:**
 

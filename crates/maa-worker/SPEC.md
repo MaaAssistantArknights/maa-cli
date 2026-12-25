@@ -53,6 +53,7 @@ let (worker, events) = launcher.launch(&core, &user_dir).await?;
 | `core_version` | 在临时的子进程中加载动态库并返回版本 | | 启动 10 秒，总共 70 秒 |
 | `launch` | 启动子进程，加载 MaaCore 和资源，不操作设备 | | 启动 10 秒，总共 70 秒 |
 | `version` | 返回正在使用的 MaaCore 的版本 | 允许 | |
+| `is_lost` | 返回 Worker 是否已经失效，例如 MaaCore 在空闲时崩溃 | 允许 | |
 | `connect` | 连接设备，已连接时重新连接 | `Busy` | 150 秒 |
 | `check` | 检查任务参数，不需要连接设备 | `Busy` | 30 秒 |
 | `start` | 开始一个任务 | `Busy` | 30 秒 |

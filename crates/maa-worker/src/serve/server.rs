@@ -298,11 +298,7 @@ mod tests {
     use std::{io, sync::mpsc::channel, thread};
 
     use super::*;
-    use crate::{
-        protocol,
-        serve::message,
-        testing::{self, FakeCore},
-    };
+    use crate::{fake::FakeCore, protocol, serve::message, testing};
 
     /// The owner reads so slowly that MaaCore has long stopped when its last messages are written.
     #[test]
