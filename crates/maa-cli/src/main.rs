@@ -75,7 +75,7 @@ fn main() -> Result<()> {
                         .display()
                 )
             }
-            Dir::HotUpdate => println!("{}", dirs::maa_resource().display()),
+            Dir::HotUpdate => println!("{}", installer::resource::root(cx)?.display()),
             Dir::Config => println!("{}", dirs::config().display()),
             Dir::Cache => println!("{}", dirs::cache().display()),
             Dir::Log => println!("{}", dirs::log().display()),
@@ -128,7 +128,7 @@ fn main() -> Result<()> {
             profile_name,
             custom_schedule.as_deref(),
         )?,
-        Command::Activity { client } => activity::display_stage_activity(client)?,
+        Command::Activity { client } => activity::display_stage_activity(cx, client)?,
         Command::Remainder { divisor, timezone } => {
             use crate::config::task::{TimeOffset, remainder_of_day_mod};
             println!(

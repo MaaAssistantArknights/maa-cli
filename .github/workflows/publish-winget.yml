@@ -88,9 +88,9 @@ jobs:
         env:
           MAA_VERSION: ${{ inputs.version }}
         run: |
-          cargo x build --output-dir "$RUNNER_TEMP/winget" --vendored-deps \
+          cargo x build --output-dir "$RUNNER_TEMP/winget" \
             --profile release-lto --rename maa-cli.exe -- \
-            --no-default-features --features core_installer,git2
+            --no-default-features --features core_installer,gix
       - name: Create Zip
         if: steps.asset.outputs.exists != 'true'
         shell: pwsh

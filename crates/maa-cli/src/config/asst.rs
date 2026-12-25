@@ -7,10 +7,11 @@ use std::{
 use anyhow::{Context, Result, bail};
 use log::{debug, info, warn};
 use maa_core::Assistant;
+use maa_dirs::Dirs;
 use maa_types::{InstanceOptionKey, StaticOptionKey, TouchMode};
 use serde::Deserialize;
 
-use crate::context::AppContext;
+use crate::installer::resource::MaaResource;
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Default, Clone, Deserialize)]
@@ -35,21 +36,22 @@ pub struct ResolvedProfile {
 impl AsstConfig {
     /// Looks up the resource directories and applies the settings that PlayCover requires.
     ///
-    /// Update the resources first, because the update may create the directories.
-    pub fn resolve(mut self, cx: &AppContext) -> Result<ResolvedProfile> {
+    /// Update the resources first, because the update may create the directories. The profile
+    /// refers to the files of `maa_resource`.
+    pub fn resolve(mut self, dirs: &Dirs, maa_resource: Option<&MaaResource>) -> ResolvedProfile {
         if matches!(self.connection.preset, Preset::PlayCover) {
             info!("Detected connection with PlayTools");
             self.instance_options.force_playtools();
             self.resource.use_platform_diff_resource("iOS");
         }
 
-        Ok(ResolvedProfile {
+        ResolvedProfile {
             connection: self.connection,
-            resources: self.resource.resolve(cx)?,
+            resources: self.resource.resolve(dirs, maa_resource),
             static_options: self.static_options,
             instance_options: self.instance_options,
             behavior: self.behavior,
-        })
+        }
     }
 }
 
@@ -300,29 +302,30 @@ pub struct Resources {
 }
 
 impl ResourceConfig {
-    fn resolve(self, cx: &AppContext) -> Result<Resources> {
+    fn resolve(self, dirs: &Dirs, maa_resource: Option<&MaaResource>) -> Resources {
         let mut base_dirs = Vec::new();
 
-        if let Some(resource_dir) = cx.dirs().find_resource() {
+        if let Some(resource_dir) = dirs.find_resource() {
             debug!("Found resource directory: {}", resource_dir.display());
             base_dirs.push(resource_dir.into_owned());
         } else {
             warn!("Resource directory not found!")
         }
 
-        for dir in crate::installer::resource::resource_dirs(cx)? {
-            push_resource(&mut base_dirs, dir);
+        if let Some(maa_resource) = maa_resource {
+            push_resource(&mut base_dirs, maa_resource.root().join("resource"));
         }
+        push_resource(&mut base_dirs, dirs.hot_update_resource());
 
         if self.user_resource {
-            push_resource(&mut base_dirs, cx.dirs().config().join("resource"));
+            push_resource(&mut base_dirs, dirs.config().join("resource"));
         }
 
-        Ok(Resources {
+        Resources {
             base_dirs,
             global_resource: self.global_resource,
             platform_diff_resource: self.platform_diff_resource,
-        })
+        }
     }
 
     pub fn use_user_resource(&mut self) -> &mut Self {
@@ -586,7 +589,7 @@ impl Default for BehaviorConfig {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-    use crate::assert_matches;
+    use crate::{assert_matches, context::AppContext, installer::resource::installed};
 
     #[test]
     fn selected_source_loads_hot_update_overlay() -> Result<()> {
@@ -595,16 +598,20 @@ mod tests {
         for path in [
             "data/resource",
             "data/MaaResource/resource",
-            "data/MirrorChyan/MaaResource/resource",
+            "data/MirrorChyan/MaaResource/snapshot-a/resource",
             "cache/resource",
             "config/resource",
         ] {
             fs::create_dir_all(root.join(path))?;
         }
+        fs::write(
+            root.join("data/MirrorChyan/MaaResource/current.json"),
+            r#""snapshot-a""#,
+        )?;
         for (source, selected) in [
             (
                 "type = 'mirrorchyan'\ncdk = false",
-                "data/MirrorChyan/MaaResource/resource",
+                "data/MirrorChyan/MaaResource/snapshot-a/resource",
             ),
             ("type = 'git'", "data/MaaResource/resource"),
         ] {
@@ -613,10 +620,12 @@ mod tests {
                 format!("[resource.source]\n{source}"),
             )?;
             let mut config = ResourceConfig::default();
+            let cx = AppContext::for_test_at(root);
+            let maa_resource = installed(&cx)?;
             let resources = config
                 .use_user_resource()
                 .clone()
-                .resolve(&AppContext::for_test_at(root))?;
+                .resolve(cx.dirs(), maa_resource.as_ref());
             assert_eq!(resources.base_dirs(), &[
                 root.join("data/resource"),
                 root.join(selected),
@@ -631,7 +640,8 @@ mod tests {
     fn playcover_forces_its_touch_mode_and_resource() -> Result<()> {
         let config: AsstConfig = toml::from_str("connection.type = 'PlayCover'")?;
         let tmp = tempfile::tempdir()?;
-        let profile = config.resolve(&AppContext::for_test_at(tmp.path()))?;
+        let cx = AppContext::for_test_at(tmp.path());
+        let profile = config.resolve(cx.dirs(), None);
         assert_eq!(
             profile.instance_options.touch_mode,
             Some(TouchMode::MacPlayTools)

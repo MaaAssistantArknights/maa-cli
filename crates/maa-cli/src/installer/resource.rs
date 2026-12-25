@@ -1,58 +1,94 @@
-use std::path::PathBuf;
+//! Installation of MaaResource, the resources that change between the releases of MaaCore.
+
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use log::warn;
+use maa_dirs::Dirs;
+use maa_snapshot::Snapshot;
+use serde::{Deserialize, Serialize};
 
 use crate::{config::cli::resource::ResourceSource, context::AppContext};
 
 mod git;
 mod mirrorchyan;
 
+/// The version of MaaResource, which tells whether an update would change it.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Version {
+    /// The ID of the Git tree `resource`.
+    Git(String),
+    /// The version of the package.
+    MirrorChyan(String),
+}
+
+type Store = maa_snapshot::Store<Version>;
+type Writer<'a> = maa_snapshot::Writer<'a, Version>;
+
+/// Returns the store of MaaResource, which all sources share.
+fn store(dirs: &Dirs) -> Store {
+    Store::new(dirs.data().join("resources"))
+}
+
+/// The installed MaaResource, which stays on disk until this is dropped.
+pub struct MaaResource {
+    root: PathBuf,
+    _snapshot: Option<Snapshot>,
+}
+
+impl MaaResource {
+    /// Returns the directory that contains the directory `resource`.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+}
+
+/// Finds the installed MaaResource without updating it.
+pub fn installed(cx: &AppContext) -> Result<Option<MaaResource>> {
+    let dirs = cx.dirs();
+    if let Some((_, snapshot)) = store(dirs).current()? {
+        return Ok(Some(MaaResource {
+            root: snapshot.path().to_owned(),
+            _snapshot: Some(snapshot),
+        }));
+    }
+    // The resources installed by 0.7 are used until the next update.
+    let root = match cx.config()?.resource_config().source() {
+        ResourceSource::Git(_) => Some(dirs.maa_resource().to_owned()),
+        ResourceSource::MirrorChyan(_) => mirrorchyan::legacy_root(dirs),
+    };
+    Ok(root
+        .filter(|root| root.join("resource").is_dir())
+        .map(|root| MaaResource {
+            root,
+            _snapshot: None,
+        }))
+}
+
+/// Returns the directory that `maa dir hot-update` prints.
+pub fn root(cx: &AppContext) -> Result<PathBuf> {
+    Ok(match installed(cx)? {
+        Some(resource) => resource.root,
+        None => store(cx.dirs()).root().to_owned(),
+    })
+}
+
 pub fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
     let config = cx.config()?.resource_config();
     if is_auto && !config.auto_update() {
         return Ok(());
     }
-    match config.source() {
-        ResourceSource::Git(git) => self::git::update(cx, git, config.warn_on_update_failure()),
-        ResourceSource::MirrorChyan(mirror) => mirror_result(
-            mirrorchyan::update(cx, mirror, is_auto),
-            config.warn_on_update_failure(),
-            mirrorchyan::usable_snapshot(cx.dirs()),
-        ),
-    }
-}
-
-/// The resource layer owns source selection and the order of overlays.
-pub fn resource_dirs(cx: &AppContext) -> Result<[PathBuf; 2]> {
-    let dirs = cx.dirs();
-    let resource_dir = match cx.config()?.resource_config().source() {
-        ResourceSource::Git(_) => dirs.maa_resource().join("resource"),
-        ResourceSource::MirrorChyan(_) => mirrorchyan::resource_dir(dirs).join("resource"),
+    let store = store(cx.dirs());
+    let result = match config.source() {
+        ResourceSource::Git(git) => git::update(cx, git, &store),
+        ResourceSource::MirrorChyan(mirror) => mirrorchyan::update(cx, mirror, &store, is_auto),
     };
-    Ok([resource_dir, dirs.hot_update_resource().to_path_buf()])
-}
-
-fn mirror_result(result: Result<()>, warn_only: bool, usable: bool) -> Result<()> {
-    if warn_only && usable {
-        if let Err(error) = result {
-            warn!("Failed to update MirrorChyan resources: {error}");
-        }
-        Ok(())
-    } else {
-        result
+    if config.warn_on_update_failure()
+        && let Err(error) = &result
+    {
+        warn!("Failed to update resources: {error:#}");
+        return Ok(());
     }
-}
-
-#[cfg(test)]
-mod mirror_tests {
-    use super::*;
-
-    #[test]
-    fn warning_mode_requires_a_usable_mirror_snapshot() {
-        assert!(mirror_result(Err(anyhow::anyhow!("download failed")), true, false).is_err());
-        assert!(mirror_result(Err(anyhow::anyhow!("download failed")), true, true).is_ok());
-        assert!(mirror_result(Err(anyhow::anyhow!("download failed")), false, true).is_err());
-        assert!(mirror_result(Ok(()), true, false).is_ok());
-    }
+    result
 }

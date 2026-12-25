@@ -45,27 +45,15 @@ warn_on_update_failure = true  # Whether to warn on update failure instead of pa
 # Configurations for the resource source
 [resource.source]
 type = "git"
-backend = "git"  # Git implementation, can be `git` or `libgit2`
-branch = "main"  # Branch of remote resource repository
+backend = "git"  # Git implementation, can be `git` (the installed command) or `gix` (built-in)
+branch = "main"  # Branch of remote resource repository, omit it to use the default branch
 # URL of remote resource repository, leave it empty to use the default URL
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # Or you can use ssh to clone the repository
 # url = "git@github.com:MaaAssistantArknights/MaaResource.git"
-# If you want to use ssh, a certificate is needed which can be "ssh-agent" or "ssh-key"
-# To use ssh-agent, set `use_ssh_agent` to true, and leave `ssh_key` and `passphrase` empty
-# use_ssh_agent = true # Use ssh-agent to authenticate
-# To use ssh-key, set `ssh_key` to path of ssh key,
-ssh_key = "~/.ssh/id_ed25519"  # Path of ssh key
-# A Passphrase is needed if the ssh key is encrypted
-passphrase = "password"  # Passphrase of ssh key
-# Store plain text password in configuration file is unsafe, so there are some ways to avoid it
-# 1. set `passphrase` to true, then maa-cli will prompt you to input passphrase each time
-# passphrase = true
-# 2. set `passphrase` to a environment variable, then maa-cli will use the environment variable as passphrase
-# passphrase = { env = "MAA_SSH_PASSPHRASE" }
-# 3. set `passphrase` to a command, then maa-cli will execute the command to get passphrase
-# which is useful when you use a password manager to manage your passphrase
-# passphrase = { cmd = ["pass", "show", "ssh/id_ed25519"] }
+# `ssh` uses the default keys and the keys in ssh-agent, set `ssh_key` to use another key
+# ssh_key = "~/.ssh/id_ed25519"
+# If the key is encrypted, `ssh` asks for the passphrase, use ssh-agent to avoid it
 
 # Configurations for hot update of activity and resource files
 # Note: this is different from `resource`, this is for hot update of activity files

@@ -100,8 +100,7 @@ Rust 开发者可以通过 `cargo` 自行编译安装 maa-cli：
 
 - `cli_installer`: 启用 `maa self update` 命令，用于更新自身，这个特性默认启用；
 - `core_installer`: 启用 `maa install` 和 `maa update` 命令，用于安装和更新 MaaCore 及资源，这个特性默认启用；
-- `git2`: 提供 `libgit2` 资源更新后端，这个特性默认启用；
-- `vendored-openssl`: 自行编译 `openssl` 库，而不是使用系统的 `openssl` 库，这个特性默认禁用，这个特性通常在你的系统没有安装 `openssl` 库或者 `openssl` 版本过低时启用。
+- `gix`: 提供内置的 `gix` 资源更新后端，这个特性默认启用。
 
 ## 生成补全脚本
 
