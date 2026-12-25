@@ -17,6 +17,7 @@ mod installer;
 mod legacy;
 mod run;
 mod tasks;
+mod worker;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
@@ -35,7 +36,7 @@ fn main() -> Result<()> {
     // As a subcommand, it would be listed in the completions.
     if std::env::args_os()
         .nth(1)
-        .is_some_and(|arg| arg == run::WORKER)
+        .is_some_and(|arg| arg == worker::WORKER)
     {
         log::Args::default().init_logger()?;
         return Ok(maa_worker::serve()?);
@@ -103,12 +104,9 @@ fn main() -> Result<()> {
                 _ => {}
             }
             match component {
-                Component::All | Component::MaaCore => println!(
-                    "MaaCore {}",
-                    state::CORE_VERSION_STR
-                        .as_deref()
-                        .context("Failed to get MaaCore version")?
-                ),
+                Component::All | Component::MaaCore => {
+                    println!("MaaCore {}", CoreFiles::find(cx.dirs())?.version()?)
+                }
                 _ => {}
             }
         }

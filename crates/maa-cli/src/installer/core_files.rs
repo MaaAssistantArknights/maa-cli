@@ -2,10 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use maa_dirs::Dirs;
+use anyhow::{Context, Result};
+use maa_dirs::{Dirs, MAA_CORE_LIB};
 use maa_snapshot::Snapshot;
 use semver::Version;
+
+use crate::worker;
 
 /// The names of the directories in every version of MaaCore.
 ///
@@ -46,6 +48,23 @@ impl CoreFiles {
     /// Returns the directory of the library.
     pub fn library(&self) -> Option<&Path> {
         self.library.as_deref()
+    }
+
+    /// Returns the library to load, which the system searches for if it was not found.
+    pub fn library_file(&self) -> PathBuf {
+        match &self.library {
+            Some(dir) => dir.join(MAA_CORE_LIB),
+            None => MAA_CORE_LIB.into(),
+        }
+    }
+
+    /// Returns the version of the library, for example `v6.0.0`.
+    ///
+    /// The library is loaded in another process for this.
+    pub fn version(&self) -> Result<String> {
+        let launcher = worker::launcher()?;
+        worker::block_on(launcher.core_version(&self.library_file()))?
+            .context("Failed to get the version of MaaCore")
     }
 
     /// Returns the directory of the basic resources.
