@@ -4,11 +4,21 @@ use maa_question::{Confirm, Error, Inquiry, Resolver, Select};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Number, Value};
 
-/// An input as written, with its type and description filled in, and the question it stands for.
+/// A parameter that is asked for.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Input {
+pub struct Input {
+    /// The fields as written, with the type and the description filled in.
     fields: Map<String, Value>,
     question: Question,
+}
+
+/// The type of the answer to an input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputType {
+    Bool,
+    Int,
+    Float,
+    String,
 }
 
 /// A question whose answer becomes the value of a parameter.
@@ -55,7 +65,18 @@ impl Input {
         }
     }
 
-    pub(crate) fn id(&self) -> Option<&str> {
+    /// Returns the type of the answer.
+    pub fn answer_type(&self) -> InputType {
+        match &self.question {
+            Question::Bool(_) => InputType::Bool,
+            Question::Int(_) => InputType::Int,
+            Question::Float(_) => InputType::Float,
+            Question::String(_) => InputType::String,
+        }
+    }
+
+    /// Returns the id by which presets answer the input.
+    pub fn id(&self) -> Option<&str> {
         match &self.question {
             Question::Bool(question) => question.id(),
             Question::Int(ask) => ask.id(),
@@ -133,23 +154,17 @@ mod tests {
     #[test]
     fn type_is_inferred() {
         for (input, expected) in [
-            ("{ default: true }", "bool"),
-            ("{ default: 1 }", "int"),
-            ("{ default: 0.5 }", "float"),
-            ("{ default: x }", "string"),
-            ("{ options: [1, 2] }", "int"),
-            ("{ options: [1, 0.5] }", "float"),
-            ("{ options: [{ value: CE-5 }, CE-6] }", "string"),
-            ("{ type: float, default: 1 }", "float"),
-            ("{ type: string }", "string"),
+            ("{ default: true }", InputType::Bool),
+            ("{ default: 1 }", InputType::Int),
+            ("{ default: 0.5 }", InputType::Float),
+            ("{ default: x }", InputType::String),
+            ("{ options: [1, 2] }", InputType::Int),
+            ("{ options: [1, 0.5] }", InputType::Float),
+            ("{ options: [{ value: CE-5 }, CE-6] }", InputType::String),
+            ("{ type: float, default: 1 }", InputType::Float),
+            ("{ type: string }", InputType::String),
         ] {
-            let actual = match parse(input).unwrap().question {
-                Question::Bool(_) => "bool",
-                Question::Int(_) => "int",
-                Question::Float(_) => "float",
-                Question::String(_) => "string",
-            };
-            assert_eq!(actual, expected, "{input}");
+            assert_eq!(parse(input).unwrap().answer_type(), expected, "{input}");
         }
     }
 

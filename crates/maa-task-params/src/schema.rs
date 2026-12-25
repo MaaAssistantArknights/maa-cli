@@ -2,14 +2,7 @@ use maa_question::{Confirm, Inquiry, Select};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::{Map, Number, Value, json};
 
-/// The type of the answer to an input, for the JSON Schemas of `inputs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InputType {
-    Bool,
-    Int,
-    Float,
-    String,
-}
+use crate::InputType;
 
 #[derive(Clone, Copy)]
 enum Form {

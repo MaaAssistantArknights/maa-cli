@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use indexmap::IndexMap;
 use maa_question::{Error, Resolver};
 use serde_json::{Map, Value};
@@ -93,9 +91,16 @@ impl ParamsTemplate {
         Ok(template)
     }
 
-    /// Returns the ids of all inputs.
-    pub fn input_ids(&self) -> BTreeSet<&str> {
-        self.inputs.values().filter_map(Input::id).collect()
+    /// Returns the parameters that are not asked for.
+    pub fn params(&self) -> &Map<String, Value> {
+        &self.params
+    }
+
+    /// Returns the parameters that are asked for, in this order.
+    pub fn inputs(&self) -> impl Iterator<Item = (&str, &Input)> {
+        self.inputs
+            .iter()
+            .map(|(name, input)| (name.as_str(), input))
     }
 
     /// Asks for the inputs in order and returns all parameters.
@@ -346,7 +351,13 @@ params: {{ stage: '' }}
 inputs: {{ series: {{ id: series, default: 1 }} }}"
         );
         let template = parse(&yaml);
-        assert_eq!(template.input_ids(), BTreeSet::from(["medicine", "series"]));
+        assert!(template.params().keys().eq(["stage"]));
+        assert!(
+            template
+                .inputs()
+                .map(|(name, _)| name)
+                .eq(["medicine", "series"])
+        );
         assert_eq!(
             prompt(&template, "4\n6\n").unwrap(),
             json!({"stage": "", "medicine": 4, "series": 6})
