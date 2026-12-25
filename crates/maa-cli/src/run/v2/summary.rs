@@ -1,9 +1,9 @@
 use std::fmt;
 
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use maa_executor::{RunStatus, TaskState, TaskStatus};
 
-use crate::run::callback::summary::{FormattedDuration, LINE_SEP};
+const LINE_SEP: &str = "----------------------------------------";
 
 /// The results of a run, grouped by account.
 pub struct Summary<'a> {
@@ -30,10 +30,10 @@ impl<'a> Summary<'a> {
         match (task.started_at, task.ended_at) {
             (Some(start), Some(end)) => write!(
                 f,
-                " {} - {} ({})",
+                " {} - {} ({:#})",
                 self.time(start),
                 self.time(end),
-                FormattedDuration::from(end.duration_since(start))
+                SignedDuration::from_secs(end.duration_since(start).as_secs())
             )?,
             (Some(start), None) => write!(f, " {} -", self.time(start))?,
             (None, _) => {}

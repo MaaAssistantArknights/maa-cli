@@ -1,7 +1,5 @@
-mod callback;
-use callback::summary;
-
-mod external;
+mod files;
+pub(crate) use files::{Files, migrate_legacy_tasks_json};
 
 pub mod preset;
 
@@ -9,30 +7,19 @@ mod v2;
 
 use std::{
     path::Path,
-    sync::{
-        Arc,
-        atomic::{self, AtomicBool},
-    },
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use log::{debug, warn};
-use maa_core::Assistant;
-use maa_dirs::{Dirs, Ensure, MAA_CORE_LIB};
-use maa_types::InstanceOptionKey;
+use log::warn;
 use signal_hook::consts::TERM_SIGNALS;
 pub use v2::WORKER;
 
 use crate::{
-    config::{
-        FindFile,
-        asst::{AsstConfig, ResolvedProfile},
-        find_config_file, is_v2, read_version,
-        task::TaskConfigTemplate,
-    },
+    config::{find_config_file, is_v2, read_version},
     context::AppContext,
-    installer::{self, core_files::CoreFiles, resource::MaaResource},
+    legacy,
 };
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -100,64 +87,10 @@ pub struct CommonArgs {
     pub no_auto_reconnect: bool,
 }
 
-impl CommonArgs {
-    pub fn apply_to(&self, config: &mut AsstConfig) {
-        if let Some(addr) = self.addr.as_ref() {
-            config.connection.set_address(addr);
-        }
-
-        if self.user_resource {
-            config.resource.use_user_resource();
-        }
-    }
-}
-
-fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstConfig> {
-    let root = root.as_ref();
-    if let Some(profile) = profile {
-        AsstConfig::find_file(join!(root, "profiles", profile))
-            .context("Failed to find profile file!")
-    } else if let Some(config) = AsstConfig::find_file_or_none(join!(root, "profiles", "default"))?
-    {
-        Ok(config)
-    } else if let Some(config) = AsstConfig::find_file_or_none(join!(root, "asst"))? {
-        warn!(
-            "The config file `asst.toml` is deprecated, please use `profiles/default.toml` instead!"
-        );
-        Ok(config)
-    } else {
-        Ok(AsstConfig::default())
-    }
-}
-
-/// The context of a single run.
-///
-/// It is created after the resources have been updated, because the profile refers to them.
-struct RunContext<'a> {
-    app: &'a AppContext,
-    profile: ResolvedProfile,
-    // These keep the files that the profile refers to on disk.
-    core: CoreFiles,
-    _maa_resource: Option<MaaResource>,
-}
-
-impl<'a> RunContext<'a> {
-    fn new(app: &'a AppContext, config: AsstConfig) -> Result<Self> {
-        let core = CoreFiles::find(app.dirs())?;
-        let maa_resource = installer::resource::installed(app)?;
-        Ok(Self {
-            app,
-            profile: config.resolve(app.dirs(), core.resource(), maa_resource.as_ref()),
-            core,
-            _maa_resource: maa_resource,
-        })
-    }
-}
-
 /// Returns a flag that is set by Ctrl-C and termination signals.
 ///
 /// While it is set, another one of these signals ends the process.
-fn interrupt_flag() -> Result<Arc<AtomicBool>> {
+pub(crate) fn interrupt_flag() -> Result<Arc<AtomicBool>> {
     let flag = Arc::new(AtomicBool::new(false));
     for signal in TERM_SIGNALS {
         signal_hook::flag::register_conditional_default(*signal, Arc::clone(&flag))
@@ -166,149 +99,6 @@ fn interrupt_flag() -> Result<Arc<AtomicBool>> {
             .context("Failed to register signal handler!")?;
     }
     Ok(flag)
-}
-
-/// Runs a task file of config v1.
-fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
-    // Load asst config
-    let mut asst_config = find_profile(app.dirs().config(), args.profile.as_deref())?;
-
-    args.apply_to(&mut asst_config);
-
-    // Auto update hot update resource
-    installer::hot_update::update(app)?;
-    installer::resource::update(app, true)?;
-
-    let mut cx = RunContext::new(app, asst_config)?;
-
-    let task_config = TaskConfigTemplate::find_file(file)
-        .context("Failed to find task file!")?
-        .init()
-        .context("Failed to initialize task config!")?;
-    if let Some(resource) = task_config.client_type.resource() {
-        cx.profile.resources.use_global_resource(resource);
-    }
-
-    // Load and setup MaaCore
-    load_core(&cx.core).context("Failed to load MaaCore!")?;
-    setup_core(&cx)?;
-    let profile = &cx.profile;
-
-    let stop_bool = interrupt_flag()?;
-
-    // Create and setup Assistant
-    let auto_reconnect = profile.behavior.auto_reconnect && !args.no_auto_reconnect;
-    let (maa_callback, offline_stop) =
-        callback::MaaCallback::new(app.http()?.clone(), auto_reconnect);
-    let asst = Assistant::new_with_callback(maa_callback)
-        .context("Failed to create Assistant: resources may not be loaded")?;
-    profile.instance_options.apply_to(&asst)?;
-    debug!("Setting client type to {}", task_config.client_type);
-    asst.set_instance_option(
-        InstanceOptionKey::ClientType,
-        task_config.client_type.to_str(),
-    )
-    .context("Failed to set client type")?;
-
-    // Register tasks to Assistant and prepare summary
-    let mut task_summary = (!args.no_summary).then(summary::Summary::new);
-    for task in task_config.tasks {
-        let task_type = task.task_type;
-        let params = serde_json::to_string_pretty(&task.params)?;
-        debug!(
-            "Adding task [{}] with params: {params}",
-            task.name_or_default(),
-        );
-        let id = asst
-            .append_task(task_type, params.as_str())
-            .with_context(|| {
-                format!(
-                    "Failed to add task {} with params: {params}",
-                    task.name_or_default(),
-                )
-            })?;
-
-        if let Some(s) = task_summary.as_mut() {
-            s.insert(id, task.name, task_type);
-        }
-    }
-    if let Some(s) = task_summary {
-        summary::init(s);
-    }
-
-    if !args.dry_run {
-        // Prepare connection
-        let (adb_path, address, config) = profile.connection.connect_args();
-
-        // Launch external apps
-        let app: Option<Box<dyn external::ExternalApp>> = match profile.connection.preset() {
-            #[cfg(target_os = "macos")]
-            crate::config::asst::Preset::PlayCover => Some(Box::new(external::PlayCoverApp::new(
-                task_config.client_type,
-                address.as_ref(),
-            ))),
-            #[cfg(target_os = "linux")]
-            crate::config::asst::Preset::Waydroid => {
-                Some(Box::new(external::WaydroidApp::new(&adb_path)))
-            }
-            _ => None,
-        };
-
-        // Startup external app or query its runtime address if available
-        let runtime_address = app
-            .as_deref()
-            .map(|app| app.open(task_config.start_app))
-            .transpose()?
-            .flatten();
-
-        let address = runtime_address.as_deref().unwrap_or(&address);
-
-        // Connect to game or emulator
-        asst.async_connect(adb_path.as_ref(), address, config, true)?;
-
-        debug!("Starting MAA...");
-        asst.start()?;
-
-        while asst.running() {
-            if stop_bool.load(atomic::Ordering::Relaxed) {
-                bail!("Interrupted by user!");
-            }
-            if offline_stop.load(atomic::Ordering::Relaxed) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-
-        debug!("Stopping MAA...");
-        asst.stop()?;
-
-        // Close external app
-        if let (Some(app), true) = (app.as_deref(), task_config.close_app) {
-            debug!("Closing external app...");
-            app.close().context("Failed to close external app")?;
-        }
-    }
-
-    // TODO: Better ways to restore signal handlers?
-    stop_bool.store(true, atomic::Ordering::Relaxed);
-
-    Ok(())
-}
-
-// Wrapper for run_core, always try to display summary even if error occurred
-// It's safe to display summary even if summary is not initialized
-fn run(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
-    let ret = run_core(app, file, args);
-
-    summary::display();
-
-    ret?;
-
-    if callback::MAA_CORE_ERRORED.load(atomic::Ordering::Relaxed) {
-        bail!("Some error occurred during running task!");
-    }
-
-    Ok(())
 }
 
 /// Runs a single task, which requires a profile of config v2.
@@ -361,119 +151,5 @@ pub fn run_custom(
             file.display()
         );
     }
-    run(app, &file, args)
-}
-
-pub fn core_version() -> Result<String> {
-    load_core(&CoreFiles::find(&Dirs::default())?)?;
-
-    let v_str = Assistant::get_version().context("Failed to get MaaCore version!")?;
-
-    Assistant::unload()?;
-
-    Ok(v_str)
-}
-
-fn load_core(core: &CoreFiles) -> Result<()> {
-    if Assistant::loaded() {
-        debug!("MaaCore already loaded");
-        return Ok(());
-    }
-
-    if let Some(lib_dir) = core.library() {
-        debug!("Loading MaaCore from: {}", lib_dir.display());
-        Assistant::load(lib_dir.join(MAA_CORE_LIB))
-    } else {
-        debug!("MaaCore not found, trying to load from system library path");
-        Assistant::load(MAA_CORE_LIB)
-    }
-    .context("Failed to load MaaCore!")?;
-
-    Ok(())
-}
-
-fn setup_core(cx: &RunContext) -> Result<()> {
-    let dirs = cx.app.dirs();
-    debug!("Setting user directory: {}", dirs.state().display());
-    Assistant::set_user_dir(dirs.state().ensure()?).context("Failed to set user directory!")?;
-
-    cx.profile.static_options.apply()?;
-    cx.profile.resources.load(dirs.hot_update_resource())?;
-
-    Ok(())
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use std::env::{self, temp_dir};
-
-    use super::*;
-
-    #[test]
-    #[ignore = "need installed MaaCore"]
-    fn basic_ffi() {
-        if env::var_os("SKIP_CORE_TEST").is_some() {
-            return;
-        }
-        core_version().unwrap();
-
-        assert!(!Assistant::loaded());
-        let core = CoreFiles::find(&Dirs::default()).unwrap();
-        load_core(&core).unwrap();
-        assert!(Assistant::loaded());
-        load_core(&core).unwrap();
-        assert!(Assistant::loaded());
-        Assistant::unload().unwrap();
-        assert!(!Assistant::loaded());
-    }
-
-    #[test]
-    fn test_find_profile() {
-        let test_dir = temp_dir().join("maa_test_find_profile");
-        test_dir.ensure_clean().unwrap();
-
-        let sample_str = r#"
-            [connection]
-            address = "test_addr"
-        "#;
-
-        let sample_config = {
-            let mut config = AsstConfig::default();
-            config.connection.set_address("test_addr");
-            config
-        };
-
-        assert_eq!(
-            find_profile(&test_dir, None).unwrap(),
-            AsstConfig::default()
-        );
-
-        let backcompat_path = test_dir.join("asst.toml");
-        let default_path = test_dir.join("profiles").join("default.toml");
-        let test_path = test_dir.join("profiles").join("test.toml");
-
-        std::fs::write(&backcompat_path, sample_str).unwrap();
-        assert_eq!(find_profile(&test_dir, None).unwrap(), sample_config);
-        std::fs::remove_file(&backcompat_path).unwrap();
-
-        std::fs::create_dir(test_dir.join("profiles")).unwrap();
-
-        std::fs::write(&default_path, sample_str).unwrap();
-        assert_eq!(find_profile(&test_dir, None).unwrap(), sample_config);
-        std::fs::remove_file(&default_path).unwrap();
-
-        std::fs::write(&test_path, sample_str).unwrap();
-        assert_eq!(
-            find_profile(&test_dir, None).unwrap(),
-            AsstConfig::default()
-        );
-        assert_eq!(
-            find_profile(&test_dir, Some("test")).unwrap(),
-            sample_config
-        );
-        std::fs::remove_file(&test_path).unwrap();
-
-        std::fs::remove_dir_all(&test_dir).unwrap();
-    }
+    legacy::run(app, &file, args)
 }

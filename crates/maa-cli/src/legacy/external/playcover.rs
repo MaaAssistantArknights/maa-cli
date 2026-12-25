@@ -2,8 +2,7 @@ use std::{env, net::TcpStream};
 
 use anyhow::{Context, Result, bail};
 use log::{info, trace, warn};
-
-use crate::config::task::ClientType;
+use maa_types::ClientType;
 
 #[cfg_attr(test, derive(PartialEq, Debug))]
 pub struct PlayCoverApp<'a> {
@@ -34,9 +33,7 @@ impl super::ExternalApp for PlayCoverApp<'_> {
             return Ok(None);
         }
 
-        let bundle_id = self
-            .client
-            .bundle_id()
+        let bundle_id = bundle_id(self.client)
             .with_context(|| format!("Client {} is not available on the App Store", self.client))?;
 
         let success = if let Some(home) = env::home_dir() {
@@ -88,6 +85,17 @@ impl super::ExternalApp for PlayCoverApp<'_> {
     }
 }
 
+const fn bundle_id(client: ClientType) -> Option<&'static str> {
+    match client {
+        ClientType::Official => Some("com.hypergryph.arknights"),
+        ClientType::Bilibili => None, // Bilibili edition is not available on the App Store
+        ClientType::Txwy => Some("tw.txwy.ios.arknights"),
+        ClientType::YoStarEN => Some("com.YoStarEN.Arknights"),
+        ClientType::YoStarJP => Some("com.YoStarJP.Arknights"),
+        ClientType::YoStarKR => Some("com.YoStarKR.Arknights"),
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
@@ -95,7 +103,7 @@ mod tests {
 
     #[test]
     fn from() {
-        use crate::config::task::ClientType::*;
+        use ClientType::*;
         assert_eq!(
             PlayCoverApp::new(Official, "localhost:1717"),
             PlayCoverApp {
@@ -103,5 +111,16 @@ mod tests {
                 address: "localhost:1717",
             },
         );
+    }
+
+    #[test]
+    fn to_bundle_id() {
+        use ClientType::*;
+        assert_eq!(bundle_id(Official), Some("com.hypergryph.arknights"));
+        assert_eq!(bundle_id(Bilibili), None);
+        assert_eq!(bundle_id(Txwy), Some("tw.txwy.ios.arknights"));
+        assert_eq!(bundle_id(YoStarEN), Some("com.YoStarEN.Arknights"));
+        assert_eq!(bundle_id(YoStarJP), Some("com.YoStarJP.Arknights"));
+        assert_eq!(bundle_id(YoStarKR), Some("com.YoStarKR.Arknights"));
     }
 }

@@ -15,7 +15,7 @@ pub static CLI_VERSION: LazyLock<Version> =
     LazyLock::new(|| Version::parse(CLI_VERSION_STR).expect("CLI version string should be valid"));
 
 pub static CORE_VERSION_STR: LazyLock<Option<String>> =
-    LazyLock::new(|| crate::run::core_version().ok());
+    LazyLock::new(|| crate::legacy::core_version().ok());
 
 pub static CORE_VERSION: LazyLock<Option<Version>> = LazyLock::new(|| {
     CORE_VERSION_STR.as_deref().and_then(|version_str| {

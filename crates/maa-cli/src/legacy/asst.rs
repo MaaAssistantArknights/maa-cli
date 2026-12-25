@@ -1,17 +1,15 @@
 use std::{
     borrow::Cow,
-    fs,
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use log::{debug, info, warn};
 use maa_core::Assistant;
-use maa_dirs::Dirs;
 use maa_types::{InstanceOptionKey, StaticOptionKey, TouchMode};
 use serde::Deserialize;
 
-use crate::installer::resource::MaaResource;
+use crate::run::migrate_legacy_tasks_json;
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Default, Clone, Deserialize)]
@@ -24,7 +22,7 @@ pub struct AsstConfig {
     pub behavior: BehaviorConfig,
 }
 
-/// A profile whose resource directories have been looked up.
+/// A profile with the directories of the installed resources.
 pub struct ResolvedProfile {
     pub connection: ConnectionConfig,
     pub resources: Resources,
@@ -34,16 +32,8 @@ pub struct ResolvedProfile {
 }
 
 impl AsstConfig {
-    /// Looks up the resource directories and applies the settings that PlayCover requires.
-    ///
-    /// Update the resources first, because the update may create the directories. The profile
-    /// refers to `core_resource` and to the files of `maa_resource`.
-    pub fn resolve(
-        mut self,
-        dirs: &Dirs,
-        core_resource: Option<&Path>,
-        maa_resource: Option<&MaaResource>,
-    ) -> ResolvedProfile {
+    /// Applies the settings that PlayCover requires and sets the resource directories.
+    pub fn resolve(mut self, base_dirs: Vec<PathBuf>) -> ResolvedProfile {
         if matches!(self.connection.preset, Preset::PlayCover) {
             info!("Detected connection with PlayTools");
             self.instance_options.force_playtools();
@@ -52,7 +42,7 @@ impl AsstConfig {
 
         ResolvedProfile {
             connection: self.connection,
-            resources: self.resource.resolve(dirs, core_resource, maa_resource),
+            resources: self.resource.resolve(base_dirs),
             static_options: self.static_options,
             instance_options: self.instance_options,
             behavior: self.behavior,
@@ -64,13 +54,13 @@ impl AsstConfig {
 #[derive(Deserialize, Clone, Default)]
 pub struct ConnectionConfig {
     #[serde(default, alias = "type")]
-    pub(super) preset: Preset,
+    pub preset: Preset,
     #[serde(default)]
-    pub(super) adb_path: Option<String>,
+    pub adb_path: Option<String>,
     #[serde(default, alias = "device")]
-    pub(super) address: Option<String>,
+    pub address: Option<String>,
     #[serde(default)]
-    pub(super) config: Option<String>,
+    pub config: Option<String>,
 }
 
 impl ConnectionConfig {
@@ -172,7 +162,7 @@ impl<'de> Deserialize<'de> for Preset {
 }
 
 impl Preset {
-    pub(super) const fn to_str(self) -> &'static str {
+    pub const fn to_str(self) -> &'static str {
         match self {
             Preset::MuMuPro => "MuMuPro",
             Preset::PlayCover => "PlayCover",
@@ -299,12 +289,12 @@ fn get_androws_adb_path() -> Option<String> {
 #[serde(default)]
 pub struct ResourceConfig {
     /// Resources used by global arknights client, e.g. `YostarEN`
-    pub(super) global_resource: Option<PathBuf>,
+    pub global_resource: Option<PathBuf>,
     /// Resources used by platform diff, subdirectories of the base directories, e.g.
     /// `platform_diff/iOS`
-    pub(super) platform_diff_resource: Option<PathBuf>,
+    pub platform_diff_resource: Option<PathBuf>,
     /// Whether to load resources from `MAA_CONFIG_DIR/resource` after all other base directories
-    pub(super) user_resource: bool,
+    pub user_resource: bool,
 }
 
 /// The directories that MaaCore loads resources from.
@@ -317,30 +307,7 @@ pub struct Resources {
 }
 
 impl ResourceConfig {
-    pub(crate) fn resolve(
-        self,
-        dirs: &Dirs,
-        core_resource: Option<&Path>,
-        maa_resource: Option<&MaaResource>,
-    ) -> Resources {
-        let mut base_dirs = Vec::new();
-
-        if let Some(resource_dir) = core_resource {
-            debug!("Found resource directory: {}", resource_dir.display());
-            base_dirs.push(resource_dir.to_owned());
-        } else {
-            warn!("Resource directory not found!")
-        }
-
-        if let Some(maa_resource) = maa_resource {
-            push_resource(&mut base_dirs, maa_resource.root().join("resource"));
-        }
-        push_resource(&mut base_dirs, dirs.hot_update_resource());
-
-        if self.user_resource {
-            push_resource(&mut base_dirs, dirs.config().join("resource"));
-        }
-
+    fn resolve(self, base_dirs: Vec<PathBuf>) -> Resources {
         Resources {
             base_dirs,
             global_resource: self.global_resource,
@@ -442,59 +409,20 @@ impl Resources {
     }
 }
 
-pub(crate) fn migrate_legacy_tasks_json(resource_dir: &Path, hot_update_root: &Path) -> Result<()> {
-    if !resource_dir.starts_with(hot_update_root) {
-        return Ok(());
-    }
-
-    let old = resource_dir.join("tasks.json");
-    if !old.is_file() {
-        return Ok(());
-    }
-
-    let new_dir = resource_dir.join("tasks");
-    let new = new_dir.join("tasks.json");
-    if new.exists() {
-        return Ok(());
-    }
-
-    if !new_dir.exists() {
-        fs::create_dir_all(&new_dir)?;
-    } else if !new_dir.is_dir() {
-        bail!("Expected {} to be a directory", new_dir.display());
-    }
-
-    maa_atomic_fs::copy(&old, &new)
-        .with_context(|| format!("Failed to copy {} to {}", old.display(), new.display()))?;
-
-    Ok(())
-}
-
-fn push_resource(resource_dirs: &mut Vec<PathBuf>, dir: impl Into<PathBuf>) -> &mut Vec<PathBuf> {
-    let dir = dir.into();
-    if dir.exists() {
-        resource_dirs.push(dir);
-    } else {
-        warn!("Resource directory {} not found, ignoring", dir.display(),);
-    }
-
-    resource_dirs
-}
-
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Deserialize, Default, Clone)]
 pub struct StaticOptions {
     #[serde(default)]
-    pub(super) cpu_ocr: Option<bool>,
+    pub cpu_ocr: Option<bool>,
     #[serde(default)]
-    pub(super) gpu_ocr: Option<GpuOcr>,
+    pub gpu_ocr: Option<GpuOcr>,
 }
 
 /// GPU for OCR, either a device ID or a MaaCore device selector like `webgpu:0`
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Deserialize, Clone)]
 #[serde(untagged)]
-pub(super) enum GpuOcr {
+pub enum GpuOcr {
     Id(u32),
     Selector(String),
 }
@@ -535,10 +463,10 @@ impl StaticOptions {
 #[derive(Deserialize, Default, Clone)]
 pub struct InstanceOptions {
     #[serde(default)]
-    pub(super) touch_mode: Option<TouchMode>,
-    pub(super) deployment_with_pause: Option<bool>,
-    pub(super) adb_lite_enabled: Option<bool>,
-    pub(super) kill_adb_on_exit: Option<bool>,
+    pub touch_mode: Option<TouchMode>,
+    pub deployment_with_pause: Option<bool>,
+    pub adb_lite_enabled: Option<bool>,
+    pub kill_adb_on_exit: Option<bool>,
 }
 
 impl InstanceOptions {
@@ -609,60 +537,12 @@ impl Default for BehaviorConfig {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-    use crate::{assert_matches, context::AppContext, installer::resource::installed};
-
-    #[test]
-    fn selected_source_loads_hot_update_overlay() -> Result<()> {
-        let tmp = tempfile::tempdir()?;
-        let root = tmp.path();
-        for path in [
-            "data/resource",
-            "data/MaaResource/resource",
-            "data/MirrorChyan/MaaResource/snapshot-a/resource",
-            "cache/resource",
-            "config/resource",
-        ] {
-            fs::create_dir_all(root.join(path))?;
-        }
-        fs::write(
-            root.join("data/MirrorChyan/MaaResource/current.json"),
-            r#""snapshot-a""#,
-        )?;
-        for (source, selected) in [
-            (
-                "type = 'mirrorchyan'\ncdk = false",
-                "data/MirrorChyan/MaaResource/snapshot-a/resource",
-            ),
-            ("type = 'git'", "data/MaaResource/resource"),
-        ] {
-            fs::write(
-                root.join("config/cli.toml"),
-                format!("[resource.source]\n{source}"),
-            )?;
-            let mut config = ResourceConfig::default();
-            let cx = AppContext::for_test_at(root);
-            let maa_resource = installed(&cx)?;
-            let resources = config.use_user_resource().clone().resolve(
-                cx.dirs(),
-                Some(&root.join("data/resource")),
-                maa_resource.as_ref(),
-            );
-            assert_eq!(resources.base_dirs(), &[
-                root.join("data/resource"),
-                root.join(selected),
-                root.join("cache/resource"),
-                root.join("config/resource"),
-            ]);
-        }
-        Ok(())
-    }
+    use crate::assert_matches;
 
     #[test]
     fn playcover_forces_its_touch_mode_and_resource() -> Result<()> {
         let config: AsstConfig = toml::from_str("connection.type = 'PlayCover'")?;
-        let tmp = tempfile::tempdir()?;
-        let cx = AppContext::for_test_at(tmp.path());
-        let profile = config.resolve(cx.dirs(), None, None);
+        let profile = config.resolve(Vec::new());
         assert_eq!(
             profile.instance_options.touch_mode,
             Some(TouchMode::MacPlayTools)
@@ -1195,28 +1075,6 @@ mod tests {
         }
 
         #[test]
-        fn test_push_resource() {
-            let test_root = temp_dir().join("push_resource");
-
-            let resource_dir = test_root.join("resource");
-            let unexists_resource_dir = test_root.join("unexists_resource");
-
-            resource_dir.ensure().unwrap();
-
-            assert_eq!(
-                push_resource(&mut Vec::new(), resource_dir.clone()),
-                std::slice::from_ref(&resource_dir)
-            );
-
-            assert_eq!(
-                push_resource(&mut Vec::new(), unexists_resource_dir.clone()),
-                &Vec::<PathBuf>::new()
-            );
-
-            fs::remove_dir_all(test_root).unwrap();
-        }
-
-        #[test]
         fn resource_dir() {
             let test_root = temp_dir().join("resource_config");
             let resource_dir = test_root.join("resource");
@@ -1280,134 +1138,6 @@ mod tests {
                 .resource_dirs(),
                 std::slice::from_ref(&resource_dir)
             );
-
-            fs::remove_dir_all(test_root).unwrap();
-        }
-
-        #[test]
-        fn migrate_legacy_tasks_json_for_hot_update_resource() {
-            let test_root = temp_dir().join("migrate_legacy_tasks_json_for_hot_update_resource");
-            let hot_update_root = test_root.join("hot_update");
-            let resource_dir = hot_update_root.join("resource");
-            let old_tasks_json = resource_dir.join("tasks.json");
-            let new_tasks_json = resource_dir.join("tasks").join("tasks.json");
-
-            resource_dir.ensure().unwrap();
-            fs::write(&old_tasks_json, r#"{"foo":"bar"}"#).unwrap();
-
-            super::migrate_legacy_tasks_json(&resource_dir, &hot_update_root).unwrap();
-
-            assert_eq!(
-                fs::read_to_string(&new_tasks_json).unwrap(),
-                r#"{"foo":"bar"}"#
-            );
-
-            fs::remove_dir_all(test_root).unwrap();
-        }
-
-        #[test]
-        fn migrate_legacy_tasks_json_is_noop_without_legacy_file() {
-            let test_root =
-                temp_dir().join("migrate_legacy_tasks_json_is_noop_without_legacy_file");
-            let hot_update_root = test_root.join("hot_update");
-            let resource_dir = hot_update_root.join("resource");
-            let new_tasks_json = resource_dir.join("tasks").join("tasks.json");
-
-            resource_dir.ensure().unwrap();
-
-            super::migrate_legacy_tasks_json(&resource_dir, &hot_update_root).unwrap();
-
-            assert!(!new_tasks_json.exists());
-
-            fs::remove_dir_all(test_root).unwrap();
-        }
-
-        #[test]
-        fn migrate_legacy_tasks_json_preserves_existing_new_file() {
-            let test_root =
-                temp_dir().join("migrate_legacy_tasks_json_preserves_existing_new_file");
-            let hot_update_root = test_root.join("hot_update");
-            let resource_dir = hot_update_root.join("resource");
-            let old_tasks_json = resource_dir.join("tasks.json");
-            let new_tasks_json = resource_dir.join("tasks").join("tasks.json");
-
-            resource_dir.join("tasks").ensure().unwrap();
-            fs::write(&old_tasks_json, r#"{"foo":"old"}"#).unwrap();
-            fs::write(&new_tasks_json, r#"{"foo":"new"}"#).unwrap();
-
-            super::migrate_legacy_tasks_json(&resource_dir, &hot_update_root).unwrap();
-
-            assert_eq!(
-                fs::read_to_string(&new_tasks_json).unwrap(),
-                r#"{"foo":"new"}"#
-            );
-
-            fs::remove_dir_all(test_root).unwrap();
-        }
-
-        #[test]
-        fn migrate_legacy_tasks_json_for_nested_hot_update_resource() {
-            let test_root =
-                temp_dir().join("migrate_legacy_tasks_json_for_nested_hot_update_resource");
-            let hot_update_root = test_root.join("hot_update");
-            let resource_dir = hot_update_root
-                .join("resource")
-                .join("global")
-                .join("YoStarJP")
-                .join("resource");
-            let old_tasks_json = resource_dir.join("tasks.json");
-            let new_tasks_json = resource_dir.join("tasks").join("tasks.json");
-
-            resource_dir.ensure().unwrap();
-            fs::write(&old_tasks_json, r#"{"foo":{"bar":1}}"#).unwrap();
-
-            super::migrate_legacy_tasks_json(&resource_dir, &hot_update_root).unwrap();
-
-            assert_eq!(
-                fs::read_to_string(&new_tasks_json).unwrap(),
-                r#"{"foo":{"bar":1}}"#
-            );
-
-            fs::remove_dir_all(test_root).unwrap();
-        }
-
-        #[test]
-        fn migrate_legacy_tasks_json_reports_invalid_target_dir() {
-            let test_root = temp_dir().join("migrate_legacy_tasks_json_reports_invalid_target_dir");
-            let hot_update_root = test_root.join("hot_update");
-            let resource_dir = hot_update_root.join("resource");
-            let old_tasks_json = resource_dir.join("tasks.json");
-            let new_tasks_dir = resource_dir.join("tasks");
-
-            resource_dir.ensure().unwrap();
-            fs::write(&old_tasks_json, r#"{"foo":"bar"}"#).unwrap();
-            fs::write(&new_tasks_dir, "not a directory").unwrap();
-
-            let err = super::migrate_legacy_tasks_json(&resource_dir, &hot_update_root)
-                .expect_err("migration should fail when target parent is a file");
-
-            assert_eq!(
-                err.to_string(),
-                format!("Expected {} to be a directory", new_tasks_dir.display())
-            );
-
-            fs::remove_dir_all(test_root).unwrap();
-        }
-
-        #[test]
-        fn migrate_legacy_tasks_json_ignores_non_hot_update_resource() {
-            let test_root = temp_dir().join("migrate_legacy_tasks_json_ignores_non_hot_update");
-            let hot_update_root = test_root.join("hot_update");
-            let resource_dir = test_root.join("resource");
-            let old_tasks_json = resource_dir.join("tasks.json");
-            let new_tasks_json = resource_dir.join("tasks").join("tasks.json");
-
-            resource_dir.ensure().unwrap();
-            fs::write(&old_tasks_json, r#"{"foo":"bar"}"#).unwrap();
-
-            super::migrate_legacy_tasks_json(&resource_dir, &hot_update_root).unwrap();
-
-            assert!(!new_tasks_json.exists());
 
             fs::remove_dir_all(test_root).unwrap();
         }

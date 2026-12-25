@@ -14,6 +14,7 @@ mod command;
 mod config;
 mod context;
 mod installer;
+mod legacy;
 mod run;
 mod tasks;
 
@@ -111,12 +112,7 @@ fn main() -> Result<()> {
                 _ => {}
             }
         }
-        Command::Run { task, set, common } => {
-            if cli.batch {
-                maa_task_params_v1::userinput::enable_batch_mode();
-            }
-            run::run_custom(cx, task, &set, common)?
-        }
+        Command::Run { task, set, common } => run::run_custom(cx, task, &set, common)?,
         Command::StartUp { common } => run::run_preset(cx, run::preset::StartUp, common)?,
         Command::CloseDown { runtime, common } => {
             if runtime {
@@ -158,7 +154,7 @@ fn main() -> Result<()> {
         },
         Command::Activity { client } => activity::display_stage_activity(cx, client)?,
         Command::Remainder { divisor, timezone } => {
-            use crate::config::task::{TimeOffset, remainder_of_day_mod};
+            use crate::legacy::task::{TimeOffset, remainder_of_day_mod};
             println!(
                 "{}",
                 remainder_of_day_mod(
