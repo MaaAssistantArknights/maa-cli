@@ -2,7 +2,6 @@ use std::{
     borrow::Cow,
     fs::{DirEntry, read_dir},
     path::{Path, PathBuf},
-    sync::LazyLock,
 };
 
 use anyhow::{Result, bail};
@@ -43,7 +42,7 @@ pub trait PathProvider {
         unused_variables,
         reason = "This is default implementation, the variable may used by other implementations"
     )]
-    fn should_keep(&self, entry: &DirEntry) -> bool {
+    fn should_keep(&self, entry: &DirEntry, dirs: &Dirs) -> bool {
         false
     }
 }
@@ -97,23 +96,11 @@ impl PathProvider for CleanupTarget {
         }
     }
 
-    fn should_keep(&self, entry: &DirEntry) -> bool {
-        match self {
-            #[cfg(feature = "core_installer")]
-            CliCache => {
-                use crate::installer::maa_core::this_asset_name;
-
-                // Cache the name of the core package to avoid repeated calls
-                static CORE_CACHE_NAME: LazyLock<Option<String>> =
-                    LazyLock::new(|| crate::state::CORE_VERSION.as_ref().map(this_asset_name));
-
-                CORE_CACHE_NAME.as_deref().is_some_and(|name| {
-                    entry.file_type().is_ok_and(|x| x.is_file())
-                        && entry.file_name().to_str().is_some_and(|x| x == name)
-                })
-            }
-            _ => false,
-        }
+    #[cfg(feature = "core_installer")]
+    fn should_keep(&self, entry: &DirEntry, dirs: &Dirs) -> bool {
+        *self == CliCache
+            && crate::installer::maa_core::installed_package(dirs)
+                .is_some_and(|name| entry.file_name() == *name)
     }
 }
 
@@ -139,7 +126,7 @@ where
         }
         for dir in target_dirs {
             let entries = entries(&dir)
-                .filter(|entry| target.should_delete(entry) && !target.should_keep(entry));
+                .filter(|entry| target.should_delete(entry) && !target.should_keep(entry, dirs));
             paths.extend(entries.map(|entry| entry.path()));
         }
     }
@@ -206,10 +193,7 @@ fn del_item(path: &Path) -> Result<(), std::io::Error> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{
-        collections::BTreeSet,
-        env::{temp_dir, var_os},
-    };
+    use std::{collections::BTreeSet, env::temp_dir};
 
     use super::*;
     use crate::dirs::Ensure;
@@ -283,50 +267,6 @@ mod tests {
 
             std::fs::remove_dir(&test_root).unwrap();
         }
-
-        #[test]
-        #[ignore = "Need installed MaaCore"]
-        fn should_keep() {
-            let test_root = join!(temp_dir(), "maa-cli-test-should-keep");
-
-            test_root.ensure().unwrap();
-
-            // Create a directory with some files and subdirectories
-            std::fs::create_dir_all(&test_root).unwrap();
-
-            macro_rules! assert_should_keep {
-                ($target:expr, $name:expr, $expected:expr) => {
-                    let entry = create_target_entry(&test_root, $name).unwrap();
-                    assert_eq!($target.should_keep(&entry), $expected);
-                    del_item(&entry.path()).unwrap();
-                };
-            }
-
-            assert_should_keep!(CoreCache, "avatars/", false);
-
-            assert_should_keep!(CliCache, "test", false);
-            assert_should_keep!(CliCache, "copilot/", false);
-
-            #[cfg(feature = "core_installer")]
-            {
-                use semver::Version;
-
-                use crate::installer::maa_core::this_asset_name;
-
-                // No real MaaCore release has this version, so it is never the installed one
-                let stale = this_asset_name(&Version::new(0, 0, 1));
-                assert_should_keep!(CliCache, &stale, false);
-            }
-
-            #[cfg(feature = "core_installer")]
-            if var_os("SKIP_CORE_TEST").is_none() {
-                let version = crate::state::CORE_VERSION.as_ref().unwrap();
-                let name = crate::installer::maa_core::this_asset_name(version);
-                assert_should_keep!(CliCache, &name, true);
-            }
-
-            std::fs::remove_dir(&test_root).unwrap();
-        }
     }
 
     #[test]
@@ -388,7 +328,7 @@ mod tests {
                 join!(temp_dir(), "maa-cli-test-cleanup").into()
             }
 
-            fn should_keep(&self, entry: &DirEntry) -> bool {
+            fn should_keep(&self, entry: &DirEntry, _dirs: &Dirs) -> bool {
                 entry
                     .file_name()
                     .to_str()

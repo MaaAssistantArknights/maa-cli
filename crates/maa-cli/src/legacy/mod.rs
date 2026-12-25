@@ -14,7 +14,7 @@ use asst::{AsstConfig, ResolvedProfile};
 use callback::summary;
 use log::{debug, warn};
 use maa_core::Assistant;
-use maa_dirs::{Dirs, Ensure, MAA_CORE_LIB};
+use maa_dirs::{Ensure, MAA_CORE_LIB};
 use maa_types::InstanceOptionKey;
 use task::TaskConfigTemplate;
 
@@ -214,16 +214,6 @@ pub fn run(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     Ok(())
 }
 
-pub fn core_version() -> Result<String> {
-    load_core(&CoreFiles::find(&Dirs::default())?)?;
-
-    let v_str = Assistant::get_version().context("Failed to get MaaCore version!")?;
-
-    Assistant::unload()?;
-
-    Ok(v_str)
-}
-
 fn load_core(core: &CoreFiles) -> Result<()> {
     if Assistant::loaded() {
         debug!("MaaCore already loaded");
@@ -258,6 +248,8 @@ fn setup_core(cx: &RunContext) -> Result<()> {
 mod tests {
     use std::env::{self, temp_dir};
 
+    use maa_dirs::Dirs;
+
     use super::*;
 
     #[test]
@@ -266,8 +258,6 @@ mod tests {
         if env::var_os("SKIP_CORE_TEST").is_some() {
             return;
         }
-        core_version().unwrap();
-
         assert!(!Assistant::loaded());
         let core = CoreFiles::find(&Dirs::default()).unwrap();
         load_core(&core).unwrap();

@@ -22,8 +22,7 @@ use maa_config::{
     profile::{Installation, Overrides, Profile},
     task::{AccountTasks, EvaluateArgs, EvaluatedTask, TaskFile, TaskOutcome, sessions},
 };
-use maa_dirs::MAA_CORE_LIB;
-use maa_executor::{AutoReconnect, Device, DeviceSpec, Executor, Launcher, RunPlan};
+use maa_executor::{AutoReconnect, Device, DeviceSpec, Executor, RunPlan};
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
 use maa_types::TaskType;
@@ -39,10 +38,8 @@ use crate::{
     config::{FromFile, find_config_file, is_v2, read_version},
     context::AppContext,
     installer::{self, resource::MaaResource},
+    worker,
 };
-
-/// The argument for running `maa` as the process that MaaCore is loaded in.
-pub const WORKER: &str = "worker";
 
 /// Finds the file of the selected profile.
 fn find_profile(app: &AppContext, args: &CommonArgs) -> Result<PathBuf> {
@@ -226,24 +223,19 @@ impl<'a> Runner<'a> {
         operation: impl AsyncFnOnce(&mut Device, &Interrupt) -> Result<()>,
     ) -> Result<()> {
         let spec = self.device_spec(files)?;
-        let program = std::env::current_exe().context("Failed to find the program of maa")?;
         let executor = Executor {
-            launcher: Launcher::new(program, [WORKER]),
+            launcher: worker::launcher()?,
             state_dir: self.app.dirs().state().to_owned(),
             agent: self.app.http()?.clone(),
         };
         let interrupt = Interrupt::register()?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .context("Failed to start the async runtime")?;
-        runtime.block_on(async {
+        worker::block_on(async {
             let mut device = executor.open(spec)?;
             let result = operation(&mut device, &interrupt).await;
             interrupt.exit_on_next_signal();
             device.close().await;
             result
-        })
+        })?
     }
 
     /// Returns the device to use, which refers to `files`.
@@ -256,17 +248,12 @@ impl<'a> Runner<'a> {
         if core.resource().is_none() {
             bail!("The resources of MaaCore are missing, please run `maa install`");
         }
-        let library = match core.library() {
-            Some(dir) => dir.join(MAA_CORE_LIB),
-            // The system searches for it.
-            None => MAA_CORE_LIB.into(),
-        };
         let snapshots = [
             core.snapshot(),
             maa_resource.as_ref().and_then(MaaResource::snapshot),
         ];
         let spec = self.profile.device_spec(Installation {
-            library,
+            library: core.library_file(),
             resources: resources.clone(),
             locks: snapshots
                 .into_iter()
