@@ -1,150 +1,173 @@
 # 使用
 
-::: important Translation Required
-This page is outdated and maybe still in Simplified Chinese. Translation is needed.
-:::
+執行任務前，需要先[安裝 MaaCore](install.md#安裝-maacore)，並透過 `maa init` 建立 [profile](config.md#profile)。
 
-maa-cli 主要功能是通过调用 MaaCore，自动化完成明日方舟的游戏任务。此外，为了方便使用，maa-cli 还提供了管理 MaaCore 的功能。
+## 預先定義任務
 
-## 管理 MaaCore
+| 命令 | 作用 |
+| --- | --- |
+| `maa startup` | 啟動遊戲並登入，直到進入主介面 |
+| `maa closedown` | 關閉遊戲。使用 Waydroid 時，加上 `--runtime` 會同時停止 Waydroid |
+| `maa fight [關卡]` | 刷理智，例如 `maa fight 1-7`。省略關卡時刷目前或者上次的關卡 |
+| `maa copilot <作業>...` | 抄作業，可以依次執行多份[作業](#作業) |
+| `maa ssscopilot <作業>` | 按照作業執行保全派駐 |
+| `maa paradoxcopilot <作業>...` | 按照作業執行悖論模擬 |
+| `maa roguelike <主題>` | 集成戰略，主題為 `Phantom`、`Mizuki`、`Sami`、`Sarkaz` 或者 `JieGarden` |
+| `maa reclamation <主題>` | 生息演算，主題為 `Tales` |
 
-maa-cli 可以安装和更新 MaaCore 及资源，只需运行以下命令：
-
-```bash
-maa install # 安装 MaaCore 及资源
-maa update # 更新 MaaCore 及资源
-```
-
-更新会将新版本安装到单独的目录，完成后再切换，因此不会影响正在运行的任务，更新失败时也可以继续使用已安装的版本。不再使用的旧版本会在之后的更新中自动删除。不同版本之间会共用没有变化的文件，请不要直接修改安装目录中的文件。
-
-当前版本所在的目录可以通过 `maa dir library` 和 `maa dir resource` 获取，每次更新后都会变化。
-
-## 更新 maa-cli 自身
-
-maa-cli 可以更新自身，只需运行以下命令：
-
-```bash
-maa self update
-```
-
-**注意**：使用包管理器安装 maa-cli 的用户请使用包管理器更新 maa-cli，此命令在这些用户中无效。
-
-默认只在所选 channel 的版本比当前版本新时才会更新。如果需要安装所选 channel 的版本，即使它比当前版本旧（例如从 nightly 切回 stable），可以加上 `--force`。版本相同时仍会跳过：
-
-```bash
-maa self update stable --force
-```
-
-## 初始化配置
-
-一旦完成了 MaaCore 的安装，通常情况下，你无需额外配置就可以直接运行任务。默认配置可能不适用于所有用户，因此你可以通过以下命令来初始化配置：
-
-```bash
-maa init
-```
-
-這個命令以互動方式建立 `version = 2` 的 profile，其中包括遊戲客戶端和連線方式。預設寫入 `profiles/default.toml`，可以用 `--name` 換一個名字。已有 `version = 1` 或沒有寫版本的任務檔案時，不會直接建立預設的 profile，因為這些任務檔案不能和它一起使用，需要先[遷移](#遷移-v1-設定)。
-
-## 运行任务
-
-完成 MaaCore 的安装和配置后，你可以运行任务了。maa-cli 支持两种类型的任务：预定义任务和自定义任务。
-
-### 预定义任务
-
-对于常见任务，maa-cli 提供了一些预定义的任务：
-
-- `maa startup`: 启动游戏并进入主界面。
-- `maa closedown`: 关闭游戏客户端。使用 Waydroid 时，加上 `--runtime` 会同时停止 Waydroid。
-- `maa fight [stage]`: 运行战斗任务，`[stage]` 是关卡名称，例如 `1-7`；留空选择上次或者当前关卡。
-- `maa copilot <maa_uri>...`: 自动抄作业，其中 `<maa_uri>` 是作业的 URI，多个 URI 会依次执行，`maa_uri` 可以是 `maa://1234` 或者 本地文件路径 `./1234.json`。
-- `maa ssscopilot <maa_uri>`: 自动保全派驻，其中 `<maa_uri>` 是保全派驻作业的 URI。
-- `maa roguelike <theme>`: 自动集成战略，`<theme>` 是集成战略的主题，可选值为 `Phantom`，`Mizuki`，`Sami`，`Sarkaz` 以及 `JieGarden`.
-- `maa reclamation <theme>`: 自动生息演算，`<theme>` 是生息演算的主题，目前仅 `Tales` 主题可用。
-
-上述任务接受一些参数，你可以通过 `maa <task> --help` 来查看具体的参数。
-
-预定义任务需要 `version = 2` 的 profile，客户端、账号和上报设置都从 profile 中读取。除 `maa startup` 外，这些任务直接操作当前的游戏，不会启动游戏或切换账号。
-
-使用 `maa copilot 'prts://s12345' --raid auto` 可依照作業集內每份作業宣告的難度執行普通和／或突襲；未宣告難度時按普通處理。作業集使用多作業模式，請從同一區域的關卡地圖開始。預設仍為 `--raid normal`。
-
-如果你想要打开游戏，使用 3 个理智药刷 BB-7，然后关闭游戏，你可以运行以下命令：
+每個任務的參數可以透過 `maa <任務> --help` 查看。例如，啟動遊戲，使用最多 3 個理智藥刷 BB-7，然後關閉遊戲：
 
 ```bash
 maa startup && maa fight BB-7 -m 3 && maa closedown
 ```
 
-### 自訂任務
+客戶端、帳號和上報設定從 profile 中讀取。只有 `maa startup` 會啟動遊戲和切換帳號，其他命令直接操作目前的遊戲。
 
-由於 MAA 支援的任務繁多，maa-cli 無法提供所有任務的預先定義選項。此外，你可能需要像上面的例子一樣執行多個任務。自訂任務可以組合不同的任務，根據條件決定是否執行某個任務以及使用的參數，並且可以依次登入多個帳號，因此適合自動化日常任務。自訂任務透過設定檔案定義，設定檔案的位置和編寫方式請參考[自訂任務文件][custom-task]。
+### 作業
 
-編寫好設定檔案後，你可以透過 `maa run <task>` 執行自訂任務，其中 `<task>` 是不包括副檔名的檔名：
+作業可以是[作業站](https://prts.plus)上的作業，也可以是本地檔案：
+
+| 寫法 | 含義 |
+| --- | --- |
+| `prts://12345` | 編號為 12345 的作業 |
+| `prts://s12345` | 編號為 12345 的作業集，不能用於 `maa ssscopilot` |
+| `./12345.json` | 本地的作業檔案 |
+
+使用 `maa copilot` 時，開始的介面和編隊方式由作業的數量決定：
+
+- **一份作業**：從有「開始行動」按鈕的編隊介面開始。預設需要手動編隊，執行前會列出作業使用的幹員。加上 `--formation` 會清空目前的編隊並自動編隊。
+- **多份作業或者作業集**：從這些關卡所在區域的地圖介面開始，依次尋找關卡並自動編隊，因此所有關卡需要在同一個區域。
+
+`--raid` 指定是否執行突襲：
+
+- `normal`：只打普通難度，這是預設值
+- `raid`：只打突襲難度
+- `both`：普通和突襲各打一次
+- `auto`：使用每份作業宣告的難度，沒有宣告時打普通難度
+
+`maa ssscopilot` 需要先手動完成初始的準備，從有「開始部署」按鈕的關卡詳情介面開始。
+
+## 自訂任務
+
+自訂任務將多個任務寫在一個檔案中依次執行，編寫方法參見[自訂任務](tasks.md)。使用 `maa run` 執行，任務名是不包括副檔名的檔名：
 
 ```bash
-maa run daily --dry-run    # 預覽將要執行的任務
-maa run daily              # 執行 `daily` 任務
-maa run daily -p mumu      # 使用名為 `mumu` 的 profile
-maa run daily -S stage=1-7 # 提前回答 `id` 為 `stage` 的輸入
+maa run daily              # 執行 tasks 目錄中的 daily.yaml
+maa run daily --dry-run    # 只預覽，不執行
+maa run daily -p mumu      # 使用名為 mumu 的 profile
+maa run daily -S stage=1-7 # 提前回答 id 為 stage 的輸入
 ```
 
-`--dry-run` 不會連線裝置，只會列出每個帳號的任務、最終的參數以及跳過任務的原因。輸出中的帳號和上報 ID 只保留首尾的字元。
+### 預覽
 
-執行過程中按下 `Ctrl+C` 會停止目前的任務並退出，遊戲保持目前狀態。如果有任務執行失敗，`maa run` 會以非零狀態退出。
+`--dry-run` 列出每個帳號將要執行的任務和最終的參數，以及跳過某個任務的原因，不會連線裝置。修改任務檔案後，可以先用它檢查結果：
 
-### 遷移 v1 設定
+```text
+Account 1**4
+- StartUp: {"start_game_enabled":true,"client_type":"Official","account_name":"1**4"}
+- Fight: {"stage":"CE-6","client_type":"Official","server":"CN"}
+  overrides[0] applies
+- Mall: skipped, condition not met: time_from: "16:00:00"
+Close the game
+```
 
-沒有寫 `version` 的 profile 和任務檔案使用 v1 格式。它們仍然可以用 `maa run` 執行，但 0.9 將不再支援。一次執行中，profile 和任務檔案的版本必須相同。下面的命令把它們轉換成 v2 格式，並預覽轉換後的任務：
+帳號和上報使用的 ID 只顯示首尾的字元。
+
+### 定時執行
+
+使用 cron 等工具定時執行時，加上 `--batch` 使所有輸入都使用預設值，並將日誌寫入檔案。例如，每天 8:00 和 20:00 執行 `daily`：
+
+```text
+0 8,20 * * * /path/to/maa run daily --batch -v --log-file
+```
+
+定時任務的環境變數通常和終端不同。如果因此找不到 `adb` 或者設定檔案，可以在 profile 中將 `adb_path` 設定為完整的路徑，並設定環境變數 `MAA_CONFIG_DIR`。
+
+## 常用選項
+
+以下選項可以用於預先定義任務和 `maa run`：
+
+| 選項 | 作用 |
+| --- | --- |
+| `-p <名字>` | 使用 `profiles` 目錄中的其他 profile，預設為 `default` |
+| `-a <地址>` | 使用其他裝置地址，覆蓋 profile 中的 `address` |
+| `--dry-run` | 只預覽將要執行的任務 |
+| `--batch` | 不提示輸入，全部使用預設值 |
+| `--no-auto-reconnect` | 遊戲斷線後不重新登入 |
+| `--no-summary` | 不輸出任務總結 |
+
+## 停止任務
+
+按下 `Ctrl+C` 會停止目前的任務並退出，遊戲保持目前的狀態。再按一次會立即退出，不等待任務停止。
+
+任務失敗、連線失敗或者中途停止時，命令以非零狀態退出，因此可以用 `&&` 連線多個命令。
+
+## 任務總結
+
+執行結束後，maa-cli 會輸出每個任務的開始時間、結束時間和結果，有多個帳號時按帳號分組：
+
+```text
+Summary
+----------------------------------------
+[Fight] 22:55:25 - 23:00:23 (4m 58s) Completed
+Fight AP-5 4 times, drops:
+1. 採購憑證 × 41, 龍門幣 × 720
+2. 採購憑證 × 42, 龍門幣 × 720
+total drops: 採購憑證 × 83, 龍門幣 × 1440
+```
+
+以下任務會輸出詳細的結果：
+
+- 刷理智：關卡、次數、使用的理智藥和掉落
+- 基建：製造站和貿易站的產物，以及各個設施中的幹員
+- 公招：每次的標籤、星級和是否招募
+- 集成戰略：探索和投資的次數
+
+## 日誌
+
+預設只輸出警告和錯誤。`-v` 會輸出任務的進度，每多寫一個 `v` 會更加詳細，例如 `-vv`，`-q` 則相反。也可以透過環境變數 `MAA_LOG` 設定日誌級別，可用的值為 `Error`、`Warn`、`Info`、`Debug` 和 `Trace`。
+
+日誌預設輸出到終端。`--log-file` 將日誌寫入日誌目錄中以目前時間命名的檔案，`--log-file=<路徑>` 寫入指定的檔案。日誌目錄可以透過 `maa dir log` 取得。
+
+每行日誌的開頭預設包含時間和級別。將環境變數 `MAA_LOG_PREFIX` 設定為 `Never` 會去掉它們，設定為 `Auto` 則只在寫入檔案時保留。
+
+### MaaCore 的日誌
+
+MaaCore 有自己的日誌，其中記錄了辨識和點選的細節，任務的執行結果不符合預期時可以查看。每台裝置的日誌分別儲存在日誌目錄旁邊的 `devices/<裝置>/debug/asst.log` 中，例如在 Linux 上：
+
+```text
+~/.local/state/maa/debug/                                  # maa dir log
+~/.local/state/maa/devices/127.0.0.1_5555/debug/asst.log   # 地址為 127.0.0.1:5555 的裝置
+~/.local/state/maa/devices/waydroid/debug/asst.log         # Waydroid
+```
+
+## 更新
 
 ```bash
-cd "$(maa dir config)"
-maa migrate v1 profile profiles/default.toml profiles/main-v2.toml
-maa migrate v1 task tasks/daily.yaml tasks/daily-v2.yaml
-maa run daily-v2 -p main-v2 --dry-run
+maa update      # 更新 MaaCore 和資源
+maa hot-update  # 只更新資源和活動資訊
+maa self update # 更新 maa-cli 自身
 ```
 
-- 每次轉換一個檔案，原檔案保持不變，註解不會複製到新檔案中。
-- 新檔案必須使用不同的名字。只有副檔名不同時會報錯，因為 maa-cli 只會讀取其中一個。
-- 客戶端、上報設定和外部環境在 v2 中由 profile 決定。轉換後會列出需要在 profile 中核對的設定。
-- 任務檔案中有 v2 無法表達的內容時，例如執行時選擇客戶端，會指出對應的位置，不寫入任何檔案。
+- 活動資訊會在每次執行任務時自動更新。資源也可以自動更新，參見 [`resource.auto_update`](cli-config.md#資源)。
+- 更新不會影響正在執行的任務，更新失敗時仍然可以使用已安裝的版本。
+- 不要直接修改 MaaCore 和資源的安裝目錄中的檔案，這些檔案會被多個版本共用。需要修改資源時，請使用[自訂資源](config.md#自訂資源)。
+- 透過套件管理器安裝的 maa-cli 和 MaaCore，需要透過套件管理器更新。
+- `maa self update` 只會安裝更新的版本。從預發行版切換回穩定版時，使用 `maa self update stable --force`。
 
-### 遷移 WPF GUI 任務
+## 其他命令
 
-`maa migrate wpf gui.json` 會在同一目錄產生 `gui.toml`。產生的任務檔案使用 v2 格式。客戶端由 profile 決定，命令會提示 GUI 使用的是哪個客戶端，請確認 profile 與它一致。這項功能仍在實驗階段，執行任務前請檢查產生的設定。若輸出檔案已存在，命令會報錯並保留原檔。可用 `maa migrate wpf gui.json daily.yaml` 指定新的輸出路徑。
+| 命令 | 作用 |
+| --- | --- |
+| `maa list` | 列出所有自訂任務 |
+| `maa activity [客戶端]` | 查看目前開放的活動和關卡，預設為官服 |
+| `maa remainder <週期>` | 計算當天在[自訂週期](tasks.md#自訂週期)中的餘數 |
+| `maa dir <目錄>` | 輸出目錄的路徑，例如 `maa dir config` 輸出設定目錄 |
+| `maa version` | 查看 maa-cli 和 MaaCore 的版本 |
+| `maa init` | 建立 profile |
+| `maa convert <輸入> [輸出]` | 在 TOML、YAML 和 JSON 之間轉換設定檔案的格式 |
+| `maa import <檔案或 URL>` | 將檔案匯入設定目錄，檔案的類型透過 `-t` 指定，預設為任務檔案 |
+| `maa migrate` | [遷移舊的設定](migration.md) |
+| `maa cleanup` | 刪除快取、日誌和除錯檔案。會先列出這些檔案，直接按 Enter 即確認刪除 |
 
-### 任务总结
-
-不管是预定义任务还是自定义任务，maa-cli 都会在任务运行结束后输出任务的总结信息，
-其包括每个子任务的运行时间（开始时间、结束时间、运行时长）。对于部分任务，还会输出任务的结果汇总：
-
-- `fight` 任务: 关卡名称，次数，消耗理智药个数以及掉落统计；
-- `infrast`: 各设施进驻的干员，对于制造站和贸易站，还会包括产物类型；
-- `recruit`: 每次公招的 tag ，星级以及状态，以及总共的招募次数；
-- `roguelike`: 探索次数，投资次数。
-
-有多个账号时，任务总结按账号分组。如果你不想要任务总结，可以通过 `--no-summary` 参数来关闭。
-
-### 任务日志
-
-maa-cli 会输出日志，日志输出级别从低到高分别为 `Error`，`Warn`，`Info`，`Debug` 和 `Trace`。默认的日志输出级别为 `Warn`。日志级别可以通过 `MAA_LOG` 环境变量来设置，例如 `MAA_LOG=debug`。你也可以通过 `-v` 或者 `-q` 来增加或者减少日志输出级别。
-
-maa-cli 默认会向标准误 (stderr) 输出日志。`--log-file` 选项可以将日志输出到文件中，日志保存在 `$(maa dir log)/YYYY/MM/DD/HH-MM-SS.log` 中，其中 `$(maa dir log)` 是日志目录，你可以通过 `maa dir log` 获取。你也可以通过 `--log-file=path/to/log` 来指定日志文件的路径。
-
-默认情况下，所有输出的日志会包含时间戳和日志级别的前缀。你可以通过环境变量 `MAA_LOG_PREFIX` 来改变这个行为。设置为 `Always` 时，总是会包含前缀，设置为 `Auto` 时输出到日志文件时会包含前缀，而输出到 stderr 时不会包含前缀，而设置为 `Never` 时即使是写入日志文件时也不会包含前缀。
-
-MaaCore 的日誌和除錯圖片儲存在 `$(maa dir log)/../devices/<device>/debug` 中，其中 `<device>` 由裝置的地址決定，例如 `127.0.0.1_16384`，使用 Waydroid 時為 `waydroid`。使用 v1 設定時，MaaCore 的日誌儲存在 `$(maa dir log)` 中。
-
-### 其他子命令
-
-除了上述的命令外，maa-cli 还提供了其他一些子命令：
-
-- `maa list`: 列出所有可用的任务；
-- `maa dir <dir>`: 获取特定目录的路径，比如 `maa dir config` 可以用来获取配置目录的路径;
-- `maa version`: 获取 `maa-cli` 以及 `MaaCore` 的版本信息；
-- `maa convert <input> [output]`: 将 `JSON`，`YAML` 或者 `TOML` 格式的文件转换为其他格式;
-- `maa complete <shell>`: 生成自动补全脚本;
-- `maa activity [client]`: 获取游戏的当前活动信息，`client` 是客户端类型，默认为 `Official`。
-- `maa cleanup`: 清除 `maa-cli` 和 `MaaCore` 的快取。按 Enter 或使用 `--batch` 會確認刪除列出的檔案，輸入 `n` 或提前結束輸入會保留檔案。
-- `maa import <file> [-t <type>]:` 导入配置文件，`file` 是配置文件的路径。`-t` 选项可以指定配置文件的类型，如 `cli`, `profile`, `infrast` 等。
-
-更多命令的使用方法可以通过 `maa help` 查看，具体命令的使用方法可以 通过 `maa help <command>` 查看。
-
-[custom-task]: config.md#自訂任務
+其他選項可以透過 `maa help <命令>` 查看。

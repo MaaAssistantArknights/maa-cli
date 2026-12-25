@@ -1,151 +1,151 @@
-# 安装及编译
+# インストール
 
-::: important Translation Required
-This page is outdated and maybe still in Simplified Chinese. Translation is needed.
-:::
-
-maa-cli 提供多种方式安装，包括包管理器、预编译二进制文件和通过 `cargo` 自行编译安装。
-
-## 通过包管理器安装
-
-对于 macOS 和受支持的 Linux 发行版用户，推荐使用包管理器安装 maa-cli。
+## maa-cli のインストール
 
 ### macOS
 
-Homebrew 用户可以通过非官方的 [tap](https://github.com/MaaAssistantArknights/homebrew-tap/) 安装 maa-cli：
+[Homebrew tap](https://github.com/MaaAssistantArknights/homebrew-tap/) からインストールします：
 
-- 稳定版本：
-
-  ```bash
-  brew install MaaAssistantArknights/tap/maa-cli
-  ```
-
-- 不稳定预发行版本：
-
-  ```bash
-  brew install MaaAssistantArknights/tap/maa-cli-beta
-  ```
+```bash
+brew install MaaAssistantArknights/tap/maa-cli      # 安定版
+brew install MaaAssistantArknights/tap/maa-cli-beta # プレリリース版
+```
 
 ### Linux
 
-- Arch Linux 用户可以安装 [AUR 包](https://aur.archlinux.org/packages/maa-cli/)：
+公式のビルド済みバイナリには **glibc 2.39 以降**が必要です。例えば Ubuntu 24.04 で利用できます。システムの glibc のバージョンは `ldd --version` で確認できます。それより古いシステムでは[ソースコードからビルド](#ソースコードからのビルド)してください。
+
+- Arch Linux：[AUR パッケージ](https://aur.archlinux.org/packages/maa-cli/)をインストールします
 
   ```bash
   yay -S maa-cli
   ```
 
-- ❄️ Nix 用户可以直接运行:
+- Nix：[nixpkgs](https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix) のパッケージを使用します
 
   ```bash
-  # 稳定版
   nix run nixpkgs#maa-cli
   ```
 
-  稳定版打包至 [nixpkgs](https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix) 中，使用 `nixpkgs` 中的 Rust 工具链。
+- その他のディストリビューション：macOS と同じコマンドで Homebrew を使用するか、[インストールスクリプト](#インストールスクリプト)を使用します
 
-- 对于在 Linux 上使用 Homebrew 的用户，参见上述 macOS 的安装方式。
+### Windows
 
-## 预编译二进制文件
+[winget](https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MaaAssistantArknights/maa-cli/) でインストールします：
 
-如果你的系统不受支持或者不想使用包管理器，你可以使用安装脚本。
+```powershell
+winget install maa-cli
+```
 
-**Linux 和 macOS：**
+**winget でインストールした場合、コマンド名は `maa-cli` です。** ドキュメント中の `maa` を `maa-cli` に読み替えてください。例えば `maa-cli install` です。
+
+更新は `winget update maa-cli`、アンインストールは `winget uninstall maa-cli` で行います。
+
+### インストールスクリプト
+
+Linux と macOS：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash
 ```
 
-**Windows (PowerShell)：**
+Windows（PowerShell）：
 
 ```powershell
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.ps1" -OutFile install.ps1; .\install.ps1
 ```
 
-### 支持平台
+### 対応プラットフォーム
 
-预编译二进制文件按测试程度分为三个等级：
+次のプラットフォーム向けにビルド済みバイナリがあります：
 
-- Tier 1：每个 PR 都会构建并运行完整测试，包括依赖 MaaCore 的测试；
-- Tier 2：每个 PR 都会构建并测试，但不运行依赖 MaaCore 的测试；
-- Tier 3：仅在发布时构建，不保证测试通过。
+| プラットフォーム | Target | レベル |
+| --- | --- | --- |
+| Linux x86_64（glibc ≥ 2.39） | `x86_64-unknown-linux-gnu` | Tier 1 |
+| Linux aarch64（glibc ≥ 2.39） | `aarch64-unknown-linux-gnu` | Tier 1 |
+| macOS Apple Silicon | `aarch64-apple-darwin` | Tier 1 |
+| Windows x86_64 | `x86_64-pc-windows-msvc` | Tier 1 |
+| Windows ARM64 | `aarch64-pc-windows-msvc` | Tier 2 |
+| macOS Intel | `x86_64-apple-darwin` | Tier 3 |
 
-| 平台                         | Target                      | 等级   |
-| ---------------------------- | --------------------------- | ------ |
-| Linux x86_64 (glibc ≥ 2.39)  | `x86_64-unknown-linux-gnu`  | Tier 1 |
-| Linux aarch64 (glibc ≥ 2.39) | `aarch64-unknown-linux-gnu` | Tier 1 |
-| macOS Apple Silicon          | `aarch64-apple-darwin`      | Tier 1 |
-| Windows x86_64               | `x86_64-pc-windows-msvc`    | Tier 1 |
-| Windows ARM64                | `aarch64-pc-windows-msvc`   | Tier 2 |
-| macOS Intel                  | `x86_64-apple-darwin`       | Tier 3 |
+- Tier 1：変更のたびに、MaaCore に依存するテストを含むすべてのテストを実行します
+- Tier 2：変更のたびにテストを実行しますが、MaaCore に依存するテストは含みません
+- Tier 3：リリース時にビルドするだけで、テストは行いません
 
-## 编译安装
+### ソースコードからのビルド
 
-Rust 开发者可以通过 `cargo` 自行编译安装 maa-cli：
-
-- 稳定版本：
-
-  ```bash
-  cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --tag stable --locked
-  ```
-
-- 开发版本：
-
-  ```bash
-  cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --locked
-  ```
-
-### 编译选项
-
-从源码编译时，你可以通过 `--no-default-features` 禁用默认的特性，然后通过 `--features` 来启用特定的特性。目前可用的特性有：
-
-- `cli_installer`: 启用 `maa self update` 命令，用于更新自身，这个特性默认启用；
-- `core_installer`: 启用 `maa install` 和 `maa update` 命令，用于安装和更新 MaaCore 及资源，这个特性默认启用；
-- `gix`: 提供内置的 `gix` 资源更新后端，这个特性默认启用。
-
-## 生成补全脚本
-
-::: tip
-
-对于使用包管理器安装的用户，这通常是自动进行的，请先检查是否已经有补全提示了。
-
-:::
-
-你可以使用下面的命令为你的 shell 生成补全脚本：
+先に [Rust](https://www.rust-lang.org/tools/install) をインストールします：
 
 ```bash
-# 支持动态补全，例如动态补全 run 命令的任务列表
-env MAA_COMPLETE=<shell> maa
-
-# 或使用静态补全
-maa complete <shell>
+# 安定版
+cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --tag stable --locked
+# 開発版
+cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --locked
 ```
 
-其中 `<shell>` 可以是 `bash`、`zsh`、`fish`、`powershell` 或 `elvish`。
+次の feature はデフォルトで有効です。`--no-default-features` ですべて無効にし、必要なものを `--features` で有効にできます：
 
-## 安装 MaaCore 及资源
+- `cli_installer`：`maa self update` コマンド
+- `core_installer`：`maa install` と `maa update` コマンド
+- `gix`：内蔵の Git 実装。`git` をインストールしなくてもリソースを更新できます
 
-maa-cli 只提供了一个命令行界面，它需要 MaaCore 和资源来运行任务。一旦 maa-cli 安装完成，你可以通过它安装 MaaCore 及资源：
+## MaaCore のインストール
+
+maa-cli は MaaCore を使ってタスクを実行します。MaaCore は別途インストールが必要です。
+
+Windows では、まず次のコマンドを管理者として実行し、MaaCore に必要な Visual C++ ランタイムをインストールします：
+
+```powershell
+winget install "Microsoft.VCRedist.2015+.x64" --override "/repair /passive /norestart" --uninstall-previous --accept-package-agreements --force
+```
+
+次に MaaCore とリソースをインストールします：
 
 ```bash
 maa install
 ```
 
-对于使用包管理器安装的用户，可以通过包管理器安装 MaaCore：
+maa-cli をパッケージマネージャーでインストールした場合は、MaaCore も同じパッケージマネージャーでインストールできます。この場合、`maa install` は不要です：
 
-- Homebrew：
+- Homebrew：`brew install MaaAssistantArknights/tap/maa-core`
+- Arch Linux：`yay -S maa-assistant-arknights`
+- Nix：maa-cli のパッケージに MaaCore が含まれています
 
-  ```bash
-  brew install MaaAssistantArknights/tap/maa-core
-  ```
+これらは各パッケージマネージャーが独自にビルドしたもので、`maa install` でダウンロードする公式版とは機能や性能が少し異なる場合があります。
 
-- Arch Linux：
+ダウンロードが遅い、または失敗する場合は、[ダウンロードが遅い場合](cli-config.md#ダウンロードが遅い場合)を参照してください。
 
-  ```bash
-  yay -S maa-assistant-arknights
-  ```
+## 最初のタスクの実行
 
-- Nix：
+1. profile を作成します。質問に従って、ゲームクライアントと接続方法を選択します：
 
-  Nix 上的 maa-cli 强制依赖 MaaCore。 因此，Nix 用户无需，也不应该手动安装 MaaCore。
+   ```bash
+   maa init
+   ```
 
-**注意**：只有使用包管理器安装 maa-cli 的用户才能使用包管理器安装 MaaCore，否则请使用 `maa install` 命令安装。此外，`maa install` 通过下载官方预编译的 MaaCore，而包管理器安装的 MaaCore 可能使用的编译选项和依赖版本与官方预编译的版本不同，这可能导致性能和功能上存在略微差异。
+   デバイスごとの設定方法は[デバイス](config.md#デバイス)を参照してください。
+
+2. エミュレータを起動するか、デバイスを接続します。次に、ゲームを起動してログインします：
+
+   ```bash
+   maa startup -v
+   ```
+
+   `-v` はタスクの進捗を出力します。接続に失敗した場合は、[デバイスに接続できない](faq.md#デバイスに接続できない)を参照してください。
+
+3. 1-7 を 1 回周回します：
+
+   ```bash
+   maa fight 1-7 --times 1 -v
+   ```
+
+続いて、ほかの[定義済みタスク](usage.md#定義済みタスク)を確認したり、自分の[カスタムタスク](tasks.md)を作成したりできます。
+
+## コマンドの補完
+
+パッケージマネージャーでインストールした場合、補完スクリプトは通常インストール済みです。それ以外の場合は、使用するシェルのスクリプトを生成します。`<shell>` には `bash`、`zsh`、`fish`、`powershell`、`elvish` のいずれかを指定します：
+
+```bash
+env MAA_COMPLETE=<shell> maa # 動的補完。カスタムタスクの名前も補完できる
+maa complete <shell>         # 静的補完
+```

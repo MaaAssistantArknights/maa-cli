@@ -12,6 +12,9 @@ files=(
   install.md
   usage.md
   config.md
+  tasks.md
+  cli-config.md
+  migration.md
   faq.md
 )
 
@@ -19,6 +22,9 @@ icons=(
   material-symbols:download
   material-symbols:summarize
   material-symbols:settings
+  material-symbols:checklist
+  material-symbols:tune
+  material-symbols:upgrade
   ph:question-fill
 )
 

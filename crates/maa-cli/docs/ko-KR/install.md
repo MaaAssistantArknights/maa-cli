@@ -1,61 +1,55 @@
-# 설치 및 빌드
+# 설치
 
-::: important Translation Required
-This page is outdated and maybe still in Simplified Chinese. Translation is needed.
-:::
-
-maa-cli는 패키지 관리자, 사전 컴파일된 바이너리 파일, `cargo`를 통한 자체 컴파일 설치 등 다양한 설치 방법을 제공합니다.
-
-## 패키지 관리자를 통한 설치
-
-macOS 및 지원되는 Linux 배포판 사용자에게는 패키지 관리자를 통해 maa-cli를 설치하는 것을 권장합니다.
+## maa-cli 설치
 
 ### macOS
 
-Homebrew 사용자는 비공식 [tap](https://github.com/MaaAssistantArknights/homebrew-tap/)을 통해 maa-cli를 설치할 수 있습니다:
+[Homebrew tap](https://github.com/MaaAssistantArknights/homebrew-tap/)으로 설치합니다:
 
-- 안정 버전:
-
-  ```bash
-  brew install MaaAssistantArknights/tap/maa-cli
-  ```
-
-- 불안정 베타 버전:
-
-  ```bash
-  brew install MaaAssistantArknights/tap/maa-cli-beta
-  ```
+```bash
+brew install MaaAssistantArknights/tap/maa-cli      # 안정 버전
+brew install MaaAssistantArknights/tap/maa-cli-beta # 사전 출시 버전
+```
 
 ### Linux
 
-- Arch Linux 사용자는 [AUR 패캐지](https://aur.archlinux.org/packages/maa-cli/)를 설치할 수 있습니다:
+공식 사전 빌드 바이너리에는 **glibc 2.39 이상**이 필요합니다. 예를 들어 Ubuntu 24.04에서 사용할 수 있습니다. 시스템의 glibc 버전은 `ldd --version`으로 확인할 수 있습니다. 더 오래된 시스템에서는 [소스 코드에서 빌드](#소스-코드에서-빌드)해야 합니다.
+
+- Arch Linux: [AUR 패키지](https://aur.archlinux.org/packages/maa-cli/)를 설치합니다
 
   ```bash
   yay -S maa-cli
   ```
 
-- ❄️ Nix 사용자는 다음 명령어를 실행할 수 있습니다:
+- Nix: [nixpkgs](https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix)의 패키지를 사용합니다
 
   ```bash
-  # 안정 버전
   nix run nixpkgs#maa-cli
   ```
 
-  안정 버전은 [nixpkgs](https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix)에 포함되어 있으며, `nixpkgs`의 Rust 도구 체인을 사용합니다.
+- 기타 배포판: macOS와 같은 명령어로 Homebrew를 사용하거나 [설치 스크립트](#설치-스크립트)를 사용합니다
 
-- Linux에서 Homebrew를 사용하는 경우 위의 macOS 설치 방법을 참조하세요.
+### Windows
 
-## 사전 컴파일된 바이너리 파일
+[winget](https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MaaAssistantArknights/maa-cli/)으로 설치합니다:
 
-지원되지 않는 시스템을 사용하거나 패키지 관리자를 사용하지 않으려는 경우, 설치 스크립트를 사용할 수 있습니다.
+```powershell
+winget install maa-cli
+```
 
-**Linux 및 macOS:**
+**winget으로 설치하면 명령어 이름이 `maa-cli`입니다.** 문서의 `maa`를 `maa-cli`로 바꾸어 입력하세요. 예를 들면 `maa-cli install`입니다.
+
+업데이트는 `winget update maa-cli`, 제거는 `winget uninstall maa-cli`를 사용합니다.
+
+### 설치 스크립트
+
+Linux와 macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash
 ```
 
-**Windows (PowerShell):**
+Windows(PowerShell):
 
 ```powershell
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.ps1" -OutFile install.ps1; .\install.ps1
@@ -63,89 +57,95 @@ Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/
 
 ### 지원 플랫폼
 
-사전 컴파일된 바이너리는 테스트 수준에 따라 세 등급으로 나뉩니다:
+다음 플랫폼용 사전 빌드 바이너리를 제공합니다:
 
-- Tier 1: 모든 PR에서 빌드되며, MaaCore가 필요한 테스트를 포함한 전체 테스트를 실행합니다;
-- Tier 2: 모든 PR에서 빌드 및 테스트되지만, MaaCore가 필요한 테스트는 실행하지 않습니다;
-- Tier 3: 릴리스 시에만 빌드되며, 테스트 통과를 보장하지 않습니다.
+| 플랫폼 | Target | 등급 |
+| --- | --- | --- |
+| Linux x86_64(glibc ≥ 2.39) | `x86_64-unknown-linux-gnu` | Tier 1 |
+| Linux aarch64(glibc ≥ 2.39) | `aarch64-unknown-linux-gnu` | Tier 1 |
+| macOS Apple Silicon | `aarch64-apple-darwin` | Tier 1 |
+| Windows x86_64 | `x86_64-pc-windows-msvc` | Tier 1 |
+| Windows ARM64 | `aarch64-pc-windows-msvc` | Tier 2 |
+| macOS Intel | `x86_64-apple-darwin` | Tier 3 |
 
-| 플랫폼                       | Target                      | 등급   |
-| ---------------------------- | --------------------------- | ------ |
-| Linux x86_64 (glibc ≥ 2.39)  | `x86_64-unknown-linux-gnu`  | Tier 1 |
-| Linux aarch64 (glibc ≥ 2.39) | `aarch64-unknown-linux-gnu` | Tier 1 |
-| macOS Apple Silicon          | `aarch64-apple-darwin`      | Tier 1 |
-| Windows x86_64               | `x86_64-pc-windows-msvc`    | Tier 1 |
-| Windows ARM64                | `aarch64-pc-windows-msvc`   | Tier 2 |
-| macOS Intel                  | `x86_64-apple-darwin`       | Tier 3 |
+- Tier 1: 변경할 때마다 MaaCore에 의존하는 테스트를 포함한 모든 테스트를 실행합니다
+- Tier 2: 변경할 때마다 테스트를 실행하지만 MaaCore에 의존하는 테스트는 제외합니다
+- Tier 3: 릴리스할 때 빌드만 하고 테스트하지 않습니다
 
-## 컴파일 설치
+### 소스 코드에서 빌드
 
-Rust 개발자는 `cargo`를 통해 maa-cli를 직접 컴파일하여 설치할 수 있습니다:
-
-- 안정 버전:
-
-  ```bash
-  cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --tag stable --locked
-  ```
-
-- 개발 버전:
-
-  ```bash
-  cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --locked
-  ```
-
-### 컴파일 옵션
-
-소스에서 컴파일할 때 `--no-default-features`를 통해 기본 기능을 비활성화하고 `--features`를 통해 특정 기능을 활성화할 수 있습니다. 현재 사용 가능한 기능은 다음과 같습니다:
-
-- `cli_installer`: `maa self update` 명령어를 활성화하여 자체 업데이트를 가능하게 합니다. 이 기능은 기본적으로 활성화되어 있습니다.
-- `core_installer`: `maa install` 및 `maa update` 명령어를 활성화하여 MaaCore 및 리소스를 설치하고 업데이트할 수 있습니다. 이 기능은 기본적으로 활성화되어 있습니다.
-- `gix`: 내장된 `gix` 리소스 업데이트 백엔드를 제공합니다. 이 기능은 기본적으로 활성화되어 있습니다.
-
-## 生成补全脚本
-
-::: tip
-
-对于使用包管理器安装的用户，这通常是自动进行的，请先检查是否已经有补全提示了。
-
-:::
-
-你可以使用下面的命令为你的 shell 生成补全脚本：
+먼저 [Rust](https://www.rust-lang.org/tools/install)를 설치합니다:
 
 ```bash
-# 支持动态补全，例如动态补全 run 命令的任务列表
-env MAA_COMPLETE=<shell> maa
-
-# 或使用静态补全
-maa complete <shell>
+# 안정 버전
+cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --tag stable --locked
+# 개발 버전
+cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --locked
 ```
 
-其中 `<shell>` 可以是 `bash`、`zsh`、`fish`、`powershell` 或 `elvish`。
+다음 feature는 기본적으로 활성화됩니다. `--no-default-features`로 모두 비활성화한 다음 필요한 것만 `--features`로 활성화할 수 있습니다:
 
-## MaaCore 및 리소스 설치
+- `cli_installer`: `maa self update` 명령어
+- `core_installer`: `maa install`과 `maa update` 명령어
+- `gix`: 내장 Git 구현. `git`을 설치하지 않아도 리소스를 업데이트할 수 있습니다
 
-maa-cli는 명령줄 인터페이스만 제공하며, 작업을 실행하려면 MaaCore와 리소스가 필요합니다. maa-cli를 설치한 후, 다음 명령어를 통해 MaaCore와 리소스를 설치할 수 있습니다:
+## MaaCore 설치
+
+maa-cli는 MaaCore로 작업을 실행하며, MaaCore는 따로 설치해야 합니다.
+
+Windows에서는 먼저 다음 명령어를 관리자 권한으로 실행하여 MaaCore에 필요한 Visual C++ 런타임을 설치합니다:
+
+```powershell
+winget install "Microsoft.VCRedist.2015+.x64" --override "/repair /passive /norestart" --uninstall-previous --accept-package-agreements --force
+```
+
+그런 다음 MaaCore와 리소스를 설치합니다:
 
 ```bash
 maa install
 ```
 
-패키지 관리자를 통해 설치한 사용자는 패키지 관리자를 통해 MaaCore를 설치할 수 있습니다:
+패키지 관리자로 maa-cli를 설치했다면 MaaCore도 같은 패키지 관리자로 설치할 수 있습니다. 이 경우 `maa install`은 필요하지 않습니다:
 
-- Homebrew：
+- Homebrew: `brew install MaaAssistantArknights/tap/maa-core`
+- Arch Linux: `yay -S maa-assistant-arknights`
+- Nix: maa-cli 패키지에 MaaCore가 포함되어 있습니다
 
-  ```bash
-  brew install MaaAssistantArknights/tap/maa-core
-  ```
+이 버전들은 각 패키지 관리자가 직접 빌드하므로 `maa install`로 다운로드하는 공식 버전과 기능이나 성능이 조금 다를 수 있습니다.
 
-- Arch Linux：
+다운로드가 느리거나 실패하면 [다운로드가 느린 경우](cli-config.md#다운로드가-느린-경우)를 참고하세요.
 
-  ```bash
-  yay -S maa-assistant-arknights
-  ```
+## 첫 작업 실행
 
-- Nix：
+1. profile을 만듭니다. 안내에 따라 게임 클라이언트와 연결 방식을 선택합니다:
 
-  Nix의 maa-cli는 MaaCore에 대한 필수 종속성이 있습니다. 따라서 Nix 사용자는 MaaCore를 수동으로 설치할 필요가 없으며, 설치해서도 안 됩니다.
+   ```bash
+   maa init
+   ```
 
-**주의**: 패키지 관리자를 통해 maa-cli를 설치한 경우에만 패키지 관리자를 통해 MaaCore를 설치할 수 있습니다. 그렇지 않으면 `maa install` 명령어를 사용해야 합니다. 또한, `maa install` 명령어는 공식적으로 사전 컴파일된 MaaCore를 다운로드합니다. 패키지 관리자를 통해 설치된 MaaCore는 컴파일 옵션과 종속성 버전이 공식 사전 컴파일 버전과 다를 수 있습니다. 이는 maa-cli의 사용에 영향을 미치지 않지만, MaaCore의 기능과 성능에 차이가 있을 수 있습니다.
+   기기별 설정 방법은 [기기](config.md#기기)를 참고하세요.
+
+2. 에뮬레이터를 켜거나 기기를 연결한 다음, 게임을 시작하고 로그인합니다:
+
+   ```bash
+   maa startup -v
+   ```
+
+   `-v`는 작업의 진행 상황을 출력합니다. 연결에 실패하면 [기기에 연결할 수 없음](faq.md#기기에-연결할-수-없음)을 참고하세요.
+
+3. 1-7을 한 번 실행합니다:
+
+   ```bash
+   maa fight 1-7 --times 1 -v
+   ```
+
+이제 다른 [사전 정의 작업](usage.md#사전-정의-작업)을 살펴보거나 자신만의 [사용자 정의 작업](tasks.md)을 작성할 수 있습니다.
+
+## 명령어 자동 완성
+
+패키지 관리자로 설치했다면 자동 완성 스크립트가 보통 이미 설치되어 있습니다. 그렇지 않으면 사용하는 셸의 스크립트를 생성할 수 있습니다. `<shell>`에는 `bash`, `zsh`, `fish`, `powershell`, `elvish` 중 하나를 입력합니다:
+
+```bash
+env MAA_COMPLETE=<shell> maa # 동적 자동 완성, 사용자 정의 작업의 이름도 완성
+maa complete <shell>         # 정적 자동 완성
+```

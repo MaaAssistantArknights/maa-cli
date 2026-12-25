@@ -1,158 +1,173 @@
 # Usage
 
-maa-cli's main functionality is to automate Arknights game tasks by calling MaaCore. Additionally, for convenience, maa-cli also provides functions to manage MaaCore.
+Before you execute tasks, [install MaaCore](install.md#install-maacore) and create a [profile](config.md#profile) with `maa init`.
 
-## Manage MaaCore
+## Predefined Tasks
 
-maa-cli can install and update MaaCore and resources by running the following commands:
+| Command | Effect |
+| --- | --- |
+| `maa startup` | Start the game and log in, until the main screen is open |
+| `maa closedown` | Close the game. With `--runtime`, also stop Waydroid |
+| `maa fight [stage]` | Farm a stage, such as `maa fight 1-7`. Without a stage, fight the current or the last one |
+| `maa copilot <job>...` | Follow one or more [copilot jobs](#copilot-jobs) |
+| `maa ssscopilot <job>` | Follow a job for Stationary Security Service |
+| `maa paradoxcopilot <job>...` | Follow jobs for Paradox Simulation |
+| `maa roguelike <theme>` | Integrated Strategies with the theme `Phantom`, `Mizuki`, `Sami`, `Sarkaz` or `JieGarden` |
+| `maa reclamation <theme>` | Reclamation Algorithm with the theme `Tales` |
 
-```bash
-maa install # Install MaaCore and resources
-maa update # Update MaaCore and resources
-```
-
-An update installs the new version into its own directory and switches to it when it is complete. It does not affect running tasks, and the installed version stays usable if the update fails. Later updates remove old versions that are no longer in use. Versions share the files that did not change, so do not edit the installed files.
-
-Get the directories of the current version with `maa dir library` and `maa dir resource`. They change with every update.
-
-## Update maa-cli Itself
-
-maa-cli can update itself by running the following command:
-
-```bash
-maa self update
-```
-
-**Note**: Users who installed maa-cli via a package manager should use the package manager to update maa-cli. This command will not work for those users.
-
-By default, maa-cli is only updated when the selected channel has a newer version. To install the version of the selected channel even if it is older than the current one (e.g. to switch from nightly back to stable), add `--force`. Nothing is done if the versions are the same:
-
-```bash
-maa self update stable --force
-```
-
-## Initialize Configuration
-
-Once MaaCore is installed, you can typically run tasks directly without additional configuration. However, the default configuration may not be suitable for all users, so you can initialize the configuration with:
-
-```bash
-maa init
-```
-
-This command interactively creates a profile with `version = 2`, which contains the game client and the connection. By default, it is written to `profiles/default.toml`. Use `--name` for another name. If there are task files with `version = 1` or without a version, the default profile is not created right away, because these task files cannot be used with it and have to be [migrated](#migrate-config-v1) first.
-
-## Run Tasks
-
-After installing and configuring MaaCore, you can run tasks. maa-cli supports two types of tasks: predefined tasks and custom tasks.
-
-### Predefined Tasks
-
-For common tasks, maa-cli provides several predefined options:
-
-- `maa startup`: Start the game and enter the main interface.
-- `maa closedown`: Close the game client. With Waydroid, `--runtime` also stops Waydroid.
-- `maa fight [stage]`: Run a combat task. `[stage]` is the stage name like `1-7`; leave empty to select the last or current stage.
-- `maa copilot <maa_uri>...`: Auto-run copilot tasks. `<maa_uri>` is the task URI, multiple URIs will execute in sequence. `maa_uri` can be `maa://1234` or a local file path like `./1234.json`.
-- `maa ssscopilot <maa_uri>`: Auto-run Stationary Security Service tasks. `<maa_uri>` is the task URI.
-- `maa roguelike <theme>`: Auto-run Integrated Strategy. `<theme>` is the theme, with options including `Phantom`, `Mizuki`, `Sami`, `Sarkaz`, and `JieGarden`.
-- `maa reclamation <theme>`: Auto-run Reclamation Algorithm. `<theme>` is the theme, currently only `Tales` is available.
-
-These tasks accept various parameters. You can view the specific parameters with `maa <task> --help`.
-
-Predefined tasks require a profile with `version = 2`, which sets the client, the account and the reports. Except for `maa startup`, they use the game as it is, and neither start it nor switch the account.
-
-Use `maa copilot 'prts://s12345' --raid auto` to run each task in a set at its declared normal and/or raid difficulty. Tasks without a difficulty default to normal. Sets use multi-task mode and must start from the map for their shared area. The default remains `--raid normal`.
-
-For example, if you want to open the game, use 3 sanity potions to farm BB-7, and then close the game, you can run:
+`maa <task> --help` prints the options of a task. For example, start the game, fight BB-7 with up to 3 sanity potions, and close the game:
 
 ```bash
 maa startup && maa fight BB-7 -m 3 && maa closedown
 ```
 
-### Custom Tasks
+The client, the account and the reports come from the profile. Only `maa startup` starts the game and switches the account. The other commands use the game as it is.
 
-MAA supports so many tasks that maa-cli cannot provide predefined options for all of them, and you may need to run several tasks as in the example above. Custom tasks combine different tasks, use conditions to decide whether and with which parameters to execute them, and can log in to several accounts one after another, so they are suitable for automating your daily routine. They are defined by configuration files. See the [Custom Task Documentation][custom-task] for their location and format.
+### Copilot Jobs
 
-Execute a custom task with `maa run <task>`, where `<task>` is the file name without the extension:
+A job is either on [prts.plus](https://prts.plus) or a local file:
 
-```bash
-maa run daily --dry-run    # preview the tasks to execute
-maa run daily              # execute the task `daily`
-maa run daily -p mumu      # use the profile named `mumu`
-maa run daily -S stage=1-7 # answer the input with the `id` `stage` in advance
-```
+| Format | Meaning |
+| --- | --- |
+| `prts://12345` | The job with the number 12345 |
+| `prts://s12345` | The set of jobs with the number 12345, not for `maa ssscopilot` |
+| `./12345.json` | A local file |
 
-`--dry-run` does not connect to the device. It lists the tasks of each account with their final parameters, or with the reason for skipping them. Only the first and the last character of accounts and report IDs are shown.
+The number of jobs decides where `maa copilot` begins and how it sets up the squad:
 
-Pressing `Ctrl+C` during a run stops the current task and exits, while the game stays as it is. `maa run` exits with a non-zero status if any task fails.
+- **One job**: Begin on the squad screen with the "Start" button. By default, you set up the squad yourself, and the operators of the job are listed before it runs. With `--formation`, the current squad is cleared and set up automatically.
+- **Several jobs or a set**: Begin on the map with the stages. It looks for each stage and sets up the squad automatically, so all stages have to be on the same map.
 
-### Migrate Config v1
+`--raid` decides about the challenge mode:
 
-Profiles and task files without `version` use the format v1. `maa run` still supports them, but 0.9 will not. The profile and the task file of a run must have the same version. These commands convert them to v2 and preview the converted tasks:
+- `normal`: Only the normal mode, which is the default
+- `raid`: Only the challenge mode
+- `both`: Both modes, one after the other
+- `auto`: The mode that each job declares, or the normal mode if it does not declare any
 
-```bash
-cd "$(maa dir config)"
-maa migrate v1 profile profiles/default.toml profiles/main-v2.toml
-maa migrate v1 task tasks/daily.yaml tasks/daily-v2.yaml
-maa run daily-v2 -p main-v2 --dry-run
-```
+For `maa ssscopilot`, finish the initial preparation yourself and begin on the stage details with the "Begin Deployment" button.
 
-- Each command converts one file and keeps the original. Comments are not copied to the new file.
-- The new file needs another name. The command fails if only the extension differs, because maa-cli would read only one of the files.
-- In v2, the profile decides the client, the reports and the external environment. The commands list the settings that you have to check in the profile.
-- If a task file does something that v2 cannot do, such as asking for the client when it runs, the command points to it and writes nothing.
+## Custom Tasks
 
-### Migrate WPF GUI Tasks
-
-> **Experimental** — Migration results may be inaccurate. Review the generated configuration before running it, even if no issues were reported.
+A custom task is a file with several tasks that are executed one after another. See [custom tasks](tasks.md) for how to write one. Execute it with `maa run` and the file name without the extension:
 
 ```bash
-maa migrate wpf gui.json
-maa migrate wpf gui.json daily.yaml --profile-name Default
+maa run daily              # execute daily.yaml in the directory `tasks`
+maa run daily --dry-run    # only preview it
+maa run daily -p mumu      # use the profile named mumu
+maa run daily -S stage=1-7 # answer the input with the id stage in advance
 ```
 
-The generated task file uses the format v2. The profile decides the client, so the command tells you which one the GUI uses. Check that the profile uses the same one. By default, the command writes a sibling file with the same name and a `.toml` extension (e.g. `gui.toml`). If the output file already exists, migration fails and leaves it unchanged. Supply a different output path as the second argument. Use `--profile-name` to select a configuration by name.
+### Preview
 
-At the selection prompt, pressing Enter or using `--batch` selects the current GUI configuration, or the first entry if the current one is unavailable. If input ends before you answer, the command leaves the output file untouched.
+`--dry-run` lists the tasks of each account with their final parameters, or the reason for skipping them. It does not connect to the device. Use it to check a task file after changing it:
 
-Disabled tasks are kept with `enable = false`. Stage schedules assume the official Chinese server by default. Event dates come from the local activity data at migration time and do not update automatically. If that data is unreadable, affected stages are treated as always open. Base schedule paths are copied verbatim, so check that they still resolve from the new location.
+```text
+Account 1**4
+- StartUp: {"start_game_enabled":true,"client_type":"Official","account_name":"1**4"}
+- Fight: {"stage":"CE-6","client_type":"Official","server":"CN"}
+  overrides[0] applies
+- Mall: skipped, condition not met: time_from: "16:00:00"
+Close the game
+```
 
-See the [MAA integration guide](https://maa.plus/docs/en-us/protocol/integration.html) for task parameters.
+Only the first and the last character of accounts and report IDs are shown.
 
-### Task Summary
+### Scheduled Runs
 
-Both predefined and custom tasks output summary information upon completion, including each subtask's runtime (start time, end time, duration). For certain tasks, result summaries include:
+To run it with cron or a similar tool, add `--batch` to use the default of every input, and write the log to a file. For example, execute `daily` at 8:00 and 20:00 every day:
 
-- `fight` task: Stage name, number of runs, sanity potions used, and drop statistics
-- `infrast`: Operators assigned to each facility, including product types for factories and trading posts
-- `recruit`: Tags, star ratings, and status for each recruitment, plus total recruitment count
-- `roguelike`: Exploration count, investment count
+```text
+0 8,20 * * * /path/to/maa run daily --batch -v --log-file
+```
 
-The summary is grouped by account if there are several. If you don't want task summaries, disable them with the `--no-summary` parameter.
+Scheduled jobs usually have other environment variables than your terminal. If `adb` or the configuration is not found, set `adb_path` in the profile to the full path, and set the environment variable `MAA_CONFIG_DIR`.
 
-### Task Logging
+## Common Options
 
-maa-cli outputs logs with the following levels (low to high): `Error`, `Warn`, `Info`, `Debug`, and `Trace`. The default level is `Warn`. Set the log level via the `MAA_LOG` environment variable (e.g., `MAA_LOG=debug`) or use `-v` to increase and `-q` to decrease the level.
+These options work with predefined tasks and `maa run`:
 
-By default, logs go to standard error (stderr). The `--log-file` option can redirect logs to a file at `$(maa dir log)/YYYY/MM/DD/HH-MM-SS.log`, where `$(maa dir log)` is the log directory obtainable via `maa dir log`. You can also specify a custom log path with `--log-file=path/to/log`.
+| Option | Effect |
+| --- | --- |
+| `-p <name>` | Use another profile in the directory `profiles`, `default` by default |
+| `-a <address>` | Use another device instead of `address` in the profile |
+| `--dry-run` | Only preview the tasks |
+| `--batch` | Use the defaults instead of asking for inputs |
+| `--no-auto-reconnect` | Do not log in again after the connection is lost |
+| `--no-summary` | Do not print the summary |
 
-All logs normally include a timestamp and level prefix. The `MAA_LOG_PREFIX` environment variable controls this behavior: `Always` always includes prefixes, `Auto` includes prefixes in log files but not in stderr output, and `Never` omits prefixes even in log files.
+## Stop a Run
 
-The logs and debug images of MaaCore are in `$(maa dir log)/../devices/<device>/debug`, where `<device>` depends on the address of the device, such as `127.0.0.1_16384`, or is `waydroid` for Waydroid. With config v1, the logs of MaaCore are in `$(maa dir log)`.
+`Ctrl+C` stops the current task and exits, while the game stays as it is. Press it again to exit immediately without waiting for the task to stop.
 
-### Other Subcommands
+The command exits with a non-zero status if a task or the connection fails, or if you stop it. Therefore, you can combine commands with `&&`.
 
-Besides the above commands, maa-cli provides additional subcommands:
+## Summary
 
-- `maa list`: List all available tasks
-- `maa dir <dir>`: Get a specific directory path, such as `maa dir config` for the configuration directory
-- `maa version`: Get version information for `maa-cli` and `MaaCore`
-- `maa convert <input> [output]`: Convert between `JSON`, `YAML`, or `TOML` format files
-- `maa complete <shell>`: Generate auto-completion scripts
-- `maa activity [client]`: Get current in-game activity information, with `[client]` defaulting to `Official`
-- `maa cleanup`: Clean the `maa-cli` and `MaaCore` caches. Pressing Enter or using `--batch` confirms deletion of the listed files. Entering `n` or reaching the end of input leaves them intact.
-- `maa import <file> [-t <type>]`: Import a configuration file, with `-t` specifying the type (e.g., `cli`, `profile`, `infrast`)
+At the end of a run, maa-cli prints when each task started and ended, and its result. The summary is grouped by account if there are several:
 
-For more command information, use `maa help`. For specific command details, use `maa help <command>`.
+```text
+Summary
+----------------------------------------
+[Fight] 22:55:25 - 23:00:23 (4m 58s) Completed
+Fight AP-5 4 times, drops:
+1. Purchase Certificate × 41, LMD × 720
+2. Purchase Certificate × 42, LMD × 720
+total drops: Purchase Certificate × 83, LMD × 1440
+```
 
-[custom-task]: config.md#custom-tasks
+These tasks have detailed results:
+
+- Fight: the stage, the number of runs, the potions used and the drops
+- Infrastructure: the products of factories and trading posts, and the operators of each facility
+- Recruitment: the tags and the rarity of each recruitment, and whether it was confirmed
+- Integrated Strategies: the number of explorations and investments
+
+## Logs
+
+By default, only warnings and errors are printed. `-v` prints the progress, and each further `v` prints more details, such as `-vv`. `-q` does the opposite. The environment variable `MAA_LOG` also sets the level, which is `Error`, `Warn`, `Info`, `Debug` or `Trace`.
+
+Logs go to the terminal by default. `--log-file` writes them to a file named after the current time in the log directory, and `--log-file=<path>` writes them to the given file. `maa dir log` prints the log directory.
+
+Each line begins with the time and the level. Set the environment variable `MAA_LOG_PREFIX` to `Never` to remove them, or to `Auto` to keep them only in files.
+
+### Logs of MaaCore
+
+MaaCore has its own logs with the details of recognition and clicks. They help if a task does not do what you expect. The log of each device is in `devices/<device>/debug/asst.log`, next to the log directory. For example, on Linux:
+
+```text
+~/.local/state/maa/debug/                                  # maa dir log
+~/.local/state/maa/devices/127.0.0.1_5555/debug/asst.log   # the device at 127.0.0.1:5555
+~/.local/state/maa/devices/waydroid/debug/asst.log         # Waydroid
+```
+
+## Updates
+
+```bash
+maa update      # update MaaCore and its resources
+maa hot-update  # only update the resources and the events
+maa self update # update maa-cli itself
+```
+
+- Every run updates the events. It can update the resources as well, see [`resource.auto_update`](cli-config.md#resources).
+- An update does not affect running tasks. If it fails, the installed version stays usable.
+- Do not edit the installed files of MaaCore and the resources, because several versions share them. Use [custom resources](config.md#custom-resources) instead.
+- If a package manager has installed maa-cli or MaaCore, update it with the package manager.
+- `maa self update` only installs newer versions. To go back from a pre-release to the stable version, use `maa self update stable --force`.
+
+## Other Commands
+
+| Command | Effect |
+| --- | --- |
+| `maa list` | List all custom tasks |
+| `maa activity [client]` | Show the current events and stages, of the official Chinese server by default |
+| `maa remainder <cycle>` | Print the remainder of the current day in a [custom cycle](tasks.md#custom-cycles) |
+| `maa dir <directory>` | Print the path of a directory, such as `maa dir config` for the configuration |
+| `maa version` | Print the versions of maa-cli and MaaCore |
+| `maa init` | Create a profile |
+| `maa convert <input> [output]` | Convert a configuration file between TOML, YAML and JSON |
+| `maa import <file or URL>` | Copy a file into the configuration directory. `-t` sets its type, a task file by default |
+| `maa migrate` | [Migrate old configuration](migration.md) |
+| `maa cleanup` | Delete caches, logs and debug files. It lists them first, and pressing Enter confirms the deletion |
+
+`maa help <command>` prints the other options.

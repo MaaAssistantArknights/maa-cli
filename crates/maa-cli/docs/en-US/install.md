@@ -1,57 +1,55 @@
-# Install and Build
+# Installation
 
-There are multiple ways to install maa-cli, including package managers, precompiled binaries, and building from source with `cargo`.
-
-## Install via Package Manager
-
-For macOS and supported Linux distributions, it is recommended to install maa-cli using a package manager.
+## Install maa-cli
 
 ### macOS
 
-Homebrew users can install maa-cli via the unofficial [tap](https://github.com/MaaAssistantArknights/homebrew-tap/):
+Install it from the [Homebrew tap](https://github.com/MaaAssistantArknights/homebrew-tap/):
 
-- Stable release:
-
-  ```bash
-  brew install MaaAssistantArknights/tap/maa-cli
-  ```
-
-- Beta releases:
-
-  ```bash
-  brew install MaaAssistantArknights/tap/maa-cli-beta
-  ```
+```bash
+brew install MaaAssistantArknights/tap/maa-cli      # stable version
+brew install MaaAssistantArknights/tap/maa-cli-beta # pre-release version
+```
 
 ### Linux
 
-- Arch Linux users can install the [AUR package](https://aur.archlinux.org/packages/maa-cli/):
+The official prebuilt binaries need **glibc 2.39 or newer**, such as in Ubuntu 24.04. `ldd --version` prints the version of your system. On older systems, [build from source](#build-from-source).
+
+- Arch Linux: Install the [AUR package](https://aur.archlinux.org/packages/maa-cli/)
 
   ```bash
   yay -S maa-cli
   ```
 
-- ❄️ Nix users can run directly:
+- Nix: Use the package in [nixpkgs](https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix)
 
   ```bash
-  # Stable release
   nix run nixpkgs#maa-cli
   ```
 
-  The stable release is packaged in [nixpkgs](https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix) and uses the nixpkgs Rust toolchain.
+- Other distributions: Use Homebrew with the same commands as on macOS, or the [installation script](#installation-script)
 
-- Users using Homebrew on Linux please refer to the macOS installation method above.
+### Windows
 
-## Precompiled Binaries
+Install it with [winget](https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MaaAssistantArknights/maa-cli/):
 
-If package managers are not available on your system or you prefer not to use them, you can use the installation scripts.
+```powershell
+winget install maa-cli
+```
 
-**Linux and macOS:**
+**winget installs the command as `maa-cli`.** Replace `maa` in this documentation with `maa-cli`, such as `maa-cli install`.
+
+Update it with `winget update maa-cli` and uninstall it with `winget uninstall maa-cli`.
+
+### Installation Script
+
+Linux and macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash
 ```
 
-**Windows (PowerShell):**
+Windows (PowerShell):
 
 ```powershell
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.ps1" -OutFile install.ps1; .\install.ps1
@@ -59,97 +57,95 @@ Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/
 
 ### Supported Platforms
 
-Precompiled binaries are grouped into three tiers by how thoroughly they are tested:
+There are prebuilt binaries for these platforms:
 
-- Tier 1: built and fully tested on every PR, including tests that require MaaCore;
-- Tier 2: built and tested on every PR, but without tests that require MaaCore;
-- Tier 3: only built for releases, tests are not guaranteed to pass.
-
-| Platform                     | Target                      | Tier   |
-| ---------------------------- | --------------------------- | ------ |
-| Linux x86_64 (glibc ≥ 2.39)  | `x86_64-unknown-linux-gnu`  | Tier 1 |
+| Platform | Target | Tier |
+| --- | --- | --- |
+| Linux x86_64 (glibc ≥ 2.39) | `x86_64-unknown-linux-gnu` | Tier 1 |
 | Linux aarch64 (glibc ≥ 2.39) | `aarch64-unknown-linux-gnu` | Tier 1 |
-| macOS Apple Silicon          | `aarch64-apple-darwin`      | Tier 1 |
-| Windows x86_64               | `x86_64-pc-windows-msvc`    | Tier 1 |
-| Windows ARM64                | `aarch64-pc-windows-msvc`   | Tier 2 |
-| macOS Intel                  | `x86_64-apple-darwin`       | Tier 3 |
+| macOS Apple Silicon | `aarch64-apple-darwin` | Tier 1 |
+| Windows x86_64 | `x86_64-pc-windows-msvc` | Tier 1 |
+| Windows ARM64 | `aarch64-pc-windows-msvc` | Tier 2 |
+| macOS Intel | `x86_64-apple-darwin` | Tier 3 |
 
-## Build from Source
+- Tier 1: All tests run for every change, including those that need MaaCore
+- Tier 2: Tests run for every change, except for those that need MaaCore
+- Tier 3: Only built for releases, without tests
 
-Rust developers can compile and install maa-cli themselves via `cargo`:
+### Build From Source
 
-- Stable version:
-
-  ```bash
-  cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --tag stable --locked
-  ```
-
-- Development version:
-
-  ```bash
-  cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --locked
-  ```
-
-### Features
-
-When compiling from source, you can disable the default features with `--no-default-features` and then enable specific features with `--features`. The available features are:
-
-- `cli_installer`: Provide `maa self update` command to update self, this feature is enabled by default;
-- `core_installer`: Provide `maa install` and `maa update` commands to install and update MaaCore and resources, this feature is enabled by default;
-- `gix`: Provide the built-in `gix` resource backend, this feature is enabled by default.
-
-## Generate Completion Script
-
-::: tip
-
-It is usually done automatically for users who installed via package managers, please check if you already have completion hints first.
-
-:::
-
-You can use the following command to generate completion scripts for your shell:
+Install [Rust](https://www.rust-lang.org/tools/install) first:
 
 ```bash
-# Support dynamic completion, such as the task list of the run subcommand
-env MAA_COMPLETE=<shell> maa
-
-# Or using static completion
-maa complete <shell>
+# stable version
+cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --tag stable --locked
+# development version
+cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --locked
 ```
 
-Where `<shell>` can be `bash`, `zsh`, `fish`, `powershell`, or `elvish`.
+These features are enabled by default. Disable all of them with `--no-default-features`, and enable the ones you need with `--features`:
+
+- `cli_installer`: the command `maa self update`
+- `core_installer`: the commands `maa install` and `maa update`
+- `gix`: a built-in implementation of Git, which updates the resources without an installed `git`
 
 ## Install MaaCore
 
-maa-cli only provides an interface for MaaCore, it needs MaaCore and resources to run tasks, which can be installed by maa-cli once it is installed:
+maa-cli executes tasks with MaaCore, which has to be installed separately.
+
+On Windows, first install the Visual C++ runtime for MaaCore. Run this command as administrator:
+
+```powershell
+winget install "Microsoft.VCRedist.2015+.x64" --override "/repair /passive /norestart" --uninstall-previous --accept-package-agreements --force
+```
+
+Then install MaaCore and its resources:
 
 ```bash
 maa install
 ```
 
-For Windows platform users, before running the `maa install` command, please run the following command as administrator in Command Prompt or PowerShell to install the required VC++ toolset:
+If a package manager has installed maa-cli, it can install MaaCore as well. `maa install` is not needed in this case:
 
-- Windows:
+- Homebrew: `brew install MaaAssistantArknights/tap/maa-core`
+- Arch Linux: `yay -S maa-assistant-arknights`
+- Nix: MaaCore comes with maa-cli
 
-  ```bat
-  winget install "Microsoft.VCRedist.2015+.x64" --override "/repair /passive /norestart" --uninstall-previous --accept-package-agreements --force
-  ```
+Each package manager builds MaaCore on its own. Features and performance may differ slightly from the official version that `maa install` downloads.
 
-For users who installed via package managers, MaaCore can also be installed via package managers:
+See [slow downloads](cli-config.md#slow-downloads) if the download is slow or fails.
 
-- Homebrew：
+## Execute the First Task
 
-  ```bash
-  brew install MaaAssistantArknights/tap/maa-core
-  ```
+1. Create a profile. It asks for the game client and the connection:
 
-- Arch Linux：
+   ```bash
+   maa init
+   ```
 
-  ```bash
-  yay -S maa-assistant-arknights
-  ```
+   See [devices](config.md#devices) for the settings of each kind of device.
 
-- Nix：
+2. Start the emulator or connect the device. Then start the game and log in:
 
-  maa-cli on Nix depends on the MaaCore package, so no additional installation is required.
+   ```bash
+   maa startup -v
+   ```
 
-**NOTE**: Only users who installed maa-cli via package managers can install MaaCore via package managers. Otherwise, please use the `maa install` command to install. In addition, the `maa install` downloads the official precompiled MaaCore, while the MaaCore installed by package managers has different compilation options and dependency versions from the official precompiled version, potentially causing variations in behavior and performance.
+   `-v` prints the progress. If the connection fails, see [cannot connect to the device](faq.md#cannot-connect-to-the-device).
+
+3. Fight 1-7 once:
+
+   ```bash
+   maa fight 1-7 --times 1 -v
+   ```
+
+Next, look at the other [predefined tasks](usage.md#predefined-tasks), or write your own [custom tasks](tasks.md).
+
+## Shell Completion
+
+Package managers usually install the completion script. Otherwise, generate it for your shell, where `<shell>` is `bash`, `zsh`, `fish`, `powershell` or `elvish`:
+
+```bash
+env MAA_COMPLETE=<shell> maa # dynamic completion, including the names of custom tasks
+maa complete <shell>         # static completion
+```
