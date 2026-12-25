@@ -21,7 +21,7 @@ mod flags {
         cmd build {
             /// Build profile (default: dev).
             optional --profile value: String
-            /// Use vendored dependencies.
+            /// Has no effect. The Nightly workflow on `main` still passes it to `dev-0.8`.
             optional --vendored-deps
             /// Directory for the binary and licenses.
             required --output-dir path: OsString

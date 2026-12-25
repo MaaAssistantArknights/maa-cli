@@ -167,8 +167,7 @@ mod tests {
 
         let tmp = tempfile::tempdir().unwrap();
         let app = AppContext::for_test_at(tmp.path());
-        let profile = AsstConfig::default().resolve(&app).unwrap();
-        let cx = RunContext { app: &app, profile };
+        let cx = RunContext::new(&app, AsstConfig::default()).unwrap();
         let default = default_file(app.dirs(), TaskType::Custom).with_extension("toml");
 
         // Test without overlay file and without CLI args

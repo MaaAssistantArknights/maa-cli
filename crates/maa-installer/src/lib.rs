@@ -5,4 +5,5 @@ pub mod error;
 pub mod extract;
 pub mod installer;
 pub mod manifest;
+pub mod reuse;
 pub mod verify;

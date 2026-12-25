@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 
-#[cfg(feature = "git2")]
-use maa_dirs::expand_tilde;
 use serde::Deserialize;
 
 use super::secret::Secret;
@@ -105,11 +103,9 @@ fn default_mirror_check_interval() -> u64 {
 pub enum GitBackend {
     #[default]
     Git,
-    #[cfg(feature = "git2")]
-    Libgit2,
-    // TODO: Backend gitoxide
-    // The gitoxide don't not support merge yet
-    // which is required to update resource
+    #[cfg(feature = "gix")]
+    #[serde(alias = "libgit2")]
+    Gix,
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -183,28 +179,9 @@ pub enum Certificate {
     SshAgent,
     /// Use given private key as certificate
     ///
-    /// Note: when using git backend, the encrypted key will not work in batch mode
-    /// because we can not pass the passphrase to git command and it will prompt for passphrase.
+    /// OpenSSH asks for the passphrase of an encrypted key, so it does not work without a terminal.
     /// Use ssh-agent in this case.
     SshKey { path: PathBuf, passphrase: Secret },
-}
-
-#[cfg(feature = "git2")]
-impl Certificate {
-    pub fn fetch(&self, username: &str, batch: bool) -> Result<git2::Cred, git2::Error> {
-        match self {
-            Certificate::SshAgent => git2::Cred::ssh_key_from_agent(username),
-            Certificate::SshKey { path, passphrase } => git2::Cred::ssh_key(
-                username,
-                None,
-                expand_tilde(path).as_ref(),
-                passphrase
-                    .get_with_desc("passphrase", batch)
-                    .map_err(|e| git2::Error::from_str(&format!("Failed to get passphrase {e}")))?
-                    .as_deref(),
-            ),
-        }
-    }
 }
 
 impl Remote {
@@ -234,10 +211,7 @@ pub mod tests {
                 remote: Remote {
                     url: String::from("https://github.com/MaaAssistantArknights/MaaResource.git"),
                     branch: Some(String::from("main")),
-                    certificate: Some(Certificate::SshKey {
-                        path: PathBuf::from("~/.ssh/id_ed25519"),
-                        passphrase: Secret::Plain(String::from("password")),
-                    }),
+                    certificate: None,
                 },
             }),
         }
@@ -341,13 +315,13 @@ pub mod tests {
     }
 
     #[test]
-    #[cfg(feature = "git2")]
-    fn legacy_and_new_libgit2_are_identical() {
+    #[cfg(feature = "gix")]
+    fn libgit2_selects_gix() {
         let old: Config = toml::from_str("backend = 'libgit2'\n[remote]\nbranch = 'main'").unwrap();
         let new: Config =
             toml::from_str("[source]\ntype = 'git'\nbackend = 'libgit2'\nbranch = 'main'").unwrap();
         assert_eq!(old, new);
-        assert_eq!(git(&new).backend, GitBackend::Libgit2);
+        assert_eq!(git(&new).backend, GitBackend::Gix);
     }
 
     mod serde {
@@ -361,8 +335,8 @@ pub mod tests {
                     name: "GitBackend",
                     variant: match self {
                         GitBackend::Git => "git",
-                        #[cfg(feature = "git2")]
-                        GitBackend::Libgit2 => "libgit2",
+                        #[cfg(feature = "gix")]
+                        GitBackend::Gix => "gix",
                     },
                 }
             }
@@ -372,8 +346,8 @@ pub mod tests {
         fn backend() {
             assert_de_tokens(&GitBackend::Git, &[GitBackend::Git.to_token()]);
 
-            #[cfg(feature = "git2")]
-            assert_de_tokens(&GitBackend::Libgit2, &[GitBackend::Libgit2.to_token()]);
+            #[cfg(feature = "gix")]
+            assert_de_tokens(&GitBackend::Gix, &[GitBackend::Gix.to_token()]);
         }
 
         #[test]

@@ -1,293 +1,163 @@
-use anyhow::{Result, bail};
-use log::{debug, warn};
+//! MaaResource from a Git repository.
 
+use std::{fs, path::Path, process::Command};
+
+use anyhow::{Context, Result, bail, ensure};
+use gix::{Tree, bstr::ByteSlice, objs::tree::EntryKind};
+use log::debug;
+use maa_installer::reuse;
+use maa_str_ext::ToUtf8String;
+
+use super::{Store, Version};
 use crate::{
-    config::cli::resource::{Certificate, GitBackend, GitConfig},
+    config::cli::{
+        resource::{Certificate, GitBackend, GitConfig, Remote},
+        secret::Secret,
+    },
     context::AppContext,
 };
 
-trait StatusExt {
-    /// If error, return the error, otherwise return an error if the status is not successful
-    fn check(self) -> std::io::Result<()>;
-}
+#[cfg(feature = "gix")]
+mod builtin;
 
-impl StatusExt for std::io::Result<std::process::ExitStatus> {
-    fn check(self) -> std::io::Result<()> {
-        self.and_then(|status| {
-            if !status.success() {
-                Err(std::io::Error::other("Command failed"))
-            } else {
-                Ok(())
-            }
-        })
+/// The reference in the cache that points to the fetched commit.
+const FETCHED: &str = "refs/maa/resource";
+
+pub(super) fn update(cx: &AppContext, config: &GitConfig, store: &Store) -> Result<()> {
+    let writer = store.lock()?;
+    let cache = cx.dirs().cache().join("MaaResource.git");
+    if !cache.exists() {
+        gix::init_bare(&cache).context("Failed to create the cache of the resource repository")?;
     }
+    fetch(config, &cache).context("Failed to fetch the resource repository")?;
+
+    let repository = gix::open(&cache)?;
+    let resource = repository
+        .find_reference(FETCHED)?
+        .peel_to_commit()?
+        .tree()?
+        .lookup_entry_by_path("resource")?
+        .context("The resource repository has no directory `resource`")?
+        .object()?
+        .peel_to_tree()?;
+    let version = resource.id.to_string();
+    let current = writer.current()?;
+    if let Some((Version::Git(installed), _)) = &current
+        && *installed == version
+    {
+        debug!("The resources are up to date");
+        return Ok(writer.confirm()?);
+    }
+
+    let staging = writer.stage()?;
+    let previous = current.map(|(_, path)| path.join("resource"));
+    export(
+        &resource,
+        &staging.path().join("resource"),
+        previous.as_deref(),
+    )
+    .context("Failed to write the resources")?;
+    Ok(writer.publish(staging, Version::Git(version))?)
 }
 
-pub(super) fn update(cx: &AppContext, config: &GitConfig, warn_on_failure: bool) -> Result<()> {
-    let backend = config.backend;
-    let url = config.remote.url();
-    let branch = config.remote.branch();
-    let cert = config.remote.certificate();
-
-    // check if git is available when using git backend
-    let backend = match backend {
-        GitBackend::Git
-            if std::process::Command::new("git")
-                .arg("--version")
-                .stdout(std::process::Stdio::null()) // ignore normal output
-                .status()
-                .check()
-                .is_err() =>
-        {
-            #[cfg(feature = "git2")]
-            {
-                warn!("Failed to execute git, falling back to libgit2 backend");
-                GitBackend::Libgit2
-            }
-
-            #[cfg(not(feature = "git2"))]
-            {
-                bail!("Failed to execute git, please check your `git` installation");
-            }
-        }
-        _ => backend,
+/// Fetches the latest commit of the configured branch, or of the default branch, to [`FETCHED`].
+fn fetch(config: &GitConfig, cache: &Path) -> Result<()> {
+    let remote = &config.remote;
+    let source = match remote.branch() {
+        Some(branch) => format!("refs/heads/{branch}"),
+        None => "HEAD".to_owned(),
     };
+    let refspec = format!("+{source}:{FETCHED}");
+    let ssh_command = ssh_command(remote)?;
 
-    // check if ssh key is available
-    if url.starts_with("git@") && cert.is_none() {
-        bail!("A Certificate is required to clone a repository using SSH");
-    }
-    // Preserve legacy semantics: preflight errors above always fail; only
-    // repository clone/pull failures may be downgraded to warnings.
-    let result = update_core(cx, backend, url, branch, cert);
-    if warn_on_failure {
-        if let Err(error) = result {
-            warn!("Failed to update resource repository: {error}");
+    match config.backend {
+        GitBackend::Git => {
+            let mut command = Command::new("git");
+            command.arg("--git-dir").arg(cache).args([
+                "fetch",
+                "--depth=1",
+                "--no-tags",
+                remote.url(),
+                &refspec,
+            ]);
+            if let Some(ssh_command) = &ssh_command {
+                command.env("GIT_SSH_COMMAND", ssh_command);
+            }
+            match command.status() {
+                Ok(status) => ensure!(status.success(), "git failed ({status})"),
+                #[cfg(feature = "gix")]
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    log::warn!("Git is not installed, using the built-in implementation");
+                    builtin::fetch(remote.url(), &refspec, ssh_command, cache)?;
+                }
+                Err(e) => {
+                    return Err(e)
+                        .context("Failed to execute git, please check your `git` installation");
+                }
+            }
         }
-        Ok(())
-    } else {
-        result
+        #[cfg(feature = "gix")]
+        GitBackend::Gix => builtin::fetch(remote.url(), &refspec, ssh_command, cache)?,
     }
-}
-
-fn update_core(
-    cx: &AppContext,
-    backend: GitBackend,
-    url: &str,
-    branch: Option<&str>,
-    cert: Option<&Certificate>,
-) -> Result<()> {
-    let dest = cx.dirs().maa_resource();
-    if dest.exists() {
-        debug!("Fetching resource repository...");
-        match backend {
-            GitBackend::Git => command::pull(dest, branch, cert)?,
-            #[cfg(feature = "git2")]
-            GitBackend::Libgit2 => git2::pull(dest, branch, cert, cx.batch())?,
-        }
-    } else {
-        debug!("Cloning resource repository...");
-        match backend {
-            GitBackend::Git => command::clone(url, branch, dest, cert)?,
-            #[cfg(feature = "git2")]
-            GitBackend::Libgit2 => git2::clone(url, branch, dest, cert, cx.batch())?,
-        }
-    }
-
     Ok(())
 }
 
-mod command {
-    use std::{path::Path, process::Command};
-
-    use anyhow::{Context, Result, bail};
-
-    use super::StatusExt;
-    use crate::config::cli::{resource::Certificate, secret::Secret};
-
-    fn supports_git_auth_prompt(passphrase: &Secret) -> bool {
-        matches!(passphrase, Secret::None | Secret::Prompt)
-    }
-
-    fn setup_cert(cmd: &mut Command, cert: Option<&Certificate>) -> Result<()> {
-        match cert {
-            Some(Certificate::SshKey { path, passphrase }) => {
-                if !supports_git_auth_prompt(passphrase) {
-                    bail!(
-                        "Pass passphrase to git is not supported,
-                        you will also need to provide the passphrase to the terminal.
-                        please use git2 backend or use ssh-agent to authenticate"
-                    );
-                }
-
-                cmd.env(
-                    "GIT_SSH_COMMAND",
-                    format!("ssh -i {}", path.to_str().context("Invalid path")?),
-                );
-            }
-            Some(Certificate::SshAgent) | None => {} // git uses ssh-agent by default
+/// Returns the command that Git runs instead of `ssh`, or `None` if `ssh` needs no options.
+fn ssh_command(remote: &Remote) -> Result<Option<String>> {
+    match remote.certificate() {
+        // HTTPS does not use the key.
+        _ if remote.url().starts_with("http") => Ok(None),
+        None | Some(Certificate::SshAgent) => Ok(None),
+        Some(Certificate::SshKey { path, passphrase }) => {
+            ensure!(
+                matches!(passphrase, Secret::None | Secret::Prompt),
+                "The passphrase of an SSH key cannot be configured, please use ssh-agent instead"
+            );
+            let path = maa_dirs::expand_tilde(path).to_utf8_string()?;
+            Ok(Some(format!("ssh -i '{path}'")))
         }
-
-        Ok(())
-    }
-
-    pub fn clone(
-        url: &str,
-        branch: Option<&str>,
-        dest: &Path,
-        cert: Option<&Certificate>,
-    ) -> Result<()> {
-        let mut cmd = std::process::Command::new("git");
-
-        cmd.args(["clone", "--depth=1", url]);
-        cmd.arg(dest);
-
-        if let Some(branch) = branch {
-            cmd.args(["--branch", branch]);
-        }
-
-        setup_cert(&mut cmd, cert)?;
-
-        cmd.status()
-            .check()
-            .context("Failed to clone resource repository")?;
-
-        Ok(())
-    }
-
-    pub fn pull(repo: &Path, branch: Option<&str>, cert: Option<&Certificate>) -> Result<()> {
-        let mut cmd = std::process::Command::new("git");
-
-        cmd.args(["pull", "origin"]);
-
-        if let Some(branch) = branch {
-            cmd.arg(branch);
-        }
-
-        cmd.arg("--ff-only");
-
-        setup_cert(&mut cmd, cert)?;
-
-        cmd.current_dir(repo)
-            .status()
-            .check()
-            .context("Failed to pull resource repository")?;
-
-        Ok(())
     }
 }
 
-#[cfg(feature = "git2")]
-mod git2 {
-    use std::path::Path;
-
-    use anyhow::{Context, Result, bail};
-    use git2::{Repository, build::RepoBuilder};
-    use log::debug;
-
-    use crate::config::cli::resource::Certificate;
-
-    fn create_fetch_options(cert: &Certificate, batch: bool) -> git2::FetchOptions<'_> {
-        let mut callbacks = git2::RemoteCallbacks::new();
-        callbacks.credentials(move |_, username, _| {
-            username
-                .map(|username| cert.fetch(username, batch))
-                .unwrap_or(Err(git2::Error::from_str("No username provided")))
-        });
-        let mut fetch_options = git2::FetchOptions::new();
-        fetch_options.remote_callbacks(callbacks);
-        fetch_options
-    }
-
-    pub fn clone(
-        url: &str,
-        branch: Option<&str>,
-        dest: &Path,
-        cert: Option<&Certificate>,
-        batch: bool,
-    ) -> Result<()> {
-        let mut builder = RepoBuilder::new();
-
-        if let Some(branch) = branch {
-            builder.branch(branch).context("Invalid branch name")?;
+/// Creates the directory `dest` with the files of `tree`.
+///
+/// Files that have the same content in the directory `previous` are not written again.
+fn export(tree: &Tree<'_>, dest: &Path, previous: Option<&Path>) -> Result<()> {
+    fs::create_dir(dest)?;
+    for entry in tree.iter() {
+        let entry = entry?;
+        // Rejects names like `..`, which would refer to a file outside of `dest`.
+        let name = gix::validate::path::component(entry.filename(), None, Default::default())?;
+        let name = name.to_str()?;
+        let path = dest.join(name);
+        let previous = previous.map(|previous| previous.join(name));
+        match entry.kind() {
+            EntryKind::Tree => export(&entry.object()?.into_tree(), &path, previous.as_deref())?,
+            EntryKind::Blob | EntryKind::BlobExecutable => {
+                reuse::write(&path, &entry.object()?.data, previous.as_deref())
+                    .with_context(|| format!("Failed to write {}", path.display()))?;
+            }
+            EntryKind::Link | EntryKind::Commit => {
+                bail!("Symbolic links and submodules are not supported: {name}")
+            }
         }
-
-        if let Some(cert) = cert {
-            let fetch_options = create_fetch_options(cert, batch);
-            builder.fetch_options(fetch_options);
-        }
-
-        builder
-            .clone(url, dest)
-            .context("Failed to clone resource repository")?;
-
-        Ok(())
     }
-
-    pub fn pull(
-        repo: &Path,
-        branch: Option<&str>,
-        cert: Option<&Certificate>,
-        batch: bool,
-    ) -> Result<()> {
-        let repo = Repository::open(repo).context("Failed to open resource repository")?;
-
-        let branch = branch.unwrap_or("main");
-
-        let mut fetch_options = cert.map(|cert| create_fetch_options(cert, batch));
-
-        repo.find_remote("origin")
-            .context("Failed to find remote 'origin'")?
-            .fetch(&[branch], fetch_options.as_mut(), None)?;
-
-        let fetch_head = repo
-            .find_reference("FETCH_HEAD")
-            .context("Failed to find reference 'FETCH_HEAD'")?;
-
-        let fetch_commit = repo
-            .reference_to_annotated_commit(&fetch_head)
-            .context("Failed to find annotated commit")?;
-
-        let (analysis, _) = repo
-            .merge_analysis(&[&fetch_commit])
-            .context("Failed to analyze merge")?;
-
-        if analysis.is_fast_forward() {
-            debug!("Fast-forwarding");
-
-            let refname = format!("refs/heads/{branch}");
-            let mut reference = repo
-                .find_reference(&refname)
-                .context("Failed to find reference")?;
-
-            reference
-                .set_target(fetch_commit.id(), "Fast-Forward")
-                .context("Failed to set target")?;
-
-            repo.set_head(&refname).context("Failed to set HEAD")?;
-            repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
-                .context("Failed to checkout HEAD")?;
-        } else if analysis.is_up_to_date() {
-            debug!("Already up-to-date");
-        } else {
-            bail!("Failed to pull resource repository")
-        }
-
-        Ok(())
-    }
+    Ok(())
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{path::Path, process::Command};
-
     use super::*;
+    use crate::installer::resource::{installed, update};
 
-    fn git_command(repo: &Path, args: &[&str]) {
-        // Local fixture commands only; no global config, home files, or network.
+    fn git(repo: &Path, args: &[&str]) {
         let output = Command::new("git")
             .arg("-C")
             .arg(repo)
+            .args(["-c", "commit.gpgsign=false"])
+            .args(["-c", "user.name=Test"])
+            .args(["-c", "user.email=test@example.invalid"])
             .args(args)
             .output()
             .unwrap();
@@ -298,62 +168,166 @@ mod tests {
         );
     }
 
+    fn commit(repo: &Path, file: &str, content: &str) {
+        let path = repo.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-m", content]);
+    }
+
+    /// Creates a repository on the branch `main` with `resource/a` and `resource/dir/b`.
+    fn init(root: &Path) {
+        let repo = root.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(root.join("config")).unwrap();
+        git(&repo, &["init", "-b", "main"]);
+        commit(&repo, "resource/a", "a1");
+        commit(&repo, "resource/dir/b", "b1");
+    }
+
+    fn context(root: &Path, options: &str) -> AppContext {
+        let repo = root.join("repo");
+        let config = format!(
+            "[resource.source]\ntype = 'git'\nurl = '{}'\n",
+            repo.display()
+        );
+        fs::write(root.join("config/cli.toml"), config + options).unwrap();
+        AppContext::for_test_at(root)
+    }
+
+    fn read(cx: &AppContext, file: &str) -> Option<String> {
+        let resource = installed(cx).unwrap()?;
+        fs::read_to_string(resource.root().join("resource").join(file)).ok()
+    }
+
+    fn check_updates(options: &str) {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        init(tmp.path());
+        let cx = &context(tmp.path(), options);
+        assert!(installed(cx).unwrap().is_none());
+        update(cx, false).unwrap();
+        assert_eq!(read(cx, "a").as_deref(), Some("a1"));
+
+        // Other processes keep using the old version.
+        let old = installed(cx).unwrap().unwrap();
+        commit(&repo, "resource/a", "a2");
+        fs::remove_file(repo.join("resource/dir/b")).unwrap();
+        commit(&repo, "resource/c", "c1");
+        update(cx, false).unwrap();
+        assert_eq!(read(cx, "a").as_deref(), Some("a2"));
+        assert_eq!(read(cx, "c").as_deref(), Some("c1"));
+        assert_eq!(read(cx, "dir/b"), None);
+        assert_eq!(fs::read(old.root().join("resource/a")).unwrap(), b"a1");
+        assert_eq!(fs::read(old.root().join("resource/dir/b")).unwrap(), b"b1");
+
+        // Commits that do not change the resources keep the version.
+        let current = installed(cx).unwrap().unwrap().root().to_owned();
+        commit(&repo, "README.md", "readme");
+        update(cx, false).unwrap();
+        assert_eq!(installed(cx).unwrap().unwrap().root(), current);
+
+        // The history may be rewritten.
+        git(&repo, &["reset", "--hard", "HEAD~3"]);
+        update(cx, false).unwrap();
+        assert_eq!(read(cx, "a").as_deref(), Some("a1"));
+
+        // The cache may be deleted.
+        fs::remove_dir_all(cx.dirs().cache()).unwrap();
+        commit(&repo, "resource/a", "a3");
+        update(cx, false).unwrap();
+        assert_eq!(read(cx, "a").as_deref(), Some("a3"));
+
+        // A configured branch replaces the default branch, also if it does not exist.
+        git(&repo, &["switch", "-c", "other"]);
+        commit(&repo, "resource/a", "other");
+        git(&repo, &["switch", "main"]);
+        let cx = &context(tmp.path(), &format!("branch = 'other'\n{options}"));
+        update(cx, false).unwrap();
+        assert_eq!(read(cx, "a").as_deref(), Some("other"));
+        let cx = &context(tmp.path(), &format!("branch = 'missing'\n{options}"));
+        assert!(update(cx, false).is_err());
+        assert_eq!(read(cx, "a").as_deref(), Some("other"));
+    }
+
     #[test]
-    fn missing_ssh_authentication_is_fatal_even_in_warning_mode() {
-        // This fails validation before any repository access.
-        let config: GitConfig =
-            toml::from_str("url = \"git@example.invalid:resource.git\"").unwrap();
-        let cx = AppContext::for_test_at(std::path::Path::new("test"));
-        for warn in [true, false] {
-            assert!(
-                update(&cx, &config, warn)
-                    .unwrap_err()
-                    .to_string()
-                    .contains("Certificate is required")
+    fn updates_with_git() {
+        check_updates("backend = 'git'");
+    }
+
+    #[test]
+    #[cfg(feature = "gix")]
+    fn updates_with_gix() {
+        check_updates("backend = 'gix'");
+    }
+
+    #[test]
+    fn resources_of_older_versions_are_used_until_the_first_update() {
+        let tmp = tempfile::tempdir().unwrap();
+        init(tmp.path());
+        let cx = &context(tmp.path(), "");
+        let legacy = cx.dirs().maa_resource().join("resource");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("a"), "legacy").unwrap();
+        assert_eq!(read(cx, "a").as_deref(), Some("legacy"));
+        update(cx, false).unwrap();
+        assert_eq!(read(cx, "a").as_deref(), Some("a1"));
+        assert_eq!(fs::read(legacy.join("a")).unwrap(), b"legacy");
+    }
+
+    #[test]
+    fn failures_can_be_downgraded_to_warnings() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(tmp.path().join("config")).unwrap();
+        for (warn, succeeds) in [(false, false), (true, true)] {
+            let cx = context(
+                tmp.path(),
+                &format!("[resource]\nauto_update = true\nwarn_on_update_failure = {warn}"),
             );
+            assert_eq!(update(&cx, true).is_ok(), succeeds);
         }
     }
 
     #[test]
-    fn clone_and_update_custom_branch_with_each_git_implementation() {
-        // Unwraps assert isolated local repository fixture setup.
+    fn links_are_rejected() {
         let tmp = tempfile::tempdir().unwrap();
-        let source = tmp.path().join("source");
-        std::fs::create_dir(&source).unwrap();
-        git_command(&source, &["init", "-b", "resource-test"]);
-        let commit = || {
-            git_command(&source, &["add", "."]);
-            git_command(&source, &[
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.invalid",
-                "commit",
-                "-m",
-                "resource fixture",
-            ]);
-        };
-        std::fs::write(source.join("data"), "v1").unwrap();
-        commit();
-        let backends = [
-            GitBackend::Git,
-            #[cfg(feature = "git2")]
-            GitBackend::Libgit2,
-        ];
-        let url = source.to_str().unwrap();
-        for (index, backend) in backends.iter().enumerate() {
-            let cx = AppContext::for_test_at(&tmp.path().join(format!("checkout-{index}")));
-            update_core(&cx, *backend, url, Some("resource-test"), None).unwrap();
-            let data = cx.dirs().maa_resource().join("data");
-            assert_eq!(std::fs::read_to_string(data).unwrap(), "v1");
+        init(tmp.path());
+        let repo = tmp.path().join("repo");
+        let repository = gix::open(&repo).unwrap();
+        let id = repository.write_blob("a").unwrap();
+        let entry = format!("120000,{id},resource/link");
+        git(&repo, &["update-index", "--add", "--cacheinfo", &entry]);
+        git(&repo, &["commit", "-m", "link"]);
+        let error = update(&context(tmp.path(), ""), false).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("not supported: link"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn ssh_options() {
+        let command = |options: &str| ssh_command(&toml::from_str(options).unwrap());
+        const URL: &str = "url = 'git@example.com:repo.git'\n";
+        const KEY: &str = "ssh_key = 'my key'\n";
+        assert_eq!(command(URL).unwrap(), None);
+        assert_eq!(
+            command(&format!("{URL}use_ssh_agent = true")).unwrap(),
+            None
+        );
+        for passphrase in ["", "passphrase = true"] {
+            assert_eq!(
+                command(&format!("{URL}{KEY}{passphrase}"))
+                    .unwrap()
+                    .as_deref(),
+                Some("ssh -i 'my key'")
+            );
         }
-        std::fs::write(source.join("data"), "v2").unwrap();
-        commit();
-        for (index, backend) in backends.iter().enumerate() {
-            let cx = AppContext::for_test_at(&tmp.path().join(format!("checkout-{index}")));
-            update_core(&cx, *backend, url, Some("resource-test"), None).unwrap();
-            let data = cx.dirs().maa_resource().join("data");
-            assert_eq!(std::fs::read_to_string(data).unwrap(), "v2");
-        }
+        let passphrase = "passphrase = 'secret'";
+        let error = command(&format!("{URL}{KEY}{passphrase}")).unwrap_err();
+        assert!(error.to_string().contains("ssh-agent"));
+        // The default URL uses HTTPS.
+        assert_eq!(command(&format!("{KEY}{passphrase}")).unwrap(), None);
     }
 }

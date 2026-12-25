@@ -51,8 +51,6 @@
             })
             # rustfmt.toml uses unstable options.
             (pkgs.rust-bin.selectLatestNightlyWith (toolchain: toolchain.rustfmt))
-            pkgs.pkg-config
-            pkgs.openssl
           ];
           # There is no rustup toolchain for `cargo +nightly llvm-cov`.
           MAA_LLVM_COV_NIGHTLY = "false";
