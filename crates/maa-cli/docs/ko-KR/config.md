@@ -441,6 +441,7 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 - 사용자 정의 작업 파일의 JSON Schema 파일은 [`task.schema.json`][task-schema]입니다.
 - MaaCore 설정의 JSON Schema 파일은 [`asst.schema.json`][asst-schema]입니다.
 - CLI 설정의 JSON Schema 파일은 [`cli.schema.json`][cli-schema]입니다.
+- `version = 2`인 profile과 작업 파일에는 [`v2/profile.schema.json`][profile-v2-schema]과 [`v2/task.schema.json`][task-v2-schema]을 사용합니다.
 
 [task-types]: https://maa.plus/docs/ko-kr/protocol/integration.html#작업-유형-목록
 [emulator-ports]: https://maa.plus/docs/ko-kr/manual/connection.html#포트-번호-입력
@@ -452,3 +453,5 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 [task-schema]: ../../schemas/task.schema.json
 [asst-schema]: ../../schemas/asst.schema.json
 [cli-schema]: ../../schemas/cli.schema.json
+[profile-v2-schema]: ../../schemas/v2/profile.schema.json
+[task-v2-schema]: ../../schemas/v2/task.schema.json

@@ -12,6 +12,9 @@
 
 mod context;
 pub mod profile;
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod schema;
 pub mod task;
 mod version;
 

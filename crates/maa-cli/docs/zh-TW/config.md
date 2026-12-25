@@ -448,7 +448,8 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 
 - 自定任务文件的 JSON Schema 文件为 [`task.schema.json`][task-schema]；
 - MaaCore 配置的 JSON Schema 文件为 [`asst.schema.json`][asst-schema]；
-- CLI 配置的 JSON Schema 文件为 [`cli.schema.json`][cli-schema]。
+- CLI 配置的 JSON Schema 文件为 [`cli.schema.json`][cli-schema]；
+- `version = 2` 的 profile 和任务文件使用 [`v2/profile.schema.json`][profile-v2-schema] 和 [`v2/task.schema.json`][task-v2-schema]。
 
 [task-types]: https://maa.plus/docs/zh-cn/protocol/integration.html#任务类型一览
 [emulator-ports]: https://maa.plus/docs/zh-cn/manual/connection.html#获取端口号
@@ -460,3 +461,5 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 [task-schema]: ../../schemas/task.schema.json
 [asst-schema]: ../../schemas/asst.schema.json
 [cli-schema]: ../../schemas/cli.schema.json
+[profile-v2-schema]: ../../schemas/v2/profile.schema.json
+[task-v2-schema]: ../../schemas/v2/task.schema.json
