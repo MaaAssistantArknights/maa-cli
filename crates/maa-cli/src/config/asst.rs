@@ -681,10 +681,9 @@ mod tests {
 
         #[test]
         fn deserialize_example() {
-            let config: AsstConfig = toml::from_str(
-                &std::fs::read_to_string("./config_examples/profiles/default.toml").unwrap(),
-            )
-            .unwrap();
+            let config: AsstConfig =
+                toml::from_str(&std::fs::read_to_string("./fixtures/v1/profile.toml").unwrap())
+                    .unwrap();
 
             assert_eq!(config, AsstConfig {
                 connection: ConnectionConfig {

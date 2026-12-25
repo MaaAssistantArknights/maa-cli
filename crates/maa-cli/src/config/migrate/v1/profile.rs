@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn example() {
-        let example = include_str!("../../../../config_examples/profiles/default.toml");
+        let example = include_str!("../../../../fixtures/v1/profile.toml");
         let (profile, notes) = migrate(example);
         assert_eq!(
             profile,

@@ -627,7 +627,7 @@ mod tests {
             #[test]
             fn json() {
                 let task_config: TaskConfigTemplate = serde_json::from_reader(
-                    std::fs::File::open("./config_examples/tasks/daily.json").unwrap(),
+                    std::fs::File::open("./fixtures/v1/task.json").unwrap(),
                 )
                 .unwrap();
                 assert_eq!(task_config.tasks, example_task_config().tasks)
@@ -635,19 +635,17 @@ mod tests {
 
             #[test]
             fn toml() {
-                let task_config: TaskConfigTemplate = toml::from_str(
-                    &std::fs::read_to_string("./config_examples/tasks/daily.toml").unwrap(),
-                )
-                .unwrap();
+                let task_config: TaskConfigTemplate =
+                    toml::from_str(&std::fs::read_to_string("./fixtures/v1/task.toml").unwrap())
+                        .unwrap();
                 assert_eq!(task_config.tasks, example_task_config().tasks)
             }
 
             #[test]
             fn yaml() {
-                let task_config: TaskConfigTemplate = yaml_serde::from_reader(
-                    std::fs::File::open("./config_examples/tasks/daily.yml").unwrap(),
-                )
-                .unwrap();
+                let task_config: TaskConfigTemplate =
+                    yaml_serde::from_reader(std::fs::File::open("./fixtures/v1/task.yml").unwrap())
+                        .unwrap();
                 assert_eq!(task_config.tasks, example_task_config().tasks)
             }
         }
