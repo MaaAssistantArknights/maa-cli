@@ -19,22 +19,25 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{Connection, CoreMessage, CoreSpec, Rejected, Task};
 
-/// Increase when a message changes in a way the other side cannot understand.
+/// The version of the protocol. It must be increased when a message changes in a way that the other
+/// side cannot understand.
 pub(crate) const PROTOCOL_VERSION: u32 = 1;
 
 pub(crate) const HEADER_LEN: usize = 8;
 const MAX_LEN: usize = 32 * 1024 * 1024;
 
-/// Must never change, so that different versions recognize each other.
+/// The first message of the worker. Its format must never change, so that different versions
+/// recognize each other.
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Greeting {
     Hello { protocol: u32 },
 }
 
-/// Answered with a [`Value::Version`] once everything is loaded.
+/// The first message to the worker, which is answered with a [`Value::Version`] once everything is
+/// loaded.
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Launch {
-    /// Only load the library. The process ends after the reply.
+    /// Only the library is loaded. The process ends after the reply.
     Version {
         library: PathBuf,
     },
@@ -56,7 +59,7 @@ pub(crate) enum Request {
         x: i32,
         y: i32,
     },
-    /// Answered by the end of the process instead of a reply.
+    /// The process ends instead of sending a reply.
     Shutdown,
 }
 
@@ -85,7 +88,7 @@ pub(crate) fn encode(message: &impl Serialize, data: &[u8]) -> io::Result<Vec<u8
     Ok(bytes)
 }
 
-/// Get the lengths of the JSON text and of the data.
+/// Returns the lengths of the JSON text and of the data.
 pub(crate) fn decode_header(header: [u8; HEADER_LEN]) -> io::Result<(usize, usize)> {
     let [a, b, c, d, e, f, g, h] = header;
     let json = u32::from_le_bytes([a, b, c, d]) as usize;
@@ -99,7 +102,7 @@ pub(crate) fn decode_header(header: [u8; HEADER_LEN]) -> io::Result<(usize, usiz
     Ok((json, data))
 }
 
-/// Read one message together with its data.
+/// Reads one message together with its data.
 pub(crate) fn read<T: DeserializeOwned>(reader: &mut impl Read) -> io::Result<(T, Vec<u8>)> {
     let mut header = [0; HEADER_LEN];
     reader.read_exact(&mut header)?;

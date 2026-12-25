@@ -1,7 +1,7 @@
 use std::{fs::File, io};
 
-/// Take standard output for the protocol, and send everything that is written to it from now on to
-/// standard error.
+/// Takes standard output for the protocol, and redirects everything that is written to it from now
+/// on to standard error.
 ///
 /// Programs started by MaaCore, such as the adb server, do not inherit the returned copy.
 #[cfg(unix)]
@@ -13,8 +13,8 @@ pub(super) fn take_stdout() -> io::Result<File> {
     Ok(output.into())
 }
 
-/// Take standard output for the protocol, and send everything that is written to it from now on to
-/// standard error, or nowhere if there is none.
+/// Takes standard output for the protocol, and redirects everything that is written to it from now
+/// on to standard error, or nowhere if there is none.
 ///
 /// Windows and the C runtime, which MaaCore uses, each have their own standard output.
 #[cfg(windows)]

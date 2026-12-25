@@ -27,18 +27,21 @@ use crate::{
     },
 };
 
-/// How long the worker may take before it is killed.
+/// The time limits of a worker, which is killed when it exceeds one of them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Timeouts {
-    /// From the start of the process to its first message.
+    /// The time from the start of the process to its first message.
     pub startup: Duration,
-    /// Loading the library and all resources, in addition to `startup`.
+    /// The additional time to load the library and all resources.
     pub load: Duration,
-    /// Connecting, which includes adb commands that MaaCore gives up to a minute, and clicking,
-    /// which reconnects up to five times if adb fails. That takes about a minute, but much longer
-    /// than this if adb hangs every time.
+    /// The time to connect or to click.
+    ///
+    /// While connecting, MaaCore gives adb commands up to a minute. If adb fails during a click,
+    /// MaaCore reconnects up to five times, which takes about a minute. If adb hangs every time,
+    /// that takes much longer than this limit.
     pub connect: Duration,
-    /// Everything else. MaaCore gives adb 20 seconds to take a screenshot or to exit.
+    /// The time for any other operation. MaaCore gives adb 20 seconds to take a screenshot or to
+    /// exit.
     pub call: Duration,
 }
 
@@ -53,18 +56,20 @@ impl Default for Timeouts {
     }
 }
 
-/// How to start a worker process.
+/// A launcher for worker processes.
 #[derive(Clone, Debug)]
 pub struct Launcher {
     program: PathBuf,
     args: Vec<OsString>,
-    /// Whether the process first prints what every test prints.
+    /// Whether the process first prints the output of the test harness.
     #[cfg(test)]
     pub(crate) in_test_harness: bool,
 }
 
 impl Launcher {
-    /// The program must call [`serve`](crate::serve()) when it is started with these arguments.
+    /// Creates a launcher that runs `program` with `args`.
+    ///
+    /// When started this way, the program must call [`serve`](crate::serve()).
     pub fn new(
         program: impl Into<PathBuf>,
         args: impl IntoIterator<Item = impl Into<OsString>>,
@@ -77,13 +82,26 @@ impl Launcher {
         }
     }
 
-    /// Start a process and load MaaCore in it. This does not touch the device.
+    /// Starts a worker process and loads MaaCore in it.
     ///
-    /// MaaCore writes its logs and caches to `user_dir`, which no other process may use.
+    /// This does not access the device. MaaCore writes its logs and caches to `user_dir`, which no
+    /// other process may use at the same time.
     ///
-    /// The process has ended if this fails. It is killed if the future is dropped.
+    /// This must be called within a Tokio runtime with I/O and time enabled, like all other
+    /// methods.
     ///
-    /// Must be called within a Tokio runtime with I/O and time enabled, like all other methods.
+    /// # Errors
+    ///
+    /// The process has already ended when this returns an error, so there is no worker to continue
+    /// with, not even after [`Error::Rejected`].
+    ///
+    /// [`Rejected::VersionRemoved`] means that one of the [`CoreSpec::locks`] is missing or locked
+    /// exclusively, which only happens while an old version is being deleted. If a lock fails for
+    /// another reason, this returns [`Rejected::Lock`].
+    ///
+    /// # Cancel safety
+    ///
+    /// The process is killed if the future is dropped.
     pub async fn launch(&self, core: &CoreSpec, user_dir: &Path) -> Result<(Worker, Events)> {
         let launch = Launch::Worker {
             core: core.clone(),
@@ -92,11 +110,11 @@ impl Launcher {
         self.start(&launch, Timeouts::default()).await
     }
 
-    /// Get the version of MaaCore, for example `v6.0.0`.
+    /// Returns the version of a MaaCore library, for example `v6.0.0`.
     ///
-    /// This loads the library in a process of its own, which has ended when this returns. It needs
-    /// neither resources nor a user directory. The owner should lock the library in the meantime,
-    /// as for [`CoreSpec::locks`].
+    /// The library is loaded in a temporary process, which has ended when this returns. This needs
+    /// neither resources nor a user directory. The caller should hold a shared lock on the library
+    /// in the meantime, as described for [`CoreSpec::locks`].
     pub async fn core_version(&self, library: &Path) -> Result<String> {
         let launch = Launch::Version {
             library: library.to_owned(),
@@ -148,7 +166,7 @@ impl Launcher {
     }
 }
 
-/// A process that has just been started.
+/// A worker process that has just been started.
 pub(crate) struct Process {
     child: Child,
     stdin: ChildStdin,
@@ -157,52 +175,58 @@ pub(crate) struct Process {
 
 type Reply = Result<(Value, Vec<u8>), Rejected>;
 
-/// A process that has loaded MaaCore.
+/// A handle to a process that has loaded MaaCore.
 ///
-/// While a task is running, everything but [`stop`](Self::stop), [`shutdown`](Self::shutdown) and
-/// [`kill`](Self::kill) is rejected with [`Rejected::Busy`]. [`start`](Self::start),
-/// [`screenshot`](Self::screenshot) and [`click`](Self::click) need a connection.
+/// While a task is running, all operations except [`version`](Self::version), [`stop`](Self::stop),
+/// [`shutdown`](Self::shutdown) and [`kill`](Self::kill) return [`Rejected::Busy`]. Without a
+/// connection, [`start`](Self::start), [`screenshot`](Self::screenshot) and [`click`](Self::click)
+/// return [`Rejected::NotConnected`].
 ///
-/// [`Error::Rejected`] leaves the worker usable. After [`Error::Lost`], every operation fails with
-/// the same error.
+/// Dropping the `Worker` kills the process, but does not wait until it has ended, unlike
+/// [`shutdown`](Self::shutdown) and [`kill`](Self::kill).
 ///
-/// The process is killed if the future of an operation is dropped before it is ready, because
-/// nobody knows how far MaaCore got. To cancel a running task, use [`stop`](Self::stop) instead.
-/// The process is also killed if the worker is dropped, but only [`kill`](Self::kill) waits until
-/// it has ended.
+/// # Cancel safety
+///
+/// The operations are not cancel safe. If the future of an operation is dropped before it
+/// completes, the process is killed, because it is unknown how far MaaCore got. To cancel a running
+/// task, use [`stop`](Self::stop) instead.
 #[derive(Debug)]
 pub struct Worker {
     /// The version of MaaCore.
     version: String,
     stdin: ChildStdin,
     replies: mpsc::Receiver<Reply>,
-    /// The supervisor kills the process when this is dropped.
+    /// The connection to the supervisor, which kills the process when this is dropped.
     alive: Option<oneshot::Sender<()>>,
-    /// Set by the supervisor when the process has ended.
+    /// The reason why the process has ended, set by the supervisor.
     ended: watch::Receiver<Option<Lost>>,
-    /// Why this side has given up the worker.
+    /// The reason why this side has given up the worker.
     given_up: Option<Lost>,
     timeouts: Timeouts,
 }
 
-/// What the worker reports, in the order in which it happened.
+/// The events of a worker in the order in which they occurred.
 ///
-/// Keep reading: the events are buffered without a limit, so that a slow reader never blocks
-/// MaaCore.
+/// They are buffered without a limit, so that a slow reader never blocks MaaCore. Unread events
+/// occupy memory, so keep receiving them.
 #[derive(Debug)]
 pub struct Events(mpsc::UnboundedReceiver<Event>);
 
 impl Events {
-    /// Returns `None` when the process has ended and all its events have been returned.
+    /// Receives the next event.
     ///
-    /// No event is lost if the future is dropped.
+    /// Returns `None` once the process has ended and all events have been received.
+    ///
+    /// # Cancel safety
+    ///
+    /// This method is cancel safe. No event is lost if the future is dropped.
     pub async fn recv(&mut self) -> Option<Event> {
         self.0.recv().await
     }
 }
 
 impl Worker {
-    /// Take over a new process and let it load MaaCore.
+    /// Creates a worker from a new process and waits until it has loaded MaaCore.
     async fn load(process: Process, launch: &Launch, timeouts: Timeouts) -> Result<(Self, Events)> {
         let Process {
             child,
@@ -244,61 +268,82 @@ impl Worker {
         }
     }
 
-    /// The version of MaaCore, for example `v6.0.0`.
+    /// Returns the version of MaaCore, for example `v6.0.0`.
     pub fn version(&self) -> &str {
         &self.version
     }
 
-    /// Connect to the device, again if it is connected already. The previous connection is gone,
-    /// even if this fails.
+    /// Connects to the device.
     ///
-    /// This always starts from scratch, because a device that still delivers screenshots may have
-    /// lost the touch input. Use [`screenshot`](Self::screenshot) if that is good enough.
+    /// An existing connection is closed first, even if the new attempt fails. It is never reused,
+    /// because a device that still delivers screenshots may have lost the touch input. To check an
+    /// existing connection, take a [`screenshot`](Self::screenshot) instead.
     ///
     /// MaaCore cannot cancel the attempt. To give up, drop the future and [`kill`](Self::kill) the
     /// worker.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Rejected::ConnectFailed`] with the last problem that MaaCore reported, for example
+    /// `ConnectFailed: ConfigNotFound`.
     pub async fn connect(&mut self, connection: &Connection) -> Result<()> {
         let request = Request::Connect(connection.clone());
         self.call(&request, self.timeouts.connect).await?;
         Ok(())
     }
 
-    /// Let MaaCore validate tasks without running them. No connection is needed.
+    /// Checks the parameters of tasks without running them.
     ///
-    /// This really creates the tasks. A few of them, for example `SingleStep`, change global state
-    /// of MaaCore while they are created.
+    /// This does not need a connection. MaaCore creates the tasks and discards them again. A few of
+    /// them, for example `SingleStep`, change its global state in the process.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Rejected::InvalidTask`] with the index of the first task that MaaCore does not
+    /// accept. MaaCore does not return the reason, but may explain it in a message, which can
+    /// arrive a little later.
     pub async fn check(&mut self, tasks: &[Task]) -> Result<()> {
         self.request(Request::Check(tasks.to_vec())).await?;
         Ok(())
     }
 
-    /// Start a task.
+    /// Starts a task.
     ///
-    /// It ends with an [`Event::Finished`]. Receive that before starting the next one, otherwise it
-    /// looks like the end of that one. The task is stopped if the connection is lost.
+    /// Its end is reported by an [`Event::Finished`]. Receive that event before starting another
+    /// task, because it does not tell which task has ended. The task is stopped if the connection
+    /// is lost.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Rejected::InvalidTask`] with index 0 if MaaCore does not accept the task.
     pub async fn start(&mut self, task: &Task) -> Result<()> {
         self.request(Request::Start(task.clone())).await?;
         Ok(())
     }
 
-    /// Ask the running task to stop. Does nothing if there is none.
+    /// Requests the running task to stop. Does nothing if there is none.
     ///
-    /// It has stopped when [`Event::Finished`] arrives. [`kill`](Self::kill) the worker if that
-    /// takes too long.
+    /// The task has stopped once [`Event::Finished`] arrives. If that takes too long,
+    /// [`kill`](Self::kill) the worker.
     pub async fn stop(&mut self) -> Result<()> {
         self.request(Request::Stop).await?;
         Ok(())
     }
 
-    /// Whether to pause the battle while deploying operators. It has no effect with the touch modes
-    /// `adb` and `MacPlayTools`.
+    /// Sets whether to pause the battle while deploying operators.
+    ///
+    /// This has no effect with the touch modes `adb` and `MacPlayTools`.
     pub async fn set_deployment_with_pause(&mut self, enabled: bool) -> Result<()> {
         self.request(Request::SetDeploymentWithPause(enabled))
             .await?;
         Ok(())
     }
 
-    /// Take a new screenshot.
+    /// Takes a new screenshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Rejected::ScreenshotFailed`] if MaaCore could not take one.
     pub async fn screenshot(&mut self) -> Result<Frame> {
         match self.request(Request::Screenshot).await? {
             (Value::Frame, png) => Ok(Frame(png)),
@@ -306,20 +351,27 @@ impl Worker {
         }
     }
 
-    /// Click a pixel of the [`Frame`].
+    /// Clicks the pixel at this position of a [`Frame`].
     ///
-    /// If adb fails, MaaCore first tries to reconnect, which takes about a minute. The worker is
-    /// lost if adb hangs and that takes too long.
+    /// If adb fails, MaaCore first tries to reconnect, which takes about a minute. If adb hangs,
+    /// this can time out, and the worker is lost.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Rejected::OutsideFrame`] if the position is not part of the frame, and
+    /// [`Rejected::ClickFailed`] if MaaCore could not click.
     pub async fn click(&mut self, x: i32, y: i32) -> Result<()> {
         self.call(&Request::Click { x, y }, self.timeouts.connect)
             .await?;
         Ok(())
     }
 
-    /// End the process regularly. A running task is aborted.
+    /// Shuts MaaCore down and waits until the process has ended. A running task is aborted.
     ///
-    /// The process has ended when this returns. It fails if the process crashed or had to be killed
-    /// because it took too long.
+    /// # Errors
+    ///
+    /// Returns an error if the process crashed, or had to be killed because it took too long. It
+    /// has ended in these cases as well.
     pub async fn shutdown(mut self) -> Result<(), Lost> {
         if let Some(alive) = self.alive.take() {
             let request = protocol::encode(&Request::Shutdown, &[])?;
@@ -340,7 +392,9 @@ impl Worker {
         }
     }
 
-    /// Kill the process, wait until it has ended, and return why it was lost in the first place.
+    /// Kills the process and waits until it has ended.
+    ///
+    /// Returns why the worker was lost if that happened before.
     ///
     /// An adb command that MaaCore has already started, for example a click, may still be carried
     /// out.
@@ -352,7 +406,7 @@ impl Worker {
         self.call(&request, self.timeouts.call).await
     }
 
-    /// Send a message and wait for the reply.
+    /// Sends a request and waits for the reply.
     async fn call(
         &mut self,
         message: &impl Serialize,
@@ -396,7 +450,7 @@ impl Worker {
         self.lost().await.into()
     }
 
-    /// Kill the process unless it is already gone, and wait until it has ended.
+    /// Kills the process unless it has already ended, waits for its end and returns the reason.
     async fn lost(&mut self) -> Lost {
         self.alive = None;
         let ended = match self.ended.wait_for(Option::is_some).await {
@@ -408,11 +462,11 @@ impl Worker {
     }
 }
 
-/// Own the process until it has ended.
+/// Supervises the process until it has ended, and returns the reason.
 ///
-/// It can be killed at any time until then, even if it has closed its standard output or stopped in
-/// the middle of a message. `read` is never restarted, so that no part of a message gets lost, and
-/// everything that was written before the process ended is still read.
+/// The process can be killed at any time until then, even if it has closed its standard output or
+/// stopped in the middle of a message. `read` is never restarted, so that no part of a message gets
+/// lost, and everything that was written before the process ended is still read.
 async fn supervise(
     mut child: Child,
     read: impl Future<Output = Result<(), Lost>>,
@@ -446,7 +500,7 @@ async fn supervise(
     }
 }
 
-/// Pass on everything that the process writes until it closes its standard output.
+/// Forwards everything that the process writes until it closes its standard output.
 async fn read_responses(
     mut stdout: BufReader<ChildStdout>,
     startup: Duration,
@@ -490,7 +544,7 @@ async fn read_responses(
     }
 }
 
-/// Returns `None` at the end of the output.
+/// Reads the first line that the process writes. Returns `None` at the end of the output.
 async fn read_greeting(stdout: &mut BufReader<ChildStdout>) -> io::Result<Option<Greeting>> {
     const MAX_LEN: u64 = 256;
     let mut line = Vec::new();
@@ -501,7 +555,11 @@ async fn read_greeting(stdout: &mut BufReader<ChildStdout>) -> io::Result<Option
     Ok(Some(serde_json::from_slice(&line)?))
 }
 
-/// Fails with [`io::ErrorKind::UnexpectedEof`] at the end of the output.
+/// Reads one message.
+///
+/// # Errors
+///
+/// Returns an error of the kind [`io::ErrorKind::UnexpectedEof`] at the end of the output.
 async fn read_response(stdout: &mut BufReader<ChildStdout>) -> io::Result<(Response, Vec<u8>)> {
     let mut header = [0; HEADER_LEN];
     stdout.read_exact(&mut header).await?;

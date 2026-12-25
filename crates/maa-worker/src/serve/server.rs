@@ -14,9 +14,9 @@ use crate::{
     protocol::{Request, Response, Value, encode},
 };
 
-/// How often to check whether MaaCore still runs a task.
+/// The interval at which to check whether MaaCore still runs a task.
 const POLL: Duration = Duration::from_millis(100);
-/// How long to wait for the last messages of a task that has stopped without a final message.
+/// The time to wait for the last messages of a task that has stopped without a final message.
 const SETTLE: Duration = Duration::from_millis(500);
 
 pub(super) enum Input {
@@ -24,7 +24,8 @@ pub(super) enum Input {
     Message(CoreMessage),
 }
 
-/// Handles requests and the messages of MaaCore one after the other.
+/// The state of the worker process, which handles requests and the messages of MaaCore one after
+/// the other.
 ///
 /// This is the only place that calls MaaCore, knows its state and writes to the owner. So the owner
 /// receives everything in the order in which it happened.
@@ -51,7 +52,7 @@ struct Running {
     id: AsstTaskId,
     /// Whether no other message of the task can follow once MaaCore does not run any more.
     ended: bool,
-    /// Until when to wait for the last messages. Set once MaaCore does not run any more.
+    /// The time until which to wait for the last messages. Set once MaaCore does not run any more.
     deadline: Option<Instant>,
 }
 
@@ -68,7 +69,7 @@ impl<C: Core, W: Write> Server<C, W> {
         }
     }
 
-    /// Returns after a [`Request::Shutdown`].
+    /// Handles requests and messages until a [`Request::Shutdown`].
     pub fn run(mut self) {
         loop {
             let input = match &self.running {
@@ -105,7 +106,8 @@ impl<C: Core, W: Write> Server<C, W> {
         }
     }
 
-    /// Returns `None` if the reply follows later or not at all.
+    /// Carries out a request and returns the result, or `None` if the reply follows later or not at
+    /// all.
     fn request(&mut self, request: Request) -> Result<Option<Value>, Rejected> {
         match request {
             Request::Stop => self.core.stop()?,
@@ -229,7 +231,7 @@ impl<C: Core, W: Write> Server<C, W> {
         }
     }
 
-    /// Reply to the request that waits for the result of an asynchronous call.
+    /// Replies to the request that waits for the result of an asynchronous call.
     fn finish_call(&mut self, succeeded: bool) {
         let result = match self.call.take() {
             Some(Call::Connect) => {
@@ -258,7 +260,7 @@ impl<C: Core, W: Write> Server<C, W> {
         self.reply(result, &[]);
     }
 
-    /// Report the end of the task once MaaCore does not run any more and its last messages have
+    /// Reports the end of the task once MaaCore does not run any more and its last messages have
     /// arrived, which can be a little later.
     ///
     /// Usually a final message tells that nothing else follows. There is none if the task was
