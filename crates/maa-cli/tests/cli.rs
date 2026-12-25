@@ -628,6 +628,36 @@ fn commands_check_the_version_of_config() {
     assert_error(&["run", "daily", "-p", "new"], "unsupported version 3");
 }
 
+#[test]
+fn version_without_core() {
+    let sandbox = Sandbox::new();
+    let output = sandbox.maa(&["version"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(output.stdout.starts_with(b"maa-cli v"));
+    assert!(
+        stderr.contains("Failed to get the version of MaaCore"),
+        "{stderr}"
+    );
+}
+
+#[test]
+#[ignore = "need installed MaaCore"]
+fn version_of_real_core() {
+    if std::env::var_os("SKIP_CORE_TEST").is_some() {
+        return;
+    }
+    let sandbox = Sandbox::new();
+    let mut command = sandbox.command(&["version", "maa-core"]);
+    // MaaCore is installed there.
+    let output = command.env_remove("MAA_DATA_DIR").output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.starts_with("MaaCore v"),
+        "{output:?}"
+    );
+}
+
 /// Uses the real MaaCore with a program that pretends to be adb and shows a white screen.
 #[cfg(unix)]
 #[test]

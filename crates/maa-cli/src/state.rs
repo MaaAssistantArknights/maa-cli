@@ -14,16 +14,6 @@ pub const CLI_VERSION_STR: &str = env!("MAA_VERSION");
 pub static CLI_VERSION: LazyLock<Version> =
     LazyLock::new(|| Version::parse(CLI_VERSION_STR).expect("CLI version string should be valid"));
 
-pub static CORE_VERSION_STR: LazyLock<Option<String>> =
-    LazyLock::new(|| crate::legacy::core_version().ok());
-
-pub static CORE_VERSION: LazyLock<Option<Version>> = LazyLock::new(|| {
-    CORE_VERSION_STR.as_deref().and_then(|version_str| {
-        let version_str = version_str.strip_prefix("v").unwrap_or(version_str);
-        Version::parse(version_str).ok()
-    })
-});
-
 /// Rewrite a GitHub release download URL through a proxy.
 ///
 /// Returns `Some(new_url)` if the URL is a GitHub release download

@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use log::warn;
-use maa_dirs::Ensure;
+use maa_dirs::{Dirs, Ensure};
 use maa_installer::{
     installer::Installer,
     manifest::{Asset, Manifest},
@@ -23,7 +23,6 @@ use super::core_files::{self, CoreFiles, LIBRARY, RESOURCE};
 use crate::{
     config::cli::maa_core::{CommonArgs, Components},
     context::AppContext,
-    state::CORE_VERSION,
 };
 
 struct CoreManifest(VersionManifest<core::Details>);
@@ -100,7 +99,7 @@ impl Asset for CoreAsset<'_> {
 }
 
 /// Get the name of the asset for the current platform
-pub(crate) fn this_asset_name(version: &Version) -> String {
+fn this_asset_name(version: &Version) -> String {
     asset_name(version, OS, ARCH)
 }
 
@@ -125,6 +124,14 @@ fn asset_name(version: &Version, os: &str, arch: &str) -> String {
         },
         _ => panic!("Unsupported OS: {os}"),
     }
+}
+
+/// Returns the file name of the package that the installed version comes from.
+///
+/// Returns `None` if there is no record of it, as for versions that were installed before 0.8.
+pub fn installed_package(dirs: &Dirs) -> Option<String> {
+    let (version, _snapshot) = core_files::store(dirs).current().ok()??;
+    Some(this_asset_name(&version))
 }
 
 fn extract_mapper(
@@ -175,7 +182,11 @@ fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Resul
     let writer = store.lock()?;
     let (installed_version, installed) = writer.current()?.unzip();
     let current_version = if only_newer {
-        installed_version.as_ref().or_else(|| CORE_VERSION.as_ref())
+        installed_version.or_else(|| {
+            // Before 0.8, the version was not recorded.
+            let version = CoreFiles::find(dirs).ok()?.version().ok()?;
+            Version::parse(version.strip_prefix('v').unwrap_or(&version)).ok()
+        })
     } else {
         None
     };
@@ -191,7 +202,7 @@ fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Resul
     )
     .with_test_duration(config.test_time())
     .with_previous(root, installed.as_deref().unwrap_or(dirs.data()));
-    if let Some(version) = current_version {
+    if let Some(version) = &current_version {
         installer = installer.with_current_version(version);
     }
     let version = installer
@@ -528,12 +539,14 @@ mod tests {
     /// Installs packages from a local server.
     mod install {
         use std::{
+            collections::BTreeSet,
             io::{Cursor, Write},
             sync::{Arc, Mutex},
             thread,
         };
 
         use super::*;
+        use crate::cleanup::{CleanupTarget, cleanup};
 
         fn package(files: &[(&str, &str)]) -> Vec<u8> {
             if cfg!(target_os = "linux") {
@@ -682,6 +695,28 @@ mod tests {
             fixture.update(&ALL).unwrap();
             assert_eq!(fixture.count_versions(), 1);
             assert_eq!(read(&fixture.core()), ["lib 2", "tasks 2"]);
+        }
+
+        #[test]
+        fn cleanup_keeps_the_package_of_the_installed_version() {
+            let fixture = Fixture::new();
+            let cx = AppContext::for_test_at(fixture.root.path());
+            let files = [(MAA_CORE_LIB, "lib"), (TASKS, "tasks")];
+            fixture.release("1.0.0", &files);
+            fixture.install(false, &ALL).unwrap();
+            fixture.release("1.1.0", &files);
+            fixture.update(&ALL).unwrap();
+            let cached = || {
+                let entries = fs::read_dir(cx.dirs().cache()).unwrap();
+                let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+                names.collect::<BTreeSet<_>>()
+            };
+            let packages = [(1, 0, 0), (1, 1, 0)]
+                .map(|(major, minor, patch)| this_asset_name(&Version::new(major, minor, patch)));
+            assert!(packages.iter().all(|name| cached().contains(name)));
+
+            cleanup(&cx, &[CleanupTarget::CliCache]).unwrap();
+            assert_eq!(cached(), BTreeSet::from([packages[1].clone()]));
         }
 
         #[test]

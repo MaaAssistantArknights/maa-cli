@@ -14,7 +14,6 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use log::warn;
 use signal_hook::consts::TERM_SIGNALS;
-pub use v2::WORKER;
 
 use crate::{
     config::{find_config_file, is_v2, read_version},
