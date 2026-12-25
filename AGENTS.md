@@ -19,8 +19,7 @@ graph TD
         DIRS["maa-dirs"]
         VERSION["maa-version"]
         INSTALLER["maa-installer"]
-        VALUE["maa-value"]
-        VALMACRO["maa-value-macro"]
+        PARAMS_V1["maa-task-params-v1"]
         QUESTION["maa-question"]
         PARAMS["maa-task-params"]
         EXECUTOR["maa-executor"]
@@ -36,6 +35,7 @@ graph TD
     end
 
     subgraph Utils
+        JSON["maa-json-ext"]
         STREXT["maa-str-ext"]
         ATOMICFS["maa-atomic-fs"]
     end
@@ -54,8 +54,9 @@ graph TD
     CLI --> DIRS
     CLI --> INSTALLER
     CLI --> TYPES
-    CLI --> VALUE
-    CLI --> VALMACRO
+    CLI --> PARAMS_V1
+    CLI --> JSON
+    CLI --> QUESTION
     CLI --> VERSION
     CLI --> ATOMICFS
 
@@ -74,8 +75,9 @@ graph TD
     TYPES --> FFISTR
 
     FFISTR --> STREXT
-    VALUE --> STREXT
-    VALUE --> VALMACRO
+    PARAMS_V1 --> STREXT
+    PARAMS_V1 --> JSON
+    JSON --> STREXT
     PARAMS --> QUESTION
     INSTALLER --> ATOMICFS
     
@@ -103,7 +105,6 @@ graph TD
 - `maa-worker`: Runs MaaCore in a separate process: the process itself and the async client that owns it. Not used by `maa-cli` yet. See its [SPEC.md](crates/maa-worker/SPEC.md) and [DESIGN.md](crates/maa-worker/DESIGN.md). **Use when**: Changing how MaaCore is hosted outside the current process.
 - `maa-sys`: Raw MaaCore FFI bindings only. **Use when**: Adding new MaaCore API calls, updating signatures, or fixing linker / loader behavior. Keep `unsafe` here.
 - `maa-types`: Shared enums/primitives (TaskType, ClientType, TouchMode, etc.). **Use when**: Adding new task types or MaaCore options.
-- `maa-value`: Dynamic config values with conditional parameters and user input prompts. **Use when**: Handling task parameters, merging configs, or prompting users.
 - `maa-ffi-types`: Primitive FFI aliases (`AsstBool`, `AsstId`, `AsstSize`, ...). **Use when**: Adjusting low-level MaaCore ABI-facing types.
 - `maa-ffi-string`: UTF-8 `CString` helpers for FFI. **Use when**: Passing Rust strings to MaaCore C API.
 
@@ -112,15 +113,16 @@ graph TD
 - `maa-dirs`: OS-specific path resolution with XDG support. **Use when**: Accessing config/cache/state/resource directories or finding the MaaCore library.
 - `maa-installer`: Download/extract/verify with manifest support. **Use when**: Adding update sources or improving download reliability.
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
-- `maa-value-macro`: Proc macros for `MAAValue` construction. **Use when**: Building complex config objects in code.
-- `maa-question`: Typed questions and the resolvers that answer them. Not used by `maa-cli` yet; intended for config v2. **Use when**: Changing how v2 inputs are asked or answered.
-- `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `params` and `inputs` of a task, applying its overrides or resolving them to JSON. Config v1 still uses `maa-value`.
+- `maa-question`: Typed questions and the resolvers that answer them, for CLI commands and config v2. **Use when**: Changing how a command or a v2 input is asked or answered.
+- `maa-task-params-v1`: Config v1 task parameter templates. **Use when**: Handling v1 inputs, `deps` conditions, and merging and resolving v1 templates.
+- `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `params` and `inputs` of a task, applying its overrides or resolving them to JSON.
 - `maa-executor`: Executes a run plan on a device and keeps its status. Not used by `maa-cli` yet. See its [SPEC.md](crates/maa-executor/SPEC.md) and [DESIGN.md](crates/maa-executor/DESIGN.md). **Use when**: Changing what a run does, how it recovers from failures, or which results it collects.
 
 **Utils Layer:**
 
 - `maa-str-ext`: UTF-8 conversion for `OsStr`/`Path`/bytes. **Use when**: Dealing with strings that might not be UTF-8. This is a generic utility crate, not a MaaCore-specific abstraction.
 - `maa-atomic-fs`: Atomic single-file replacement (same-directory staging, fsync, rename). **Use when**: Writing or replacing a file that must never be left partially written, such as configs, caches, or release metadata.
+- `maa-json-ext`: Construction (`object!`, `insert!`), conversion and recursive merging of `serde_json::Value`. **Use when**: Building task parameters or other JSON objects in code.
 
 **Tooling Layer:**
 

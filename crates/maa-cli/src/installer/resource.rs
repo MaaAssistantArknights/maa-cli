@@ -14,11 +14,7 @@ pub fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
         return Ok(());
     }
     match config.source() {
-        ResourceSource::Git(git) => self::git::update(
-            git,
-            cx.dirs().maa_resource(),
-            config.warn_on_update_failure(),
-        ),
+        ResourceSource::Git(git) => self::git::update(cx, git, config.warn_on_update_failure()),
         ResourceSource::MirrorChyan(mirror) => mirror_result(
             mirrorchyan::update(cx, mirror, is_auto),
             config.warn_on_update_failure(),

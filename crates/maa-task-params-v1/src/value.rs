@@ -1,6 +1,5 @@
-use std::borrow::Cow;
-
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+pub use serde_json::Value;
 
 use crate::{
     error::{Error, Result},
@@ -51,12 +50,6 @@ impl Default for MAAValueTemplate {
 #[serde(transparent)]
 pub struct BoxedMAAValueTemplate(Box<MAAValueTemplate>);
 
-impl BoxedMAAValueTemplate {
-    fn resolve(self) -> Result<MAAValue> {
-        self.0.resolve()
-    }
-}
-
 impl<T> From<T> for BoxedMAAValueTemplate
 where
     T: Into<MAAValueTemplate>,
@@ -66,76 +59,26 @@ where
     }
 }
 
-/// A concrete value containing only resolved data.
-///
-/// This type represents the output of [`MAAValueTemplate::resolve()`], containing only
-/// concrete data without any [`Input`](MAAValueTemplate::Input) or
-/// [`Optional`](MAAValueTemplate::Optional) variants. It implements both [`Serialize`] and
-/// [`serde::de::Deserializer`] to support serialization and deserialization to any types
-/// implementing [`Deserialize`].
-///
-/// # Creating `MAAValue` Directly
-///
-/// Use the [`object!`](maa_value_macro::object) macro for simple concrete objects:
-///
-/// ```
-/// use maa_value::prelude::*;
-///
-/// let value = object!("name" => "app", "count" => 42);
-/// assert_eq!(value.get("name").unwrap().as_str(), Some("app"));
-/// ```
-///
-/// For templates with user inputs or conditionals, use [`template!`](maa_value_macro::template)
-/// and call [`MAAValueTemplate::resolve()`] to obtain a `MAAValue`.
-///
-/// # Converting to Typed Structs
-///
-/// `MAAValue` implements the `Deserializer` trait, allowing direct conversion to typed structs
-/// without an intermediate format:
-///
-/// ```
-/// use maa_value::prelude::*;
-/// use serde::Deserialize;
-///
-/// #[derive(Deserialize, Debug, PartialEq)]
-/// struct Config {
-///     name: String,
-///     count: i32,
-/// }
-///
-/// let value = object!("name" => "app", "count" => 42);
-///
-/// let config = Config::deserialize(value).unwrap();
-///
-/// assert_eq!(config.name, "app");
-/// assert_eq!(config.count, 42);
-/// ```
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum MAAValue {
-    /// An array of resolved values
-    Array(Vec<Self>),
-    /// An object containing resolved key-value pairs
-    Object(StringMap<Self>),
-    /// A primitive JSON value: bool, int, float, or string
+// Keep sibling comparisons in the v1 primitive domain. JSON cannot distinguish NaN and infinities.
+enum Field {
     Primitive(MAAPrimitive),
+    Json(Value),
 }
 
-impl Default for MAAValue {
-    fn default() -> Self {
-        Self::Object(StringMap::new())
+impl From<Field> for Value {
+    fn from(field: Field) -> Self {
+        match field {
+            Field::Primitive(value) => value.into(),
+            Field::Json(value) => value,
+        }
     }
 }
 
 impl MAAValueTemplate {
     /// Resolves the value by evaluating all user inputs and conditional fields.
     ///
-    /// This method transforms a [`MAAValueTemplate`] (which may contain unresolved
-    /// [`Input`](Self::Input) and [`Optional`](Self::Optional) variants) into a
-    /// [`MAAValue`] (which contains only concrete values). The resolution process
-    /// recursively processes the value structure:
+    /// Objects and arrays resolve recursively into JSON. Object keys follow dependency order.
     ///
-    /// - **Primitive**: Returns the value unchanged as a resolved primitive.
     /// - **Input**: Queries the user for input and converts the response to a primitive value.
     /// - **Array**: Recursively resolves each element in the array.
     /// - **Object**: Resolves all values in the object while handling optional fields based on
@@ -159,20 +102,18 @@ impl MAAValueTemplate {
     ///
     /// **Example:**
     /// ```
-    /// use maa_value::prelude::*;
+    /// use maa_task_params_v1::prelude::*;
     ///
-    /// let value = template!(
-    ///     "enabled" => true,
-    ///     "config" if "enabled" == true => template!(
-    ///         "enabled" => false,
-    ///         "nested_field" if "enabled" == true => "will_be_omitted",
-    ///     ),
-    /// );
-    ///
-    /// let resolved = value.resolve().unwrap();
-    /// // "config" is included because "enabled" == true
-    /// // But it's an empty object because the nested condition isn't satisfied
-    /// assert_eq!(resolved.get("config").unwrap(), &object!("enabled" => false));
+    /// let value: MAAValueTemplate = serde_json::from_value(serde_json::json!({
+    ///     "enabled": true,
+    ///     "config": {
+    ///         "deps": {"enabled": true},
+    ///         "enabled": false,
+    ///         "nested_field": {"deps": {"enabled": true}, "default": "omitted"}
+    ///     }
+    /// }))?;
+    /// assert_eq!(value.resolve()?["config"], serde_json::json!({"enabled": false}));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Performance
@@ -185,7 +126,8 @@ impl MAAValueTemplate {
     ///
     /// # Returns
     ///
-    /// Returns a [`MAAValue`] containing only concrete values (no `Input` or `Optional` variants).
+    /// Returns a [`serde_json::Value`] containing only concrete values (no `Input` or `Optional`
+    /// variants).
     ///
     /// # Errors
     ///
@@ -201,24 +143,29 @@ impl MAAValueTemplate {
     /// # Examples
     ///
     /// ```
-    /// use maa_value::prelude::*;
+    /// use maa_task_params_v1::prelude::*;
     ///
     /// // Resolving a simple template with primitives
-    /// let value = template!("key" => "value", "count" => 42);
+    /// let value: MAAValueTemplate = serde_json::from_str(r#"{"key":"value","count":42}"#)?;
     /// let resolved = value.resolve().unwrap();
     /// assert_eq!(resolved.get("key").unwrap().as_str(), Some("value"));
-    /// assert_eq!(resolved.get("count").unwrap().as_int(), Some(42));
+    /// assert_eq!(resolved.get("count").unwrap().as_i64(), Some(42));
+    /// # Ok::<(), serde_json::Error>(())
     /// ```
-    pub fn resolve(self) -> Result<MAAValue> {
+    pub fn resolve(self) -> Result<Value> {
+        self.resolve_field().map(Value::from)
+    }
+
+    fn resolve_field(self) -> Result<Field> {
         use MAAValueTemplate::*;
         match self {
-            Input(v) => Ok(MAAValue::Primitive(v.into_primitive()?)),
+            Input(v) => Ok(Field::Primitive(v.into_primitive()?)),
             Array(array) => {
-                let mut ret = Vec::with_capacity(array.len());
-                for value in array {
-                    ret.push(value.resolve()?);
-                }
-                Ok(MAAValue::Array(ret))
+                let items = array
+                    .into_iter()
+                    .map(Self::resolve)
+                    .collect::<Result<_>>()?;
+                Ok(Field::Json(Value::Array(items)))
             }
             Object(mut map) => {
                 enum Mark {
@@ -268,67 +215,49 @@ impl MAAValueTemplate {
                 }
 
                 // Initialize all the values with given order and put them into a new map
-                let mut initialized: StringMap<MAAValue> = StringMap::new();
+                let mut initialized = StringMap::with_capacity(map.len());
                 for key in sorted_keys {
-                    let value = map.swap_remove(&key).unwrap();
-                    if let Optional { conditions, value } = value {
-                        let mut satisfied = true;
-                        // Check if all the dependencies are satisfied
-                        for (cond_key, expected) in conditions {
-                            if let Some(v) = initialized.get(&cond_key) {
-                                if v != &expected {
-                                    // Value does not match expected, mark as unsatisfied
-                                    satisfied = false;
-                                    break;
-                                } // else satisfied
-                            } else {
-                                // Dependency key is missing completely.
-                                // TODO: Return an Error instead of silently failing.
-                                log::warn!(
-                                    "Optional field '{key}' depends on a missing key '{cond_key}'. \
+                    // The DFS emits each key in the map exactly once.
+                    let value = map.swap_remove(&key).expect("visited key must exist");
+                    let value = if let Optional { conditions, value } = value {
+                        let matches = conditions.iter().all(|(dependency, expected)| {
+                            match initialized.get(dependency) {
+                                Some(Field::Primitive(actual)) => actual == expected,
+                                Some(Field::Json(_)) => false,
+                                None => {
+                                    log::warn!(
+                                        "Optional field '{key}' depends on a missing key '{dependency}'. \
                                          This condition is considered unmet and the field will be ignored. \
                                          Please consider fixing this, this would be a hard failure in the future."
-                                );
-                                satisfied = false;
-                                break;
+                                    );
+                                    false
+                                }
                             }
+                        });
+                        if !matches {
+                            continue;
                         }
-                        // if all the dependencies are satisfied, initialize the value
-                        if satisfied {
-                            initialized.insert(key, value.resolve()?);
-                        }
+                        *value.0
                     } else {
-                        initialized.insert(key, value.resolve()?);
-                    }
+                        value
+                    };
+                    initialized.insert(key, value.resolve_field()?);
                 }
 
-                Ok(MAAValue::Object(initialized))
+                Ok(Field::Json(Value::Object(
+                    initialized
+                        .into_iter()
+                        .map(|(key, field)| (key, field.into()))
+                        .collect(),
+                )))
             }
             Optional { .. } => Err(Error::OptionalNotInObject),
-            Primitive(p) => Ok(MAAValue::Primitive(p)),
-        }
-    }
-}
-
-impl From<MAAValue> for MAAValueTemplate {
-    fn from(value: MAAValue) -> Self {
-        match value {
-            MAAValue::Primitive(p) => Self::Primitive(p),
-            MAAValue::Array(a) => Self::Array(a.into_iter().map(Into::into).collect()),
-            MAAValue::Object(m) => {
-                Self::Object(m.into_iter().map(|(k, v)| (k, v.into())).collect())
-            }
+            Primitive(p) => Ok(Field::Primitive(p)),
         }
     }
 }
 
 impl<const N: usize, T: Into<MAAValueTemplate>> From<[T; N]> for MAAValueTemplate {
-    fn from(value: [T; N]) -> Self {
-        Self::Array(value.into_iter().map(|v| v.into()).collect::<Vec<_>>())
-    }
-}
-
-impl<const N: usize, T: Into<MAAValue>> From<[T; N]> for MAAValue {
     fn from(value: [T; N]) -> Self {
         Self::Array(value.into_iter().map(|v| v.into()).collect::<Vec<_>>())
     }
@@ -347,74 +276,84 @@ impl<T: TryInto<MAAValueTemplate>> TryFrom<Vec<T>> for MAAValueTemplate {
     }
 }
 
-impl<T: TryInto<MAAValue>> TryFrom<Vec<T>> for MAAValue {
-    type Error = T::Error;
-
-    fn try_from(value: Vec<T>) -> Result<Self, Self::Error> {
-        Ok(Self::Array(
-            value
-                .into_iter()
-                .map(|v| v.try_into())
-                .collect::<Result<Vec<_>, _>>()?,
-        ))
-    }
-}
-
-impl From<MAAValueTemplate> for Cow<'_, MAAValueTemplate> {
-    fn from(value: MAAValueTemplate) -> Self {
-        Cow::Owned(value)
-    }
-}
-
-impl<'a> From<&'a MAAValueTemplate> for Cow<'a, MAAValueTemplate> {
-    fn from(value: &'a MAAValueTemplate) -> Self {
-        Cow::Borrowed(value)
-    }
-}
-
-impl From<MAAValue> for Cow<'_, MAAValue> {
-    fn from(value: MAAValue) -> Self {
-        Cow::Owned(value)
-    }
-}
-
-impl<'a> From<&'a MAAValue> for Cow<'a, MAAValue> {
-    fn from(value: &'a MAAValue) -> Self {
-        Cow::Borrowed(value)
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use std::num::NonZero;
 
+    use maa_json_ext::object;
+
     use super::*;
     use crate::prelude::*;
+
+    fn fields<const N: usize>(entries: [(&str, MAAValueTemplate); N]) -> MAAValueTemplate {
+        MAAValueTemplate::Object(
+            entries
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect(),
+        )
+    }
+
+    fn when(
+        name: &str,
+        expected: impl Into<MAAPrimitive>,
+        value: impl Into<MAAValueTemplate>,
+    ) -> MAAValueTemplate {
+        MAAValueTemplate::Optional {
+            conditions: [(name.to_owned(), expected.into())].into(),
+            value: BoxedMAAValueTemplate::from(value),
+        }
+    }
 
     #[test]
     fn serde() {
         use serde_test::Token;
 
-        let obj = template!(
-            "array" => [1, 2],
-            "bool" => true,
-            "float" => 1.0,
-            "int" => 1,
-            "object" => template!("key" => "value"),
-            "string" => "string",
-            "input_bool" => BoolInput::new(Some(true)),
-            "input_float" => Input::new(Some(1.0)),
-            "input_int" => Input::new(Some(1)),
-            "input_string" => Input::new(Some("string".to_string())),
-            "select_int" => SelectD::from_iter([1, 2], NonZero::new(2)).unwrap(),
-            "select_float" => SelectD::from_iter([1.0, 2.0], NonZero::new(2)).unwrap(),
-            "select_string" => SelectD::<String>::from_iter(["string1", "string2"], NonZero::new(2)).unwrap(),
-            "optional" if "input_bool" == true => Input::new(Some(1)),
-            "optional_no_satisfied" if "input_bool" == false => Input::new(Some(1)),
-            "optional_object" if "input_bool" == true =>
-                template!("key1" => "value1", "key2" => "value2"),
-        );
+        let obj = fields([
+            ("array", [1, 2].into()),
+            ("bool", true.into()),
+            ("float", 1.0.into()),
+            ("int", 1.into()),
+            ("object", fields([("key", "value".into())])),
+            ("string", "string".into()),
+            ("input_bool", BoolInput::new(Some(true)).into()),
+            ("input_float", Input::new(Some(1.0)).into()),
+            ("input_int", Input::new(Some(1)).into()),
+            ("input_string", Input::new(Some("string".to_owned())).into()),
+            // Each list has a second item for its default.
+            (
+                "select_int",
+                SelectD::<i32>::from_iter([1, 2], NonZero::new(2))
+                    .expect("two integers")
+                    .into(),
+            ),
+            (
+                "select_float",
+                SelectD::<f32>::from_iter([1.0, 2.0], NonZero::new(2))
+                    .expect("two floats")
+                    .into(),
+            ),
+            (
+                "select_string",
+                SelectD::<String>::from_iter(["string1", "string2"], NonZero::new(2))
+                    .expect("two strings")
+                    .into(),
+            ),
+            ("optional", when("input_bool", true, Input::new(Some(1)))),
+            (
+                "optional_no_satisfied",
+                when("input_bool", false, Input::new(Some(1))),
+            ),
+            (
+                "optional_object",
+                when(
+                    "input_bool",
+                    true,
+                    fields([("key1", "value1".into()), ("key2", "value2".into())]),
+                ),
+            ),
+        ]);
 
         serde_test::assert_de_tokens(&obj, &[
             Token::Map { len: Some(16) },
@@ -527,15 +466,15 @@ mod tests {
             Token::Map { len: Some(15) },
             Token::Str("array"),
             Token::Seq { len: Some(2) },
-            Token::I32(1),
-            Token::I32(2),
+            Token::U64(1),
+            Token::U64(2),
             Token::SeqEnd,
             Token::Str("bool"),
             Token::Bool(true),
             Token::Str("float"),
-            Token::F32(1.0),
+            Token::F64(1.0),
             Token::Str("int"),
-            Token::I32(1),
+            Token::U64(1),
             Token::Str("object"),
             Token::Map { len: Some(1) },
             Token::Str("key"),
@@ -546,19 +485,19 @@ mod tests {
             Token::Str("input_bool"),
             Token::Bool(true),
             Token::Str("input_float"),
-            Token::F32(1.0),
+            Token::F64(1.0),
             Token::Str("input_int"),
-            Token::I32(1),
+            Token::U64(1),
             Token::Str("input_string"),
             Token::Str("string"),
             Token::Str("select_int"),
-            Token::I32(2),
+            Token::U64(2),
             Token::Str("select_float"),
-            Token::F32(2.0),
+            Token::F64(2.0),
             Token::Str("select_string"),
             Token::Str("string2"),
             Token::Str("optional"),
-            Token::I32(1),
+            Token::U64(1),
             Token::Str("optional_object"),
             Token::Map { len: Some(2) },
             Token::Str("key1"),
@@ -574,18 +513,23 @@ mod tests {
     fn resolve_optionals() {
         let input = BoolInput::new(Some(true));
 
-        let value = template!(
-            "input" => input.clone(),
-            "array" => [1],
-            "primitive" => 1,
-            "optional" if "input" == true => input.clone(),
-            "optional_no_satisfied" if "input" == false => input.clone(),
-            "optional_no_exist" if "no_exist" == true => input.clone(),
-            "optional_chain" if "optional" == true => input.clone(),
-            "optional_nested" if "optional" == true => template!(
-                "nested" if "optional" == true => input.clone(),
+        let value = fields([
+            ("input", input.clone().into()),
+            ("array", [1].into()),
+            ("primitive", 1.into()),
+            ("optional", when("input", true, input.clone())),
+            ("optional_no_satisfied", when("input", false, input.clone())),
+            ("optional_no_exist", when("no_exist", true, input.clone())),
+            ("optional_chain", when("optional", true, input.clone())),
+            (
+                "optional_nested",
+                when(
+                    "optional",
+                    true,
+                    fields([("nested", when("optional", true, input.clone()))]),
+                ),
             ),
-        );
+        ]);
 
         let optional_uninitialized = value.get("optional").unwrap().clone();
         assert!(matches!(
@@ -625,32 +569,29 @@ mod tests {
 
         let value = value.resolve().unwrap();
 
-        assert_eq!(value.get("input").unwrap(), &MAAValue::from(true));
-        assert_eq!(
-            value.get("array").unwrap(),
-            &MAAValue::Array(vec![1.into()])
-        );
-        assert_eq!(value.get("primitive").unwrap(), &MAAValue::from(1));
-        assert_eq!(value.get("optional").unwrap(), &MAAValue::from(true));
+        assert_eq!(value.get("input").unwrap(), &Value::from(true));
+        assert_eq!(value.get("array").unwrap(), &Value::Array(vec![1.into()]));
+        assert_eq!(value.get("primitive").unwrap(), &Value::from(1));
+        assert_eq!(value.get("optional").unwrap(), &Value::from(true));
         assert_eq!(value.get("optional_no_satisfied"), None);
         assert_eq!(value.get("optional_no_exist"), None);
-        assert_eq!(value.get("optional_chain").unwrap(), &MAAValue::from(true));
-        assert_eq!(value.get("optional_nested").unwrap(), &MAAValue::default());
+        assert_eq!(value.get("optional_chain").unwrap(), &Value::from(true));
+        assert_eq!(value.get("optional_nested").unwrap(), &object!());
 
-        let value = template!(
-            "optional1" if "optional2" == true => input.clone(),
-            "optional2" if "optional1" == true => input.clone(),
-        );
+        let value = fields([
+            ("optional1", when("optional2", true, input.clone())),
+            ("optional2", when("optional1", true, input.clone())),
+        ]);
         assert!(matches!(
             value.resolve().unwrap_err(),
             Error::CircularDependency,
         ));
 
-        let value = template!(
-            "optional1" if "optional2" == true => input.clone(),
-            "optional2" if "optional3" == true => input.clone(),
-            "optional3" if "optional1" == true => input.clone(),
-        );
+        let value = fields([
+            ("optional1", when("optional2", true, input.clone())),
+            ("optional2", when("optional3", true, input.clone())),
+            ("optional3", when("optional1", true, input.clone())),
+        ]);
         assert!(matches!(
             value.resolve().unwrap_err(),
             Error::CircularDependency,
@@ -658,140 +599,59 @@ mod tests {
     }
 
     #[test]
-    fn value_creation() {
-        let bool_val = MAAValue::from(true);
-        assert_eq!(bool_val.as_bool(), Some(true));
-
-        let int_val = MAAValue::from(42);
-        assert_eq!(int_val.as_int(), Some(42));
-
-        let float_val = MAAValue::from(2.14);
-        assert_eq!(float_val.as_float(), Some(2.14));
-
-        let str_val = MAAValue::from("hello");
-        assert_eq!(str_val.as_str(), Some("hello"));
-
-        let array_val = MAAValue::from([1, 2, 3]);
-        match array_val {
-            MAAValue::Array(vec) => {
-                assert_eq!(vec.len(), 3);
-                assert_eq!(vec[0].as_int(), Some(1));
-            }
-            _ => panic!("Expected Array variant"),
-        }
-
-        let vec_val = MAAValue::try_from(vec![1, 2, 3]).unwrap();
-        match vec_val {
-            MAAValue::Array(vec) => {
-                assert_eq!(vec.len(), 3);
-            }
-            _ => panic!("Expected Array variant"),
-        }
-
-        // Test Default
-        let default_val = MAAValue::default();
-        assert!(matches!(default_val, MAAValue::Object(_)));
-        assert_eq!(default_val.as_map().unwrap().len(), 0);
+    fn all_sibling_conditions_must_match() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let value: MAAValueTemplate = serde_json::from_value(serde_json::json!({
+            "enabled": { "deps": {"mode": "daily", "active": true}, "default": 42 },
+            "skipped": { "deps": {"mode": "daily", "active": false}, "default": 1 },
+            "active": true,
+            "mode": "daily"
+        }))?;
+        let resolved = value.resolve()?;
+        assert_eq!(resolved["enabled"], 42);
+        assert!(resolved.get("skipped").is_none());
+        Ok(())
     }
 
     #[test]
-    fn value_equality() {
-        // Test primitive equality
-        assert_eq!(MAAValue::from(42), MAAValue::from(42));
-        assert_ne!(MAAValue::from(42), MAAValue::from(43));
-
-        assert_eq!(MAAValue::from("hello"), MAAValue::from("hello"));
-        assert_ne!(MAAValue::from("hello"), MAAValue::from("world"));
-
-        // Test array equality
-        assert_eq!(MAAValue::from([1, 2, 3]), MAAValue::from([1, 2, 3]));
-        assert_ne!(MAAValue::from([1, 2, 3]), MAAValue::from([1, 2, 4]));
-
-        // Test empty arrays
-        let empty1: [i32; 0] = [];
-        let empty2: [i32; 0] = [];
-        assert_eq!(MAAValue::from(empty1), MAAValue::from(empty2));
-
-        // Test resolved object equality
-        let obj1 = object!("key" => 1);
-        let obj2 = object!("key" => 1);
-        let obj3 = object!("key" => 2);
-
-        assert_eq!(obj1, obj2);
-        assert_ne!(obj1, obj3);
-
-        // Test cross-type inequality
-        assert_ne!(MAAValue::from(1), MAAValue::from("1"));
-        assert_ne!(MAAValue::from(1), MAAValue::from([1]));
-    }
-
-    #[test]
-    fn value_nested_structures() {
-        // Test nested arrays
-        let nested_array = MAAValueTemplate::from([
-            MAAValueTemplate::from([1, 2]),
-            MAAValueTemplate::from([3, 4]),
+    fn resolve_json_preserves_v1_conditions_and_numbers() -> Result<()> {
+        let value: serde_json::Value = fields([
+            ("match", when("ratio", 0.1_f32, ["ok"])),
+            ("ratio", Input::new(Some(0.1_f32)).into()),
+            ("one", 1.into()),
+            ("wrong_type", when("one", 1.0, true)),
+            ("inf", f32::INFINITY.into()),
+            ("same", when("inf", f32::INFINITY, true)),
+            ("opposite", when("inf", f32::NEG_INFINITY, true)),
+            ("nan", f32::NAN.into()),
+            ("not_equal", when("nan", f32::NAN, true)),
         ])
-        .resolve()
-        .unwrap();
-
-        let outer = nested_array.as_slice().unwrap();
-        assert_eq!(outer.len(), 2);
-        assert_eq!(outer[0].as_slice().unwrap().len(), 2);
-        assert_eq!(outer[0].as_slice().unwrap()[0].as_int(), Some(1));
-
-        // Test nested objects
-        let nested_obj = object!(
-            "outer" => object!(
-                "inner" => object!(
-                    "value" => 42
-                )
-            )
+        .resolve()?;
+        assert_eq!(
+            value.to_string(),
+            r#"{"ratio":0.1,"match":["ok"],"one":1,"inf":null,"same":true,"nan":null}"#
         );
-
-        let outer = nested_obj.get("outer").unwrap();
-        let inner = outer.get("inner").unwrap();
-        assert_eq!(inner.get("value").unwrap().as_int(), Some(42));
-
-        // Test mixed nesting (array in object in array)
-        let mixed = MAAValueTemplate::from([template!("key" => [1, 2])])
-            .resolve()
-            .unwrap();
-
-        let arr = mixed.as_slice().unwrap();
-        let obj = &arr[0];
-        let inner_arr = obj.get("key").unwrap().as_slice().unwrap();
-        assert_eq!(inner_arr.len(), 2);
-        assert_eq!(inner_arr[0].as_int(), Some(1));
+        Ok(())
     }
 
     #[test]
-    fn value_cloning() {
-        // Test that cloning works correctly
-        let original = MAAValue::from([1, 2, 3]);
-        let cloned = original.clone();
-
-        assert_eq!(original, cloned);
-
-        // Test cloning with nested structures
-        let nested = object!(
-            "array" => [1, 2],
-            "obj" => object!("key" => "value")
-        );
-
-        let cloned_nested = nested.clone();
-        assert_eq!(nested, cloned_nested);
-
-        // Verify they're independent
-        assert_eq!(
-            nested.get("array").unwrap().as_slice().unwrap().len(),
-            cloned_nested
-                .get("array")
-                .unwrap()
-                .as_slice()
-                .unwrap()
-                .len()
-        );
+    fn resolved_objects_deserialize_as_typed_data()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        #[derive(Deserialize)]
+        struct Config {
+            count: i32,
+            items: Vec<String>,
+            skipped: Option<bool>,
+        }
+        let template = fields([
+            ("count", Input::new(Some(2)).into()),
+            ("items", ["first", "second"].into()),
+            ("skipped", when("count", 0, true)),
+        ]);
+        let config = Config::deserialize(template.resolve()?)?;
+        assert_eq!(config.count, 2);
+        assert_eq!(config.items, ["first", "second"]);
+        assert_eq!(config.skipped, None);
+        Ok(())
     }
 
     #[test]
@@ -799,22 +659,22 @@ mod tests {
         // Test resolving primitive values directly
         assert_eq!(
             MAAValueTemplate::from(42).resolve().unwrap(),
-            MAAValue::from(42)
+            Value::from(42)
         );
 
         assert_eq!(
             MAAValueTemplate::from(true).resolve().unwrap(),
-            MAAValue::from(true)
+            Value::from(true)
         );
 
         assert_eq!(
             MAAValueTemplate::from("hello").resolve().unwrap(),
-            MAAValue::from("hello")
+            Value::from("hello")
         );
 
         assert_eq!(
             MAAValueTemplate::from(2.14).resolve().unwrap(),
-            MAAValue::from(2.14)
+            Value::from(2.14)
         );
     }
 
@@ -823,12 +683,12 @@ mod tests {
         // Test resolving simple array
         let array = MAAValueTemplate::from([1, 2, 3]);
         let resolved = array.resolve().unwrap();
-        assert_eq!(resolved, MAAValue::from([1, 2, 3]));
+        assert_eq!(resolved, Value::from([1, 2, 3]));
 
         // Test resolving empty array
         let empty: [i32; 0] = [];
         let empty_resolved = MAAValueTemplate::from(empty).resolve().unwrap();
-        assert_eq!(empty_resolved, MAAValue::from(empty));
+        assert_eq!(empty_resolved, Value::from(empty));
 
         // Test resolving array with inputs
         let with_inputs = MAAValueTemplate::from([
@@ -837,11 +697,11 @@ mod tests {
             MAAValueTemplate::from(3),
         ]);
         let resolved = with_inputs.resolve().unwrap();
-        let slice = resolved.as_slice().unwrap();
+        let slice = resolved.as_array().unwrap();
         assert_eq!(slice.len(), 3);
-        assert_eq!(slice[0].as_int(), Some(1));
-        assert_eq!(slice[1].as_int(), Some(2));
-        assert_eq!(slice[2].as_int(), Some(3));
+        assert_eq!(slice[0].as_i64(), Some(1));
+        assert_eq!(slice[1].as_i64(), Some(2));
+        assert_eq!(slice[2].as_i64(), Some(3));
     }
 
     #[test]
@@ -849,7 +709,7 @@ mod tests {
         // Test resolving simple object
         let resolved = object!("key1" => 1, "key2" => "value");
 
-        assert_eq!(resolved.get("key1").unwrap().as_int(), Some(1));
+        assert_eq!(resolved.get("key1").unwrap().as_i64(), Some(1));
         assert_eq!(resolved.get("key2").unwrap().as_str(), Some("value"));
 
         // Test resolving empty object
@@ -857,13 +717,10 @@ mod tests {
         assert_eq!(resolved_empty.as_map().unwrap().len(), 0);
 
         // Test resolving object with inputs
-        let with_inputs = template!(
-            "direct" => 1,
-            "input" => Input::new(Some(2))
-        );
+        let with_inputs = fields([("direct", 1.into()), ("input", Input::new(Some(2)).into())]);
         let resolved = with_inputs.resolve().unwrap();
-        assert_eq!(resolved.get("direct").unwrap().as_int(), Some(1));
-        assert_eq!(resolved.get("input").unwrap().as_int(), Some(2));
+        assert_eq!(resolved.get("direct").unwrap().as_i64(), Some(1));
+        assert_eq!(resolved.get("input").unwrap().as_i64(), Some(2));
     }
 
     mod serde_tests {
@@ -928,7 +785,7 @@ mod tests {
 
             #[test]
             fn resolved_value_preserves_object_order() {
-                let value: MAAValue =
+                let value: Value =
                     serde_json::from_str(r#"{"z":1,"a":{"k2":2,"k1":1},"m":3}"#).unwrap();
 
                 let keys = value
@@ -956,7 +813,7 @@ mod tests {
 
             #[test]
             fn resolved_value() {
-                // Test that MAAValue serializes correctly
+                // Test that Value serializes correctly
                 let value = object!(
                     "primitive" => 42,
                     "array" => [1, 2, 3],
@@ -994,17 +851,16 @@ mod tests {
             #[test]
             fn resolve_inputs_then_serialize() {
                 // Test that Input variants resolve to their default values
-                let value = template!(
-                    "direct" => 42,
-                    "from_input" => Input::new(Some(100)),
-                    "array_with_input" => [
-                        MAAValueTemplate::from(1),
-                        MAAValueTemplate::from(Input::new(Some(2)))
-                    ]
-                );
+                let value = fields([
+                    ("direct", 42.into()),
+                    ("from_input", Input::new(Some(100)).into()),
+                    (
+                        "array_with_input",
+                        MAAValueTemplate::Array(vec![1.into(), Input::new(Some(2)).into()]),
+                    ),
+                ]);
 
-                let resolved = value.resolve().unwrap();
-                let json = serde_json::to_value(&resolved).unwrap();
+                let json = value.resolve().unwrap();
 
                 // Inputs should be resolved to their default values
                 assert_eq!(json["direct"], 42);
@@ -1016,14 +872,13 @@ mod tests {
             #[test]
             fn resolve_optionals_then_serialize() {
                 // Test that Optional variants are evaluated based on conditions
-                let value = template!(
-                    "flag" => true,
-                    "conditional" if "flag" == true => 42,
-                    "not_included" if "flag" == false => 99
-                );
+                let value = fields([
+                    ("flag", true.into()),
+                    ("conditional", when("flag", true, 42)),
+                    ("not_included", when("flag", false, 99)),
+                ]);
 
-                let resolved = value.resolve().unwrap();
-                let json = serde_json::to_value(&resolved).unwrap();
+                let json = value.resolve().unwrap();
 
                 // Satisfied optional should be included
                 assert_eq!(json["conditional"], 42);

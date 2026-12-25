@@ -1142,9 +1142,11 @@ dependencies = [
  "maa-core",
  "maa-dirs",
  "maa-installer",
+ "maa-json-ext",
+ "maa-question",
  "maa-str-ext",
+ "maa-task-params-v1",
  "maa-types",
- "maa-value",
  "maa-version",
  "prettytable",
  "rayon",
@@ -1241,6 +1243,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-json-ext"
+version = "0.1.0"
+dependencies = [
+ "maa-str-ext",
+ "serde_json",
+]
+
+[[package]]
 name = "maa-question"
 version = "0.1.0"
 dependencies = [
@@ -1276,6 +1286,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-task-params-v1"
+version = "0.3.0"
+dependencies = [
+ "indexmap",
+ "log",
+ "maa-json-ext",
+ "maa-str-ext",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_test",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "maa-types"
 version = "0.3.2"
 dependencies = [
@@ -1285,31 +1310,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_test",
-]
-
-[[package]]
-name = "maa-value"
-version = "0.2.0"
-dependencies = [
- "indexmap",
- "log",
- "maa-str-ext",
- "maa-value-macro",
- "schemars",
- "serde",
- "serde_json",
- "serde_test",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "maa-value-macro"
-version = "0.1.0"
-dependencies = [
- "maa-value",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]

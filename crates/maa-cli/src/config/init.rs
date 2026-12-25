@@ -1,147 +1,196 @@
 use std::path::Path;
 
-use anyhow::{Result, bail};
-use maa_value::prelude::*;
+use anyhow::{Context, Result, bail};
+use maa_json_ext::{Value, insert, object};
+use maa_question::{Choice, Confirm, Inquiry, Resolver, Select};
 
-fn asst_config_template() -> MAAValueTemplate {
-    template!(
-        "setup_connection" => BoolInput::new(Some(true)).with_description("setup connection"),
-        "connection_config" if "setup_connection" == true => template!(
-            "preset" => SelectD::<String>::new(
-                vec![
-                    ValueWithDesc::new(
-                        "MuMuPro",
-                        None,
-                    ),
-                    ValueWithDesc::new(
-                        "PlayCover",
-                        Some("macOS"),
-                    ),
-                    ValueWithDesc::new(
-                        "Waydroid",
-                        Some("Linux"),
-                    ),
-                    ValueWithDesc::new(
-                        "Androws",
-                        Some("Windows, Tencent Androws emulator"),
-                    ),
-                    ValueWithDesc::new(
-                        "ADB",
-                        None,
-                    ),
-                ],
-                std::num::NonZero::new(5),
-            ).unwrap()
-            .with_description("connection preset"),
-            "adb_path" if "preset" == "ADB" => Input::<String>::new(
-                Some(String::from("adb")),
-            ).with_description("adb path"),
-            "address" => Input::<String>::new(
-                Some(String::from("auto")),
-            ).with_description("address to connect"),
-            "config" => Input::<String>::new(
-                Some(String::from("auto")),
-            ).with_description("configuration name to connect (auto for most cases)"),
-        ),
-        "setup_instance_options" => BoolInput::new(Some(true)).with_description("setup instance options"),
-        "instance_options" if "setup_instance_options" == true => template!(
-            "touch_mode" => SelectD::<String>::new(
-                vec![
-                    ValueWithDesc::new(
-                        "ADB",
-                        Some("most compatible but slow"),
-                    ),
-                    ValueWithDesc::new(
-                        "MiniTouch",
-                        Some("faster but may not work on some devices"),
-                    ),
-                    ValueWithDesc::new(
-                        "MaaTouch",
-                        Some("rewrite of MiniTouch, fast and compatible with most devices"),
-                    ),
-                    ValueWithDesc::new(
-                        "MacPlayTools",
-                        Some("this if and only if you are connecting to PlayCover"),
-                    ),
-                    ValueWithDesc::new(
-                        "MaaFwAdb",
-                        Some("use MaaFramework ADB controller for emulator extras support"),
-                    ),
-                ],
-                std::num::NonZero::new(3),
-            ).unwrap()
-            .with_description("touch mode"),
-            "deployment_with_pause" => BoolInput::new(
-                Some(false),
-            ).with_description("deploy operator with pause"),
-            "adb_lite_enabled" => BoolInput::new(
-                Some(false),
-            ).with_description("enable ADB Lite (a lightweight ADB implementation)"),
-            "kill_adb_on_exit" => BoolInput::new(
-                Some(false),
-            ).with_description("kill ADB server on exit"),
-        ),
-        // most of cases don't need to setup resource
-        "setup_resource" => BoolInput::new(
-            Some(false),
-        ).with_description("setup resource configurations (don't setup it for most cases)"),
-        "resource_config" if "setup_resource" == true => template!(
-            "global_resource" => SelectD::<String>::new(
-                vec![
-                    ValueWithDesc::new(
-                        "None",
-                        Some("no global resource needed by Official and BiliBili client"),
-                    ),
-                    ValueWithDesc::new(
-                        "YoStarJP",
-                        Some("resource for Japanese client"),
-                    ),
-                    ValueWithDesc::new(
-                        "YoStarKR",
-                        Some("resource for Korean client"),
-                    ),
-                    ValueWithDesc::new(
-                        "YoStarEN",
-                        Some("resource for English client"),
-                    ),
-                    ValueWithDesc::new(
-                        "txwy",
-                        Some("resource for Traditional Chinese client"),
-                    ),
-                ],
-                std::num::NonZero::new(1),
-            ).unwrap().with_description("global resource to load"),
-            "platform_diff_resource" => SelectD::<String>::new(
-                vec![
-                    ValueWithDesc::new(
-                        "None",
-                        Some("no platform different resource needed by Android client"),
-                    ),
-                    ValueWithDesc::new(
-                        "iOS",
-                        Some("resource for PlayCover which run iOS client on macOS"),
-                    ),
-                ],
-                std::num::NonZero::new(1),
-            ).unwrap().with_description("platform different resource to load"),
-            "user_resource" => BoolInput::new(Some(false))
-                .with_description("load custom resource from user configuration directory"),
-        ),
-        // most of cases don't need to setup static options
-        "setup_static_options" => BoolInput::new(Some(false))
-            .with_description("setup static options (for hardware acceleration)"),
-        "static_options" if "setup_static_options" == true => template!(
-            "cpu_ocr" => BoolInput::new(Some(true)).with_description("use CPU for OCR"),
-            "gpu_ocr" if "cpu_ocr" == false => Input::<String>::new(None)
-                .with_description("GPU device ID or selector like webgpu:0 for OCR (make sure your MAA Core supports GPU OCR)"),
-        ),
-    )
+use crate::context::AppContext;
+
+fn confirm(resolver: &mut Resolver<'_>, description: &'static str, default: bool) -> Result<bool> {
+    Ok(Confirm::new()
+        .with_description(description)
+        .with_default(default)
+        .resolve(resolver)?)
 }
 
-pub fn init(name: Option<&Path>, filetype: Option<super::Filetype>, force: bool) -> Result<()> {
+fn select(
+    resolver: &mut Resolver<'_>,
+    description: &'static str,
+    choices: &[(&str, &'static str)],
+    default_index: usize,
+) -> Result<String> {
+    let choices = choices.iter().map(|&(value, hint)| {
+        let choice = Choice::new(value.to_owned());
+        if hint.is_empty() {
+            choice
+        } else {
+            choice.with_description(hint)
+        }
+    });
+    Ok(Select::<String>::new(choices)
+        .and_then(|question| question.with_default_index(default_index))
+        .with_context(|| format!("Invalid default for {description}"))?
+        .with_description(description)
+        .resolve(resolver)?)
+}
+
+fn override_value(
+    resolver: &mut Resolver<'_>,
+    description: &'static str,
+    default: &str,
+) -> Result<Option<String>> {
+    let value = Inquiry::new()
+        .with_description(description)
+        .with_default(default.to_owned())
+        .resolve(resolver)?;
+    Ok((value != default).then_some(value))
+}
+
+fn connection(resolver: &mut Resolver<'_>) -> Result<Value> {
+    let preset = select(
+        resolver,
+        "connection preset",
+        &[
+            ("MuMuPro", ""),
+            ("PlayCover", "macOS"),
+            ("Waydroid", "Linux"),
+            ("Androws", "Windows, Tencent Androws emulator"),
+            ("ADB", ""),
+        ],
+        5,
+    )?;
+    let adb_path = if preset == "ADB" {
+        override_value(resolver, "adb path", "adb")?
+    } else {
+        None
+    };
+    Ok(object!(
+        "preset" => preset,
+        "adb_path" => @if_some adb_path,
+        "address" => @if_some override_value(resolver, "address to connect", "auto")?,
+        "config" => @if_some override_value(resolver, "configuration name to connect (auto for most cases)", "auto")?,
+    ))
+}
+
+fn instance_options(resolver: &mut Resolver<'_>) -> Result<Value> {
+    let touch_mode = select(
+        resolver,
+        "touch mode",
+        &[
+            ("ADB", "most compatible but slow"),
+            ("MiniTouch", "faster but may not work on some devices"),
+            (
+                "MaaTouch",
+                "rewrite of MiniTouch, fast and compatible with most devices",
+            ),
+            (
+                "MacPlayTools",
+                "this if and only if you are connecting to PlayCover",
+            ),
+            (
+                "MaaFwAdb",
+                "use MaaFramework ADB controller for emulator extras support",
+            ),
+        ],
+        3,
+    )?;
+    Ok(object!(
+        "touch_mode" => touch_mode,
+        "deployment_with_pause" => confirm(resolver, "deploy operator with pause", false)?,
+        "adb_lite_enabled" => confirm(resolver, "enable ADB Lite (a lightweight ADB implementation)", false)?,
+        "kill_adb_on_exit" => confirm(resolver, "kill ADB server on exit", false)?,
+    ))
+}
+
+fn resource(resolver: &mut Resolver<'_>) -> Result<Value> {
+    let global = select(
+        resolver,
+        "global resource to load",
+        &[
+            (
+                "None",
+                "no global resource needed by Official and BiliBili client",
+            ),
+            ("YoStarJP", "resource for Japanese client"),
+            ("YoStarKR", "resource for Korean client"),
+            ("YoStarEN", "resource for English client"),
+            ("txwy", "resource for Traditional Chinese client"),
+        ],
+        1,
+    )?;
+    let platform = select(
+        resolver,
+        "platform different resource to load",
+        &[
+            (
+                "None",
+                "no platform different resource needed by Android client",
+            ),
+            (
+                "iOS",
+                "resource for PlayCover which run iOS client on macOS",
+            ),
+        ],
+        1,
+    )?;
+    let user = confirm(
+        resolver,
+        "load custom resource from user configuration directory",
+        false,
+    )?;
+    Ok(object!(
+        "user_resource" => user,
+        "global_resource" => @if_some (global != "None").then_some(global),
+        "platform_diff_resource" => @if_some (platform != "None").then_some(platform),
+    ))
+}
+
+fn static_options(resolver: &mut Resolver<'_>) -> Result<Value> {
+    let cpu_ocr = confirm(resolver, "use CPU for OCR", true)?;
+    let mut options = object!("cpu_ocr" => cpu_ocr);
+    if !cpu_ocr {
+        let gpu_ocr = Inquiry::<String>::new()
+            .with_description("GPU device ID or selector like webgpu:0 for OCR (make sure your MAA Core supports GPU OCR)")
+            .resolve(resolver)?;
+        insert!(options, "gpu_ocr" => gpu_ocr);
+    }
+    Ok(options)
+}
+
+fn profile(resolver: &mut Resolver<'_>) -> Result<Value> {
+    let mut profile = object!();
+    if confirm(resolver, "setup connection", true)? {
+        insert!(profile, "connection" => connection(resolver)?);
+    }
+    if confirm(resolver, "setup instance options", true)? {
+        insert!(profile, "instance_options" => instance_options(resolver)?);
+    }
+    if confirm(
+        resolver,
+        "setup resource configurations (don't setup it for most cases)",
+        false,
+    )? {
+        insert!(profile, "resource" => resource(resolver)?);
+    }
+    if confirm(
+        resolver,
+        "setup static options (for hardware acceleration)",
+        false,
+    )? {
+        insert!(profile, "static_options" => static_options(resolver)?);
+    }
+    Ok(profile)
+}
+
+pub fn init(
+    cx: &AppContext,
+    name: Option<&Path>,
+    filetype: Option<super::Filetype>,
+    force: bool,
+) -> Result<()> {
     let name = name.unwrap_or_else(|| Path::new("default"));
     let filetype = filetype.unwrap_or(super::Filetype::Json);
-    let profile_dir = join!(crate::dirs::config(), "profiles");
+    let profile_dir = join!(cx.dirs().config(), "profiles");
     let dest = join!(&profile_dir, &name; filetype.to_str());
 
     // check if profiles with same name already exists
@@ -167,61 +216,7 @@ pub fn init(name: Option<&Path>, filetype: Option<super::Filetype>, force: bool)
         std::fs::create_dir_all(&profile_dir)?;
     }
 
-    // TODO: better logic to handle the template
-    let asst_config = asst_config_template().resolve()?;
-    let mut asst_config_out = MAAValue::default();
-    if let Some(obj) = asst_config.get("connection_config") {
-        let mut config = MAAValue::default();
-        insert!(config, "preset" => obj.get("preset").unwrap().to_owned());
-
-        if let Some(adb_path) = obj.get("adb_path") {
-            let adb_path = adb_path.as_str().unwrap();
-            match adb_path {
-                "adb" => {} // default value
-                x => insert!(config, "adb_path" => x),
-            };
-        }
-
-        match obj.get("address").unwrap().as_str().unwrap() {
-            "auto" => {}
-            x => insert!(config, "address" => x),
-        };
-        match obj.get("config").unwrap().as_str().unwrap() {
-            "auto" => {}
-            x => insert!(config, "config" => x),
-        };
-        insert!(asst_config_out, "connection" => config);
-    }
-
-    // no additional processing needed
-    if let Some(obj) = asst_config.get("instance_options") {
-        asst_config_out.insert("instance_options", obj.to_owned());
-    }
-
-    if let Some(obj) = asst_config.get("resource_config") {
-        let mut config = MAAValue::default();
-        insert!(config, "user_resource" => obj.get("user_resource").unwrap().to_owned());
-        match obj.get("global_resource").unwrap().as_str().unwrap() {
-            "None" => {}
-            x => insert!(config, "global_resource" => x),
-        };
-        match obj.get("platform_diff_resource").unwrap().as_str().unwrap() {
-            "None" => {}
-            x => insert!(config, "platform_diff_resource" => x),
-        };
-        asst_config_out.insert("resource", config);
-    }
-
-    if let Some(obj) = asst_config.get("static_options") {
-        let mut config = MAAValue::default();
-        insert!(config, "cpu_ocr" => obj.get("cpu_ocr").unwrap().to_owned());
-        if let Some(gpu_ocr) = obj.get("gpu_ocr") {
-            config.insert("gpu_ocr", gpu_ocr.to_owned());
-        }
-        asst_config_out.insert("static_options", config);
-    }
-
-    filetype.write(&dest, &asst_config_out)?;
+    filetype.write(&dest, &profile(&mut cx.resolver())?)?;
 
     // remove same name profiles
     for path in tobe_removed {
@@ -236,24 +231,74 @@ pub fn init(name: Option<&Path>, filetype: Option<super::Filetype>, force: bool)
 mod test {
     use super::{super::Filetype, *};
 
+    fn interactive(answers: &str) -> Result<Value> {
+        profile(&mut Resolver::io(&mut answers.as_bytes(), &mut Vec::new()))
+    }
+
     #[test]
-    #[ignore = "write to user's config directory"]
-    fn test_init() {
-        let profile_dir = maa_dirs::config().join("profiles");
+    fn defaults_match_batch() -> Result<()> {
+        let expected = serde_json::json!({
+            "connection": {"preset": "ADB"},
+            "instance_options": {
+                "touch_mode": "MaaTouch",
+                "deployment_with_pause": false,
+                "adb_lite_enabled": false,
+                "kill_adb_on_exit": false
+            }
+        });
+        assert_eq!(profile(&mut Resolver::batch())?, expected);
+        assert_eq!(interactive(&"\n".repeat(12))?, expected);
+        assert_eq!(interactive("n\nn\nn\nn\n")?, serde_json::json!({}));
+        Ok(())
+    }
+
+    #[test]
+    fn playcover_skips_adb_and_cpu_skips_gpu() -> Result<()> {
+        let answers = "y\n2\n127.0.0.1:1717\nauto\nn\ny\n1\n2\nn\ny\ny\n";
+        assert_eq!(
+            interactive(answers)?,
+            serde_json::json!({
+                "connection": {"preset": "PlayCover", "address": "127.0.0.1:1717"},
+                "resource": {"user_resource": false, "platform_diff_resource": "iOS"},
+                "static_options": {"cpu_ocr": true}
+            })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn custom_adb_and_gpu_settings() -> Result<()> {
+        let answers = "y\n5\n/local/adb\n127.0.0.1:5555\nCustom\nn\ny\n4\n1\ny\ny\nn\nwebgpu:0\n";
+        assert_eq!(
+            interactive(answers)?,
+            serde_json::json!({
+                "connection": {"preset": "ADB", "adb_path": "/local/adb", "address": "127.0.0.1:5555", "config": "Custom"},
+                "resource": {"user_resource": true, "global_resource": "YoStarEN"},
+                "static_options": {"cpu_ocr": false, "gpu_ocr": "webgpu:0"}
+            })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_init() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cx = AppContext::for_test_at(tmp.path());
+        let profile_dir = cx.dirs().config().join("profiles");
         let name = Path::new("__test__");
 
         // First time init
-        init(Some(name), None, false).expect("failed to init profile");
+        init(&cx, Some(name), None, false)?;
         assert!(profile_dir.join("__test__.json").exists());
 
         // Second time init, same name
-        assert!(init(Some(name), None, false).is_err());
+        assert!(init(&cx, Some(name), None, false).is_err());
 
-        // Third time init, same name, force write
-        init(Some(name), Some(Filetype::Toml), true).expect("failed to init profile");
+        // Force write with a different format.
+        init(&cx, Some(name), Some(Filetype::Toml), true)?;
         assert!(profile_dir.join("__test__.toml").exists());
+        assert!(!profile_dir.join("__test__.json").exists());
 
-        // cleanup
-        let _ = std::fs::remove_file(profile_dir.join("__test__.toml"));
+        Ok(())
     }
 }

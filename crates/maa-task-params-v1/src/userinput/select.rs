@@ -78,7 +78,7 @@ impl<A> Select<A> {
     /// ```rust
     /// use std::num::NonZero;
     ///
-    /// use maa_value::userinput::SelectD;
+    /// use maa_task_params_v1::userinput::SelectD;
     ///
     /// let select = SelectD::<String>::from_iter(vec!["apple", "orange"], NonZero::new(2))
     ///     .unwrap()
