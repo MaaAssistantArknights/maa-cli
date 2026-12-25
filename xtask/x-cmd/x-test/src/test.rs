@@ -1,6 +1,6 @@
 //! Test automation for CI.
 
-use std::{env, ffi::OsString, path::Path};
+use std::{env, ffi::OsString, path::Path, thread, time::Duration};
 
 use anyhow::{Context, Result};
 use tempfile::TempDir;
@@ -18,6 +18,18 @@ fn llvm_cov_args(nightly: bool) -> &'static [&'static str] {
     } else {
         &["llvm-cov"]
     }
+}
+
+/// Repeats an operation that uses the network if it fails, up to three attempts in total.
+fn retry(delay: Duration, mut operation: impl FnMut() -> Result<()>) -> Result<()> {
+    for _ in 0..2 {
+        match operation() {
+            Ok(()) => return Ok(()),
+            Err(error) => eprintln!("{error:#}\nTrying again in {delay:?}"),
+        }
+        thread::sleep(delay);
+    }
+    operation()
 }
 
 /// Run tests with optional core installation and coverage.
@@ -66,9 +78,10 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
                 cmd.arg("--no-report");
             }
             cmd.args(["run", "--package", "maa-cli", "--"]);
-            cmd.args(["install", "beta"]);
+            // MaaCore may already be installed if a later download has failed.
+            cmd.args(["install", "--force", "beta"]);
             cmd.env_vars(&env_vars);
-            cmd.run().context("Failed to install MaaCore")
+            retry(Duration::from_secs(10), || cmd.run()).context("Failed to install MaaCore")
         })?;
     }
 
@@ -180,6 +193,19 @@ fn join_runtime_library_path(core_dir: &Path, current: Option<OsString>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_until_success_or_third_failure() {
+        for (failures, attempts, succeeds) in [(0, 1, true), (2, 3, true), (3, 3, false)] {
+            let mut count = 0;
+            let result = retry(Duration::ZERO, || {
+                count += 1;
+                anyhow::ensure!(count > failures, "attempt {count} failed");
+                Ok(())
+            });
+            assert_eq!((count, result.is_ok()), (attempts, succeeds));
+        }
+    }
 
     #[test]
     fn llvm_cov_uses_nightly_unless_disabled() {
