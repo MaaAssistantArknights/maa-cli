@@ -14,7 +14,9 @@ maa-types = { workspace = true }
 maa-worker = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
-tokio = { workspace = true, features = ["sync", "time"] }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "process", "sync", "time"] }
 ureq = { workspace = true }
 
 [dev-dependencies]
