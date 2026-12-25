@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+pub(crate) mod v1;
 mod wpf;
 
 pub(crate) use wpf::wpf;

@@ -148,6 +148,14 @@ fn main() -> Result<()> {
             profile_name,
             custom_schedule.as_deref(),
         )?,
+        Command::Migrate(command::MigrateCommand::V1(command)) => match command {
+            command::MigrateV1Command::Profile { input, output } => {
+                config::migrate::v1::profile(&input, &output)?
+            }
+            command::MigrateV1Command::Task { input, output } => {
+                config::migrate::v1::task(&input, &output)?
+            }
+        },
         Command::Activity { client } => activity::display_stage_activity(cx, client)?,
         Command::Remainder { divisor, timezone } => {
             use crate::config::task::{TimeOffset, remainder_of_day_mod};

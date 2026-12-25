@@ -39,7 +39,7 @@ MaaCore 설치가 완료되면 일반적으로 추가 구성 없이 바로 작�
 maa init
 ```
 
-이 명령으로 [MaaCore 관련 구성][config-core]를 대화형으로 구성할 수 있습니다.
+이 명령은 게임 클라이언트와 연결 방식을 포함한 `version = 2` profile을 대화형으로 만듭니다. 기본적으로 `profiles/default.toml`에 저장하며, `--name`으로 다른 이름을 지정할 수 있습니다. `version = 1`이거나 버전이 없는 작업 파일이 있으면 새 profile과 함께 사용할 수 없으므로 기본 profile을 바로 만들지 않습니다. 먼저 [마이그레이션](#v1-설정-마이그레이션)하세요.
 
 ## 작업 실행
 
@@ -73,9 +73,25 @@ maa startup && maa fight BB-7 -m 3 && maa closedown
 
 MAA가 지원하는 작업이 많기 때문에, maa-cli는 모든 작업에 대한 미리 정의된 옵션을 제공할 수 없습니다. 위 예시처럼 여러 작업을 실행해야 할 수도 있습니다. 이를 해결하기 위해 maa-cli는 사용자 정의 작업 기능을 제공합니다. 사용자 정의 작업은 다양한 작업을 조합하고 각 작업의 매개변수와 실행 순서를 세부적으로 제어할 수 있습니다. 또한, 조건 판단을 통해 특정 작업을 실행할지 여부나 어떤 매개변수를 사용할지 결정할 수 있습니다. 이를 통해 일상 작업을 자동화할 수 있습니다. 사용자 정의 작업은 설정 파일을 통해 정의되며, 설정 파일의 위치와 작성 방법은 [사용자 정의 작업 문서][custom-task]를 참고하세요. 설정 파일 작성이 완료되면 `maa run <task>` 명령어를 통해 사용자 정의 작업을 실행할 수 있습니다. 여기서 `<task>`는 확장자를 제외한 사용자 정의 작업 파일 이름입니다.
 
+### v1 설정 마이그레이션
+
+`version`이 없는 profile과 작업 파일은 v1 형식입니다. 아직 `maa run`으로 실행할 수 있지만 0.9부터는 지원하지 않습니다. 한 번의 실행에서 profile과 작업 파일의 버전은 같아야 합니다. 다음 명령은 파일을 v2 형식으로 변환하고 변환된 작업을 미리 보여 줍니다:
+
+```bash
+cd "$(maa dir config)"
+maa migrate v1 profile profiles/default.toml profiles/main-v2.toml
+maa migrate v1 task tasks/daily.yaml tasks/daily-v2.yaml
+maa run daily-v2 -p main-v2 --dry-run
+```
+
+- 한 번에 파일 하나를 변환하고 원본은 그대로 둡니다. 주석은 새 파일에 복사되지 않습니다.
+- 새 파일에는 다른 이름을 사용해야 합니다. 확장자만 다르면 maa-cli가 둘 중 하나만 읽으므로 오류를 표시합니다.
+- v2에서는 클라이언트, 보고 설정, 외부 환경을 profile이 결정합니다. 변환 후 profile에서 확인해야 할 설정을 표시합니다.
+- 실행할 때 클라이언트를 선택하는 등 v2로 표현할 수 없는 내용이 작업 파일에 있으면 해당 위치를 알려 주고 아무 파일도 쓰지 않습니다.
+
 ### WPF GUI 작업 마이그레이션
 
-`maa migrate wpf gui.json`은 같은 디렉터리에 `gui.toml`을 생성합니다. 실험적인 기능이므로 작업을 실행하기 전에 생성된 설정을 확인하세요. 출력 파일이 이미 있으면 덮어쓰지 않고 오류를 표시하며 종료합니다. `maa migrate wpf gui.json daily.yaml`로 다른 출력 경로를 지정할 수 있습니다.
+`maa migrate wpf gui.json`은 같은 디렉터리에 `gui.toml`을 생성합니다. 생성된 작업 파일은 v2 형식입니다. 클라이언트는 profile에서 결정되므로 GUI에서 사용하는 클라이언트가 표시됩니다. profile과 일치하는지 확인하세요. 실험적인 기능이므로 작업을 실행하기 전에 생성된 설정을 확인하세요. 출력 파일이 이미 있으면 덮어쓰지 않고 오류를 표시하며 종료합니다. `maa migrate wpf gui.json daily.yaml`로 다른 출력 경로를 지정할 수 있습니다.
 
 ### 작업 요약
 
@@ -111,5 +127,4 @@ maa-cli는 기본적으로 표준 오류(stderr)에 로그를 출력합니다. `
 
 더 많은 명령어 사용 방법은 `maa help`를 통해 확인할 수 있으며, 특정 명령어의 사용 방법은 `maa help <command`>를 통해 확인할 수 있습니다.
 
-[config-core]: config.md#maacore-관련-설정
 [custom-task]: config.md#사용자-정의-작업

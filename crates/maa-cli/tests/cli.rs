@@ -89,7 +89,7 @@ fn broken_cli_config_only_blocks_commands_that_require_it() -> std::io::Result<(
     sandbox.run(&["version", "cli"]);
     sandbox.run(&["init"]);
 
-    let output = sandbox.maa(&["run", "daily", "--dry-run"]);
+    let output = sandbox.maa(&["hot-update"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(stderr.contains("Failed to load CLI config"), "{stderr}");
@@ -189,7 +189,7 @@ fn init_preserves_existing_profile_on_eof() -> std::io::Result<()> {
     fs::write(&profile, original)?;
 
     let answers = sandbox.dir("answers");
-    fs::write(&answers, "y\n5\n")?;
+    fs::write(&answers, "1\n5\n")?;
     let output = sandbox
         .command(&["init", "--force"])
         .stdin(fs::File::open(answers)?)
@@ -206,19 +206,75 @@ fn init_and_convert() {
     let sandbox = Sandbox::new();
 
     sandbox.run(&["init"]);
-    let profile = sandbox.dir("config").join("profiles").join("default.json");
+    let profile = sandbox.dir("config").join("profiles").join("default.toml");
     assert!(profile.exists());
+    // The preset commands need a profile of config v2.
+    sandbox.run(&["fight", "--dry-run"]);
 
     // An existing profile is not overwritten without --force
     assert!(!sandbox.maa(&["init"]).status.success());
     sandbox.run(&["init", "--force"]);
 
-    let toml = sandbox.dir("default.toml");
-    sandbox.run(&["convert", profile.to_str().unwrap(), toml.to_str().unwrap()]);
-    let converted: toml::Table = fs::read_to_string(&toml).unwrap().parse().unwrap();
-    let original: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&profile).unwrap()).unwrap();
-    assert_eq!(serde_json::to_value(converted).unwrap(), original);
+    let json = sandbox.dir("default.json");
+    sandbox.run(&["convert", profile.to_str().unwrap(), json.to_str().unwrap()]);
+    let converted: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&json).unwrap()).unwrap();
+    let original: toml::Table = fs::read_to_string(&profile).unwrap().parse().unwrap();
+    assert_eq!(converted, serde_json::to_value(original).unwrap());
+}
+
+#[test]
+fn migrate_v1() {
+    let sandbox = Sandbox::new();
+    let migrate = |kind: &str, input: &str, output: &str| {
+        let (input, output) = (format!("config/{input}"), format!("config/{output}"));
+        let output = sandbox.maa(&["migrate", "v1", kind, &input, &output]);
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        (output.status.success(), stderr)
+    };
+    let profile = "[connection]\ndevice = \"127.0.0.1:5555\"\n";
+    sandbox.write("profiles/default.toml", profile);
+    sandbox.write(
+        "tasks/daily.yaml",
+        "{ closedown: true, tasks: [{ type: Fight, params: { stage: CE-6 } }] }",
+    );
+
+    let (success, notes) = migrate("profile", "profiles/default.toml", "profiles/new.toml");
+    assert!(success, "{notes}");
+    assert!(notes.contains("- `client_type`: "), "{notes}");
+    let (success, notes) = migrate("task", "tasks/daily.yaml", "tasks/new.yaml");
+    assert!(success, "{notes}");
+    assert!(notes.contains("must be `Official`"), "{notes}");
+    assert_eq!(
+        sandbox.run(&["run", "new", "-p", "new", "--dry-run"]),
+        r#"Account (current)
+- Fight: {"stage":"CE-6","client_type":"Official","server":"CN"}
+Close the game
+"#
+    );
+    let original = fs::read_to_string(sandbox.dir("config/profiles/default.toml"));
+    assert_eq!(original.unwrap(), profile);
+
+    for (input, output, expected) in [
+        ("tasks/daily.yaml", "tasks/new.yaml", "new.yaml exists"),
+        // Only one of them would be used.
+        ("tasks/daily.yaml", "tasks/daily.json", "daily.yaml exists"),
+        (
+            "tasks/new.yaml",
+            "tasks/again.yaml",
+            "does not use config v1",
+        ),
+        (
+            "tasks/daily.yaml",
+            "tasks/again.txt",
+            "Unsupported output format",
+        ),
+        ("tasks/missing.yaml", "tasks/again.yaml", "File not found"),
+    ] {
+        let (success, stderr) = migrate("task", input, output);
+        assert!(!success && stderr.contains(expected), "{stderr}");
+    }
+    assert!(!sandbox.dir("config/tasks/again.yaml").exists());
 }
 
 #[test]
@@ -286,7 +342,7 @@ fn migrate_wpf_without_activity_data() {
     let summary = stderr.split_once("Migration summary").unwrap().1;
     for text in [
         "EX-9",
-        "Always",
+        "always open",
         "Mode",
         "RoomList",
         "DormThreshold",
@@ -296,11 +352,40 @@ fn migrate_wpf_without_activity_data() {
     }
     let config: serde_json::Value =
         serde_json::from_slice(&fs::read(sandbox.dir("out.json")).unwrap()).unwrap();
-    assert_eq!(
-        config["tasks"][0]["variants"][0]["condition"]["type"],
-        "Always"
-    );
+    assert_eq!(config["tasks"][0]["params"]["stage"], "EX-9");
     assert_eq!(config["tasks"][1]["params"]["reception_send_clue"], true);
+    assert!(
+        stderr.contains("the client in the GUI is unknown"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn migrate_wpf_creates_tasks_of_config_v2() {
+    let sandbox = Sandbox::new();
+    sandbox.run(&["init"]);
+    fs::write(
+        sandbox.dir("gui.json"),
+        r#"{
+        "ConfigVersion": 1,
+        "Configurations": {"Default": {
+            "TaskQueue": [
+                {"$type":"StartUpTask","IsEnable":true,"AccountSwitchEnabled":true,"AccountName":"main"},
+                {"$type":"FightTask","IsEnable":true,"StagePlan":["CE-6"]}
+            ],
+            "Gui": {"RuntimeSettings": {"ClientType":"Official","StartGame":true}}
+        }}
+    }"#,
+    )
+    .unwrap();
+    sandbox.run(&["migrate", "wpf", "gui.json", "config/tasks/daily.toml"]);
+    assert_eq!(
+        sandbox.run(&["run", "daily", "--dry-run"]),
+        r#"Account m**n
+- StartUp: {"start_game_enabled":true,"client_type":"Official","account_name":"m**n"}
+- Fight: {"series":0,"stage":"CE-6","client_type":"Official","server":"CN"}
+"#
+    );
 }
 
 const PROFILE_V2: &str = r#"
@@ -520,6 +605,13 @@ fn commands_check_the_version_of_config() {
         &["run", "old", "-S", "stage=1-7"],
         "`--set` requires config v2",
     );
+
+    // There is no MaaCore, but the hint comes first.
+    let hint = "old.toml uses config v1, which 0.9 will not support";
+    assert_error(&["run", "old"], hint);
+    sandbox.write("tasks/explicit.toml", "version = 1\ntasks = []");
+    let stderr = sandbox.fail(&["run", "explicit"]);
+    assert!(!stderr.contains("0.9"), "{stderr}");
 
     sandbox.write("profiles/default.toml", PROFILE_V2);
     assert_error(

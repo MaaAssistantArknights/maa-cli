@@ -1,9 +1,10 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use maa_json_ext::{Value, insert, object};
 use maa_question::{Choice, Confirm, Inquiry, Resolver, Select};
 
+use super::{Filetype, FromFile, is_v2, read_version, task::TaskConfigTemplate};
 use crate::context::AppContext;
 
 fn confirm(resolver: &mut Resolver<'_>, description: &'static str, default: bool) -> Result<bool> {
@@ -47,9 +48,9 @@ fn override_value(
 }
 
 fn connection(resolver: &mut Resolver<'_>) -> Result<Value> {
-    let preset = select(
+    let kind = select(
         resolver,
-        "connection preset",
+        "connection type",
         &[
             ("MuMuPro", ""),
             ("PlayCover", "macOS"),
@@ -59,20 +60,34 @@ fn connection(resolver: &mut Resolver<'_>) -> Result<Value> {
         ],
         5,
     )?;
-    let adb_path = if preset == "ADB" {
-        override_value(resolver, "adb path", "adb")?
-    } else {
-        None
-    };
-    Ok(object!(
-        "preset" => preset,
-        "adb_path" => @if_some adb_path,
-        "address" => @if_some override_value(resolver, "address to connect", "auto")?,
-        "config" => @if_some override_value(resolver, "configuration name to connect (auto for most cases)", "auto")?,
-    ))
+    let mut connection = object!("type" => kind.as_str());
+    if kind == "ADB" {
+        insert!(connection, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
+    }
+    // The address of Waydroid is only known while it is running.
+    if kind != "Waydroid" {
+        let address = override_value(resolver, "address to connect", "auto")?;
+        insert!(connection, "address" => @if_some address);
+    }
+    Ok(connection)
 }
 
-fn instance_options(resolver: &mut Resolver<'_>) -> Result<Value> {
+/// Asks for the options of a connection that have a suitable default.
+fn connection_options(resolver: &mut Resolver<'_>, connection: &mut Value) -> Result<()> {
+    if connection["type"] == "PlayCover" {
+        let mode = select(
+            resolver,
+            "screencap mode",
+            &[
+                ("Default", ""),
+                ("BGR", ""),
+                ("SCK", "ScreenCaptureKit of macOS"),
+            ],
+            1,
+        )?;
+        insert!(*connection, "screencap_mode" => mode);
+        return Ok(());
+    }
     let touch_mode = select(
         resolver,
         "touch mode",
@@ -84,139 +99,129 @@ fn instance_options(resolver: &mut Resolver<'_>) -> Result<Value> {
                 "rewrite of MiniTouch, fast and compatible with most devices",
             ),
             (
-                "MacPlayTools",
-                "this if and only if you are connecting to PlayCover",
-            ),
-            (
                 "MaaFwAdb",
                 "use MaaFramework ADB controller for emulator extras support",
             ),
         ],
         3,
     )?;
-    Ok(object!(
+    let config = "configuration name to connect (auto for most cases)";
+    insert!(
+        *connection,
         "touch_mode" => touch_mode,
-        "deployment_with_pause" => confirm(resolver, "deploy operator with pause", false)?,
-        "adb_lite_enabled" => confirm(resolver, "enable ADB Lite (a lightweight ADB implementation)", false)?,
-        "kill_adb_on_exit" => confirm(resolver, "kill ADB server on exit", false)?,
-    ))
+        "adb_lite" => confirm(resolver, "enable ADB Lite (a lightweight ADB implementation)", false)?,
+        "config" => @if_some override_value(resolver, config, "auto")?,
+    );
+    Ok(())
 }
 
-fn resource(resolver: &mut Resolver<'_>) -> Result<Value> {
-    let global = select(
+fn profile(resolver: &mut Resolver<'_>) -> Result<Value> {
+    let client = select(
         resolver,
-        "global resource to load",
+        "game client",
         &[
-            (
-                "None",
-                "no global resource needed by Official and BiliBili client",
-            ),
-            ("YoStarJP", "resource for Japanese client"),
-            ("YoStarKR", "resource for Korean client"),
-            ("YoStarEN", "resource for English client"),
-            ("txwy", "resource for Traditional Chinese client"),
+            ("Official", "Simplified Chinese"),
+            ("Bilibili", "Simplified Chinese"),
+            ("txwy", "Traditional Chinese"),
+            ("YoStarEN", "English"),
+            ("YoStarJP", "Japanese"),
+            ("YoStarKR", "Korean"),
         ],
         1,
     )?;
-    let platform = select(
-        resolver,
-        "platform different resource to load",
-        &[
-            (
-                "None",
-                "no platform different resource needed by Android client",
-            ),
-            (
-                "iOS",
-                "resource for PlayCover which run iOS client on macOS",
-            ),
-        ],
-        1,
-    )?;
-    let user = confirm(
+    let mut connection = connection(resolver)?;
+    let mut profile = object!("version" => 2, "client_type" => client);
+    if !confirm(resolver, "setup advanced options", false)? {
+        insert!(profile, "connection" => connection);
+        return Ok(profile);
+    }
+
+    connection_options(resolver, &mut connection)?;
+    let pause = confirm(resolver, "deploy operator with pause", false)?;
+    let engine =
+        "inference engine, cpu or a GPU like webgpu:0 (make sure your MAA Core supports it)";
+    let engine = override_value(resolver, engine, "auto")?;
+    let user_resource = confirm(
         resolver,
         "load custom resource from user configuration directory",
         false,
     )?;
-    Ok(object!(
-        "user_resource" => user,
-        "global_resource" => @if_some (global != "None").then_some(global),
-        "platform_diff_resource" => @if_some (platform != "None").then_some(platform),
-    ))
-}
-
-fn static_options(resolver: &mut Resolver<'_>) -> Result<Value> {
-    let cpu_ocr = confirm(resolver, "use CPU for OCR", true)?;
-    let mut options = object!("cpu_ocr" => cpu_ocr);
-    if !cpu_ocr {
-        let gpu_ocr = Inquiry::<String>::new()
-            .with_description("GPU device ID or selector like webgpu:0 for OCR (make sure your MAA Core supports GPU OCR)")
-            .resolve(resolver)?;
-        insert!(options, "gpu_ocr" => gpu_ocr);
-    }
-    Ok(options)
-}
-
-fn profile(resolver: &mut Resolver<'_>) -> Result<Value> {
-    let mut profile = object!();
-    if confirm(resolver, "setup connection", true)? {
-        insert!(profile, "connection" => connection(resolver)?);
-    }
-    if confirm(resolver, "setup instance options", true)? {
-        insert!(profile, "instance_options" => instance_options(resolver)?);
-    }
-    if confirm(
-        resolver,
-        "setup resource configurations (don't setup it for most cases)",
-        false,
-    )? {
-        insert!(profile, "resource" => resource(resolver)?);
-    }
-    if confirm(
-        resolver,
-        "setup static options (for hardware acceleration)",
-        false,
-    )? {
-        insert!(profile, "static_options" => static_options(resolver)?);
-    }
+    insert!(
+        profile,
+        "connection" => connection,
+        "behavior" => object!("deployment_with_pause" => pause),
+        "advanced" => object!(
+            "inference_engine" => @if_some engine,
+            "user_resource" => user_resource,
+        ),
+    );
     Ok(profile)
+}
+
+/// Returns a task file of config v1, which cannot be used with a new profile.
+fn find_v1_task(dir: &Path) -> Result<Option<PathBuf>> {
+    if !dir.exists() {
+        return Ok(None);
+    }
+    for entry in dir.read_dir()? {
+        let path = entry?.path();
+        // An invalid file did not work before either.
+        let is_v1 = Filetype::is_valid_file(&path)
+            && read_version(&path).is_ok_and(|version| !is_v2(&version))
+            && TaskConfigTemplate::from_file(&path).is_ok();
+        if is_v1 {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
 pub fn init(
     cx: &AppContext,
     name: Option<&Path>,
-    filetype: Option<super::Filetype>,
+    filetype: Option<Filetype>,
     force: bool,
 ) -> Result<()> {
     let name = name.unwrap_or_else(|| Path::new("default"));
-    let filetype = filetype.unwrap_or(super::Filetype::Json);
+    let filetype = filetype.unwrap_or(Filetype::Toml);
     let profile_dir = join!(cx.dirs().config(), "profiles");
     let dest = join!(&profile_dir, &name; filetype.to_str());
 
     // check if profiles with same name already exists
     let mut tobe_removed = Vec::new();
 
-    if profile_dir.exists() {
-        for ext in super::SUPPORTED_EXTENSION.iter() {
-            let path = dest.with_extension(ext);
-            if path.exists() {
-                if force {
-                    if path != dest {
-                        tobe_removed.push(path);
-                    }
-                } else {
-                    bail!(
-                        "profile `{}` already exists or use another name to create a new profile or use --force to overwrite the existing profile.",
-                        name.display()
-                    );
+    for ext in super::SUPPORTED_EXTENSION.iter() {
+        let path = dest.with_extension(ext);
+        if path.exists() {
+            if force {
+                if path != dest {
+                    tobe_removed.push(path);
                 }
+            } else {
+                bail!(
+                    "profile `{}` already exists or use another name to create a new profile or use --force to overwrite the existing profile.",
+                    name.display()
+                );
             }
         }
-    } else {
-        std::fs::create_dir_all(&profile_dir)?;
     }
 
-    filetype.write(&dest, &profile(&mut cx.resolver())?)?;
+    // Without the default profile, these tasks run with the defaults of config v1.
+    if dest.file_stem() == Some("default".as_ref())
+        && !force
+        && let Some(task) = find_v1_task(&cx.dirs().config().join("tasks"))?
+    {
+        bail!(
+            "The task file {} uses config v1 and would not run with the new default profile. \
+             Convert your task files with `maa migrate v1 task` and use --force, or choose another \
+             name for the profile with --name.",
+            task.display()
+        );
+    }
+
+    let profile = profile(&mut cx.resolver())?;
+    std::fs::create_dir_all(&profile_dir)?;
+    filetype.write(&dest, &profile)?;
 
     // remove same name profiles
     for path in tobe_removed {
@@ -229,55 +234,91 @@ pub fn init(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod test {
-    use super::{super::Filetype, *};
+    use maa_config::profile::Profile;
+    use serde::Deserialize;
+    use serde_json::json;
+
+    use super::*;
 
     fn interactive(answers: &str) -> Result<Value> {
         profile(&mut Resolver::io(&mut answers.as_bytes(), &mut Vec::new()))
     }
 
+    /// Checks the answers, and that maa-cli can load the profile.
+    #[track_caller]
+    fn assert_profile(answers: &str, expected: Value) {
+        let profile = interactive(answers).unwrap();
+        Profile::deserialize(&profile).unwrap();
+        assert_eq!(profile, expected);
+    }
+
     #[test]
-    fn defaults_match_batch() -> Result<()> {
-        let expected = serde_json::json!({
-            "connection": {"preset": "ADB"},
-            "instance_options": {
-                "touch_mode": "MaaTouch",
-                "deployment_with_pause": false,
-                "adb_lite_enabled": false,
-                "kill_adb_on_exit": false
-            }
+    fn defaults() -> Result<()> {
+        let expected = json!({
+            "version": 2,
+            "client_type": "Official",
+            "connection": {"type": "ADB"},
         });
         assert_eq!(profile(&mut Resolver::batch())?, expected);
-        assert_eq!(interactive(&"\n".repeat(12))?, expected);
-        assert_eq!(interactive("n\nn\nn\nn\n")?, serde_json::json!({}));
-        Ok(())
-    }
-
-    #[test]
-    fn playcover_skips_adb_and_cpu_skips_gpu() -> Result<()> {
-        let answers = "y\n2\n127.0.0.1:1717\nauto\nn\ny\n1\n2\nn\ny\ny\n";
-        assert_eq!(
-            interactive(answers)?,
-            serde_json::json!({
-                "connection": {"preset": "PlayCover", "address": "127.0.0.1:1717"},
-                "resource": {"user_resource": false, "platform_diff_resource": "iOS"},
-                "static_options": {"cpu_ocr": true}
-            })
+        assert_profile(&"\n".repeat(5), expected);
+        assert_profile(
+            &("\n".repeat(4) + "y\n" + &"\n".repeat(6)),
+            json!({
+                "version": 2,
+                "client_type": "Official",
+                "connection": {
+                    "type": "ADB",
+                    "touch_mode": "MaaTouch",
+                    "adb_lite": false,
+                },
+                "behavior": {"deployment_with_pause": false},
+                "advanced": {"user_resource": false},
+            }),
         );
         Ok(())
     }
 
     #[test]
-    fn custom_adb_and_gpu_settings() -> Result<()> {
-        let answers = "y\n5\n/local/adb\n127.0.0.1:5555\nCustom\nn\ny\n4\n1\ny\ny\nn\nwebgpu:0\n";
-        assert_eq!(
-            interactive(answers)?,
-            serde_json::json!({
-                "connection": {"preset": "ADB", "adb_path": "/local/adb", "address": "127.0.0.1:5555", "config": "Custom"},
-                "resource": {"user_resource": true, "global_resource": "YoStarEN"},
-                "static_options": {"cpu_ocr": false, "gpu_ocr": "webgpu:0"}
-            })
+    fn answers() {
+        assert_profile(
+            "4\n5\n/local/adb\n127.0.0.1:5555\ny\n1\ny\nCustom\ny\nwebgpu:0\ny\n",
+            json!({
+                "version": 2,
+                "client_type": "YoStarEN",
+                "connection": {
+                    "type": "ADB",
+                    "adb_path": "/local/adb",
+                    "address": "127.0.0.1:5555",
+                    "touch_mode": "ADB",
+                    "adb_lite": true,
+                    "config": "Custom",
+                },
+                "behavior": {"deployment_with_pause": true},
+                "advanced": {"inference_engine": "webgpu:0", "user_resource": true},
+            }),
         );
-        Ok(())
+        assert_profile(
+            "1\n2\n127.0.0.1:1717\ny\n3\nn\ncpu\nn\n",
+            json!({
+                "version": 2,
+                "client_type": "Official",
+                "connection": {
+                    "type": "PlayCover",
+                    "address": "127.0.0.1:1717",
+                    "screencap_mode": "SCK",
+                },
+                "behavior": {"deployment_with_pause": false},
+                "advanced": {"inference_engine": "cpu", "user_resource": false},
+            }),
+        );
+        assert_profile(
+            "2\n3\nn\n",
+            json!({
+                "version": 2,
+                "client_type": "Bilibili",
+                "connection": {"type": "Waydroid"},
+            }),
+        );
     }
 
     #[test]
@@ -289,16 +330,37 @@ mod test {
 
         // First time init
         init(&cx, Some(name), None, false)?;
-        assert!(profile_dir.join("__test__.json").exists());
+        assert!(profile_dir.join("__test__.toml").exists());
 
         // Second time init, same name
         assert!(init(&cx, Some(name), None, false).is_err());
 
         // Force write with a different format.
-        init(&cx, Some(name), Some(Filetype::Toml), true)?;
-        assert!(profile_dir.join("__test__.toml").exists());
-        assert!(!profile_dir.join("__test__.json").exists());
+        init(&cx, Some(name), Some(Filetype::Json), true)?;
+        assert!(profile_dir.join("__test__.json").exists());
+        assert!(!profile_dir.join("__test__.toml").exists());
 
         Ok(())
+    }
+
+    #[test]
+    fn default_profile_does_not_break_v1_tasks() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cx = AppContext::for_test_at(tmp.path());
+        let tasks = cx.dirs().config().join("tasks");
+        std::fs::create_dir_all(&tasks)?;
+        std::fs::write(tasks.join("new.toml"), "version = 2")?;
+        std::fs::write(tasks.join("notes.txt"), "")?;
+        std::fs::write(tasks.join("broken.toml"), "?")?;
+        std::fs::write(tasks.join("other.json"), "{}")?;
+        assert_eq!(find_v1_task(&tasks)?, None);
+
+        std::fs::write(tasks.join("old.toml"), "tasks = []")?;
+        for name in [None, Some(Path::new("default.toml"))] {
+            let error = init(&cx, name, None, false).unwrap_err().to_string();
+            assert!(error.contains("old.toml uses config v1"), "{error}");
+        }
+        init(&cx, Some(Path::new("other")), None, false)?;
+        init(&cx, None, None, true)
     }
 }
