@@ -77,7 +77,7 @@ impl From<SelectD<String>> for MAAInput {
     }
 }
 
-macro_rules! impl_into_maa_value {
+macro_rules! impl_into_template {
     ($($t:ty),* $(,)?) => {
         $(
             impl From<$t> for MAAValueTemplate {
@@ -89,7 +89,7 @@ macro_rules! impl_into_maa_value {
     };
 }
 
-impl_into_maa_value!(
+impl_into_template!(
     BoolInput,
     Input<i32>,
     Input<f32>,
@@ -97,7 +97,6 @@ impl_into_maa_value!(
     SelectD<i32>,
     SelectD<f32>,
     SelectD<String>,
-    // MAAInput,
 );
 
 #[cfg(test)]
@@ -242,10 +241,9 @@ mod tests {
     }
 
     #[test]
-    fn input_to_maa_value() {
+    fn input_to_template() {
         use std::num::NonZero;
 
-        // Test conversion from input types to MAAValue
         let input = BoolInput::new(Some(true));
         let value: MAAValueTemplate = input.clone().into();
         assert_eq!(value, MAAValueTemplate::Input(MAAInput::InputBool(input)));

@@ -4,7 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use maa_value::value::MAAValue;
+use serde_json::Value;
 
 fn file_not_found(path: impl AsRef<Path>) -> std::io::Error {
     std::io::Error::new(
@@ -152,7 +152,7 @@ pub fn convert(file: &Path, out: Option<&Path>, ft: Option<Filetype>) -> Result<
             .and_then(Filetype::parse_extension)
     });
 
-    let value = MAAValue::from_file(file)?;
+    let value = Value::from_file(file)?;
 
     let Some(format) = ft else {
         bail!("Format not given")
@@ -187,7 +187,7 @@ pub mod init;
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     mod filetype {
-        use maa_value::prelude::*;
+        use maa_json_ext::object;
 
         use super::super::*;
         use crate::assert_matches;
@@ -220,15 +220,15 @@ mod tests {
 
             let test_json = test_file.with_extension("json");
             Json.write(&test_json, &value).unwrap();
-            assert_eq!(MAAValue::from_file(&test_json).unwrap(), value);
+            assert_eq!(Value::from_file(&test_json).unwrap(), value);
 
             let test_yaml = test_file.with_extension("yaml");
             Yaml.write(&test_yaml, &value).unwrap();
-            assert_eq!(MAAValue::from_file(&test_yaml).unwrap(), value);
+            assert_eq!(Value::from_file(&test_yaml).unwrap(), value);
 
             let test_toml = test_file.with_extension("toml");
             Toml.write(&test_toml, &value).unwrap();
-            assert_eq!(MAAValue::from_file(&test_toml).unwrap(), value);
+            assert_eq!(Value::from_file(&test_toml).unwrap(), value);
         }
 
         #[test]
@@ -247,11 +247,11 @@ mod tests {
 
             let dir = tempfile::tempdir().unwrap();
             let missing = dir.path().join("missing.yaml");
-            assert!(Filetype::Yaml.read::<MAAValue>(&missing).is_err());
+            assert!(Filetype::Yaml.read::<Value>(&missing).is_err());
 
             let invalid = dir.path().join("invalid.yaml");
             fs::write(&invalid, "a: [unclosed").unwrap();
-            assert!(Filetype::Yaml.read::<MAAValue>(&invalid).is_err());
+            assert!(Filetype::Yaml.read::<Value>(&invalid).is_err());
 
             let value = object!("a" => 1);
             assert!(Filetype::Yaml.write_to(FailingWriter, &value).is_err());
@@ -314,7 +314,7 @@ mod tests {
     }
 
     mod convert {
-        use maa_value::prelude::*;
+        use maa_json_ext::{MapOps, object};
 
         use super::super::*;
 
@@ -334,8 +334,8 @@ mod tests {
             super::super::convert(&input, Some(&toml), None).unwrap();
             super::super::convert(&input, Some(&toml), Some(Yaml)).unwrap();
 
-            assert_eq!(MAAValue::from_file(&toml).unwrap(), value);
-            assert_eq!(MAAValue::from_file(&yaml).unwrap(), value);
+            assert_eq!(Value::from_file(&toml).unwrap(), value);
+            assert_eq!(Value::from_file(&yaml).unwrap(), value);
         }
 
         #[test]
@@ -362,7 +362,7 @@ mod tests {
             );
             Filetype::Json.write(&input, &value).unwrap();
 
-            let input_value = MAAValue::from_file(&input).unwrap();
+            let input_value = Value::from_file(&input).unwrap();
             let keys: Vec<_> = input_value
                 .as_map()
                 .unwrap()

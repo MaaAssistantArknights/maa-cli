@@ -330,12 +330,14 @@ pub fn update(cx: &AppContext, config: &MirrorChyanConfig, is_auto: bool) -> Res
         .timeout_global(Some(Duration::from_secs(600)))
         .build()
         .into();
-    update_at(config, is_auto, &snapshot_root(cx.dirs()), &agent, ENDPOINT)
+    let dest = snapshot_root(cx.dirs());
+    update_at(config, is_auto, cx.batch(), &dest, &agent, ENDPOINT)
 }
 
 fn update_at(
     config: &MirrorChyanConfig,
     is_auto: bool,
+    batch: bool,
     dest: &Path,
     agent: &Agent,
     endpoint: &str,
@@ -350,7 +352,7 @@ fn update_at(
     }
     let cdk = config
         .cdk
-        .get_with_desc("MirrorChyan CDK")
+        .get_with_desc("MirrorChyan CDK", batch)
         .map_err(|_| anyhow!("Could not resolve MirrorChyan CDK"))?
         .filter(|s| !s.trim().is_empty())
         .context("MirrorChyan CDK is not configured")?;
@@ -883,6 +885,7 @@ mod tests {
         update_at(
             &config,
             false,
+            true,
             &dest,
             &Agent::new_with_defaults(),
             &endpoint,
@@ -922,6 +925,7 @@ mod tests {
         let error = update_at(
             &config,
             false,
+            true,
             &dest,
             &Agent::new_with_defaults(),
             &endpoint,

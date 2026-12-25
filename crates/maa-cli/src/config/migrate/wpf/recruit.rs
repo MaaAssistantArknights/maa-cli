@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use anyhow::Result;
 use log::warn;
 use maa_types::TaskType;
@@ -43,7 +45,7 @@ struct CliRecruitParams {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     confirm: Vec<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    recruitment_time: Option<maa_value::map::StringMap<i32>>,
+    recruitment_time: Option<BTreeMap<String, i32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     first_tags: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,7 +140,7 @@ impl TryFrom<&WpfRecruitTask> for CliRecruitTask {
 
         let mut select = Vec::new();
         let mut confirm = Vec::new();
-        let mut recruitment_time = maa_value::map::StringMap::new();
+        let mut recruitment_time = BTreeMap::new();
         for (choose, minutes, level) in levels {
             if choose {
                 select.push(level);

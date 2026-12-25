@@ -1,51 +1,36 @@
-use std::borrow::Cow;
+use std::borrow::Borrow;
 
-use crate::{
-    Outcome,
-    convert::TryAs,
-    value::{MAAValue, MAAValueTemplate},
-};
+use crate::{Outcome, TryAs, Value};
 
-/// Type alias for the underlying map structure.
-///
-/// Uses [`IndexMap`](indexmap::IndexMap) to maintain insertion order.
-pub type Map<K, V> = indexmap::IndexMap<K, V>;
-
-/// A convenience type alias for a map with string keys.
-pub type StringMap<V> = Map<String, V>;
-
-/// Trait for map-like operations on values.
-///
-/// Provides methods for accessing and manipulating map-like structures.
+/// Access to the fields of a map-like value, and merging of such values.
 pub trait MapOps: Sized + Clone {
+    /// Object storage for this value type.
+    type Map: IntoIterator<Item = (String, Self)>;
+
     /// Returns a reference to the inner map if this value is map-like.
     ///
     /// Returns `None` if the value is not map-like.
-    fn as_map(&self) -> Option<&StringMap<Self>>;
+    fn as_map(&self) -> Option<&Self::Map>;
 
     /// Returns a mutable reference to the inner map if this value is map-like.
     ///
     /// Returns `None` if the value is not map-like.
-    fn as_mut_map(&mut self) -> Option<&mut StringMap<Self>>;
+    fn as_mut_map(&mut self) -> Option<&mut Self::Map>;
 
     /// Consumes the value and returns the inner map if this value is map-like.
     ///
     /// Returns back if the value is not map-like.
-    fn into_map(self) -> Outcome<StringMap<Self>, Self>;
+    fn into_map(self) -> Outcome<Self::Map, Self>;
 
     /// Returns a reference to the value associated with the given key.
     ///
     /// Returns `None` if the key is not found or if the value is not map-like.
-    fn get(&self, key: &str) -> Option<&Self> {
-        self.as_map().and_then(|m| m.get(key))
-    }
+    fn get(&self, key: &str) -> Option<&Self>;
 
     /// Returns a mutable reference to the value associated with the given key.
     ///
     /// Returns `None` if the key is not found or if the value is not map-like.
-    fn get_mut(&mut self, key: &str) -> Option<&mut Self> {
-        self.as_mut_map().and_then(|m| m.get_mut(key))
-    }
+    fn get_mut(&mut self, key: &str) -> Option<&mut Self>;
 
     /// Gets a typed value from the map by key.
     ///
@@ -78,24 +63,7 @@ pub trait MapOps: Sized + Clone {
     /// # Panics
     ///
     /// Panics if the value is not map-like.
-    fn insert(&mut self, key: impl Into<String>, value: Self) {
-        self.as_mut_map()
-            .expect("value is not an object")
-            .insert(key.into(), value);
-    }
-
-    /// Inserts a key-value pair into the map if the value is `Some`.
-    ///
-    /// If the value is `None`, this method does nothing.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the value is `Some` and `self` is not map-like.
-    fn maybe_insert(&mut self, key: impl Into<String>, value: Option<Self>) {
-        if let Some(value) = value {
-            self.insert(key, value);
-        }
-    }
+    fn insert(&mut self, key: impl Into<String>, value: Self);
 
     /// Merges an owned value into `self`, consuming `other`.
     ///
@@ -117,14 +85,14 @@ pub trait MapOps: Sized + Clone {
     /// See also: [`Self::merge_from`] for borrowed variant, [`Self::join`] for non-mutating
     /// variant.
     fn merge(&mut self, other: Self) {
-        if let Some(map) = self.as_mut_map() {
+        if self.as_map().is_some() {
             match other.into_map() {
                 Outcome::Value(other) => {
                     for (key, value) in other {
-                        if let Some(self_value) = map.get_mut(&key) {
+                        if let Some(self_value) = self.get_mut(&key) {
                             self_value.merge(value);
                         } else {
-                            map.insert(key, value);
+                            self.insert(key, value);
                         }
                     }
                 }
@@ -132,22 +100,6 @@ pub trait MapOps: Sized + Clone {
             }
         } else {
             *self = other;
-        }
-    }
-
-    /// Fills missing keys recursively, keeping existing values on conflicts.
-    ///
-    /// If either value is not map-like, `self` is unchanged.
-    fn merge_defaults(&mut self, defaults: Self) {
-        let (Some(map), Outcome::Value(defaults)) = (self.as_mut_map(), defaults.into_map()) else {
-            return;
-        };
-        for (key, default) in defaults {
-            if let Some(value) = map.get_mut(&key) {
-                value.merge_defaults(default);
-            } else {
-                map.insert(key, default);
-            }
         }
     }
 
@@ -170,20 +122,20 @@ pub trait MapOps: Sized + Clone {
     /// Use this when you need to keep `other` after the merge.
     ///
     /// See also: [`Self::merge`] for owned variant, [`Self::join`] for non-mutating variant.
-    fn merge_from(&mut self, other: &Self) {
-        match (self.as_mut_map(), other.as_map()) {
-            (Some(self_map), Some(other_map)) => {
-                for (key, value) in other_map {
-                    if let Some(self_value) = self_map.get_mut(key) {
-                        self_value.merge_from(value);
-                    } else {
-                        self_map.insert(key.clone(), value.clone());
-                    }
+    fn merge_from(&mut self, other: &Self)
+    where
+        for<'a> &'a Self::Map: IntoIterator<Item = (&'a String, &'a Self)>,
+    {
+        if let (Some(_), Some(fields)) = (self.as_map(), other.as_map()) {
+            for (key, value) in fields {
+                if let Some(current) = self.get_mut(key) {
+                    current.merge_from(value);
+                } else {
+                    self.insert(key, value.clone());
                 }
             }
-            _ => {
-                *self = other.clone();
-            }
+        } else {
+            *self = other.clone();
         }
     }
 
@@ -200,28 +152,19 @@ pub trait MapOps: Sized + Clone {
     ///   - Keys that only exist in either are included in the result.
     /// - **Non-map-like values**: Returns a clone of `other`.
     ///
-    /// # Performance
-    ///
-    /// This method accepts either owned or borrowed values via the `Into<Cow<'a, Self>>` bound:
-    ///
-    /// - **Owned values** (`value.join(other)`): Uses [`Self::merge`] internally, which moves
-    ///   values from `other` without cloning (more efficient).
-    /// - **Borrowed values** (`value.join(&other)`): Uses [`Self::merge_from`] internally, which
-    ///   clones values from `other`.
-    ///
     /// # Examples
     ///
     /// ```
-    /// use maa_value::prelude::*;
+    /// use maa_json_ext::{MapOps, object};
     ///
     /// let base = object!("a" => 1, "b" => 2);
     /// let update = object!("b" => 3, "c" => 4);
     ///
-    /// // With owned value (more efficient, consumes update)
+    /// // With an owned value
     /// let result1 = base.join(update);
     /// assert_eq!(result1, object!("a" => 1, "b" => 3, "c" => 4));
     ///
-    /// // With borrowed value (less efficient, keeps update)
+    /// // With a borrowed value
     /// let update2 = object!("b" => 5, "d" => 6);
     /// let result2 = base.join(&update2);
     /// assert_eq!(result2, object!("a" => 1, "b" => 5, "d" => 6));
@@ -232,147 +175,119 @@ pub trait MapOps: Sized + Clone {
     /// ```
     ///
     /// See also: [`Self::merge`] for consuming variant, [`Self::merge_from`] for borrowed variant.
-    fn join<'a, O: Into<Cow<'a, Self>>>(&self, other: O) -> Self
+    fn join(&self, other: impl Borrow<Self>) -> Self
     where
-        Self: 'a,
+        for<'a> &'a Self::Map: IntoIterator<Item = (&'a String, &'a Self)>,
     {
-        let mut ret = self.clone();
-        let other = other.into();
-        match other {
-            Cow::Borrowed(other) => ret.merge_from(other),
-            Cow::Owned(other) => ret.merge(other),
-        }
-        ret
+        let mut result = self.clone();
+        result.merge_from(other.borrow());
+        result
     }
 }
 
-macro_rules! impl_map_ops {
-    ($type_name:ident) => {
-        impl MapOps for $type_name {
-            fn as_map(&self) -> Option<&StringMap<Self>> {
-                match self {
-                    $type_name::Object(obj) => Some(obj),
-                    _ => None,
-                }
-            }
+impl MapOps for Value {
+    type Map = serde_json::Map<String, Value>;
 
-            fn as_mut_map(&mut self) -> Option<&mut StringMap<Self>> {
-                match self {
-                    $type_name::Object(obj) => Some(obj),
-                    _ => None,
-                }
-            }
+    fn get(&self, key: &str) -> Option<&Self> {
+        Value::get(self, key)
+    }
 
-            fn into_map(self) -> Outcome<StringMap<Self>, Self> {
-                match self {
-                    $type_name::Object(obj) => Outcome::Value(obj),
-                    _ => Outcome::Original(self),
-                }
-            }
+    fn get_mut(&mut self, key: &str) -> Option<&mut Self> {
+        Value::get_mut(self, key)
+    }
+
+    fn insert(&mut self, key: impl Into<String>, value: Self) {
+        self.as_mut_map()
+            .expect("value is not an object")
+            .insert(key.into(), value);
+    }
+
+    fn as_map(&self) -> Option<&Self::Map> {
+        self.as_object()
+    }
+
+    fn as_mut_map(&mut self) -> Option<&mut Self::Map> {
+        self.as_object_mut()
+    }
+
+    fn into_map(self) -> Outcome<Self::Map, Self> {
+        match self {
+            Self::Object(obj) => Outcome::Value(obj),
+            _ => Outcome::Original(self),
         }
-    };
+    }
 }
-
-impl_map_ops!(MAAValue);
-impl_map_ops!(MAAValueTemplate);
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_value_macro::{object, template};
-
     use super::*;
-    use crate::convert::AsPrimitive;
+    use crate::object;
 
     #[test]
     fn get() {
-        use crate::primitive::{Float, Int};
-
         let value = object!("int" => 1, "string" => "hello");
 
         // Test get with existing keys
-        assert_eq!(value.get("int").unwrap().as_int().unwrap(), 1);
+        assert_eq!(value.get("int").unwrap().as_i64().unwrap(), 1);
         assert_eq!(value.get("string").unwrap().as_str().unwrap(), "hello");
 
         // Test get with non-existent key
         assert_eq!(value.get("missing"), None);
 
         // Test get on non-map value
-        assert_eq!(MAAValue::from(1).get("int"), None);
+        assert_eq!(Value::from(1).get("int"), None);
 
         // Test get_or - returns value when exists
         assert_eq!(value.get_or("int", 2), 1);
 
         // Test get_or - returns default when missing or wrong type
-        assert_eq!(value.get_or::<Float>("int", 2.0), 2.0);
-        assert_eq!(value.get_or::<Int>("missing", 999), 999);
+        assert_eq!(value.get_or::<f32>("int", 2.0), 2.0);
+        assert_eq!(value.get_or::<i32>("missing", 999), 999);
 
         // Test get_mut
         let mut value = object!("int" => 1);
         *value.get_mut("int").unwrap() = 2.into();
-        assert_eq!(value.get("int").unwrap().as_int().unwrap(), 2);
+        assert_eq!(value.get("int").unwrap().as_i64().unwrap(), 2);
 
         // Test get_mut with non-existent key
         assert_eq!(value.get_mut("missing"), None);
 
         // Test get_mut on non-map value
-        assert_eq!(MAAValue::from(1).get_mut("int"), None);
-
-        // Test with MAAValueTemplate
-        let template = template!("key" => 100);
-        assert_eq!(template.get("key").unwrap().as_int().unwrap(), 100);
-        assert_eq!(template.get_or::<Int>("key", 999), 100);
+        assert_eq!(Value::from(1).get_mut("int"), None);
     }
 
     #[test]
     fn insert() {
         // Test insert into map
-        let mut value = MAAValue::default();
+        let mut value = object!();
         assert_eq!(value.get("int"), None);
         value.insert("int", 1.into());
-        assert_eq!(value.get("int").unwrap().as_int().unwrap(), 1);
+        assert_eq!(value.get("int").unwrap().as_i64().unwrap(), 1);
 
         // Test insert overwrites existing value
         value.insert("int", 2.into());
-        assert_eq!(value.get("int").unwrap().as_int().unwrap(), 2);
+        assert_eq!(value.get("int").unwrap().as_i64().unwrap(), 2);
     }
 
     #[test]
     #[should_panic(expected = "value is not an object")]
     fn insert_panics_on_non_map() {
-        let mut non_map = MAAValue::from(42);
+        let mut non_map = Value::from(42);
         non_map.insert("key", 1.into());
     }
 
     #[test]
-    #[should_panic(expected = "value is not an object")]
-    fn maybe_insert_panics_on_non_map() {
-        let mut non_map = MAAValue::from(42);
-        non_map.maybe_insert("key", Some(1.into()));
-    }
-
-    #[test]
-    fn maybe_insert() {
-        let mut value = MAAValue::default();
-        assert_eq!(value.get("int"), None);
-
-        // Test maybe_insert with Some inserts
-        value.maybe_insert("int", Some(1.into()));
-        assert_eq!(value.get("int").unwrap().as_int().unwrap(), 1);
-
-        // Test maybe_insert with None does nothing
-        value.maybe_insert("float", None::<MAAValue>);
-        assert_eq!(value.get("float"), None);
-
-        // Test maybe_insert doesn't remove when None
-        value.maybe_insert("int", None::<MAAValue>);
-        assert_eq!(value.get("int").unwrap().as_int().unwrap(), 1); // Still there
+    fn typed_numbers_must_fit_the_target_type() {
+        let object = object!("large" => u64::MAX, "float" => f64::MAX, "int" => 1, "one" => 1.0);
+        assert_eq!(object.get_typed::<i32>("large"), None);
+        assert_eq!(object.get_typed::<f32>("float"), None);
+        assert_eq!(object.get_typed::<i32>("one"), None);
+        assert_eq!(object.get_typed::<f32>("int"), None);
     }
 
     #[test]
     fn get_typed() {
-        use crate::primitive::{Float, Int};
-
         let value = object!(
             "int" => 42,
             "float" => 2.14,
@@ -380,24 +295,20 @@ mod tests {
         );
 
         // Test successful type conversions
-        assert_eq!(value.get_typed::<Int>("int"), Some(42));
-        assert_eq!(value.get_typed::<Float>("float"), Some(2.14));
+        assert_eq!(value.get_typed::<i32>("int"), Some(42));
+        assert_eq!(value.get_typed::<f32>("float"), Some(2.14));
         assert_eq!(value.get_typed::<&str>("string"), Some("hello"));
 
         // Test type mismatch returns None
-        assert_eq!(value.get_typed::<Float>("int"), None);
-        assert_eq!(value.get_typed::<Int>("string"), None);
+        assert_eq!(value.get_typed::<f32>("int"), None);
+        assert_eq!(value.get_typed::<i32>("string"), None);
 
         // Test non-existent key returns None
-        assert_eq!(value.get_typed::<Int>("nonexistent"), None);
+        assert_eq!(value.get_typed::<i32>("nonexistent"), None);
 
         // Test on non-map value returns None
-        let non_map = MAAValue::from(1);
-        assert_eq!(non_map.get_typed::<Int>("int"), None);
-
-        // Test with MAAValueTemplate
-        let template = template!("int" => 42, "float" => 2.14, "string" => "hello");
-        assert_eq!(template.get_typed::<Int>("int"), Some(42));
+        let non_map = Value::from(1);
+        assert_eq!(non_map.get_typed::<i32>("int"), None);
     }
 
     #[test]
@@ -416,7 +327,7 @@ mod tests {
         }
 
         // Test with empty map
-        let empty = MAAValue::default();
+        let empty = object!();
         match empty.into_map() {
             Outcome::Value(map) => {
                 assert_eq!(map.len(), 0);
@@ -425,7 +336,7 @@ mod tests {
         }
 
         // Test with non-map value - returns original
-        let non_map = MAAValue::from(42);
+        let non_map = Value::from(42);
         match non_map.clone().into_map() {
             Outcome::Value(_) => panic!("Expected Original, got Value"),
             Outcome::Original(val) => {
@@ -434,21 +345,12 @@ mod tests {
         }
 
         // Test with array - returns original
-        let array_val = MAAValue::from([1, 2, 3]);
+        let array_val = Value::from([1, 2, 3]);
         match array_val.clone().into_map() {
             Outcome::Value(_) => panic!("Expected Original, got Value"),
             Outcome::Original(val) => {
                 assert_eq!(val, array_val);
             }
-        }
-
-        // Test with MAAValueTemplate
-        let template = template!("key" => "value");
-        match template.into_map() {
-            Outcome::Value(map) => {
-                assert_eq!(map.len(), 1);
-            }
-            Outcome::Original(_) => panic!("Expected Value, got Original"),
         }
     }
 
@@ -462,16 +364,16 @@ mod tests {
         assert!(map.contains_key("key2"));
 
         // Test with empty object
-        let empty_obj = MAAValue::default();
+        let empty_obj = object!();
         let empty_map = empty_obj.as_map().unwrap();
         assert_eq!(empty_map.len(), 0);
 
         // Test with non-object values (should return None)
-        assert_eq!(MAAValue::from(true).as_map(), None);
-        assert_eq!(MAAValue::from(42).as_map(), None);
-        assert_eq!(MAAValue::from(2.14).as_map(), None);
-        assert_eq!(MAAValue::from("string").as_map(), None);
-        assert_eq!(MAAValue::from([1, 2]).as_map(), None);
+        assert_eq!(Value::from(true).as_map(), None);
+        assert_eq!(Value::from(42).as_map(), None);
+        assert_eq!(Value::from(2.14).as_map(), None);
+        assert_eq!(Value::from("string").as_map(), None);
+        assert_eq!(Value::from([1, 2]).as_map(), None);
     }
 
     #[test]
@@ -490,7 +392,7 @@ mod tests {
         // Test with object value - insert new entry
         let map = obj.as_mut_map().unwrap();
         map.insert("key2".to_string(), 42.into());
-        assert_eq!(obj.get("key2").unwrap().as_int(), Some(42));
+        assert_eq!(obj.get("key2").unwrap().as_i64(), Some(42));
 
         // Test with object value - remove entry
         let map = obj.as_mut_map().unwrap();
@@ -498,16 +400,16 @@ mod tests {
         assert!(obj.get("key").is_none());
 
         // Test with empty object
-        let mut empty_obj = MAAValue::default();
+        let mut empty_obj = object!();
         let map = empty_obj.as_mut_map().unwrap();
         map.insert("new_key".to_string(), "value".into());
         assert_eq!(empty_obj.get("new_key").unwrap().as_str(), Some("value"));
 
         // Test with non-object values (should return None)
-        assert_eq!(MAAValue::from(true).as_mut_map(), None);
-        assert_eq!(MAAValue::from(42).as_mut_map(), None);
-        assert_eq!(MAAValue::from("string").as_mut_map(), None);
-        assert_eq!(MAAValue::from([1, 2]).as_mut_map(), None);
+        assert_eq!(Value::from(true).as_mut_map(), None);
+        assert_eq!(Value::from(42).as_mut_map(), None);
+        assert_eq!(Value::from("string").as_mut_map(), None);
+        assert_eq!(Value::from([1, 2]).as_mut_map(), None);
     }
 
     mod merge {
@@ -557,21 +459,14 @@ mod tests {
         }
 
         #[test]
-        fn merge_defaults() {
-            let mut value = object!("nested" => object!("a" => 0));
-            value.merge_defaults(object!("nested" => object!("a" => 1, "b" => 2)));
-            assert_eq!(value, object!("nested" => object!("a" => 0, "b" => 2)));
-        }
-
-        #[test]
         fn merge_owned_primitives() {
-            let mut base = MAAValue::from(1);
-            base.merge(MAAValue::from(2));
-            assert_eq!(base, MAAValue::from(2));
+            let mut base = Value::from(1);
+            base.merge(Value::from(2));
+            assert_eq!(base, Value::from(2));
 
-            let mut base = MAAValue::from("hello");
-            base.merge(MAAValue::from("world"));
-            assert_eq!(base, MAAValue::from("world"));
+            let mut base = Value::from("hello");
+            base.merge(Value::from("world"));
+            assert_eq!(base, Value::from("world"));
         }
 
         #[test]
@@ -629,18 +524,18 @@ mod tests {
 
         #[test]
         fn merge_from_primitives() {
-            let mut base = MAAValue::from(1);
-            let update = MAAValue::from(2);
+            let mut base = Value::from(1);
+            let update = Value::from(2);
 
             base.merge_from(&update);
 
-            assert_eq!(base, MAAValue::from(2));
-            assert_eq!(update, MAAValue::from(2)); // update unchanged
+            assert_eq!(base, Value::from(2));
+            assert_eq!(update, Value::from(2)); // update unchanged
         }
 
         #[test]
         fn merge_from_mixed_types() {
-            let mut base = MAAValue::from(1);
+            let mut base = Value::from(1);
             let update = object!("key" => "value");
 
             base.merge_from(&update);

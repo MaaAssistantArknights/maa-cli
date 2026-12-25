@@ -1,0 +1,15 @@
+[package]
+name = "maa-json-ext"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "JSON object construction, conversion and merging for serde_json"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+maa-str-ext = { workspace = true }
+serde_json = { workspace = true, features = ["preserve_order"] }
+
+[lints]
+workspace = true

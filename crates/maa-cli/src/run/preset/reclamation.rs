@@ -1,7 +1,5 @@
 use color_print::cstr;
-use maa_value::prelude::*;
-
-use super::MAAValue;
+use maa_json_ext::{Value, insert, object};
 
 #[repr(u8)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -74,7 +72,7 @@ impl super::ToTaskType for ReclamationParams {
 }
 
 impl super::IntoOverrides for ReclamationParams {
-    fn into_overrides(self) -> anyhow::Result<MAAValue> {
+    fn into_overrides(self) -> anyhow::Result<Value> {
         let mut value = object! {
             "theme" => self.theme.to_str(),
             "mode" => self.mode,
@@ -83,7 +81,7 @@ impl super::IntoOverrides for ReclamationParams {
         if self.mode == 1 {
             insert!(
                 value,
-                "tools_to_craft" => self.tools_to_craft?,
+                "tools_to_craft" => self.tools_to_craft,
                 "increment_mode" => self.increment_mode,
                 "num_craft_batches" => self.num_craft_batches,
             );
@@ -96,6 +94,8 @@ impl super::IntoOverrides for ReclamationParams {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use maa_json_ext::MapOps;
+
     use super::*;
 
     mod theme {
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn parse_reclamation_params() {
-        fn parse<I, T>(args: I) -> MAAValue
+        fn parse<I, T>(args: I) -> Value
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,

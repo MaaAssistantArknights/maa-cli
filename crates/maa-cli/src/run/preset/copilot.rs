@@ -6,8 +6,9 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use log::{debug, trace, warn};
+use maa_json_ext::{MapOps, Value, insert, object};
+use maa_question::{Confirm, Resolver};
 use maa_types::TaskType;
-use maa_value::prelude::*;
 use prettytable::{Table, format, row};
 use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 use ureq::http::StatusCode;
@@ -107,17 +108,17 @@ fn use_copilot_list(raid: RaidMode, contains_set: bool, stages: usize) -> bool {
 }
 
 fn append_copilot_params(
-    mut params: MAAValue,
+    mut params: Value,
     stage_list: Vec<StageOpts>,
     list_mode: bool,
     loop_times: i32,
-) -> Result<MAAValue> {
+) -> Result<Value> {
     if !list_mode {
         let stage_opt = stage_list
             .into_iter()
             .next()
             .expect("single-file mode requires exactly one copilot stage");
-        insert!(params, "filename" => stage_opt.filename?, "loop_times" => loop_times);
+        insert!(params, "filename" => @try_into stage_opt.filename, "loop_times" => loop_times);
     } else {
         if let Some(map) = params.as_mut_map() {
             if loop_times != 1 {
@@ -125,7 +126,7 @@ fn append_copilot_params(
             }
             map.swap_remove("loop_times");
         }
-        insert!(params, "copilot_list" => stage_list?);
+        insert!(params, "copilot_list" => @try_into stage_list);
     }
     Ok(params)
 }
@@ -202,14 +203,14 @@ struct StageOpts {
     is_raid: bool,
 }
 
-impl TryFrom<StageOpts> for MAAValue {
-    type Error = maa_value::error::Error;
+impl maa_json_ext::TryIntoValue for StageOpts {
+    type Error = maa_str_ext::Error;
 
-    fn try_from(opts: StageOpts) -> Result<Self, Self::Error> {
+    fn try_into_value(self) -> Result<Value, Self::Error> {
         Ok(object!(
-            "filename" => opts.filename?,
-            "stage_name" => opts.stage_name,
-            "is_raid" => opts.is_raid,
+            "filename" => @try_into self.filename,
+            "stage_name" => self.stage_name,
+            "is_raid" => self.is_raid,
         ))
     }
 }
@@ -258,14 +259,25 @@ impl ToTaskType for CopilotParams {
     }
 }
 
+fn wait_for_confirmation(resolver: &mut Resolver<'_>, action: &str) -> Result<()> {
+    let question = Confirm::new()
+        .with_description("continue")
+        .with_default(true);
+    while !question.resolve(resolver)? {
+        println!("Please confirm you have {action}");
+    }
+    Ok(())
+}
+
 impl IntoParameters for CopilotParams {
-    fn into_parameters(self, context: TaskContext<'_>) -> Result<MAAValue> {
+    fn into_parameters(self, context: TaskContext<'_>) -> Result<Value> {
         let app = context.run.app;
         self.into_parameters_with_paths(
             context.default,
             context.run.profile.resources.base_dirs(),
             app.dirs().copilot(),
             app.http()?,
+            &mut app.resolver(),
         )
     }
 }
@@ -273,11 +285,12 @@ impl IntoParameters for CopilotParams {
 impl CopilotParams {
     fn into_parameters_with_paths(
         self,
-        default: MAAValue,
+        default: Value,
         base_dirs: &[PathBuf],
         copilot_dir: &Path,
         http: &ureq::Agent,
-    ) -> Result<MAAValue> {
+        resolver: &mut Resolver<'_>,
+    ) -> Result<Value> {
         let loop_times = self
             .loop_times
             .unwrap_or_else(|| default.get_or("loop_times", 1));
@@ -325,12 +338,7 @@ impl CopilotParams {
             for (_, _, copilot_task) in &copilot_files {
                 println!("Operators:\n{}", operator_table(copilot_task)?);
                 println!("Please set up your formation manually");
-                while !BoolInput::new(Some(true))
-                    .with_description("continue")
-                    .value()?
-                {
-                    println!("Please confirm you have set up your formation");
-                }
+                wait_for_confirmation(resolver, "set up your formation")?;
             }
         }
 
@@ -341,9 +349,9 @@ impl CopilotParams {
             "use_sanity_potion" => use_sanity_potion,
             "add_trust" => add_trust,
             "ignore_requirements" => ignore_requirements,
-            "formation_index" =>? self.formation_index,
-            "support_unit_usage" =>? self.support_unit_usage,
-            "support_unit_name" =>? self.support_unit_name
+            "formation_index" => @if_some self.formation_index,
+            "support_unit_usage" => @if_some self.support_unit_usage,
+            "support_unit_name" => @if_some self.support_unit_name
         );
 
         append_copilot_params(params, stage_list, list_mode, loop_times)
@@ -394,11 +402,13 @@ impl ToTaskType for SSSCopilotParams {
 }
 
 impl IntoParameters for SSSCopilotParams {
-    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
         let app = context.run.app;
-        context
-            .default
-            .merge(self.into_parameters_with_cache(app.dirs().copilot(), app.http()?)?);
+        context.default.merge(self.into_parameters_with_cache(
+            app.dirs().copilot(),
+            app.http()?,
+            &mut app.resolver(),
+        )?);
         Ok(context.default)
     }
 }
@@ -408,7 +418,8 @@ impl SSSCopilotParams {
         self,
         copilot_dir: &Path,
         http: &ureq::Agent,
-    ) -> Result<MAAValue> {
+        resolver: &mut Resolver<'_>,
+    ) -> Result<Value> {
         let copilot_dir = copilot_dir.ensure()?;
         let loop_times = validate_loop_times(self.loop_times)?;
 
@@ -429,31 +440,22 @@ impl SSSCopilotParams {
         let stage_name = &task.stage_name;
 
         println!("Fight Stage: {stage_name}, please navigate to the stage manually");
-        while !BoolInput::new(Some(true))
-            .with_description("continue")
-            .value()?
-        {
-            println!("Please confirm you have navigated to the stage");
-        }
+        wait_for_confirmation(resolver, "navigated to the stage")?;
         println!("Core Operators:\n{}", operator_table(&task)?);
         // TODO: equipment, support unit, toolmans
         if let Some(doc) = &task.doc
-            && BoolInput::new(Some(false))
+            && Confirm::new()
                 .with_description("show doc")
-                .value()?
+                .with_default(false)
+                .resolve(resolver)?
         {
             println!("{}", doc.details);
         }
 
-        while !BoolInput::new(Some(true))
-            .with_description("continue")
-            .value()?
-        {
-            println!("Please confirm you have set up your formation");
-        }
+        wait_for_confirmation(resolver, "set up your formation")?;
 
         let value = object!(
-            "filename" => file?,
+            "filename" => @try_into file,
             "loop_times" => loop_times,
         );
 
@@ -748,7 +750,7 @@ impl ToTaskType for ParadoxCopilotParams {
 }
 
 impl IntoParameters for ParadoxCopilotParams {
-    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
         let app = context.run.app;
         context
             .default
@@ -758,17 +760,13 @@ impl IntoParameters for ParadoxCopilotParams {
 }
 
 impl ParadoxCopilotParams {
-    fn into_parameters_with_cache(
-        self,
-        copilot_dir: &Path,
-        http: &ureq::Agent,
-    ) -> Result<MAAValue> {
+    fn into_parameters_with_cache(self, copilot_dir: &Path, http: &ureq::Agent) -> Result<Value> {
         let files = parse_copilot_uris(&self.uri_list)?;
         let copilot_files = resolve_copilot_files(files, copilot_dir, http)?;
 
         let file_paths: Vec<PathBuf> = copilot_files.into_iter().map(|(_, file, _)| file).collect();
 
-        Ok(object!("list" => file_paths?))
+        Ok(object!("list" => @try_into file_paths))
     }
 }
 
@@ -1004,7 +1002,7 @@ found"}"#,
                 object!(
                     "formation" => true,
                     "copilot_list" => [object!(
-                        "filename" => PathBuf::from("task.json")?,
+                        "filename" => @try_into PathBuf::from("task.json"),
                         "stage_name" => "EX-1",
                         "is_raid" => true,
                     )],
@@ -1041,20 +1039,20 @@ found"}"#,
         mod into_parameters {
             use super::*;
 
-            fn parse<I, T>(args: I) -> Result<MAAValue>
+            fn parse<I, T>(args: I) -> Result<Value>
             where
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
             {
-                parse_with_default(args, MAAValue::default())
+                parse_with_default(args, object!())
             }
 
-            fn parse_with_default<I, T>(args: I, default: MAAValue) -> Result<MAAValue>
+            fn parse_with_default<I, T>(args: I, default: Value) -> Result<Value>
             where
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
             {
-                let app = AppContext::new(dirs::Dirs::default());
+                let app = AppContext::new(dirs::Dirs::default(), true);
                 let profile = AsstConfig::default().resolve(&app)?;
                 let command = crate::command::parse_from(args).command;
                 match command {
@@ -1063,6 +1061,7 @@ found"}"#,
                         profile.resources.base_dirs(),
                         app.dirs().copilot(),
                         &HTTP,
+                        &mut Resolver::batch(),
                     ),
                     _ => panic!("Not a Copilot command"),
                 }
@@ -1088,17 +1087,18 @@ found"}"#,
                 task["difficulty"] = serde_json::json!(2);
                 maa_atomic_fs::write(&path, serde_json::to_vec(&task)?)?;
 
-                let parse_set = |uri| -> Result<MAAValue> {
+                let parse_set = |uri| -> Result<Value> {
                     let command =
                         crate::command::parse_from(["maa", "copilot", uri, "--raid", "auto"])
                             .command;
                     match command {
                         crate::Command::Copilot { params, .. } => params
                             .into_parameters_with_paths(
-                                MAAValue::default(),
+                                object!(),
                                 std::slice::from_ref(&resources),
                                 &cache,
                                 &HTTP,
+                                &mut Resolver::batch(),
                             ),
                         _ => panic!("Not a Copilot command"),
                     }
@@ -1109,7 +1109,7 @@ found"}"#,
                     one_stage,
                     object!(
                         "copilot_list" => [object!(
-                            "filename" => cache.join("40052.json")?,
+                            "filename" => @try_into cache.join("40052.json"),
                             "stage_name" => "AS-EX-2",
                             "is_raid" => true,
                         )],
@@ -1126,17 +1126,17 @@ found"}"#,
                     object!(
                         "copilot_list" => [
                             object!(
-                                "filename" => cache.join("40052.json")?,
+                                "filename" => @try_into cache.join("40052.json"),
                                 "stage_name" => "AS-EX-2",
                                 "is_raid" => true,
                             ),
                             object!(
-                                "filename" => cache.join("40051.json")?,
+                                "filename" => @try_into cache.join("40051.json"),
                                 "stage_name" => "AS-EX-1",
                                 "is_raid" => false,
                             ),
                             object!(
-                                "filename" => cache.join("40051.json")?,
+                                "filename" => @try_into cache.join("40051.json"),
                                 "stage_name" => "AS-EX-1",
                                 "is_raid" => true,
                             ),
@@ -1153,7 +1153,7 @@ found"}"#,
             fn parse_auto_single_task(
                 difficulty: u8,
                 formation: bool,
-            ) -> Result<(tempfile::TempDir, MAAValue)> {
+            ) -> Result<(tempfile::TempDir, Value)> {
                 let temp = tempfile::tempdir()?;
                 let resources = temp.path().join("resource");
                 let tiles = resources.join("Arknights-Tile-Pos");
@@ -1177,10 +1177,11 @@ found"}"#,
                 let command = crate::command::parse_from(args).command;
                 let params = match command {
                     crate::Command::Copilot { params, .. } => params.into_parameters_with_paths(
-                        MAAValue::default(),
+                        object!(),
                         std::slice::from_ref(&resources),
                         &cache,
                         &HTTP,
+                        &mut Resolver::batch(),
                     )?,
                     _ => panic!("Not a Copilot command"),
                 };
@@ -1196,12 +1197,12 @@ found"}"#,
                     object!(
                         "copilot_list" => [
                             object!(
-                                "filename" => task.clone()?,
+                                "filename" => @try_into task.clone(),
                                 "stage_name" => "TEST-EX-1",
                                 "is_raid" => false,
                             ),
                             object!(
-                                "filename" => task?,
+                                "filename" => @try_into task,
                                 "stage_name" => "TEST-EX-1",
                                 "is_raid" => true,
                             ),
@@ -1221,7 +1222,7 @@ found"}"#,
                 assert_eq!(
                     params,
                     object!(
-                        "filename" => temp.path().join("task.json")?,
+                        "filename" => @try_into temp.path().join("task.json"),
                         "loop_times" => 1,
                         "formation" => true,
                         "use_sanity_potion" => false,
@@ -1833,18 +1834,54 @@ found"}"#,
         mod into_parameters {
             use super::*;
 
-            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<MAAValue>
+            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<Value>
             where
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
             {
                 let command = crate::command::parse_from(args).command;
                 match command {
-                    crate::Command::SSSCopilot { params, .. } => {
-                        params.into_parameters_with_cache(copilot_dir, &HTTP)
-                    }
+                    crate::Command::SSSCopilot { params, .. } => params.into_parameters_with_cache(
+                        copilot_dir,
+                        &HTTP,
+                        &mut Resolver::batch(),
+                    ),
                     _ => panic!("Not a SSSCopilot command"),
                 }
+            }
+
+            #[test]
+            fn confirms_stage_and_formation_before_returning_params() -> Result<()> {
+                let cache = tempfile::tempdir()?;
+                let file = cache.path().join("sss.json");
+                fs::write(
+                    &file,
+                    r#"{"type":"SSS","stage_name":"test","doc":{"details":"read me"}}"#,
+                )?;
+                let ask = |mut input: &[u8], output: &mut Vec<u8>| {
+                    SSSCopilotParams {
+                        uri: file.to_string_lossy().into_owned(),
+                        loop_times: 1,
+                    }
+                    .into_parameters_with_cache(
+                        cache.path(),
+                        &HTTP,
+                        &mut Resolver::io(&mut input, output),
+                    )
+                };
+                let mut output = Vec::new();
+                let params = ask(b"n\ny\n\n\n", &mut output)?;
+                assert_eq!(params["loop_times"], 1);
+                let prompts = String::from_utf8(output)?;
+                assert_eq!(prompts.matches("continue").count(), 3);
+                assert_eq!(prompts.matches("show doc").count(), 1);
+                let error =
+                    ask(b"y\nn\n", &mut Vec::new()).expect_err("missing formation confirmation");
+                assert!(matches!(
+                    error.downcast_ref::<maa_question::Error>(),
+                    Some(maa_question::Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof
+                ));
+                Ok(())
             }
 
             #[test]
@@ -1872,7 +1909,10 @@ found"}"#,
 
                 assert_eq!(
                     params,
-                    object!("filename" => copilot_dir.join("40451.json")?, "loop_times" => 1)
+                    object!(
+                        "filename" => @try_into copilot_dir.join("40451.json"),
+                        "loop_times" => 1,
+                    )
                 );
                 assert!(copilot_dir.join("40451.json").is_file());
                 Ok(())
@@ -1890,7 +1930,10 @@ found"}"#,
 
                 assert_eq!(
                     params,
-                    object!("filename" => cache.path().join("40451.json")?, "loop_times" => 2)
+                    object!(
+                        "filename" => @try_into cache.path().join("40451.json"),
+                        "loop_times" => 2,
+                    )
                 );
                 Ok(())
             }
@@ -2346,7 +2389,7 @@ found"}"#,
         mod into_parameters {
             use super::*;
 
-            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<MAAValue>
+            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<Value>
             where
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
@@ -2370,7 +2413,7 @@ found"}"#,
 
                 assert_eq!(
                     params,
-                    object!("list" => vec![copilot_dir.join("63896.json")]?)
+                    object!("list" => @try_into vec![copilot_dir.join("63896.json")])
                 );
                 assert!(copilot_dir.join("63896.json").is_file());
                 Ok(())

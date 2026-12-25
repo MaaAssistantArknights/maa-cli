@@ -1,5 +1,5 @@
 use anyhow::{Context, bail};
-use maa_value::prelude::*;
+use maa_json_ext::{Value, insert, object};
 
 use crate::config::task::ClientType;
 
@@ -70,7 +70,7 @@ impl super::ToTaskType for FightParams {
 }
 
 impl super::IntoOverrides for FightParams {
-    fn into_overrides(self) -> anyhow::Result<MAAValue> {
+    fn into_overrides(self) -> anyhow::Result<Value> {
         if self.expiring_medicine.is_some() {
             log::warn!(
                 "--expiring-medicine is deprecated; use --medicine together with --medicine-expire-days instead"
@@ -84,18 +84,18 @@ impl super::IntoOverrides for FightParams {
 
         // Fight conditions - optional parameters
         insert!(params,
-            "medicine" =>? self.medicine,
-            "medicine_expire_days" =>? self.medicine_expire_days,
-            "expiring_medicine" =>? self.expiring_medicine,
-            "stone" =>? self.stone,
-            "times" =>? self.times,
-            "series" =>? self.series
+            "medicine" => @if_some self.medicine,
+            "medicine_expire_days" => @if_some self.medicine_expire_days,
+            "expiring_medicine" => @if_some self.expiring_medicine,
+            "stone" => @if_some self.stone,
+            "times" => @if_some self.times,
+            "series" => @if_some self.series
         );
 
         // Drops handling
         let drops = self.drops;
         if !drops.is_empty() {
-            let mut drop_map = maa_value::map::StringMap::new();
+            let mut drop_map = serde_json::Map::new();
 
             for drop in drops {
                 let mut parts = drop.split('=');
@@ -116,14 +116,14 @@ impl super::IntoOverrides for FightParams {
                 }
             }
 
-            insert!(params, "drops" => MAAValue::Object(drop_map));
+            insert!(params, "drops" => Value::Object(drop_map));
         }
 
         // Penguin Statistics reporting
         if self.report_to_penguin {
             insert!(params,
                 "report_to_penguin" => true,
-                "penguin_id" =>? self.penguin_id
+                "penguin_id" => @if_some self.penguin_id
             );
         }
 
@@ -131,7 +131,7 @@ impl super::IntoOverrides for FightParams {
         if self.report_to_yituliu {
             insert!(params,
                 "report_to_yituliu" => true,
-                "yituliu_id" =>? self.yituliu_id
+                "yituliu_id" => @if_some self.yituliu_id
             );
         }
 
@@ -139,7 +139,7 @@ impl super::IntoOverrides for FightParams {
         if let Some(client_type) = self.client_type {
             insert!(params,
                 "client_type" => client_type.to_str(),
-                "server" =>? client_type.server_report()
+                "server" => @if_some client_type.server_report()
             );
         }
 
@@ -150,12 +150,14 @@ impl super::IntoOverrides for FightParams {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use maa_json_ext::MapOps;
+
     use super::*;
     use crate::command::{Command, parse_from};
 
     #[test]
     fn parse_fight_params() {
-        fn parse<I, T>(args: I) -> anyhow::Result<MAAValue>
+        fn parse<I, T>(args: I) -> anyhow::Result<Value>
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,
