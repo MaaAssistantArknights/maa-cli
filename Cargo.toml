@@ -5,7 +5,7 @@ default-members = ["crates/maa-cli"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 repository = "https://github.com/MaaAssistantArknights/maa-cli"
 license = "AGPL-3.0-only"
 
@@ -28,6 +28,7 @@ git2 = { version = "0.22", features = ["https", "ssh"] }
 indexmap = "2.13.1"
 indicatif = "0.18"
 jiff = "1"
+libc = "0.2"
 libloading = "0.9"
 log = "0.4.20"
 maa-atomic-fs = { path = "crates/maa-atomic-fs", version = "0.1" }
@@ -49,6 +50,7 @@ quote = "1"
 rayon = "1.11.0"
 regex = "1.10.2"
 rpassword = "7.5.5"
+rustix = "1"
 schemars = "1.0"
 self-replace = "1.5.0"
 semver = { version = "1.0.19", features = ["serde"] }
@@ -62,6 +64,7 @@ tar = "0.4.46"
 tempfile = "3.14.0"
 thiserror = "2"
 tiny_http = "0.12"
+tokio = "1"
 toml = "1"
 ureq = { version = "3" }
 windows-result = "0.101.0"

@@ -26,6 +26,7 @@ graph TD
     end
 
     subgraph Core["Core / FFI"]
+        WORKER["maa-worker"]
         CORE["maa-core"]
         SYS["maa-sys"]
         FFISTR["maa-ffi-string"]
@@ -56,6 +57,9 @@ graph TD
     CLI --> VALMACRO
     CLI --> VERSION
     CLI --> ATOMICFS
+
+    WORKER --> CORE
+    WORKER --> TYPES
 
     CORE --> SYS
     CORE --> TYPES
@@ -92,6 +96,7 @@ graph TD
 **Core / FFI Layer:**
 
 - `maa-core`: Safe wrapper over MaaCore. **Use when**: Changing `Assistant`, callback handling, MaaCore-facing error conversion, or other Rust-friendly MaaCore APIs.
+- `maa-worker`: Runs MaaCore in a separate process: the process itself and the async client that owns it. Not used by `maa-cli` yet. See its [SPEC.md](crates/maa-worker/SPEC.md) and [DESIGN.md](crates/maa-worker/DESIGN.md). **Use when**: Changing how MaaCore is hosted outside the current process.
 - `maa-sys`: Raw MaaCore FFI bindings only. **Use when**: Adding new MaaCore API calls, updating signatures, or fixing linker / loader behavior. Keep `unsafe` here.
 - `maa-types`: Shared enums/primitives (TaskType, ClientType, TouchMode, etc.). **Use when**: Adding new task types or MaaCore options.
 - `maa-value`: Dynamic config values with conditional parameters and user input prompts. **Use when**: Handling task parameters, merging configs, or prompting users.
@@ -152,6 +157,10 @@ graph TD
 - Primary language is Simplified Chinese; add English when practical.
 - One paragraph per line; use `<br>` for line breaks only when needed; no trailing spaces.
 - Markdown is linted by `markdownlint-cli2`.
+- A crate with complex behavior has two documents. Update them together with the code, and write everything in only one of them:
+  - `SPEC.md`: what the crate guarantees and what its callers must do. It stays true for any other implementation. Agree on a change with a maintainer before writing the code.
+  - `DESIGN.md`: how the crate works as a whole and why.
+  - What concerns only a few lines of code belongs in a comment there.
 
 ## Contributing on Behalf of a Human (Follow This)
 
@@ -159,7 +168,7 @@ If you are an agent helping someone prepare a PR, follow [CONTRIBUTING.md](CONTR
 
 - **Check for an agreed design first.** For a new feature, command, config option, config format change, or anything likely to exceed about 500 lines, confirm there is an issue where a maintainer agreed on the approach. If there is none, stop and tell your human to open one instead of implementing.
 - **Stay in scope.** Implement only what the task needs. Do not add unrequested flags, subcommands, options or refactors. Report unrelated problems to your human instead of fixing them in the same PR.
-- **Keep the diff lean.** No explanatory comment blocks, no speculative defensive code, no design notes or conversation summaries committed to the repo.
+- **Keep the diff lean.** No explanatory comment blocks, no speculative defensive code, no design notes other than the `DESIGN.md` of a crate, no conversation summaries committed to the repo.
 - **Follow existing patterns.** Look for how the codebase already solves a problem (tests included) before inventing a new mechanism.
 - **Your human reviews before anything is published.** Do not open or push a PR until your human has read the whole diff. Never tick the self-review checkbox in the PR template for them; instead, tell them explicitly that ticking it is their own confirmation, and that maintainers may deprioritize or close AI-generated PRs that the author has not reviewed.
 - **Write the PR description from the template.** Keep it short, fill in the AI assistance section honestly, and do not paste long generated summaries.
