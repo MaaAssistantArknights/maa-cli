@@ -10,6 +10,8 @@ use maa_core::Assistant;
 use maa_types::{InstanceOptionKey, StaticOptionKey, TouchMode};
 use serde::Deserialize;
 
+use crate::context::AppContext;
+
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Default, Clone, Deserialize)]
 #[serde(default)]
@@ -34,20 +36,20 @@ impl AsstConfig {
     /// Looks up the resource directories and applies the settings that PlayCover requires.
     ///
     /// Update the resources first, because the update may create the directories.
-    pub fn resolve(mut self) -> ResolvedProfile {
+    pub fn resolve(mut self, cx: &AppContext) -> Result<ResolvedProfile> {
         if matches!(self.connection.preset, Preset::PlayCover) {
             info!("Detected connection with PlayTools");
             self.instance_options.force_playtools();
             self.resource.use_platform_diff_resource("iOS");
         }
 
-        ResolvedProfile {
+        Ok(ResolvedProfile {
             connection: self.connection,
-            resources: self.resource.resolve(),
+            resources: self.resource.resolve(cx)?,
             static_options: self.static_options,
             instance_options: self.instance_options,
             behavior: self.behavior,
-        }
+        })
     }
 }
 
@@ -298,29 +300,29 @@ pub struct Resources {
 }
 
 impl ResourceConfig {
-    fn resolve(self) -> Resources {
+    fn resolve(self, cx: &AppContext) -> Result<Resources> {
         let mut base_dirs = Vec::new();
 
-        if let Some(resource_dir) = maa_dirs::find_resource() {
+        if let Some(resource_dir) = cx.dirs().find_resource() {
             debug!("Found resource directory: {}", resource_dir.display());
             base_dirs.push(resource_dir.into_owned());
         } else {
             warn!("Resource directory not found!")
         }
 
-        for dir in crate::installer::resource::resource_dirs() {
+        for dir in crate::installer::resource::resource_dirs(cx)? {
             push_resource(&mut base_dirs, dir);
         }
 
         if self.user_resource {
-            push_resource(&mut base_dirs, maa_dirs::config().join("resource"));
+            push_resource(&mut base_dirs, cx.dirs().config().join("resource"));
         }
 
-        Resources {
+        Ok(Resources {
             base_dirs,
             global_resource: self.global_resource,
             platform_diff_resource: self.platform_diff_resource,
-        }
+        })
     }
 
     pub fn use_user_resource(&mut self) -> &mut Self {
@@ -401,24 +403,20 @@ impl Resources {
         resource_dirs
     }
 
-    pub fn load(&self) -> Result<()> {
+    pub fn load(&self, hot_update_root: &Path) -> Result<()> {
         let resource_dirs = self.resource_dirs();
         if resource_dirs.is_empty() {
             anyhow::bail!("No valid resource directory found");
         }
 
         for resource_dir in resource_dirs {
-            migrate_legacy_hot_update_tasks_json(&resource_dir)?;
+            migrate_legacy_tasks_json(&resource_dir, hot_update_root)?;
             debug!("Loading resource from {}", resource_dir.display());
             Assistant::load_resource(resource_dir.parent().unwrap())?;
         }
 
         Ok(())
     }
-}
-
-fn migrate_legacy_hot_update_tasks_json(resource_dir: &Path) -> Result<()> {
-    migrate_legacy_tasks_json(resource_dir, maa_dirs::hot_update_resource())
 }
 
 fn migrate_legacy_tasks_json(resource_dir: &Path, hot_update_root: &Path) -> Result<()> {
@@ -591,80 +589,49 @@ mod tests {
     use crate::assert_matches;
 
     #[test]
-    fn selected_source_loads_hot_update_overlay() {
-        // These unwraps construct isolated test fixtures, not user paths.
-        if std::env::var_os("MAA_MIRROR_DIRS_CHILD").is_some() {
-            let mut config = ResourceConfig::default();
-            config.use_user_resource();
-            let dirs = config.resolve().base_dirs;
-            let git = std::env::var_os("MAA_EXPECT_GIT_DIRS").is_some();
-            let git_dir = maa_dirs::maa_resource().join("resource");
-            let patch_dir = maa_dirs::hot_update_resource().to_path_buf();
-            assert_eq!(
-                dirs.contains(
-                    &maa_dirs::data()
-                        .join("MirrorChyan")
-                        .join("MaaResource")
-                        .join("resource")
-                ),
-                !git
-            );
-            assert_eq!(dirs.contains(&git_dir), git);
-            assert!(dirs.contains(&patch_dir));
-            let selected = if git {
-                git_dir
-            } else {
-                maa_dirs::data().join("MirrorChyan/MaaResource/resource")
-            };
-            assert!(
-                dirs.iter().position(|path| path == &selected).unwrap()
-                    < dirs.iter().position(|path| path == &patch_dir).unwrap()
-            );
-            assert_eq!(dirs.last(), Some(&maa_dirs::config().join("resource")));
-            return;
-        }
-        for (config, git) in [
-            (
-                "[resource.source]\ntype = 'mirrorchyan'\ncdk = false\n",
-                false,
-            ),
-            ("[resource.source]\ntype = 'git'\n", true),
+    fn selected_source_loads_hot_update_overlay() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        for path in [
+            "data/resource",
+            "data/MaaResource/resource",
+            "data/MirrorChyan/MaaResource/resource",
+            "cache/resource",
+            "config/resource",
         ] {
-            let tmp = tempfile::tempdir().unwrap();
-            std::fs::write(tmp.path().join("cli.toml"), config).unwrap();
-            for path in [
-                "data/MaaResource/resource",
-                "data/MirrorChyan/MaaResource/resource",
-                "cache/resource",
-                "resource",
-            ] {
-                std::fs::create_dir_all(tmp.path().join(path)).unwrap();
-            }
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "config::asst::tests::selected_source_loads_hot_update_overlay",
-                    "--nocapture",
-                ])
-                .env("MAA_MIRROR_DIRS_CHILD", "1")
-                .envs(git.then_some(("MAA_EXPECT_GIT_DIRS", "1")))
-                .env("MAA_CONFIG_DIR", tmp.path())
-                .env("MAA_DATA_DIR", tmp.path().join("data"))
-                .env("MAA_CACHE_DIR", tmp.path().join("cache"))
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
+            fs::create_dir_all(root.join(path))?;
         }
+        for (source, selected) in [
+            (
+                "type = 'mirrorchyan'\ncdk = false",
+                "data/MirrorChyan/MaaResource/resource",
+            ),
+            ("type = 'git'", "data/MaaResource/resource"),
+        ] {
+            fs::write(
+                root.join("config/cli.toml"),
+                format!("[resource.source]\n{source}"),
+            )?;
+            let mut config = ResourceConfig::default();
+            let resources = config
+                .use_user_resource()
+                .clone()
+                .resolve(&AppContext::for_test_at(root))?;
+            assert_eq!(resources.base_dirs(), &[
+                root.join("data/resource"),
+                root.join(selected),
+                root.join("cache/resource"),
+                root.join("config/resource"),
+            ]);
+        }
+        Ok(())
     }
 
     #[test]
-    fn playcover_forces_its_touch_mode_and_resource() {
-        let config: AsstConfig = toml::from_str("connection.type = 'PlayCover'").unwrap();
-        let profile = config.resolve();
+    fn playcover_forces_its_touch_mode_and_resource() -> Result<()> {
+        let config: AsstConfig = toml::from_str("connection.type = 'PlayCover'")?;
+        let tmp = tempfile::tempdir()?;
+        let profile = config.resolve(&AppContext::for_test_at(tmp.path()))?;
         assert_eq!(
             profile.instance_options.touch_mode,
             Some(TouchMode::MacPlayTools)
@@ -673,6 +640,7 @@ mod tests {
             profile.resources.platform_diff_resource.as_deref(),
             Some(Path::new("iOS"))
         );
+        Ok(())
     }
 
     mod serde {

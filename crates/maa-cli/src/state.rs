@@ -1,4 +1,4 @@
-//! Module for managing the global state of the maa-cli.
+//! Version information and the HTTP client.
 
 use std::sync::LazyLock;
 
@@ -7,11 +7,6 @@ use ureq::{
     Agent, Body, SendBody,
     middleware::{Middleware, MiddlewareNext},
     tls::{RootCerts, TlsConfig},
-};
-
-use crate::{
-    config::{FindFile, cli::CLIConfig},
-    dirs,
 };
 
 pub const CLI_VERSION_STR: &str = env!("MAA_VERSION");
@@ -52,24 +47,13 @@ pub(crate) fn rewrite_github_url(url: &str, proxy: &str) -> Option<String> {
     Some(format!("{proxy}/{url}"))
 }
 
-/// GitHub proxy prefix, read lazily from the config file.
-///
-/// Unlike `CLI_CONFIG`, this never panics: if the config file fails to parse
-/// (e.g. with a feature-gated field), the proxy is simply disabled.
-static GITHUB_PROXY: LazyLock<Option<String>> = LazyLock::new(|| {
-    CLIConfig::find_file_or_none(dirs::config().join("cli"))
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.github_proxy())
-});
-
 /// Apply the proxy prefix to a URI if it is a GitHub release download URL.
 fn rewrite_uri(uri: &ureq::http::Uri, proxy: &str) -> Option<ureq::http::Uri> {
     rewrite_github_url(&uri.to_string(), proxy).and_then(|new_url| new_url.parse().ok())
 }
 
 /// Middleware that rewrites GitHub release download URLs through a proxy.
-struct GitHubProxyMiddleware;
+struct GitHubProxyMiddleware(String);
 
 impl Middleware for GitHubProxyMiddleware {
     fn handle(
@@ -77,16 +61,14 @@ impl Middleware for GitHubProxyMiddleware {
         mut req: ureq::http::Request<SendBody>,
         next: MiddlewareNext,
     ) -> Result<ureq::http::Response<Body>, ureq::Error> {
-        if let Some(proxy) = GITHUB_PROXY.as_deref()
-            && let Some(uri) = rewrite_uri(req.uri(), proxy)
-        {
+        if let Some(uri) = rewrite_uri(req.uri(), &self.0) {
             *req.uri_mut() = uri;
         }
         next.handle(req)
     }
 }
 
-pub static AGENT: LazyLock<Agent> = LazyLock::new(|| {
+pub fn http_agent(proxy: Option<String>) -> Agent {
     #[cfg(target_os = "android")]
     let root_certs = RootCerts::WebPki;
     #[cfg(not(target_os = "android"))]
@@ -96,12 +78,12 @@ pub static AGENT: LazyLock<Agent> = LazyLock::new(|| {
         .tls_config(TlsConfig::builder().root_certs(root_certs).build())
         .user_agent(format!("maa-cli/{CLI_VERSION_STR}"));
 
-    if GITHUB_PROXY.is_some() {
-        config = config.middleware(GitHubProxyMiddleware);
+    if let Some(proxy) = proxy {
+        config = config.middleware(GitHubProxyMiddleware(proxy));
     }
 
     config.build().into()
-});
+}
 
 #[cfg(test)]
 mod tests {
@@ -109,7 +91,8 @@ mod tests {
 
     #[test]
     fn agent_tls_roots() {
-        let root_certs = AGENT.config().tls_config().root_certs();
+        let agent = http_agent(None);
+        let root_certs = agent.config().tls_config().root_certs();
         #[cfg(target_os = "android")]
         assert!(matches!(root_certs, RootCerts::WebPki));
         #[cfg(not(target_os = "android"))]
@@ -179,47 +162,5 @@ mod tests {
             .parse()
             .unwrap();
         assert_eq!(rewrite_uri(&uri, ""), None);
-    }
-
-    #[test]
-    fn github_proxy_subprocess_parent() {
-        // Run a child process with an isolated MAA_CONFIG_DIR so that the
-        // process-wide GITHUB_PROXY/AGENT statics pick up a configured proxy.
-        // Environment variables set here never leak into other tests.
-        let exe = std::env::current_exe().unwrap();
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(
-            tmp.path().join("cli.toml"),
-            "github_proxy = \"https://hk.gh-proxy.org/\"\n",
-        )
-        .unwrap();
-        let output = std::process::Command::new(exe)
-            .env("MAA_GITHUB_PROXY_TEST", "1")
-            .env("MAA_CONFIG_DIR", tmp.path())
-            .args([
-                "--exact",
-                "state::tests::github_proxy_subprocess_child",
-                "--nocapture",
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "subprocess failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    #[test]
-    fn github_proxy_subprocess_child() {
-        // Only meaningful in the subprocess launched by the parent test;
-        // in a normal test run this is a no-op.
-        if std::env::var_os("MAA_GITHUB_PROXY_TEST").is_none() {
-            return;
-        }
-        // GITHUB_PROXY resolves from the isolated config dir, and AGENT
-        // installs the middleware when a proxy is configured.
-        assert_eq!(GITHUB_PROXY.as_deref(), Some("https://hk.gh-proxy.org"));
-        let _ = &*AGENT;
     }
 }

@@ -15,10 +15,7 @@ use semver::Version;
 use sha2::Sha256;
 
 // use super::reporter::StepReporter;
-use crate::{
-    config::cli::{CLI_CONFIG, maa_cli::CommonArgs},
-    state::{AGENT, CLI_VERSION},
-};
+use crate::{config::cli::maa_cli::CommonArgs, context::AppContext, state::CLI_VERSION};
 
 const PLATFORM: &str = env!("TARGET");
 
@@ -84,8 +81,8 @@ impl Asset for AssetWithBaseUrl<'_> {
     }
 }
 
-pub fn update(args: &CommonArgs, force: bool) -> Result<()> {
-    let config = CLI_CONFIG.cli_config().with_args(args);
+pub fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
+    let config = cx.config()?.cli_config().with_args(args);
 
     // Check if binary component should be installed
     if !config.components().binary {
@@ -100,7 +97,7 @@ pub fn update(args: &CommonArgs, force: bool) -> Result<()> {
     let tmp_exe = tmp_dir.path().join(MAA_CLI_EXE);
 
     let installer = maa_installer::installer::Installer::new(
-        AGENT.clone(),
+        cx.http()?.clone(),
         config.api_url(),
         |file| {
             use maa_installer::error::{Error, ErrorKind};
@@ -132,7 +129,7 @@ pub fn update(args: &CommonArgs, force: bool) -> Result<()> {
 
     installer
         .exec(
-            maa_dirs::cache().ensure()?,
+            cx.dirs().cache().ensure()?,
             &format!("cli-manifest-{}.json", config.channel()),
         )
         .context("Failed to install maa-cli")?;
