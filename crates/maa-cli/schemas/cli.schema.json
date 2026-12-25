@@ -44,7 +44,7 @@
       "properties": {
         "auto_update": { "type": "boolean" },
         "warn_on_update_failure": { "type": "boolean" },
-        "backend": { "type": "string", "enum": ["git", "libgit2"], "description": "Legacy Git implementation; cannot be combined with source" },
+        "backend": { "type": "string", "enum": ["git", "gix", "libgit2"], "description": "Legacy Git implementation; cannot be combined with source" },
         "source": {
           "oneOf": [
             {
@@ -52,7 +52,7 @@
               "required": ["type"],
               "properties": {
                 "type": { "const": "git" },
-                "backend": { "type": "string", "enum": ["git", "libgit2"], "default": "git" },
+                "backend": { "type": "string", "enum": ["git", "gix", "libgit2"], "default": "git" },
                 "branch": { "type": "string" },
                 "url": { "type": "string" },
                 "use_ssh_agent": { "type": "boolean" },
@@ -74,7 +74,7 @@
         "remote": {
           "type": "object",
           "properties": {
-            "branch": { "type": "string", "default": "main" },
+            "branch": { "type": "string" },
             "url": { "type": "string" },
             "use_ssh_agent": { "type": "boolean" },
             "ssh_key": { "type": "string" },

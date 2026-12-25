@@ -70,7 +70,7 @@ pub(crate) enum Command {
     SelfC(SelfCommand),
     /// Hot update for resource
     ///
-    /// Update MaaResource using Git or the configured MirrorChyan snapshot source.
+    /// Update MaaResource using Git or MirrorChyan.
     /// Note: the basic resource installed with maa-core will not be updated.
     ///
     /// Configure the resource source and credentials in cli.toml.
@@ -330,7 +330,7 @@ pub(crate) enum Dir {
     Cache,
     /// Directory of MaaCore's resource
     Resource,
-    /// Directory of MaaCore's hot update
+    /// Directory of the installed MaaResource, which changes with every update
     HotUpdate,
     /// Directory of MaaCore's log
     Log,

@@ -25,7 +25,7 @@ use crate::{
         task::{TaskConfig, TaskConfigTemplate},
     },
     context::AppContext,
-    installer,
+    installer::{self, resource::MaaResource},
 };
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -129,6 +129,19 @@ fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstCon
 pub(crate) struct RunContext<'a> {
     pub app: &'a AppContext,
     pub profile: ResolvedProfile,
+    /// Keeps the files that the profile refers to on disk.
+    _maa_resource: Option<MaaResource>,
+}
+
+impl<'a> RunContext<'a> {
+    fn new(app: &'a AppContext, config: AsstConfig) -> Result<Self> {
+        let maa_resource = installer::resource::installed(app)?;
+        Ok(Self {
+            app,
+            profile: config.resolve(app.dirs(), maa_resource.as_ref()),
+            _maa_resource: maa_resource,
+        })
+    }
 }
 
 fn run_core<F>(app: &AppContext, f: F, args: CommonArgs) -> Result<()>
@@ -144,10 +157,7 @@ where
     installer::hot_update::update(app)?;
     installer::resource::update(app, true)?;
 
-    let mut cx = RunContext {
-        app,
-        profile: asst_config.resolve(app)?,
-    };
+    let mut cx = RunContext::new(app, asst_config)?;
 
     let task_config = f(&cx)?;
     if let Some(resource) = task_config.client_type.resource() {

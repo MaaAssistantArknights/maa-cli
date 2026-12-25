@@ -405,27 +405,16 @@ binary = true # maa-cli 바이너리 파일을 설치할지 여부, 기본값은
 [resource]
 auto_update = true  # 각 작업 실행 시 리소스를 자동 업데이트할지 여부, 기본값은 false
 warn_on_update_failure = true # 업데이트 실패 시 오류를 바로 보고하지 않고 경고를 발행할지 여부
-backend = "libgit2" # 리소스 핫 업데이트 백엔드, 가능한 값은 "git" 또는 "libgit2", 기본값은 "git"
+backend = "git" # 리소스 핫 업데이트 백엔드, 가능한 값은 "git"(설치된 `git` 명령어) 또는 "gix"(내장 구현), 기본값은 "git"
 
 [resource.remote]
-branch = "main" # 원격 저장소의 브랜치, 기본값은 "main"입니다.
+branch = "main" # 원격 저장소의 브랜치, 생략하면 원격 저장소의 기본 브랜치를 사용합니다.
 # 원격 리소스 저장소의 URL, 기본 URL을 사용하려면 비워 두세요.
-url = "git@github.com:MaaAssistantArknights/MaaResource.git"
-# ssh를 사용하려면 인증 방식을 구성해야 하며, "ssh-agent" 또는 "ssh-key" 중 하나를 사용할 수 있습니다.
-# ssh-agent를 사용하려면 `use_ssh_agent`를 true로 설정하고, `ssh_key`와 `passphrase`는 비워 두세요.
-# use_ssh_agent = true # ssh-agent를 사용하여 인증
-# ssh-key를 사용하려면 `ssh_key`에 ssh 키의 경로를 설정하세요.
-ssh_key = "~/.ssh/id_ed25519" # ssh 키의 경로
-# ssh 키가 암호화된 경우, 암호를 입력해야 합니다.
-passphrase = "password"       # ssh 키의 암호
-# 설정 파일에 평문 암호를 저장하는 것은 안전하지 않으므로 이를 방지하기 위한 방법이 있습니다.
-# 1. `passphrase`를 true로 설정하면, maa-cli가 매번 암호를 입력하라고 요청합니다.
-# passphrase = true
-# 2. `passphrase`를 환경 변수 이름으로 설정하면, maa-cli는 해당 환경 변수를 암호로 사용합니다.
-# passphrase = { env = "MAA_SSH_PASSPHRASE" }
-# 3. `passphrase`를 명령어로 설정하면, maa-cli는 해당 명령어를 실행하여 암호를 가져옵니다.
-# 이는 암호 관리자를 사용하여 암호를 관리할 때 매우 유용합니다.
-# passphrase = { cmd = ["pass", "show", "ssh/id_ed25519"] }
+url = "https://github.com/MaaAssistantArknights/MaaResource.git"
+# url = "git@github.com:MaaAssistantArknights/MaaResource.git"
+# SSH를 사용하면 `ssh`가 기본 키와 ssh-agent의 키를 사용합니다. 다른 키를 사용하려면 키의 경로를 설정하세요.
+# ssh_key = "~/.ssh/id_ed25519"
+# 키가 암호로 보호된 경우 `ssh`가 터미널에서 암호를 묻습니다. 무인 실행에는 ssh-agent를 사용하세요.
 ```
 
 **주의사항**：
@@ -433,10 +422,12 @@ passphrase = "password"       # ssh 키의 암호
 - MaaCore의 업데이트 채널에서 `Alpha`는 Windows에서만 사용할 수 있습니다.
 - CLI의 기본 API 링크와 다운로드 링크는 GitHub 링크이므로 국내에서는 문제가 있을 수 있습니다. `api_url`과 `download_url`을 설정하여 미러를 사용할 수 있습니다.
 - 리소스 핫 업데이트를 시작해도 MaaCore 리소스를 설치해야 합니다. 리소스 핫 업데이트는 모든 리소스 파일을 포함하지 않고 일부 업데이트 가능한 리소스 파일만 포함합니다. 기본 리소스 파일은 여전히 설치해야 합니다.
-- 리소스 핫 업데이트는 Git을 통해 원격 저장소를 가져옵니다. 백엔드를 `git`으로 설정한 경우 `Git` 명령어 도구가 사용 가능해야 합니다.
-- SSH 프로토콜을 사용하여 원격 저장소를 가져오려면 `ssh_key` 필드를 설정해야 합니다. 이 필드는 SSH 개인 키를 가리키는 경로여야 합니다.
-- `passphrase = true`(libgit2)와 `cdk = true`(MirrorChyan)는 직접 입력할 때 사용합니다. maa-cli는 제어 터미널에서 입력 내용을 숨기며 파이프나 리디렉션을 통한 표준 입력에서 인증 정보를 읽지 않습니다. `--batch`를 사용하거나 제어 터미널이 없으면 입력에 실패합니다. 자동화에는 `env` 또는 `cmd`를 사용하세요.
-- 원격 저장소의 `url` 설정은 최초 리소스 설치에만 유효합니다. 원격 저장소 주소를 변경하려면 Git 명령어 도구를 통해 수동으로 변경하거나 해당 저장소를 삭제해야 합니다. 저장소 위치는 `maa dir hot-update` 명령어로 확인할 수 있습니다.
+- 리소스 핫 업데이트는 Git을 통해 원격 저장소를 가져옵니다. 백엔드를 `git`으로 설정했지만 `git` 명령어 도구가 설치되어 있지 않으면 maa-cli는 내장된 `gix` 백엔드를 사용합니다. 이전 백엔드 `libgit2`는 `gix`로 대체되었으며, 설정의 `libgit2`는 `gix`를 의미합니다.
+- SSH 프로토콜을 사용하려면 두 백엔드 모두 `ssh` 명령어가 필요합니다. maa-cli는 설정 파일의 `passphrase`를 `ssh`에 전달할 수 없습니다. 개인 키가 암호로 보호된 경우 ssh-agent를 사용하거나 터미널에서 암호를 입력하세요.
+- `cdk = true`(MirrorChyan)는 직접 입력할 때 사용합니다. maa-cli는 제어 터미널에서 입력 내용을 숨기며 파이프나 리디렉션을 통한 표준 입력에서 인증 정보를 읽지 않습니다. `--batch`를 사용하거나 제어 터미널이 없으면 입력에 실패합니다. 자동화에는 `env` 또는 `cmd`를 사용하세요.
+- 원격 저장소의 `url` 또는 `branch`를 변경하면 다음 업데이트부터 적용됩니다.
+- 업데이트할 때마다 리소스를 새 디렉터리에 저장하므로 실행 중인 작업에 영향을 주지 않습니다. 이전 디렉터리는 이후 업데이트에서 자동으로 삭제됩니다. 현재 리소스의 디렉터리는 `maa dir hot-update` 명령어로 확인할 수 있습니다.
+- 0.7 이하 버전에서 설치한 리소스는 다음 업데이트까지 계속 사용됩니다. 업데이트 후에는 데이터 디렉터리(`maa dir data`)의 `MaaResource`와 `MirrorChyan`을 직접 삭제할 수 있습니다.
 
 ## 참고 설정
 

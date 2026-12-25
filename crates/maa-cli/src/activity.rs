@@ -1,12 +1,12 @@
 use std::{collections::BTreeMap, io::Write, path::Path, sync::LazyLock};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use jiff::{Timestamp, civil::DateTime, tz};
 use log::warn;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
-use crate::config::task::ClientType;
+use crate::{config::task::ClientType, context::AppContext, installer};
 
 static STAGE_ACTIVITY: LazyLock<Option<StageActivityJson>> =
     LazyLock::new(|| load_stage_activity(maa_dirs::activity()).warn_err());
@@ -43,9 +43,9 @@ pub struct SideStorySchedule {
     pub timezone: i8,
 }
 
-pub fn display_stage_activity(client: ClientType) -> std::io::Result<()> {
+pub fn display_stage_activity(cx: &AppContext, client: ClientType) -> std::io::Result<()> {
     if let Some(stage_activity) = STAGE_ACTIVITY.as_ref() {
-        stage_activity.display(std::io::stdout(), client)?;
+        stage_activity.display(std::io::stdout(), cx, client)?;
         std::io::stdout().flush()?;
     }
     Ok(())
@@ -76,8 +76,13 @@ impl StageActivityJson {
         self.0.get(client.to_str())
     }
 
-    pub fn display(&self, mut f: impl Write, client: ClientType) -> std::io::Result<()> {
-        let item_index = load_item_index(client);
+    pub fn display(
+        &self,
+        mut f: impl Write,
+        cx: &AppContext,
+        client: ClientType,
+    ) -> std::io::Result<()> {
+        let item_index = load_item_index(cx, client);
         let stage_activity = if let Some(activity) = self.get_stage_activity(client) {
             activity
         } else {
@@ -275,14 +280,14 @@ impl TimeInfo {
     }
 }
 
-fn load_item_index(client: ClientType) -> Result<JsonValue> {
-    let maa_resource_dir = maa_dirs::maa_resource().join("resource");
-    let base_resource_dir = if maa_resource_dir.exists() {
-        maa_resource_dir.into()
-    } else if let Some(resource_dir) = maa_dirs::find_resource() {
-        resource_dir
-    } else {
-        bail!("Failed to find resource dir");
+fn load_item_index(cx: &AppContext, client: ClientType) -> Result<JsonValue> {
+    let maa_resource = installer::resource::installed(cx)?;
+    let base_resource_dir = match &maa_resource {
+        Some(maa_resource) => maa_resource.root().join("resource").into(),
+        None => cx
+            .dirs()
+            .find_resource()
+            .context("Failed to find resource dir")?,
     };
 
     let item_index_path = match client.resource() {
@@ -391,12 +396,13 @@ mod tests {
                 return;
             }
 
-            load_item_index(ClientType::Official).unwrap();
-            load_item_index(ClientType::Bilibili).unwrap();
-            load_item_index(ClientType::YoStarEN).unwrap();
-            load_item_index(ClientType::YoStarJP).unwrap();
-            load_item_index(ClientType::YoStarKR).unwrap();
-            load_item_index(ClientType::Txwy).unwrap();
+            let cx = AppContext::new(maa_dirs::Dirs::default(), true);
+            load_item_index(&cx, ClientType::Official).unwrap();
+            load_item_index(&cx, ClientType::Bilibili).unwrap();
+            load_item_index(&cx, ClientType::YoStarEN).unwrap();
+            load_item_index(&cx, ClientType::YoStarJP).unwrap();
+            load_item_index(&cx, ClientType::YoStarKR).unwrap();
+            load_item_index(&cx, ClientType::Txwy).unwrap();
         }
     }
 

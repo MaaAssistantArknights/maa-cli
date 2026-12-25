@@ -34,13 +34,13 @@
 
 ### 环境要求
 
-- **Rust 工具链**：需要 1.84 版本或更高。推荐使用 [rustup](https://rustup.rs/) 安装。
+- **Rust 工具链**：需要 1.95 版本或更高。推荐使用 [rustup](https://rustup.rs/) 安装。
   - 安装 nightly 版本的 `rustfmt`：`rustup component add rustfmt --toolchain nightly`
-- **C 编译器**：如需在 Linux 上从源码编译 OpenSSL，或启用 `git2` 功能（默认启用）时需要。建议关闭 `git2` 功能以避免依赖 C 编译器和额外的 OpenSSL 库。待 gix 完全替代 git2 后，将移除该依赖。
+- **C 编译器**：TLS 实现 `aws-lc-rs` 需要编译 C 代码。
 
 ### Nix（可选）
 
-仓库提供了 `flake.nix`，`nix develop` 会进入不依赖 rustup 的开发环境，包含 stable Rust（含 clippy 和 llvm-tools）、nightly rustfmt、cargo-deny、cargo-llvm-cov、typos、markdownlint-cli2 以及 OpenSSL。环境中没有 `+nightly` 工具链，格式化直接运行 `cargo fmt` 即可（会使用 nightly rustfmt）；环境变量 `MAA_LLVM_COV_NIGHTLY` 被设为 `false`，`cargo x test --coverage` 因此在 stable 上运行覆盖率。已有 Rust 环境时，也可以用 `nix profile add .` 只安装 cargo-deny 等工具。
+仓库提供了 `flake.nix`，`nix develop` 会进入不依赖 rustup 的开发环境，包含 stable Rust（含 clippy 和 llvm-tools）、nightly rustfmt、cargo-deny、cargo-llvm-cov、typos 以及 markdownlint-cli2。环境中没有 `+nightly` 工具链，格式化直接运行 `cargo fmt` 即可（会使用 nightly rustfmt）；环境变量 `MAA_LLVM_COV_NIGHTLY` 被设为 `false`，`cargo x test --coverage` 因此在 stable 上运行覆盖率。已有 Rust 环境时，也可以用 `nix profile add .` 只安装 cargo-deny 等工具。
 
 ### 构建项目
 
@@ -99,6 +99,7 @@ graph TD
         JSON["maa-json-ext"]
         STREXT["maa-str-ext"]
         ATOMICFS["maa-atomic-fs"]
+        SNAPSHOT["maa-snapshot"]
     end
     
     subgraph Xtask
@@ -120,6 +121,7 @@ graph TD
     CLI --> QUESTION
     CLI --> VERSION
     CLI --> ATOMICFS
+    CLI --> SNAPSHOT
 
     EXECUTOR --> WORKER
     EXECUTOR --> TYPES
@@ -141,6 +143,7 @@ graph TD
     JSON --> STREXT
     PARAMS --> QUESTION
     INSTALLER --> ATOMICFS
+    SNAPSHOT --> ATOMICFS
     
     BUILD --> XLIB
     TEST --> XLIB
@@ -168,6 +171,7 @@ graph TD
 - `maa-ffi-string`：面向 MaaCore FFI 的字符串转换层，把 Rust 字符串安全地转成 `CString`。
 - `maa-str-ext`：通用 UTF-8 / `OsStr` / `Path` 字符串工具 crate，属于基础工具层。
 - `maa-atomic-fs`：单文件原子替换工具（同目录暂存、fsync 后 rename），供 CLI、安装器和 xtask 写入配置、缓存与发布元数据。
+- `maa-snapshot`：保存一个目录的多个版本。更新时写入新的版本并切换，正在使用的旧版本不会被修改或删除，目前用于 MaaResource。
 - `maa-json-ext`：为 `serde_json::Value` 提供 `object!` 和 `insert!` 宏，以及字段转换和递归合并。
 - `maa-task-params-v1`：处理 v1 配置的模板合并、条件参数和用户输入。`MAAValueTemplate::resolve()` 返回 `serde_json::Value`。
 - `maa-question`：带类型的提问，以及交互、默认值和预设答案等回答方式，供 CLI 命令和配置 v2 使用。凭据输入单独使用 `rpassword`。

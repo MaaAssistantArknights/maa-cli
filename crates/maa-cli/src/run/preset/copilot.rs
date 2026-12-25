@@ -782,7 +782,9 @@ mod tests {
     };
 
     use super::*;
-    use crate::{config::asst::AsstConfig, context::AppContext, state::http_agent};
+    use crate::{
+        config::asst::AsstConfig, context::AppContext, run::RunContext, state::http_agent,
+    };
 
     const TEST_SERVER_PORT: u16 = 18080;
 
@@ -1053,12 +1055,12 @@ found"}"#,
                 T: Into<std::ffi::OsString> + Clone,
             {
                 let app = AppContext::new(dirs::Dirs::default(), true);
-                let profile = AsstConfig::default().resolve(&app)?;
+                let cx = RunContext::new(&app, AsstConfig::default())?;
                 let command = crate::command::parse_from(args).command;
                 match command {
                     crate::Command::Copilot { params, .. } => params.into_parameters_with_paths(
                         default,
-                        profile.resources.base_dirs(),
+                        cx.profile.resources.base_dirs(),
                         app.dirs().copilot(),
                         &HTTP,
                         &mut Resolver::batch(),

@@ -105,6 +105,47 @@ fn broken_cli_config_only_blocks_commands_that_require_it() -> std::io::Result<(
 }
 
 #[test]
+fn hot_update() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    let repo = sandbox.dir("repo");
+    touch(&repo.join("resource/version.json"));
+    for args in [&["init"][..], &["add", "."], &[
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-m",
+        "resource",
+    ]] {
+        let mut git = Command::new("git");
+        git.arg("-C").arg(&repo);
+        git.args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+        ]);
+        assert!(git.args(args).output()?.status.success());
+    }
+    fs::create_dir_all(sandbox.dir("config"))?;
+    fs::write(
+        sandbox.dir("config/cli.toml"),
+        format!(
+            "[resource.source]\ntype = 'git'\nurl = '{}'",
+            repo.display()
+        ),
+    )?;
+
+    sandbox.run(&["hot-update"]);
+    let installed = sandbox.run(&["dir", "hot-update"]);
+    assert!(
+        Path::new(installed.trim_end())
+            .join("resource/version.json")
+            .is_file()
+    );
+    Ok(())
+}
+
+#[test]
 fn cleanup() {
     let sandbox = Sandbox::new();
     let cli_cache = sandbox.dir("cache").join("foo.zip");
