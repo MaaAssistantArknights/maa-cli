@@ -121,6 +121,14 @@ impl<'a> Runner<'a> {
             config_dir: self.app.dirs().config(),
         };
         let accounts = file.evaluate(&args, &mut resolver).with_context(context)?;
+        for id in args.answers.keys() {
+            if !accounts.iter().any(|account| account.uses_answer(id)) {
+                warn!(
+                    "The answer to `{id}` is not used, because its task is skipped or an override \
+                     sets the parameter"
+                );
+            }
+        }
         let plan = self
             .profile
             .run_plan(sessions(&accounts), file.close_game());
@@ -185,12 +193,13 @@ impl<'a> Runner<'a> {
     }
 
     fn run(&self, files: &Files, accounts: &[AccountTasks], plan: RunPlan) -> Result<()> {
-        let sessions = plan.sessions.iter();
-        let tasks = sessions.flat_map(|session| session.setup.iter().chain(&session.tasks));
-        let kinds: Vec<_> = tasks.map(|task| task.kind).collect();
+        let without_login = plan
+            .sessions
+            .iter()
+            .filter(|session| session.setup.is_none());
+        let mut tasks = without_login.flat_map(|session| &session.tasks);
         if self.profile.task_context().account.is_some()
-            && kinds.iter().any(|kind| *kind != TaskType::CloseDown)
-            && !kinds.contains(&TaskType::StartUp)
+            && tasks.any(|task| task.kind != TaskType::CloseDown)
         {
             warn!("Using the current account of the game, which may not be the one of the profile");
         }
@@ -202,7 +211,7 @@ impl<'a> Runner<'a> {
             });
             return Ok(());
         }
-        if kinds.is_empty() {
+        if plan.sessions.is_empty() {
             println!("All tasks are skipped");
             return Ok(());
         }

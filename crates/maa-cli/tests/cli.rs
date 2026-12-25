@@ -498,6 +498,35 @@ Close the game
 }
 
 #[test]
+fn preview_warns_about_the_current_account_and_unused_answers() {
+    let sandbox = Sandbox::new();
+    sandbox.write("profiles/default.toml", PROFILE_V2);
+    sandbox.write(
+        "tasks/daily.yaml",
+        r"{ version: 2, start_game: false, tasks: [
+            { type: Mall },
+            { type: StartUp },
+            { type: Award, params: { enable: false }, inputs: { mail: { id: mail, type: bool } } },
+        ] }",
+    );
+    let output = sandbox.maa(&["run", "daily", "--dry-run", "-S", "mail=true"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Account (current)\n\
+         - Mall: {}\n\
+         Account 1**4\n\
+         - StartUp: {\"client_type\":\"Official\",\"account_name\":\"1**4\"}\n\
+         - Award: skipped, disabled\n"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("current account of the game"), "{stderr}");
+    assert!(
+        stderr.contains("The answer to `mail` is not used"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn side_stories_decide_conditions_of_v2() {
     let sandbox = Sandbox::new();
     sandbox.write("profiles/default.toml", PROFILE_V2);
