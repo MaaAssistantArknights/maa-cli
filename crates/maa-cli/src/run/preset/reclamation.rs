@@ -65,14 +65,12 @@ pub struct ReclamationParams {
     num_craft_batches: i32,
 }
 
-impl super::ToTaskType for ReclamationParams {
+impl super::Preset for ReclamationParams {
     fn to_task_type(&self) -> super::TaskType {
         super::TaskType::Reclamation
     }
-}
 
-impl super::IntoOverrides for ReclamationParams {
-    fn into_overrides(self) -> anyhow::Result<Value> {
+    fn into_parameters(self, _: &super::PresetContext<'_>) -> anyhow::Result<Value> {
         let mut value = object! {
             "theme" => self.theme.to_str(),
             "mode" => self.mode,
@@ -132,9 +130,9 @@ mod tests {
             let command = crate::command::parse_from(args).command;
             match command {
                 crate::Command::Reclamation { params, .. } => {
-                    use super::super::{IntoOverrides, TaskType, ToTaskType};
+                    use super::super::{Preset, TaskType, parameters};
                     assert_eq!(params.to_task_type(), TaskType::Reclamation);
-                    params.into_overrides().unwrap()
+                    parameters(params).unwrap()
                 }
                 _ => panic!("Not a Reclamation command"),
             }

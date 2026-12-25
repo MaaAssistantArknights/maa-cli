@@ -34,13 +34,18 @@ fn store(dirs: &Dirs) -> Store {
 /// The installed MaaResource, which stays on disk until this is dropped.
 pub struct MaaResource {
     root: PathBuf,
-    _snapshot: Option<Snapshot>,
+    snapshot: Option<Snapshot>,
 }
 
 impl MaaResource {
     /// Returns the directory that contains the directory `resource`.
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Returns the version that was installed as a snapshot.
+    pub fn snapshot(&self) -> Option<&Snapshot> {
+        self.snapshot.as_ref()
     }
 }
 
@@ -50,7 +55,7 @@ pub fn installed(cx: &AppContext) -> Result<Option<MaaResource>> {
     if let Some((_, snapshot)) = store(dirs).current()? {
         return Ok(Some(MaaResource {
             root: snapshot.path().to_owned(),
-            _snapshot: Some(snapshot),
+            snapshot: Some(snapshot),
         }));
     }
     // The resources installed by 0.7 are used until the next update.
@@ -62,7 +67,7 @@ pub fn installed(cx: &AppContext) -> Result<Option<MaaResource>> {
         .filter(|root| root.join("resource").is_dir())
         .map(|root| MaaResource {
             root,
-            _snapshot: None,
+            snapshot: None,
         }))
 }
 

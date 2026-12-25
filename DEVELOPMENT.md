@@ -113,6 +113,9 @@ graph TD
         X["x"]
     end
 
+    CLI --> CONFIG
+    CLI --> EXECUTOR
+    CLI --> WORKER
     CLI --> CORE
     CLI --> DIRS
     CLI --> INSTALLER
@@ -170,9 +173,9 @@ graph TD
 
 - `maa-cli`：最终的 CLI 应用，负责命令解析、任务编排、配置加载、安装更新入口，以及把各个库拼装成面向用户的行为。
 - `maa-core`：MaaCore 的安全 Rust 封装，提供 `Assistant`、错误类型和 callback 抽象。
-- `maa-worker`：在独立进程中运行 MaaCore，包括子进程本身和持有它的异步客户端。行为见 [SPEC.md](crates/maa-worker/SPEC.md)，实现见 [DESIGN.md](crates/maa-worker/DESIGN.md)，尚未接入 `maa-cli`。
-- `maa-executor`：在一台设备上按计划执行任务，记录每个任务的结果。行为见 [SPEC.md](crates/maa-executor/SPEC.md)，实现见 [DESIGN.md](crates/maa-executor/DESIGN.md)，尚未接入 `maa-cli`。
-- `maa-config`：解析 v2 的 profile 和任务文件，判断条件、收集回答，得到 `maa-executor` 的 `DeviceSpec` 和 `RunPlan`。尚未接入 `maa-cli`。
+- `maa-worker`：在独立进程中运行 MaaCore，包括子进程本身和持有它的异步客户端。行为见 [SPEC.md](crates/maa-worker/SPEC.md)，实现见 [DESIGN.md](crates/maa-worker/DESIGN.md)。
+- `maa-executor`：在一台设备上按计划执行任务，记录每个任务的结果。行为见 [SPEC.md](crates/maa-executor/SPEC.md)，实现见 [DESIGN.md](crates/maa-executor/DESIGN.md)。
+- `maa-config`：解析 v2 的 profile 和任务文件，判断条件、收集回答，得到 `maa-executor` 的 `DeviceSpec` 和 `RunPlan`。
 - `maa-sys`：MaaCore 的原始 FFI bindings，只负责暴露 C API 和链接行为，不提供高层接口。
 - `maa-types`：共享类型定义层，包含任务类型、客户端类型、消息类型、Option key 等可被 CLI 和封装层共同使用的枚举与基础类型。
 - `maa-ffi-types`：最底层的 FFI primitive aliases，如 `AsstBool`、`AsstId`、`AsstSize` 等。
@@ -183,7 +186,7 @@ graph TD
 - `maa-json-ext`：为 `serde_json::Value` 提供 `object!` 和 `insert!` 宏，以及字段转换和递归合并。
 - `maa-task-params-v1`：处理 v1 配置的模板合并、条件参数和用户输入。`MAAValueTemplate::resolve()` 返回 `serde_json::Value`。
 - `maa-question`：带类型的提问，以及交互、默认值和预设答案等回答方式，供 CLI 命令和配置 v2 使用。凭据输入单独使用 `rpassword`。
-- `maa-task-params`：解析配置 v2 任务的 `params` 和 `inputs`，合并 `overrides`，再通过 `maa-question` 提问，生成 JSON 参数对象。尚未接入 `maa-cli`。
+- `maa-task-params`：解析配置 v2 任务的 `params` 和 `inputs`，合并 `overrides`，再通过 `maa-question` 提问，生成 JSON 参数对象。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
 - `maa-version`：版本号与 manifest 解析、比较逻辑。

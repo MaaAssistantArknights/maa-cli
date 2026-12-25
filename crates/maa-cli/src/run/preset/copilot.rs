@@ -6,14 +6,14 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use log::{debug, trace, warn};
-use maa_json_ext::{MapOps, Value, insert, object};
+use maa_json_ext::{Value, insert, object};
 use maa_question::{Confirm, Resolver};
 use maa_types::TaskType;
 use prettytable::{Table, format, row};
 use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 use ureq::http::StatusCode;
 
-use super::{IntoParameters, TaskContext, ToTaskType};
+use super::{Preset, PresetContext};
 use crate::dirs::{self, Ensure};
 
 #[cfg(not(test))]
@@ -120,11 +120,8 @@ fn append_copilot_params(
             .expect("single-file mode requires exactly one copilot stage");
         insert!(params, "filename" => @try_into stage_opt.filename, "loop_times" => loop_times);
     } else {
-        if let Some(map) = params.as_mut_map() {
-            if loop_times != 1 {
-                warn!("loop_times is ignored when using copilot_list mode");
-            }
-            map.swap_remove("loop_times");
+        if loop_times != 1 {
+            warn!("loop_times is ignored when using copilot_list mode");
         }
         insert!(params, "copilot_list" => @try_into stage_list);
     }
@@ -253,12 +250,6 @@ struct StageInfo {
     code: String,
 }
 
-impl ToTaskType for CopilotParams {
-    fn to_task_type(&self) -> TaskType {
-        TaskType::Copilot
-    }
-}
-
 fn wait_for_confirmation(resolver: &mut Resolver<'_>, action: &str) -> Result<()> {
     let question = Confirm::new()
         .with_description("continue")
@@ -269,12 +260,15 @@ fn wait_for_confirmation(resolver: &mut Resolver<'_>, action: &str) -> Result<()
     Ok(())
 }
 
-impl IntoParameters for CopilotParams {
-    fn into_parameters(self, context: TaskContext<'_>) -> Result<Value> {
-        let app = context.run.app;
+impl Preset for CopilotParams {
+    fn to_task_type(&self) -> TaskType {
+        TaskType::Copilot
+    }
+
+    fn into_parameters(self, cx: &PresetContext<'_>) -> Result<Value> {
+        let app = cx.app;
         self.into_parameters_with_paths(
-            context.default,
-            context.run.profile.resources.base_dirs(),
+            cx.resources,
             app.dirs().copilot(),
             app.http()?,
             &mut app.resolver(),
@@ -285,28 +279,18 @@ impl IntoParameters for CopilotParams {
 impl CopilotParams {
     fn into_parameters_with_paths(
         self,
-        default: Value,
         base_dirs: &[PathBuf],
         copilot_dir: &Path,
         http: &ureq::Agent,
         resolver: &mut Resolver<'_>,
     ) -> Result<Value> {
-        let loop_times = self
-            .loop_times
-            .unwrap_or_else(|| default.get_or("loop_times", 1));
-        let loop_times = validate_loop_times(loop_times)?;
+        let loop_times = validate_loop_times(self.loop_times.unwrap_or(1))?;
 
         let files = parse_copilot_uris(&self.uri_list)?;
         let contains_set = files
             .iter()
             .any(|file| matches!(file, CopilotFile::RemoteSet(_)));
         let copilot_files = resolve_copilot_files(files, copilot_dir, http)?;
-
-        let use_sanity_potion =
-            self.use_sanity_potion || default.get_or("use_sanity_potion", false);
-        let add_trust = self.add_trust || default.get_or("add_trust", false);
-        let ignore_requirements =
-            self.ignore_requirements || default.get_or("ignore_requirements", false);
 
         let mut stage_list = Vec::new();
         for (_, file, copilot_task) in &copilot_files {
@@ -329,7 +313,7 @@ impl CopilotParams {
         let list_mode = use_copilot_list(self.raid, contains_set, stage_list.len());
         let is_task_list =
             copilot_files.len() > 1 || (matches!(self.raid, RaidMode::Auto) && list_mode);
-        let formation = self.formation || is_task_list || default.get_or("formation", false);
+        let formation = self.formation || is_task_list;
 
         if !list_mode && matches!(self.raid, RaidMode::Auto) && stage_list[0].is_raid {
             warn!("Switch to raid mode in the game before starting this single copilot task");
@@ -342,13 +326,13 @@ impl CopilotParams {
             }
         }
 
-        // We also want all other parameters from overlay
-        let mut params = default;
-        insert!(params,
+        let mut params = object!(
             "formation" => formation,
-            "use_sanity_potion" => use_sanity_potion,
-            "add_trust" => add_trust,
-            "ignore_requirements" => ignore_requirements,
+            "use_sanity_potion" => self.use_sanity_potion,
+            "add_trust" => self.add_trust,
+            "ignore_requirements" => self.ignore_requirements,
+        );
+        insert!(params,
             "formation_index" => @if_some self.formation_index,
             "support_unit_usage" => @if_some self.support_unit_usage,
             "support_unit_name" => @if_some self.support_unit_name
@@ -395,21 +379,14 @@ pub struct SSSCopilotParams {
     loop_times: i32,
 }
 
-impl ToTaskType for SSSCopilotParams {
+impl Preset for SSSCopilotParams {
     fn to_task_type(&self) -> TaskType {
         TaskType::SSSCopilot
     }
-}
 
-impl IntoParameters for SSSCopilotParams {
-    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
-        let app = context.run.app;
-        context.default.merge(self.into_parameters_with_cache(
-            app.dirs().copilot(),
-            app.http()?,
-            &mut app.resolver(),
-        )?);
-        Ok(context.default)
+    fn into_parameters(self, cx: &PresetContext<'_>) -> Result<Value> {
+        let app = cx.app;
+        self.into_parameters_with_cache(app.dirs().copilot(), app.http()?, &mut app.resolver())
     }
 }
 
@@ -743,19 +720,13 @@ pub struct ParadoxCopilotParams {
     uri_list: Vec<String>,
 }
 
-impl ToTaskType for ParadoxCopilotParams {
+impl Preset for ParadoxCopilotParams {
     fn to_task_type(&self) -> TaskType {
         TaskType::ParadoxCopilot
     }
-}
 
-impl IntoParameters for ParadoxCopilotParams {
-    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
-        let app = context.run.app;
-        context
-            .default
-            .merge(self.into_parameters_with_cache(app.dirs().copilot(), app.http()?)?);
-        Ok(context.default)
+    fn into_parameters(self, cx: &PresetContext<'_>) -> Result<Value> {
+        self.into_parameters_with_cache(cx.app.dirs().copilot(), cx.app.http()?)
     }
 }
 
@@ -782,9 +753,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{
-        config::asst::AsstConfig, context::AppContext, run::RunContext, state::http_agent,
-    };
+    use crate::{context::AppContext, run::v2::Files, state::http_agent};
 
     const TEST_SERVER_PORT: u16 = 18080;
 
@@ -1046,21 +1015,12 @@ found"}"#,
                 I: IntoIterator<Item = T>,
                 T: Into<std::ffi::OsString> + Clone,
             {
-                parse_with_default(args, object!())
-            }
-
-            fn parse_with_default<I, T>(args: I, default: Value) -> Result<Value>
-            where
-                I: IntoIterator<Item = T>,
-                T: Into<std::ffi::OsString> + Clone,
-            {
                 let app = AppContext::new(dirs::Dirs::default(), true);
-                let cx = RunContext::new(&app, AsstConfig::default())?;
+                let files = Files::find(&app, false)?;
                 let command = crate::command::parse_from(args).command;
                 match command {
                     crate::Command::Copilot { params, .. } => params.into_parameters_with_paths(
-                        default,
-                        cx.profile.resources.base_dirs(),
+                        &files.resources,
                         app.dirs().copilot(),
                         &HTTP,
                         &mut Resolver::batch(),
@@ -1096,7 +1056,6 @@ found"}"#,
                     match command {
                         crate::Command::Copilot { params, .. } => params
                             .into_parameters_with_paths(
-                                object!(),
                                 std::slice::from_ref(&resources),
                                 &cache,
                                 &HTTP,
@@ -1179,7 +1138,6 @@ found"}"#,
                 let command = crate::command::parse_from(args).command;
                 let params = match command {
                     crate::Command::Copilot { params, .. } => params.into_parameters_with_paths(
-                        object!(),
                         std::slice::from_ref(&resources),
                         &cache,
                         &HTTP,
@@ -1465,288 +1423,9 @@ found"}"#,
             }
 
             #[test]
-            fn invalid_default_loop_times() {
-                let result = parse_with_default(
-                    ["maa", "copilot", "maa://40051"],
-                    object!("loop_times" => 0),
-                );
-
-                assert!(result.is_err());
-                assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("loop_times must be greater than 0")
-                );
-            }
-
-            #[test]
             fn non_existent_local_file() {
                 let result = parse(["maa", "copilot", "non_existent_file.json"]);
                 assert!(result.is_err());
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn with_default_formation() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let default = object!("formation" => true);
-                let params =
-                    parse_with_default(["maa", "copilot", "maa://40051"], default).unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 1,
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn with_default_use_sanity_potion() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let default = object!("use_sanity_potion" => true);
-                let params =
-                    parse_with_default(["maa", "copilot", "maa://40051"], default).unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 1,
-                        "formation" => false,
-                        "use_sanity_potion" => true,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn with_default_add_trust() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let default = object!("add_trust" => true);
-                let params =
-                    parse_with_default(["maa", "copilot", "maa://40051"], default).unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 1,
-                        "formation" => false,
-                        "use_sanity_potion" => false,
-                        "add_trust" => true,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn with_extra_default() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let default = object!("__extra_param___" => true);
-                let params =
-                    parse_with_default(["maa", "copilot", "maa://40051"], default).unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 1,
-                        "formation" => false,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                        "__extra_param___" => true,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn cli_overrides_default() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                // Default says formation is true, but CLI explicitly sets it to false
-                // CLI should win
-                let default = object!(
-                    "formation" => true,
-                    "use_sanity_potion" => true,
-                );
-                let params =
-                    parse_with_default(["maa", "copilot", "maa://40051", "--formation"], default)
-                        .unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 1,
-                        "formation" => true,
-                        "use_sanity_potion" => true,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn with_default_loop_times() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let default = object!("loop_times" => 3);
-                let params =
-                    parse_with_default(["maa", "copilot", "maa://40051"], default).unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 3,
-                        "formation" => false,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn cli_loop_times_overrides_default() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let default = object!("loop_times" => 3);
-                let params = parse_with_default(
-                    ["maa", "copilot", "maa://40051", "--loop-times", "2"],
-                    default,
-                )
-                .unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 2,
-                        "formation" => false,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn multiple_tasks_overrides_default_formation() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                // Default says formation is false, but multiple tasks force it to true
-                let default = object!("formation" => false);
-                let params =
-                    parse_with_default(["maa", "copilot", "maa://40051", "maa://40052"], default)
-                        .unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "copilot_list" => [object!(
-                            "filename" => path_from_cache_dir("40051.json"),
-                            "stage_name" => "AS-EX-1",
-                            "is_raid" => false,
-                        ),
-                        object!(
-                            "filename" => path_from_cache_dir("40052.json"),
-                            "stage_name" => "AS-EX-2",
-                            "is_raid" => false,
-                        )],
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn multiple_tasks_ignore_default_loop_times() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let default = object!("loop_times" => 3);
-                let params =
-                    parse_with_default(["maa", "copilot", "maa://40051", "maa://40052"], default)
-                        .unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "copilot_list" => [object!(
-                            "filename" => path_from_cache_dir("40051.json"),
-                            "stage_name" => "AS-EX-1",
-                            "is_raid" => false,
-                        ),
-                        object!(
-                            "filename" => path_from_cache_dir("40052.json"),
-                            "stage_name" => "AS-EX-2",
-                            "is_raid" => false,
-                        )],
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
             }
 
             #[test]

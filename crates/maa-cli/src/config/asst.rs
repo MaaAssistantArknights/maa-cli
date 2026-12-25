@@ -307,7 +307,7 @@ pub struct Resources {
 }
 
 impl ResourceConfig {
-    fn resolve(
+    pub(crate) fn resolve(
         self,
         dirs: &Dirs,
         core_resource: Option<&Path>,
@@ -432,7 +432,7 @@ impl Resources {
     }
 }
 
-fn migrate_legacy_tasks_json(resource_dir: &Path, hot_update_root: &Path) -> Result<()> {
+pub(crate) fn migrate_legacy_tasks_json(resource_dir: &Path, hot_update_root: &Path) -> Result<()> {
     if !resource_dir.starts_with(hot_update_root) {
         return Ok(());
     }

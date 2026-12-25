@@ -52,6 +52,9 @@ graph TD
         X["x"]
     end
 
+    CLI --> CONFIG
+    CLI --> EXECUTOR
+    CLI --> WORKER
     CLI --> CORE
     CLI --> DIRS
     CLI --> INSTALLER
@@ -112,7 +115,7 @@ graph TD
 **Core / FFI Layer:**
 
 - `maa-core`: Safe wrapper over MaaCore. **Use when**: Changing `Assistant`, callback handling, MaaCore-facing error conversion, or other Rust-friendly MaaCore APIs.
-- `maa-worker`: Runs MaaCore in a separate process: the process itself and the async client that owns it. Not used by `maa-cli` yet. See its [SPEC.md](crates/maa-worker/SPEC.md) and [DESIGN.md](crates/maa-worker/DESIGN.md). **Use when**: Changing how MaaCore is hosted outside the current process.
+- `maa-worker`: Runs MaaCore in a separate process: the process itself and the async client that owns it. See its [SPEC.md](crates/maa-worker/SPEC.md) and [DESIGN.md](crates/maa-worker/DESIGN.md). **Use when**: Changing how MaaCore is hosted outside the current process.
 - `maa-sys`: Raw MaaCore FFI bindings only. **Use when**: Adding new MaaCore API calls, updating signatures, or fixing linker / loader behavior. Keep `unsafe` here.
 - `maa-types`: Shared enums/primitives (TaskType, ClientType, TouchMode, etc.). **Use when**: Adding new task types or MaaCore options.
 - `maa-ffi-types`: Primitive FFI aliases (`AsstBool`, `AsstId`, `AsstSize`, ...). **Use when**: Adjusting low-level MaaCore ABI-facing types.
@@ -126,8 +129,8 @@ graph TD
 - `maa-question`: Typed questions and the resolvers that answer them, for CLI commands and config v2. **Use when**: Changing how a command or a v2 input is asked or answered.
 - `maa-task-params-v1`: Config v1 task parameter templates. **Use when**: Handling v1 inputs, `deps` conditions, and merging and resolving v1 templates.
 - `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `params` and `inputs` of a task, applying its overrides or resolving them to JSON.
-- `maa-config`: Config v2: turns a profile into a `DeviceSpec` and a task file into the sessions of a `RunPlan`. Not used by `maa-cli` yet. **Use when**: Changing the format of v2 files, their conditions or what comes from the profile.
-- `maa-executor`: Executes a run plan on a device and keeps its status. Not used by `maa-cli` yet. See its [SPEC.md](crates/maa-executor/SPEC.md) and [DESIGN.md](crates/maa-executor/DESIGN.md). **Use when**: Changing what a run does, how it recovers from failures, or which results it collects.
+- `maa-config`: Config v2: turns a profile into a `DeviceSpec` and a task file into the sessions of a `RunPlan`. **Use when**: Changing the format of v2 files, their conditions or what comes from the profile.
+- `maa-executor`: Executes a run plan on a device and keeps its status. See its [SPEC.md](crates/maa-executor/SPEC.md) and [DESIGN.md](crates/maa-executor/DESIGN.md). **Use when**: Changing what a run does, how it recovers from failures, or which results it collects.
 
 **Utils Layer:**
 

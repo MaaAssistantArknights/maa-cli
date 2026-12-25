@@ -31,6 +31,15 @@ fn main() -> Result<()> {
         .var("MAA_COMPLETE")
         .complete();
 
+    // As a subcommand, it would be listed in the completions.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == run::WORKER)
+    {
+        log::Args::default().init_logger()?;
+        return Ok(maa_worker::serve()?);
+    }
+
     let cli = Cli::parse();
 
     cli.log.init_logger()?;
@@ -102,14 +111,20 @@ fn main() -> Result<()> {
                 _ => {}
             }
         }
-        Command::Run { task, common } => {
+        Command::Run { task, set, common } => {
             if cli.batch {
                 maa_task_params_v1::userinput::enable_batch_mode();
             }
-            run::run_custom(cx, task, common)?
+            run::run_custom(cx, task, &set, common)?
         }
-        Command::StartUp { params, common } => run::run_preset(cx, params, common)?,
-        Command::CloseDown { params, common } => run::run_preset(cx, params, common)?,
+        Command::StartUp { common } => run::run_preset(cx, run::preset::StartUp, common)?,
+        Command::CloseDown { runtime, common } => {
+            if runtime {
+                run::stop_env(cx, common)?
+            } else {
+                run::run_preset(cx, run::preset::CloseDown, common)?
+            }
+        }
         Command::Fight { params, common } => run::run_preset(cx, params, common)?,
         Command::Roguelike { params, common } => run::run_preset(cx, params, common)?,
         Command::Copilot { params, common } => run::run_preset(cx, params, common)?,

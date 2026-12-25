@@ -212,16 +212,22 @@ impl MaaCallback {
 
             match task {
                 "StartButton2" | "AnnihilationConfirm" => {
+                    let mut started = None;
                     edit_current_task_detail(|detail| {
-                        if let Some(detail) = detail.as_fight_mut()
-                            && let Some((series, sanity)) = detail.get_series()
-                        {
-                            info!("Mission started ({series} times, use {sanity} sanity)");
-                            detail.start();
-                            return;
+                        if let Some(detail) = detail.as_fight_mut() {
+                            started = detail.get_series();
+                            if started.is_some() {
+                                detail.start();
+                            }
                         }
-                        info!("Mission started");
                     });
+                    match started {
+                        Some((series, sanity)) => {
+                            info!("Mission started ({series} times, use {sanity} sanity)");
+                        }
+                        // There may be no summary.
+                        None => info!("Mission started"),
+                    }
                 }
                 // Fight
                 "StoneConfirm" => {

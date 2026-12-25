@@ -106,6 +106,12 @@ pub(crate) enum Command {
         /// The task file must be in the TOML, YAML or JSON format.
         #[arg(add = ArgValueCompleter::new(Tasks::completer))]
         task: String,
+        /// Answer a question of the task file in advance, e.g. `-S stage=1-7`
+        ///
+        /// The question is given by its `id`. This option can be repeated, and takes precedence
+        /// over the answers in the task file. It requires config v2.
+        #[arg(short = 'S', long, value_name = "ID=ANSWER", value_parser = parse_answer)]
+        set: Vec<(String, String)>,
         #[command(flatten)]
         common: run::CommonArgs,
     },
@@ -113,15 +119,14 @@ pub(crate) enum Command {
     #[command(name = "startup")]
     StartUp {
         #[command(flatten)]
-        params: run::preset::StartUpParams,
-        #[command(flatten)]
         common: run::CommonArgs,
     },
     /// Close game client
     #[command(name = "closedown")]
     CloseDown {
-        #[command(flatten)]
-        params: run::preset::CloseDownParams,
+        /// Stop the environment of the game as well, such as the session of Waydroid
+        #[arg(long)]
+        runtime: bool,
         #[command(flatten)]
         common: run::CommonArgs,
     },
@@ -255,6 +260,11 @@ pub(crate) enum Command {
         #[arg(long)]
         path: PathBuf,
     },
+}
+
+fn parse_answer(answer: &str) -> Result<(String, String), &'static str> {
+    let (id, answer) = answer.split_once('=').ok_or("expected `ID=ANSWER`")?;
+    Ok((id.to_owned(), answer.to_owned()))
 }
 
 #[derive(Subcommand)]
@@ -579,8 +589,19 @@ mod test {
             parse_from(["maa", "run", "task"]).command,
             Command::Run {
                 task,
+                set,
                 common: run::CommonArgs { .. },
-            } if task == "task"
+            } if task == "task" && set.is_empty()
+        );
+
+        assert_matches!(
+            parse_from(["maa", "run", "task", "-S", "stage=1-7", "--set", "name=a=b"]).command,
+            Command::Run { set, .. }
+                if set == [("stage", "1-7"), ("name", "a=b")].map(|(id, answer)| (id.to_owned(), answer.to_owned()))
+        );
+        assert!(
+            <Cli as clap::Parser>::try_parse_from(["maa", "run", "task", "--set", "stage"])
+                .is_err()
         );
 
         assert!(matches!(
