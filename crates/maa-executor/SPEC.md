@@ -281,3 +281,5 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 | 由用户管理 | 始终视为运行 | 无操作 | 报错 |
 | Waydroid | 存在 session | `waydroid session start` | `waydroid session stop` |
 | PlayCover | PlayTools 的端口可以连接 | 打开游戏 | 报错，应使用 `CloseDown` 关闭游戏 |
+
+Waydroid 的容器处于冻结状态或仍在启动时，同样视为运行，执行层会等待到启动完成并取得地址。启动的时限为 60 秒，停止的时限为 30 秒。超时或取消不会撤回已经启动的环境，但一次运行中启动环境失败后，仍按 `finish` 收尾。

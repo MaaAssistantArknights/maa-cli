@@ -13,6 +13,8 @@
 //! implemented yet.
 
 mod detail;
+#[cfg_attr(not(test), expect(dead_code, reason = "used by the execution"))]
+mod env;
 mod plan;
 #[cfg_attr(not(test), expect(dead_code, reason = "used by the execution"))]
 mod report;
