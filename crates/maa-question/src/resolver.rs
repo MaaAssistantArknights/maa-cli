@@ -24,6 +24,7 @@ pub enum Error {
 pub struct Resolver<'a> {
     presets: HashMap<String, String>,
     fallback: Fallback<'a>,
+    heading: Option<String>,
 }
 
 enum Fallback<'a> {
@@ -37,6 +38,7 @@ impl<'a> Resolver<'a> {
         Self {
             presets: HashMap::new(),
             fallback,
+            heading: None,
         }
     }
 
@@ -64,6 +66,15 @@ impl<'a> Resolver<'a> {
         self
     }
 
+    /// Starts a new group of questions with its own preset answers.
+    ///
+    /// The heading is printed before the first prompt of the group, and not at all if none is
+    /// needed.
+    pub fn start_group(&mut self, heading: Option<String>, presets: HashMap<String, String>) {
+        self.heading = heading;
+        self.presets = presets;
+    }
+
     pub(crate) fn resolve<Q: Question>(&mut self, question: &Q) -> Result<Q::Answer, Error> {
         if let Some(id) = question.id()
             && let Some(answer) = self.presets.get(id)
@@ -83,11 +94,14 @@ impl<'a> Resolver<'a> {
                     None => "an unnamed question".to_owned(),
                 })
             }),
-            Fallback::Terminal => Ok(question.ask(&mut TerminalIo {
-                reader: &mut io::stdin().lock(),
-                writer: &mut io::stdout(),
-            })?),
-            Fallback::Io(terminal) => Ok(question.ask(terminal)?),
+            Fallback::Terminal => {
+                let mut terminal = TerminalIo {
+                    reader: &mut io::stdin().lock(),
+                    writer: &mut io::stdout(),
+                };
+                Ok(terminal.ask(self.heading.take(), question)?)
+            }
+            Fallback::Io(terminal) => Ok(terminal.ask(self.heading.take(), question)?),
         }
     }
 }
@@ -98,6 +112,13 @@ pub(crate) struct TerminalIo<'a> {
 }
 
 impl TerminalIo<'_> {
+    fn ask<Q: Question>(&mut self, heading: Option<String>, question: &Q) -> io::Result<Q::Answer> {
+        if let Some(heading) = heading {
+            writeln!(self.writer, "{heading}")?;
+        }
+        question.ask(self)
+    }
+
     pub(crate) fn read_literal<Q: Question>(
         &mut self,
         prompt: impl Display,
@@ -370,5 +391,30 @@ mod tests {
         assert!(
             matches!(answer, Err(Error::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof)
         );
+    }
+
+    #[test]
+    fn groups_have_their_own_presets_and_heading() -> Result<(), Error> {
+        let question = Confirm::new()
+            .with_id("a")
+            .with_description("test")
+            .with_default(true);
+        let mut input = "\n\n".as_bytes();
+        let mut output = Vec::new();
+        let mut resolver = Resolver::io(&mut input, &mut output);
+
+        let presets = [("a".to_owned(), "no".to_owned())].into();
+        resolver.start_group(Some("preset".to_owned()), presets);
+        assert!(!question.resolve(&mut resolver)?);
+
+        resolver.start_group(Some("asked".to_owned()), HashMap::new());
+        assert!(question.resolve(&mut resolver)?);
+        assert!(question.resolve(&mut resolver)?);
+
+        assert_eq!(
+            String::from_utf8_lossy(&output),
+            "asked\nWhether to test [Y/n]: Whether to test [Y/n]: "
+        );
+        Ok(())
     }
 }
