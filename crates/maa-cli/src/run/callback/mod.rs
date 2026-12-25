@@ -10,8 +10,6 @@ use maa_types::{MessageKind, primitive::AsstTaskId};
 use serde_json::{Map, Value};
 use summary::{Facility, edit_current_task_detail, end_current_task, start_task};
 
-use crate::state::AGENT;
-
 pub static MAA_CORE_ERRORED: AtomicBool = AtomicBool::new(false);
 
 fn json_pretty(value: &impl serde::Serialize) -> String {
@@ -19,14 +17,16 @@ fn json_pretty(value: &impl serde::Serialize) -> String {
 }
 
 pub struct MaaCallback {
+    http: ureq::Agent,
     auto_reconnect: bool,
     offline_stop_requested: Arc<AtomicBool>,
 }
 
 impl MaaCallback {
-    pub fn new(auto_reconnect: bool) -> (Self, Arc<AtomicBool>) {
+    pub fn new(http: ureq::Agent, auto_reconnect: bool) -> (Self, Arc<AtomicBool>) {
         let offline_stop_requested = Arc::new(AtomicBool::new(false));
         let cb = Self {
+            http,
             auto_reconnect,
             offline_stop_requested: Arc::clone(&offline_stop_requested),
         };
@@ -566,7 +566,7 @@ impl MaaCallback {
 
         info!("{subtask}: {url}");
 
-        let mut request = AGENT.post(url).content_type("application/json");
+        let mut request = self.http.post(url).content_type("application/json");
 
         for (key, value) in headers {
             if let Some(value_str) = value.as_str() {
@@ -629,14 +629,14 @@ mod tests {
 
     #[test]
     fn offline_confirm_stops_when_auto_reconnect_disabled() {
-        let (cb, offline_stop) = MaaCallback::new(false);
+        let (cb, offline_stop) = MaaCallback::new(ureq::Agent::new_with_defaults(), false);
         cb.on_message(MessageKind::SubTaskStart, Some(offline_confirm_msg()));
         assert!(offline_stop.load(std::sync::atomic::Ordering::Relaxed));
     }
 
     #[test]
     fn offline_confirm_does_not_stop_when_auto_reconnect_enabled() {
-        let (cb, offline_stop) = MaaCallback::new(true);
+        let (cb, offline_stop) = MaaCallback::new(ureq::Agent::new_with_defaults(), true);
         cb.on_message(MessageKind::SubTaskStart, Some(offline_confirm_msg()));
         assert!(!offline_stop.load(std::sync::atomic::Ordering::Relaxed));
     }

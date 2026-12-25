@@ -16,10 +16,8 @@ use semver::Version;
 
 // use super::reporter::StepReporter;
 use crate::{
-    config::cli::{
-        CLI_CONFIG,
-        maa_core::{CommonArgs, Components},
-    },
+    config::cli::maa_core::{CommonArgs, Components},
+    context::AppContext,
     state::CORE_VERSION,
 };
 
@@ -159,14 +157,18 @@ fn extract_mapper(
     None
 }
 
-fn create_and_exec_installer(args: &CommonArgs, current_version: Option<&Version>) -> Result<()> {
-    let config = CLI_CONFIG.core_config().apply_args(args);
-    let lib_dir = maa_dirs::library();
-    let resource_dir = maa_dirs::resource();
+fn create_and_exec_installer(
+    cx: &AppContext,
+    args: &CommonArgs,
+    current_version: Option<&Version>,
+) -> Result<()> {
+    let config = cx.config()?.core_config().apply_args(args);
+    let lib_dir = cx.dirs().library();
+    let resource_dir = cx.dirs().resource();
     let components = config.components();
 
     let installer = maa_installer::installer::Installer::new(
-        crate::state::AGENT.clone(),
+        cx.http()?.clone(),
         config.api_url(),
         CoreManifest::from_reader,
         |src| extract_mapper(src, lib_dir, resource_dir, components),
@@ -190,7 +192,7 @@ fn create_and_exec_installer(args: &CommonArgs, current_version: Option<&Version
 
     installer
         .exec(
-            maa_dirs::cache().ensure()?,
+            cx.dirs().cache().ensure()?,
             &format!("core-manifest-{}.json", config.channel()),
         )
         .context("Failed to install MaaCore")?;
@@ -198,8 +200,8 @@ fn create_and_exec_installer(args: &CommonArgs, current_version: Option<&Version
     Ok(())
 }
 
-pub fn install(force: bool, args: &CommonArgs) -> Result<()> {
-    let lib_dir = maa_dirs::library();
+pub fn install(cx: &AppContext, force: bool, args: &CommonArgs) -> Result<()> {
+    let lib_dir = cx.dirs().library();
     let lib_name = MAA_CORE_LIB;
 
     if lib_dir.join(lib_name).exists() && !force {
@@ -208,11 +210,11 @@ pub fn install(force: bool, args: &CommonArgs) -> Result<()> {
         )
     }
 
-    create_and_exec_installer(args, None)
+    create_and_exec_installer(cx, args, None)
 }
 
-pub fn update(args: &CommonArgs) -> Result<()> {
-    let config = CLI_CONFIG.core_config().apply_args(args);
+pub fn update(cx: &AppContext, args: &CommonArgs) -> Result<()> {
+    let config = cx.config()?.core_config().apply_args(args);
 
     let components = config.components();
     // Check if any component is specified
@@ -220,10 +222,10 @@ pub fn update(args: &CommonArgs) -> Result<()> {
         bail!("No component specified, aborting");
     }
     // Check if MaaCore is installed and installed by maa
-    let lib_dir = maa_dirs::library();
-    let resource_dir = maa_dirs::resource();
+    let lib_dir = cx.dirs().library();
+    let resource_dir = cx.dirs().resource();
     if components.library
-        && let Some(dir) = maa_dirs::find_library()
+        && let Some(dir) = cx.dirs().find_library()
         && dir != lib_dir
     {
         bail!(
@@ -232,7 +234,7 @@ pub fn update(args: &CommonArgs) -> Result<()> {
         )
     }
     if components.resource
-        && let Some(dir) = maa_dirs::find_resource()
+        && let Some(dir) = cx.dirs().find_resource()
         && dir != resource_dir
     {
         bail!(
@@ -241,7 +243,7 @@ pub fn update(args: &CommonArgs) -> Result<()> {
         )
     }
 
-    create_and_exec_installer(args, CORE_VERSION.as_ref())
+    create_and_exec_installer(cx, args, CORE_VERSION.as_ref())
 }
 
 #[cfg(test)]

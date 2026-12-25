@@ -147,8 +147,8 @@ impl super::ToTaskType for RoguelikeParams {
     }
 }
 
-impl super::IntoParameters for RoguelikeParams {
-    fn into_parameters_no_context(self) -> anyhow::Result<MAAValue> {
+impl super::IntoOverrides for RoguelikeParams {
+    fn into_overrides(self) -> anyhow::Result<MAAValue> {
         let theme = self.theme;
         let mode = self.mode;
 
@@ -313,9 +313,9 @@ mod tests {
             let command = parse_from(args).command;
             match command {
                 Command::Roguelike { params, .. } => {
-                    use super::super::{IntoParameters, TaskType, ToTaskType};
+                    use super::super::{IntoOverrides, TaskType, ToTaskType};
                     assert_eq!(params.to_task_type(), TaskType::Roguelike);
-                    params.into_parameters_no_context()
+                    params.into_overrides()
                 }
                 _ => panic!("Not a Roguelike command"),
             }

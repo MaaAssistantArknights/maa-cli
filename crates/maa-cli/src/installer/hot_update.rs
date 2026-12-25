@@ -3,17 +3,21 @@ use log::info;
 use maa_dirs::Ensure;
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 
-use crate::{config::cli::CLI_CONFIG, state::AGENT};
+use crate::context::AppContext;
 
-pub fn update() -> Result<()> {
-    let config = CLI_CONFIG.hot_update_config();
+pub fn update(cx: &AppContext) -> Result<()> {
+    let config = cx.config()?.hot_update_config();
 
     info!("Updating hot update files...");
 
-    let downloads = rayon::iter::once((maa_dirs::activity().to_owned(), config.activity_url()))
-        .chain(config.resource_files().zip(config.resource_urls()));
+    let dirs = cx.dirs();
+    let downloads = rayon::iter::once((dirs.activity().to_owned(), config.activity_url())).chain(
+        config
+            .resource_files(dirs.hot_update_resource())
+            .zip(config.resource_urls()),
+    );
 
-    download_with_etag(&AGENT, downloads, config.check_interval())?;
+    download_with_etag(cx.http()?, downloads, config.check_interval())?;
 
     info!("Hot update completed successfully");
 

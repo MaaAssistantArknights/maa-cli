@@ -1,0 +1,87 @@
+use std::sync::OnceLock;
+
+use anyhow::{Context, Result};
+use maa_dirs::Dirs;
+
+use crate::{
+    config::{FindFileOrDefault, cli::CLIConfig},
+    state::http_agent,
+};
+
+/// The directories, the CLI config and the HTTP client of one invocation of `maa`.
+///
+/// The CLI config is read when it is used for the first time, so that a broken file only blocks the
+/// commands that need it.
+pub(crate) struct AppContext {
+    dirs: Dirs,
+    config: OnceLock<CLIConfig>,
+    http: OnceLock<ureq::Agent>,
+}
+
+impl AppContext {
+    pub fn new(dirs: Dirs) -> Self {
+        Self {
+            dirs,
+            config: OnceLock::new(),
+            http: OnceLock::new(),
+        }
+    }
+
+    pub fn dirs(&self) -> &Dirs {
+        &self.dirs
+    }
+
+    pub fn config(&self) -> Result<&CLIConfig> {
+        if let Some(config) = self.config.get() {
+            return Ok(config);
+        }
+        let config = CLIConfig::find_file_or_default(self.dirs.config().join("cli"))
+            .context("Failed to load CLI config")?;
+        Ok(self.config.get_or_init(|| config))
+    }
+
+    /// Returns the HTTP client, which uses the proxy of the CLI config.
+    pub fn http(&self) -> Result<&ureq::Agent> {
+        let proxy = self.config()?.github_proxy();
+        Ok(self.http.get_or_init(|| http_agent(proxy)))
+    }
+
+    /// Creates a context with the directories `data`, `config`, `cache` and `state` under `root`.
+    #[cfg(test)]
+    pub fn for_test_at(root: &std::path::Path) -> Self {
+        Self::new(Dirs::from_roots(
+            root.join("data"),
+            root.join("config"),
+            root.join("cache"),
+            root.join("state"),
+        ))
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn config_is_read_once_when_it_is_needed() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("config/cli.toml");
+        fs::create_dir_all(tmp.path().join("config"))?;
+        let cx = AppContext::for_test_at(tmp.path());
+
+        fs::write(&path, "[")?;
+        assert!(cx.config().is_err());
+        assert!(cx.http().is_err());
+
+        fs::write(&path, "github_proxy = 'https://proxy.example/'")?;
+        cx.http()?;
+        fs::write(&path, "")?;
+        let proxy = |cx: &AppContext| anyhow::Ok(cx.config()?.github_proxy());
+        assert_eq!(proxy(&cx)?.as_deref(), Some("https://proxy.example"));
+        assert_eq!(proxy(&AppContext::for_test_at(tmp.path()))?, None);
+        Ok(())
+    }
+}

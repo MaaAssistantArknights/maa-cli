@@ -3,33 +3,38 @@ use std::path::PathBuf;
 use anyhow::Result;
 use log::warn;
 
-use crate::config::cli::{CLI_CONFIG, resource::ResourceSource};
+use crate::{config::cli::resource::ResourceSource, context::AppContext};
 
 mod git;
 mod mirrorchyan;
 
-pub fn update(is_auto: bool) -> Result<()> {
-    let config = CLI_CONFIG.resource_config();
+pub fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
+    let config = cx.config()?.resource_config();
     if is_auto && !config.auto_update() {
         return Ok(());
     }
     match config.source() {
-        ResourceSource::Git(git) => self::git::update(git, config.warn_on_update_failure()),
-        ResourceSource::MirrorChyan(mirror) => mirror_result(
-            mirrorchyan::update(mirror, is_auto),
+        ResourceSource::Git(git) => self::git::update(
+            git,
+            cx.dirs().maa_resource(),
             config.warn_on_update_failure(),
-            mirrorchyan::usable_snapshot(),
+        ),
+        ResourceSource::MirrorChyan(mirror) => mirror_result(
+            mirrorchyan::update(cx, mirror, is_auto),
+            config.warn_on_update_failure(),
+            mirrorchyan::usable_snapshot(cx.dirs()),
         ),
     }
 }
 
 /// The resource layer owns source selection and the order of overlays.
-pub fn resource_dirs() -> Vec<PathBuf> {
-    let resource_dir = match CLI_CONFIG.resource_config().source() {
-        ResourceSource::Git(_) => maa_dirs::maa_resource().join("resource"),
-        ResourceSource::MirrorChyan(_) => mirrorchyan::resource_dir().join("resource"),
+pub fn resource_dirs(cx: &AppContext) -> Result<[PathBuf; 2]> {
+    let dirs = cx.dirs();
+    let resource_dir = match cx.config()?.resource_config().source() {
+        ResourceSource::Git(_) => dirs.maa_resource().join("resource"),
+        ResourceSource::MirrorChyan(_) => mirrorchyan::resource_dir(dirs).join("resource"),
     };
-    vec![resource_dir, maa_dirs::hot_update_resource().to_path_buf()]
+    Ok([resource_dir, dirs.hot_update_resource().to_path_buf()])
 }
 
 fn mirror_result(result: Result<()>, warn_only: bool, usable: bool) -> Result<()> {

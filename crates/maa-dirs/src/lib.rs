@@ -133,6 +133,7 @@ fn get_config_dir(v: impl VarOs + Copy, proj: Option<&ProjectDirs>) -> PathBuf {
 }
 
 pub struct Dirs {
+    exe: Option<PathBuf>,
     data: PathBuf,
     library: PathBuf,
     config: PathBuf,
@@ -146,19 +147,43 @@ pub struct Dirs {
     log: PathBuf,
 }
 
+impl Default for Dirs {
+    fn default() -> Self {
+        Self::new(ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION).as_ref())
+    }
+}
+
 impl Dirs {
     fn new(proj: Option<&ProjectDirs>) -> Self {
-        Self::new_inner(proj, EnvVarOs)
+        Self {
+            exe: std::env::current_exe().ok(),
+            ..Self::new_inner(proj, EnvVarOs)
+        }
     }
 
     fn new_inner(proj: Option<&ProjectDirs>, v: impl VarOs + Copy) -> Self {
-        let data_dir = get_data_dir(v, proj);
-        let state_dir = get_state_dir(v, proj);
-        let cache_dir = get_cache_dir(v, proj);
+        Self::from_roots(
+            get_data_dir(v, proj),
+            get_config_dir(v, proj),
+            get_cache_dir(v, proj),
+            get_state_dir(v, proj),
+        )
+    }
 
+    /// Creates the directory layout from the given roots.
+    ///
+    /// It ignores the environment, and the library and the resources are not searched relative to
+    /// the running executable.
+    pub fn from_roots(
+        data_dir: PathBuf,
+        config_dir: PathBuf,
+        cache_dir: PathBuf,
+        state_dir: PathBuf,
+    ) -> Self {
         Self {
+            exe: None,
             copilot: cache_dir.join("copilot"),
-            config: get_config_dir(v, proj),
+            config: config_dir,
             library: data_dir.join("lib"),
             resource: data_dir.join("resource"),
             maa_resource: data_dir.join("MaaResource"),
@@ -191,12 +216,12 @@ impl Dirs {
     /// try to find the MaaCore in the `lib` directory in the parent directory of the executable
     /// file. If the executable is a symbolic link, will try to find the MaaCore both in the
     /// symbolic link and the link target.
-    pub fn find_library<'a>(&'a self, exe_path: &'a Path) -> Option<Cow<'a, Path>> {
+    pub fn find_library(&self) -> Option<Cow<'_, Path>> {
         if self.library().join(MAA_CORE_LIB).exists() {
             return Some(self.library().into());
         }
 
-        _find_from(exe_path, |exe_dir| {
+        _find_from(self.exe.as_deref()?, |exe_dir| {
             if exe_dir.join(MAA_CORE_LIB).exists() {
                 return Some(exe_dir);
             }
@@ -271,12 +296,12 @@ impl Dirs {
     /// Additionally, if maa is compiled with `MAA_EXTRA_SHARE_NAME` environment variable,
     /// try to find the resource directory in the `share/$MAA_EXTRA_SHARE_NAME` directory.
     /// This is used to support the situation that MaaCore is installed by other package manager.
-    pub fn find_resource<'a>(&'a self, exe_path: &'a Path) -> Option<Cow<'a, Path>> {
+    pub fn find_resource(&self) -> Option<Cow<'_, Path>> {
         if self.resource().exists() {
             return Some(Cow::Borrowed(self.resource()));
         }
 
-        _find_from(exe_path, |exe_dir| {
+        _find_from(self.exe.as_deref()?, |exe_dir| {
             let resource_dir = exe_dir.join("resource");
             if resource_dir.exists() {
                 return Some(resource_dir.into());
@@ -328,13 +353,7 @@ const QUALIFIER: &str = "com";
 const ORGANIZATION: &str = "loong";
 const APPLICATION: &str = "maa";
 
-static DIRS: LazyLock<Dirs> =
-    LazyLock::new(|| Dirs::new(ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION).as_ref()));
-
-fn current_exe() -> Option<&'static Path> {
-    static CURRENT_EXE: LazyLock<Option<PathBuf>> = LazyLock::new(|| std::env::current_exe().ok());
-    CURRENT_EXE.as_deref()
-}
+static DIRS: LazyLock<Dirs> = LazyLock::new(Dirs::default);
 
 pub fn data() -> &'static Path {
     DIRS.data()
@@ -345,7 +364,7 @@ pub fn library() -> &'static Path {
 }
 
 pub fn find_library() -> Option<Cow<'static, Path>> {
-    DIRS.find_library(current_exe()?)
+    DIRS.find_library()
 }
 
 pub fn config() -> &'static Path {
@@ -369,7 +388,7 @@ pub fn resource() -> &'static Path {
 }
 
 pub fn find_resource() -> Option<Cow<'static, Path>> {
-    DIRS.find_resource(current_exe()?)
+    DIRS.find_resource()
 }
 
 pub fn maa_resource() -> &'static Path {
@@ -719,11 +738,31 @@ mod tests {
         }
 
         #[test]
+        fn lookup_without_executable_uses_configured_roots() -> std::io::Result<()> {
+            let root = tempfile::tempdir()?;
+            let dirs = Dirs::from_roots(
+                root.path().join("data"),
+                root.path().join("config"),
+                root.path().join("cache"),
+                root.path().join("state"),
+            );
+            assert!(dirs.find_library().is_none());
+            assert!(dirs.find_resource().is_none());
+
+            std::fs::create_dir_all(dirs.library())?;
+            std::fs::File::create(dirs.library().join(MAA_CORE_LIB))?;
+            std::fs::create_dir_all(dirs.resource())?;
+            assert_eq!(dirs.find_library().as_deref(), Some(dirs.library()));
+            assert_eq!(dirs.find_resource().as_deref(), Some(dirs.resource()));
+            Ok(())
+        }
+
+        #[test]
         fn find_dirs() {
             use std::fs::File;
 
             // Make sure library and resource are not found
-            let dirs = Dirs::new_inner(
+            let mut dirs = Dirs::new_inner(
                 PROJECT.as_ref(),
                 &MockVarOs::new()
                     .with_var("XDG_DATA_HOME", "/xdg")
@@ -747,11 +786,9 @@ mod tests {
                 File::create(&lib).expect("Failed to create lib file");
                 create_dir_all(&resource).expect("Failed to create resource dir");
 
-                assert_eq!(dirs.find_library(&exe).as_deref(), Some(root.as_path()));
-                assert_eq!(
-                    dirs.find_resource(&exe).as_deref(),
-                    Some(resource.as_path())
-                );
+                dirs.exe = Some(exe);
+                assert_eq!(dirs.find_library().as_deref(), Some(root.as_path()));
+                assert_eq!(dirs.find_resource().as_deref(), Some(resource.as_path()));
             }
 
             // Test unix-like layout
@@ -776,9 +813,10 @@ mod tests {
                 File::create(&exe).expect("Failed to create exe file");
                 File::create(&lib).expect("Failed to create lib file");
 
-                assert_eq!(dirs.find_library(&exe).as_deref(), Some(lib_dir.as_path()));
+                dirs.exe = Some(exe);
+                assert_eq!(dirs.find_library().as_deref(), Some(lib_dir.as_path()));
                 assert_eq!(
-                    dirs.find_resource(&exe).as_deref(),
+                    dirs.find_resource().as_deref(),
                     Some(resource_dir.as_path())
                 );
             }
@@ -805,9 +843,10 @@ mod tests {
                 File::create(&exe).expect("Failed to create exe file");
                 File::create(&lib).expect("Failed to create lib file");
 
-                assert_eq!(dirs.find_library(&exe).as_deref(), Some(lib_dir.as_path()));
+                dirs.exe = Some(exe);
+                assert_eq!(dirs.find_library().as_deref(), Some(lib_dir.as_path()));
                 assert_eq!(
-                    dirs.find_resource(&exe).as_deref(),
+                    dirs.find_resource().as_deref(),
                     Some(resource_dir.as_path())
                 );
             }
@@ -864,9 +903,10 @@ mod tests {
                 symlink(&maa_core_resource_dir, &resource_dir)
                     .expect("Failed to create symbolic link");
 
-                assert_eq!(dirs.find_library(&exe).as_deref(), Some(lib_dir.as_path()));
+                dirs.exe = Some(exe);
+                assert_eq!(dirs.find_library().as_deref(), Some(lib_dir.as_path()));
                 assert_eq!(
-                    dirs.find_resource(&exe).as_deref(),
+                    dirs.find_resource().as_deref(),
                     Some(resource_dir.as_path())
                 );
             }

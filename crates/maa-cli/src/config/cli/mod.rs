@@ -8,12 +8,7 @@ pub mod secret;
 
 pub mod hot_update;
 
-use std::sync::LazyLock;
-
 use serde::Deserialize;
-
-use super::FindFileOrDefault;
-use crate::dirs;
 
 /// Configuration for the CLI (cli.toml)
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -67,11 +62,6 @@ impl CLIConfig {
         &self.hot_update
     }
 }
-
-pub(crate) static CLI_CONFIG: LazyLock<CLIConfig> = LazyLock::new(|| {
-    CLIConfig::find_file_or_default(dirs::config().join("cli"))
-        .expect("Failed to load installer config")
-});
 
 fn return_true() -> bool {
     true
