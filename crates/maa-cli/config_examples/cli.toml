@@ -15,7 +15,7 @@ channel = "Beta"
 test_time = 0
 # URL of the MaaCore version API, used to get the latest version of MaaCore,
 # leave it empty to use the default URL
-api_url = "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/MaaAssistantArknights/api/version/"
+api_url = "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api/version/"
 
 # Configurations for whether to install given components of MaaCore
 [core.components]
@@ -60,7 +60,7 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # and resource files from MAA API, while `resource` is for resource repository
 [hot_update]
 # URL of the hot update API, used to get activity and hot update resource files
-api_url = "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/MaaAssistantArknights/api"
+api_url = "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api"
 # Check interval in seconds, files will be re-downloaded if older than this interval
 # Set to 0 to disable caching and always download
 check_interval = 3600
