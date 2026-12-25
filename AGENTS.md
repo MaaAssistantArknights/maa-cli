@@ -129,7 +129,7 @@ graph TD
 - `maa-question`: Typed questions and the resolvers that answer them, for CLI commands and config v2. **Use when**: Changing how a command or a v2 input is asked or answered.
 - `maa-task-params-v1`: Config v1 task parameter templates. **Use when**: Handling v1 inputs, `deps` conditions, and merging and resolving v1 templates.
 - `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `params` and `inputs` of a task, applying its overrides or resolving them to JSON.
-- `maa-config`: Config v2: turns a profile into a `DeviceSpec` and a task file into the sessions of a `RunPlan`. **Use when**: Changing the format of v2 files, their conditions or what comes from the profile.
+- `maa-config`: Config v2: turns a profile into a `DeviceSpec` and a task file into the sessions of a `RunPlan`. **Use when**: Changing the format of v2 files, their conditions or what comes from the profile. After changing the format, run `UPDATE_SCHEMAS=1 cargo test -p maa-config schema` to update the JSON Schemas in `crates/maa-cli/schemas/v2`.
 - `maa-executor`: Executes a run plan on a device and keeps its status. See its [SPEC.md](crates/maa-executor/SPEC.md) and [DESIGN.md](crates/maa-executor/DESIGN.md). **Use when**: Changing what a run does, how it recovers from failures, or which results it collects.
 
 **Utils Layer:**

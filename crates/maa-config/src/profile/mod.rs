@@ -21,6 +21,8 @@ use crate::{Report, TaskContext, version::Version};
 ///
 /// Deserializing it rejects unknown fields, and settings that the client does not support.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(with = "RawProfile"))]
+#[cfg_attr(test, schemars(description = "A profile of maa-cli."))]
 #[serde(try_from = "RawProfile")]
 pub struct Profile {
     context: TaskContext,
@@ -158,27 +160,39 @@ impl Profile {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RawProfile {
     #[serde(rename = "version")]
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::version"))]
     _version: Version,
+    /// The client of the game.
     #[serde(default)]
+    #[cfg_attr(test, schemars(schema_with = "crate::schema::client_type"))]
     client_type: ClientType,
+    /// The account to log in to if the task file has no sessions.
     account: Option<String>,
     connection: ConnectionConfig,
     #[serde(default)]
     behavior: Behavior,
     #[serde(default)]
     advanced: Advanced,
+    /// Websites that collect the drops and recruitments of players.
     #[serde(default)]
     report: Reports,
+    /// The JSON Schema for editors, which maa-cli ignores.
+    #[serde(rename = "$schema")]
+    _schema: Option<String>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 struct Behavior {
+    /// How often to log in again after the game went offline.
     #[serde(with = "AutoReconnectDef")]
     auto_reconnect: AutoReconnect,
+    /// Whether to pause the game while deploying operators.
     deployment_with_pause: bool,
 }
 
@@ -192,6 +206,7 @@ impl Default for Behavior {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize, schemars::JsonSchema))]
 #[serde(remote = "AutoReconnect", rename_all = "lowercase")]
 enum AutoReconnectDef {
     Never,
@@ -200,13 +215,17 @@ enum AutoReconnectDef {
 }
 
 #[derive(Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 struct Advanced {
+    /// What recognizes text: `cpu`, or a GPU such as `webgpu:0`.
     inference_engine: Option<String>,
+    /// Whether to load the `resource` directory of the configuration.
     user_resource: bool,
 }
 
 #[derive(Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 struct Reports {
     penguin: Option<RawReport>,
@@ -214,9 +233,11 @@ struct Reports {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Report"))]
 #[serde(deny_unknown_fields)]
 struct RawReport {
     enable: bool,
+    /// Your user ID at the website. Reports are anonymous without it.
     id: Option<String>,
 }
 
@@ -493,7 +514,7 @@ mod tests {
             (
                 "version = 2\ninherits = 'default'\nconnection.type = 'ADB'",
                 "unknown field `inherits`, expected one of `version`, `client_type`, `account`, \
-                 `connection`, `behavior`, `advanced`, `report`",
+                 `connection`, `behavior`, `advanced`, `report`, `$schema`",
             ),
             (
                 "version = 2\nconnection.type = 'ADB'\nbehavior.auto_reconnect = 'yes'",

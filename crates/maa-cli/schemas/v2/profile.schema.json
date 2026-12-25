@@ -1,0 +1,352 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "client_type": {
+      "enum": [
+        "Official",
+        "Bilibili",
+        "txwy",
+        "YoStarEN",
+        "YoStarJP",
+        "YoStarKR"
+      ],
+      "description": "The client of the game.",
+      "default": "Official"
+    },
+    "account": {
+      "type": "string",
+      "description": "The account to log in to if the task file has no sessions."
+    },
+    "connection": {
+      "$ref": "#/definitions/Connection"
+    },
+    "behavior": {
+      "$ref": "#/definitions/Behavior"
+    },
+    "advanced": {
+      "$ref": "#/definitions/Advanced"
+    },
+    "report": {
+      "description": "Websites that collect the drops and recruitments of players.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Reports"
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string",
+      "description": "The JSON Schema for editors, which maa-cli ignores."
+    }
+  },
+  "required": [
+    "version",
+    "connection"
+  ],
+  "description": "A profile of maa-cli.",
+  "title": "Profile",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Connection": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ADB"
+            },
+            "address": {
+              "type": "string",
+              "description": "The serial number or network address of the device."
+            },
+            "adb_path": {
+              "type": "string",
+              "description": "The path of the ADB executable."
+            },
+            "touch_mode": {
+              "enum": [
+                "ADB",
+                "MiniTouch",
+                "MaaTouch",
+                "MaaFwAdb"
+              ],
+              "description": "How MaaCore touches the screen.",
+              "default": "MaaTouch"
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
+              "default": false
+            },
+            "config": {
+              "type": "string",
+              "description": "The name of a connection config of MaaCore."
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "MuMuPro"
+            },
+            "address": {
+              "type": "string",
+              "description": "The serial number or network address of the device."
+            },
+            "adb_path": {
+              "type": "string",
+              "description": "The path of the ADB executable."
+            },
+            "touch_mode": {
+              "enum": [
+                "ADB",
+                "MiniTouch",
+                "MaaTouch",
+                "MaaFwAdb"
+              ],
+              "description": "How MaaCore touches the screen.",
+              "default": "MaaTouch"
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
+              "default": false
+            },
+            "config": {
+              "type": "string",
+              "description": "The name of a connection config of MaaCore."
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "Androws"
+            },
+            "address": {
+              "type": "string",
+              "description": "The serial number or network address of the device."
+            },
+            "adb_path": {
+              "type": "string",
+              "description": "The path of the ADB executable."
+            },
+            "touch_mode": {
+              "enum": [
+                "ADB",
+                "MiniTouch",
+                "MaaTouch",
+                "MaaFwAdb"
+              ],
+              "description": "How MaaCore touches the screen.",
+              "default": "MaaTouch"
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
+              "default": false
+            },
+            "config": {
+              "type": "string",
+              "description": "The name of a connection config of MaaCore."
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "Waydroid"
+            },
+            "adb_path": {
+              "type": "string",
+              "description": "The path of the ADB executable."
+            },
+            "touch_mode": {
+              "enum": [
+                "ADB",
+                "MiniTouch",
+                "MaaTouch",
+                "MaaFwAdb"
+              ],
+              "description": "How MaaCore touches the screen.",
+              "default": "MaaTouch"
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
+              "default": false
+            },
+            "config": {
+              "type": "string",
+              "description": "The name of a connection config of MaaCore."
+            },
+            "lifecycle": {
+              "$ref": "#/definitions/Lifecycle"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "PlayCover"
+            },
+            "address": {
+              "type": "string",
+              "description": "The address of PlayTools."
+            },
+            "screencap_mode": {
+              "$ref": "#/definitions/ScreencapMode"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ],
+      "description": "How to connect to the device."
+    },
+    "Lifecycle": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "auto",
+          "description": "Start it, and stop it only if this run has started it."
+        },
+        {
+          "type": "string",
+          "const": "managed",
+          "description": "Start and stop it."
+        },
+        {
+          "type": "string",
+          "const": "keep",
+          "description": "Start it and keep it running."
+        },
+        {
+          "type": "string",
+          "const": "manual",
+          "description": "Leave both to the user."
+        }
+      ],
+      "description": "Who starts and stops the environment that the game runs in."
+    },
+    "ScreencapMode": {
+      "type": "string",
+      "enum": [
+        "Default",
+        "BGR",
+        "SCK"
+      ],
+      "description": "The method that PlayCover uses to take screenshots."
+    },
+    "Behavior": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auto_reconnect": {
+          "default": "once",
+          "description": "How often to log in again after the game went offline.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/AutoReconnect"
+            }
+          ]
+        },
+        "deployment_with_pause": {
+          "type": "boolean",
+          "description": "Whether to pause the game while deploying operators.",
+          "default": false
+        }
+      }
+    },
+    "AutoReconnect": {
+      "type": "string",
+      "enum": [
+        "never",
+        "once",
+        "always"
+      ]
+    },
+    "Advanced": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inference_engine": {
+          "type": "string",
+          "description": "What recognizes text: `cpu`, or a GPU such as `webgpu:0`."
+        },
+        "user_resource": {
+          "type": "boolean",
+          "description": "Whether to load the `resource` directory of the configuration.",
+          "default": false
+        }
+      }
+    },
+    "Reports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "penguin": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Report"
+            }
+          ]
+        },
+        "yituliu": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Report"
+            }
+          ]
+        }
+      }
+    },
+    "Report": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string",
+          "description": "Your user ID at the website. Reports are anonymous without it."
+        }
+      },
+      "required": [
+        "enable"
+      ]
+    }
+  }
+}

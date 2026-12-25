@@ -24,6 +24,9 @@ thiserror = { workspace = true }
 winreg = { workspace = true }
 
 [dev-dependencies]
+boon = { workspace = true }
+maa-task-params = { workspace = true, features = ["schema"] }
+schemars = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
 yaml_serde = { workspace = true }

@@ -526,6 +526,7 @@ JSON schemas for configuration files are in the [`schemas` directory][schema-dir
 - Task configuration schema: [`task.schema.json`][task-schema]
 - MaaCore configuration schema: [`asst.schema.json`][asst-schema]
 - CLI configuration schema: [`cli.schema.json`][cli-schema]
+- Profiles and task files with `version = 2`: [`v2/profile.schema.json`][profile-v2-schema] and [`v2/task.schema.json`][task-v2-schema]
 
 With these schemas, you can get auto-completion and validation in supported editors with plugins.
 
@@ -539,3 +540,5 @@ With these schemas, you can get auto-completion and validation in supported edit
 [task-schema]: ../../schemas/task.schema.json
 [asst-schema]: ../../schemas/asst.schema.json
 [cli-schema]: ../../schemas/cli.schema.json
+[profile-v2-schema]: ../../schemas/v2/profile.schema.json
+[task-v2-schema]: ../../schemas/v2/task.schema.json

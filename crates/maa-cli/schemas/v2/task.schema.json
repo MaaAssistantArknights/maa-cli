@@ -1,0 +1,3362 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "start_game": {
+      "type": "boolean",
+      "description": "Whether to start the game before the tasks of each session.",
+      "default": true
+    },
+    "close_game": {
+      "type": "boolean",
+      "description": "Whether to close the game after the last session.",
+      "default": false
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Task"
+      },
+      "minItems": 1
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Session"
+      },
+      "description": "The accounts to log in to one after another.",
+      "minItems": 1
+    },
+    "$schema": {
+      "type": "string",
+      "description": "The JSON Schema for editors, which maa-cli ignores."
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "tasks"
+      ]
+    },
+    {
+      "required": [
+        "sessions"
+      ],
+      "properties": {
+        "sessions": {
+          "items": {
+            "required": [
+              "tasks"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "description": "A task file of maa-cli.",
+  "title": "TaskFile",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Task": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "StartUp",
+            "CloseDown",
+            "Fight",
+            "Recruit",
+            "Infrast",
+            "Mall",
+            "Award",
+            "Roguelike",
+            "Copilot",
+            "SSSCopilot",
+            "ParadoxCopilot",
+            "Depot",
+            "OperBox",
+            "Reclamation",
+            "Custom",
+            "SingleStep",
+            "VideoRecognition",
+            "SwitchTheme",
+            "OperProgress",
+            "StrongholdProtocol"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "Only for display."
+        },
+        "if": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Condition"
+            }
+          ],
+          "description": "The task is skipped unless this is met."
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "client_type": false,
+            "account_name": false,
+            "server": false,
+            "report_to_penguin": false,
+            "penguin_id": false,
+            "report_to_yituliu": false,
+            "yituliu_id": false
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "array",
+              "object"
+            ]
+          },
+          "description": "The parameters of MaaCore, see <https://docs.maa.plus/en-us/protocol/integration.html>.",
+          "default": {}
+        },
+        "inputs": {
+          "type": "object",
+          "properties": {
+            "client_type": false,
+            "account_name": false,
+            "server": false,
+            "report_to_penguin": false,
+            "penguin_id": false,
+            "report_to_yituliu": false,
+            "yituliu_id": false
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/BoolInputs"
+              },
+              {
+                "$ref": "#/definitions/IntInputs"
+              },
+              {
+                "$ref": "#/definitions/FloatInputs"
+              },
+              {
+                "$ref": "#/definitions/StringInputs"
+              }
+            ]
+          },
+          "description": "The parameters to ask for before the run.",
+          "default": {}
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Override"
+          },
+          "description": "Changes to `params` and `inputs` under a condition.",
+          "minItems": 1
+        },
+        "override_strategy": {
+          "description": "Which overrides to apply if the conditions of several are met.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/OverrideStrategy"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StartUp"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/StartUpParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/StartUpInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/StartUpParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/StartUpChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "CloseDown"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/CloseDownParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/CloseDownInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/CloseDownParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/CloseDownChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Fight"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/FightParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/FightInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/FightParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/FightChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Recruit"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/RecruitParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/RecruitInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/RecruitParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/RecruitChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Infrast"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/InfrastParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/InfrastInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/InfrastParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/InfrastChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Mall"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/MallParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/MallInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/MallParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/MallChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Award"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/AwardParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/AwardInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/AwardParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/AwardChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Roguelike"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/RoguelikeParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/RoguelikeInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/RoguelikeParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/RoguelikeChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Copilot"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/CopilotParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/CopilotInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/CopilotParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/CopilotChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SSSCopilot"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/SSSCopilotParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/SSSCopilotInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/SSSCopilotParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/SSSCopilotChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ParadoxCopilot"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/ParadoxCopilotParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/ParadoxCopilotInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/ParadoxCopilotParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/ParadoxCopilotChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Depot"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/DepotParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/DepotInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/DepotParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/DepotChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OperBox"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/OperBoxParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/OperBoxInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/OperBoxParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/OperBoxChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Reclamation"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/ReclamationParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/ReclamationInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/ReclamationParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/ReclamationChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Custom"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/CustomParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/CustomInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/CustomParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/CustomChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SingleStep"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/SingleStepParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/SingleStepInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/SingleStepParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/SingleStepChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "VideoRecognition"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/VideoRecognitionParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/VideoRecognitionInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/VideoRecognitionParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/VideoRecognitionChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SwitchTheme"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/SwitchThemeParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/SwitchThemeInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/SwitchThemeParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/SwitchThemeChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OperProgress"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/OperProgressParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/OperProgressInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/OperProgressParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/OperProgressChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StrongholdProtocol"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/definitions/StrongholdProtocolParams"
+              },
+              "inputs": {
+                "$ref": "#/definitions/StrongholdProtocolInputs"
+              },
+              "overrides": {
+                "items": {
+                  "properties": {
+                    "params": {
+                      "$ref": "#/definitions/StrongholdProtocolParams"
+                    },
+                    "inputs": {
+                      "$ref": "#/definitions/StrongholdProtocolChangedInputs"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "weekdays": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "Mon",
+              "Tue",
+              "Wed",
+              "Thu",
+              "Fri",
+              "Sat",
+              "Sun",
+              "Monday",
+              "Tuesday",
+              "Wednesday",
+              "Thursday",
+              "Friday",
+              "Saturday",
+              "Sunday"
+            ]
+          },
+          "description": "Met on these weekdays."
+        },
+        "divisor": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1,
+          "description": "Met on the days whose number, which is 1 for 0001-01-01, leaves `remainder` when divided by\nthis."
+        },
+        "remainder": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Less than `divisor`, 0 if omitted."
+        },
+        "time_from": {
+          "type": "string",
+          "description": "Met from this time on, such as `16:00`.",
+          "pattern": "^\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+        },
+        "time_until": {
+          "type": "string",
+          "description": "Met before this time, which is on the next day if it is earlier than `time_from`.",
+          "pattern": "^\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+        },
+        "date_from": {
+          "type": "string",
+          "description": "Met from this date and time on, such as `2026-12-24T16:00`.",
+          "pattern": "^\\d{4}-\\d{1,2}-\\d{1,2}T\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+        },
+        "date_until": {
+          "type": "string",
+          "description": "Met before this date and time, such as `2026-12-24T16:00`.",
+          "pattern": "^\\d{4}-\\d{1,2}-\\d{1,2}T\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+        },
+        "on_side_story": {
+          "type": "boolean",
+          "description": "Met while a side story is open, or while none is open if this is `false`."
+        },
+        "all": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Condition"
+          },
+          "description": "Met if all of these are met.",
+          "minItems": 1
+        },
+        "any": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Condition"
+          },
+          "description": "Met if at least one of these is met.",
+          "minItems": 1
+        },
+        "not": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Condition"
+            }
+          ],
+          "description": "Met if this is not met."
+        },
+        "timezone": {
+          "anyOf": [
+            {
+              "const": "Local"
+            },
+            {
+              "type": "integer",
+              "minimum": -12,
+              "maximum": 14
+            }
+          ],
+          "description": "`Local` or the hours ahead of UTC, the time of the game server if omitted."
+        }
+      },
+      "oneOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "weekdays"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "divisor"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "time_from"
+              ]
+            },
+            {
+              "required": [
+                "time_until"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "date_from"
+              ]
+            },
+            {
+              "required": [
+                "date_until"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "on_side_story"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "all"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "any"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "not"
+              ]
+            }
+          ]
+        }
+      ],
+      "dependencies": {
+        "remainder": [
+          "divisor"
+        ],
+        "timezone": {
+          "anyOf": [
+            {
+              "required": [
+                "weekdays"
+              ]
+            },
+            {
+              "required": [
+                "divisor"
+              ]
+            },
+            {
+              "required": [
+                "time_from"
+              ]
+            },
+            {
+              "required": [
+                "time_until"
+              ]
+            },
+            {
+              "required": [
+                "date_from"
+              ]
+            },
+            {
+              "required": [
+                "date_until"
+              ]
+            }
+          ]
+        }
+      },
+      "description": "When to execute a task or apply an override."
+    },
+    "StartUpParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "start_game_enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "CloseDownParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "FightParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "medicine": {
+          "type": "integer"
+        },
+        "medicine_expire_days": {
+          "type": "integer"
+        },
+        "expiring_medicine": {
+          "type": "integer"
+        },
+        "stone": {
+          "type": "integer"
+        },
+        "times": {
+          "type": "integer"
+        },
+        "series": {
+          "type": "integer"
+        },
+        "drops": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "DrGrandet": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RecruitParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "force_refresh": {
+          "type": "boolean"
+        },
+        "select": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "confirm": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "level3_recruitment_permit_reserve": {
+          "type": "integer"
+        },
+        "first_tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "extra_tags_mode": {
+          "type": "integer"
+        },
+        "times": {
+          "type": "integer"
+        },
+        "set_time": {
+          "type": "boolean"
+        },
+        "expedite": {
+          "type": "boolean"
+        },
+        "expedite_times": {
+          "type": "integer"
+        },
+        "skip_robot": {
+          "type": "boolean"
+        },
+        "preserve_tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "recruitment_time": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "InfrastParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "integer"
+        },
+        "facility": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "drones": {
+          "type": "string"
+        },
+        "threshold": {
+          "type": "number"
+        },
+        "replenish": {
+          "type": "boolean"
+        },
+        "dorm_notstationed_enabled": {
+          "type": "boolean"
+        },
+        "dorm_trust_enabled": {
+          "type": "boolean"
+        },
+        "fiammetta_targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fiammetta_recovery_enabled": {
+          "type": "boolean"
+        },
+        "use_pinus_sylvestris": {
+          "type": "boolean"
+        },
+        "use_perception_information": {
+          "type": "boolean"
+        },
+        "use_worldly_plight": {
+          "type": "boolean"
+        },
+        "use_abyssal_hunter": {
+          "type": "boolean"
+        },
+        "reception_message_board": {
+          "type": "boolean"
+        },
+        "reception_clue_exchange": {
+          "type": "boolean"
+        },
+        "reception_send_clue": {
+          "type": "boolean"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "plan_index": {
+          "type": "integer"
+        },
+        "continue_training": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MallParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "visit_friends": {
+          "type": "boolean"
+        },
+        "shopping": {
+          "type": "boolean"
+        },
+        "buy_first": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "blacklist": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "force_shopping_if_credit_full": {
+          "type": "boolean"
+        },
+        "only_buy_discount": {
+          "type": "boolean"
+        },
+        "reserve_max_credit": {
+          "type": "boolean"
+        },
+        "credit_fight": {
+          "type": "boolean"
+        },
+        "formation_index": {
+          "type": "integer"
+        }
+      }
+    },
+    "AwardParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "award": {
+          "type": "boolean"
+        },
+        "mail": {
+          "type": "boolean"
+        },
+        "recruit": {
+          "type": "boolean"
+        },
+        "orundum": {
+          "type": "boolean"
+        },
+        "mining": {
+          "type": "boolean"
+        },
+        "specialaccess": {
+          "type": "boolean"
+        },
+        "signinevent": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RoguelikeParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "theme": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "integer"
+        },
+        "squad": {
+          "type": "string"
+        },
+        "roles": {
+          "type": "string"
+        },
+        "core_char": {
+          "type": "string"
+        },
+        "core_char_list": {
+          "type": "array"
+        },
+        "use_support": {
+          "type": "boolean"
+        },
+        "use_nonfriend_support": {
+          "type": "boolean"
+        },
+        "starts_count": {
+          "type": "integer"
+        },
+        "difficulty": {
+          "type": "integer"
+        },
+        "stop_at_final_boss": {
+          "type": "boolean"
+        },
+        "stop_at_max_level": {
+          "type": "boolean"
+        },
+        "investment_enabled": {
+          "type": "boolean"
+        },
+        "investments_count": {
+          "type": "integer"
+        },
+        "stop_when_investment_full": {
+          "type": "boolean"
+        },
+        "investment_with_more_score": {
+          "type": "boolean"
+        },
+        "start_with_elite_two": {
+          "type": "boolean"
+        },
+        "only_start_with_elite_two": {
+          "type": "boolean"
+        },
+        "refresh_trader_with_dice": {
+          "type": "boolean"
+        },
+        "first_floor_foldartal": {
+          "type": "string"
+        },
+        "start_foldartal_list": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "collectible_mode_start_list": {
+          "type": "object"
+        },
+        "use_foldartal": {
+          "type": "boolean"
+        },
+        "check_collapsal_paradigms": {
+          "type": "boolean"
+        },
+        "double_check_collapsal_paradigms": {
+          "type": "boolean"
+        },
+        "expected_collapsal_paradigms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "monthly_squad_auto_iterate": {
+          "type": "boolean"
+        },
+        "monthly_squad_check_comms": {
+          "type": "boolean"
+        },
+        "deep_exploration_auto_iterate": {
+          "type": "boolean"
+        },
+        "collectible_mode_shopping": {
+          "type": "boolean"
+        },
+        "collectible_mode_squad": {
+          "type": "string"
+        },
+        "collectible_mode_roles": {
+          "type": "string"
+        },
+        "collectible_mode_core_char_list": {
+          "type": "array"
+        },
+        "start_with_seed": {
+          "type": "string"
+        },
+        "blackflow_strategy": {
+          "type": "string"
+        },
+        "blackflow_cultivation_target": {
+          "type": "string"
+        },
+        "blackflow_start_animals": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "blackflow_start_rewards": {
+          "type": "integer"
+        },
+        "blackflow_start_utopia": {
+          "type": "boolean"
+        },
+        "blackflow_start_reward_priority": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "blackflow_diagnostics": {
+          "type": "string"
+        },
+        "blackflow_diagnostic_image_limit": {
+          "type": "integer"
+        },
+        "find_playTime_target": {
+          "type": "integer"
+        }
+      }
+    },
+    "CopilotParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "copilot_list": {
+          "type": "array"
+        },
+        "loop_times": {
+          "type": "integer"
+        },
+        "use_sanity_potion": {
+          "type": "boolean"
+        },
+        "formation": {
+          "type": "boolean"
+        },
+        "formation_index": {
+          "type": "integer"
+        },
+        "user_additional": {
+          "type": "array"
+        },
+        "add_trust": {
+          "type": "boolean"
+        },
+        "ignore_requirements": {
+          "type": "boolean"
+        },
+        "support_unit_usage": {
+          "type": "integer"
+        },
+        "support_unit_name": {
+          "type": "string"
+        },
+        "operbox_data_path": {
+          "type": "string"
+        }
+      }
+    },
+    "SSSCopilotParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "loop_times": {
+          "type": "integer"
+        }
+      }
+    },
+    "ParadoxCopilotParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "list": {
+          "type": "array"
+        }
+      }
+    },
+    "DepotParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "OperBoxParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ReclamationParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "theme": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "integer"
+        },
+        "tools_to_craft": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "clear_store": {
+          "type": "boolean"
+        },
+        "increment_mode": {
+          "type": "integer"
+        },
+        "num_craft_batches": {
+          "type": "integer"
+        }
+      }
+    },
+    "CustomParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "task_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "params": {
+          "type": "object"
+        }
+      }
+    },
+    "SingleStepParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string"
+        },
+        "subtype": {
+          "type": "string"
+        },
+        "details": {
+          "type": "object"
+        }
+      }
+    },
+    "VideoRecognitionParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "filename": {
+          "type": "string"
+        }
+      }
+    },
+    "SwitchThemeParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "themes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "OperProgressParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "plans": {
+          "type": "array"
+        }
+      }
+    },
+    "StrongholdProtocolParams": {
+      "properties": {
+        "enable": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "theme": {
+          "type": "string"
+        },
+        "target": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "integer"
+        },
+        "attempts": {
+          "type": "integer"
+        }
+      }
+    },
+    "BoolInputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The name for answers given in advance",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "type": "boolean"
+        },
+        "type": {
+          "description": "Can be omitted if `default` or `options` tells the type",
+          "const": "bool"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "StartUpInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "start_game_enabled": {
+          "$ref": "#/definitions/BoolInputs"
+        }
+      }
+    },
+    "CloseDownInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        }
+      }
+    },
+    "Choice": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "StringInputs": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "default": {
+              "type": "string"
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "string"
+            }
+          },
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "required": [
+                "default"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Choice"
+              },
+              "minItems": 1
+            },
+            "default_index": {
+              "description": "The position of the default in `options`, starting from 1",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 1
+            },
+            "allow_custom": {
+              "description": "Whether values other than the `options` are accepted",
+              "type": "boolean",
+              "default": false
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "options"
+          ]
+        }
+      ]
+    },
+    "Choice2": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "IntInputs": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "default": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "int"
+            }
+          },
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "required": [
+                "default"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Choice2"
+              },
+              "minItems": 1
+            },
+            "default_index": {
+              "description": "The position of the default in `options`, starting from 1",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 1
+            },
+            "allow_custom": {
+              "description": "Whether values other than the `options` are accepted",
+              "type": "boolean",
+              "default": false
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "int"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "options"
+          ]
+        }
+      ]
+    },
+    "FightInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "stage": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "medicine": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "medicine_expire_days": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "expiring_medicine": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "stone": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "times": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "series": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "drops": false,
+        "DrGrandet": {
+          "$ref": "#/definitions/BoolInputs"
+        }
+      }
+    },
+    "RecruitInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "refresh": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "force_refresh": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "select": false,
+        "confirm": false,
+        "level3_recruitment_permit_reserve": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "first_tags": false,
+        "extra_tags_mode": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "times": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "set_time": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "expedite": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "expedite_times": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "skip_robot": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "preserve_tags": false,
+        "recruitment_time": false
+      }
+    },
+    "Choice3": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "FloatInputs": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "default": {
+              "type": "number"
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "float"
+            }
+          },
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "required": [
+                "default"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Choice3"
+              },
+              "minItems": 1
+            },
+            "default_index": {
+              "description": "The position of the default in `options`, starting from 1",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 1
+            },
+            "allow_custom": {
+              "description": "Whether values other than the `options` are accepted",
+              "type": "boolean",
+              "default": false
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "options"
+          ]
+        }
+      ]
+    },
+    "InfrastInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "mode": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "facility": false,
+        "drones": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IntInputs"
+            },
+            {
+              "$ref": "#/definitions/FloatInputs"
+            }
+          ]
+        },
+        "replenish": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "dorm_notstationed_enabled": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "dorm_trust_enabled": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "fiammetta_targets": false,
+        "fiammetta_recovery_enabled": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "use_pinus_sylvestris": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "use_perception_information": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "use_worldly_plight": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "use_abyssal_hunter": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "reception_message_board": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "reception_clue_exchange": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "reception_send_clue": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "plan_index": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "continue_training": {
+          "$ref": "#/definitions/BoolInputs"
+        }
+      }
+    },
+    "MallInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "visit_friends": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "shopping": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "buy_first": false,
+        "blacklist": false,
+        "force_shopping_if_credit_full": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "only_buy_discount": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "reserve_max_credit": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "credit_fight": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "formation_index": {
+          "$ref": "#/definitions/IntInputs"
+        }
+      }
+    },
+    "AwardInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "award": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "mail": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "recruit": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "orundum": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "mining": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "specialaccess": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "signinevent": {
+          "$ref": "#/definitions/BoolInputs"
+        }
+      }
+    },
+    "RoguelikeInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "theme": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "mode": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "squad": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "roles": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "core_char": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "core_char_list": false,
+        "use_support": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "use_nonfriend_support": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "starts_count": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "difficulty": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "stop_at_final_boss": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "stop_at_max_level": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "investment_enabled": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "investments_count": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "stop_when_investment_full": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "investment_with_more_score": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "start_with_elite_two": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "only_start_with_elite_two": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "refresh_trader_with_dice": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "first_floor_foldartal": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "start_foldartal_list": false,
+        "collectible_mode_start_list": false,
+        "use_foldartal": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "check_collapsal_paradigms": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "double_check_collapsal_paradigms": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "expected_collapsal_paradigms": false,
+        "monthly_squad_auto_iterate": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "monthly_squad_check_comms": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "deep_exploration_auto_iterate": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "collectible_mode_shopping": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "collectible_mode_squad": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "collectible_mode_roles": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "collectible_mode_core_char_list": false,
+        "start_with_seed": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "blackflow_strategy": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "blackflow_cultivation_target": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "blackflow_start_animals": false,
+        "blackflow_start_rewards": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "blackflow_start_utopia": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "blackflow_start_reward_priority": false,
+        "blackflow_diagnostics": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "blackflow_diagnostic_image_limit": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "find_playTime_target": {
+          "$ref": "#/definitions/IntInputs"
+        }
+      }
+    },
+    "CopilotInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "copilot_list": false,
+        "loop_times": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "use_sanity_potion": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "formation": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "formation_index": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "user_additional": false,
+        "add_trust": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "ignore_requirements": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "support_unit_usage": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "support_unit_name": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "operbox_data_path": {
+          "$ref": "#/definitions/StringInputs"
+        }
+      }
+    },
+    "SSSCopilotInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "loop_times": {
+          "$ref": "#/definitions/IntInputs"
+        }
+      }
+    },
+    "ParadoxCopilotInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "list": false
+      }
+    },
+    "DepotInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        }
+      }
+    },
+    "OperBoxInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        }
+      }
+    },
+    "ReclamationInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "theme": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "mode": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "tools_to_craft": false,
+        "clear_store": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "increment_mode": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "num_craft_batches": {
+          "$ref": "#/definitions/IntInputs"
+        }
+      }
+    },
+    "CustomInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "task_names": false,
+        "params": false
+      }
+    },
+    "SingleStepInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "type": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "subtype": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "details": false
+      }
+    },
+    "VideoRecognitionInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringInputs"
+        }
+      }
+    },
+    "SwitchThemeInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "themes": false
+      }
+    },
+    "OperProgressInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "plans": false
+      }
+    },
+    "StrongholdProtocolInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolInputs"
+        },
+        "mode": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "theme": {
+          "$ref": "#/definitions/StringInputs"
+        },
+        "target": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "runs": {
+          "$ref": "#/definitions/IntInputs"
+        },
+        "attempts": {
+          "$ref": "#/definitions/IntInputs"
+        }
+      }
+    },
+    "Override": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "if": {
+          "$ref": "#/definitions/Condition"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "client_type": false,
+            "account_name": false,
+            "server": false,
+            "report_to_penguin": false,
+            "penguin_id": false,
+            "report_to_yituliu": false,
+            "yituliu_id": false
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "array",
+              "object"
+            ]
+          }
+        },
+        "inputs": {
+          "type": "object",
+          "properties": {
+            "client_type": false,
+            "account_name": false,
+            "server": false,
+            "report_to_penguin": false,
+            "penguin_id": false,
+            "report_to_yituliu": false,
+            "yituliu_id": false
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/BoolChangedInputs"
+              },
+              {
+                "$ref": "#/definitions/IntChangedInputs"
+              },
+              {
+                "$ref": "#/definitions/FloatChangedInputs"
+              },
+              {
+                "$ref": "#/definitions/StringChangedInputs"
+              }
+            ]
+          },
+          "description": "The fields to change in inputs of the task, or new inputs."
+        }
+      },
+      "required": [
+        "if"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "params"
+          ]
+        },
+        {
+          "required": [
+            "inputs"
+          ]
+        }
+      ]
+    },
+    "BoolChangedInputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The name for answers given in advance",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "type": "boolean"
+        },
+        "type": {
+          "description": "Can be omitted if `default` or `options` tells the type",
+          "const": "bool"
+        }
+      }
+    },
+    "StartUpChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "start_game_enabled": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        }
+      }
+    },
+    "CloseDownChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        }
+      }
+    },
+    "StringChangedInputs": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "default": {
+              "type": "string"
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Choice"
+              },
+              "minItems": 1
+            },
+            "default_index": {
+              "description": "The position of the default in `options`, starting from 1",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 1
+            },
+            "allow_custom": {
+              "description": "Whether values other than the `options` are accepted",
+              "type": "boolean",
+              "default": false
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "IntChangedInputs": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "default": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "int"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Choice2"
+              },
+              "minItems": 1
+            },
+            "default_index": {
+              "description": "The position of the default in `options`, starting from 1",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 1
+            },
+            "allow_custom": {
+              "description": "Whether values other than the `options` are accepted",
+              "type": "boolean",
+              "default": false
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "int"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FightChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "stage": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "medicine": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "medicine_expire_days": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "expiring_medicine": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "stone": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "times": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "series": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "drops": false,
+        "DrGrandet": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        }
+      }
+    },
+    "RecruitChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "refresh": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "force_refresh": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "select": false,
+        "confirm": false,
+        "level3_recruitment_permit_reserve": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "first_tags": false,
+        "extra_tags_mode": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "times": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "set_time": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "expedite": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "expedite_times": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "skip_robot": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "preserve_tags": false,
+        "recruitment_time": false
+      }
+    },
+    "FloatChangedInputs": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "default": {
+              "type": "number"
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "float"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The name for answers given in advance",
+              "type": "string",
+              "pattern": "^[^=\\s]([^=]*[^=\\s])?$"
+            },
+            "description": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Choice3"
+              },
+              "minItems": 1
+            },
+            "default_index": {
+              "description": "The position of the default in `options`, starting from 1",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 1
+            },
+            "allow_custom": {
+              "description": "Whether values other than the `options` are accepted",
+              "type": "boolean",
+              "default": false
+            },
+            "type": {
+              "description": "Can be omitted if `default` or `options` tells the type",
+              "const": "float"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "InfrastChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "mode": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "facility": false,
+        "drones": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IntChangedInputs"
+            },
+            {
+              "$ref": "#/definitions/FloatChangedInputs"
+            }
+          ]
+        },
+        "replenish": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "dorm_notstationed_enabled": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "dorm_trust_enabled": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "fiammetta_targets": false,
+        "fiammetta_recovery_enabled": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "use_pinus_sylvestris": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "use_perception_information": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "use_worldly_plight": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "use_abyssal_hunter": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "reception_message_board": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "reception_clue_exchange": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "reception_send_clue": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "plan_index": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "continue_training": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        }
+      }
+    },
+    "MallChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "visit_friends": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "shopping": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "buy_first": false,
+        "blacklist": false,
+        "force_shopping_if_credit_full": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "only_buy_discount": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "reserve_max_credit": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "credit_fight": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "formation_index": {
+          "$ref": "#/definitions/IntChangedInputs"
+        }
+      }
+    },
+    "AwardChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "award": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "mail": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "recruit": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "orundum": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "mining": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "specialaccess": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "signinevent": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        }
+      }
+    },
+    "RoguelikeChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "theme": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "mode": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "squad": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "roles": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "core_char": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "core_char_list": false,
+        "use_support": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "use_nonfriend_support": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "starts_count": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "difficulty": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "stop_at_final_boss": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "stop_at_max_level": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "investment_enabled": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "investments_count": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "stop_when_investment_full": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "investment_with_more_score": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "start_with_elite_two": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "only_start_with_elite_two": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "refresh_trader_with_dice": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "first_floor_foldartal": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "start_foldartal_list": false,
+        "collectible_mode_start_list": false,
+        "use_foldartal": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "check_collapsal_paradigms": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "double_check_collapsal_paradigms": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "expected_collapsal_paradigms": false,
+        "monthly_squad_auto_iterate": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "monthly_squad_check_comms": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "deep_exploration_auto_iterate": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "collectible_mode_shopping": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "collectible_mode_squad": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "collectible_mode_roles": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "collectible_mode_core_char_list": false,
+        "start_with_seed": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "blackflow_strategy": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "blackflow_cultivation_target": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "blackflow_start_animals": false,
+        "blackflow_start_rewards": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "blackflow_start_utopia": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "blackflow_start_reward_priority": false,
+        "blackflow_diagnostics": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "blackflow_diagnostic_image_limit": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "find_playTime_target": {
+          "$ref": "#/definitions/IntChangedInputs"
+        }
+      }
+    },
+    "CopilotChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "copilot_list": false,
+        "loop_times": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "use_sanity_potion": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "formation": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "formation_index": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "user_additional": false,
+        "add_trust": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "ignore_requirements": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "support_unit_usage": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "support_unit_name": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "operbox_data_path": {
+          "$ref": "#/definitions/StringChangedInputs"
+        }
+      }
+    },
+    "SSSCopilotChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "loop_times": {
+          "$ref": "#/definitions/IntChangedInputs"
+        }
+      }
+    },
+    "ParadoxCopilotChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "list": false
+      }
+    },
+    "DepotChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        }
+      }
+    },
+    "OperBoxChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        }
+      }
+    },
+    "ReclamationChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "theme": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "mode": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "tools_to_craft": false,
+        "clear_store": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "increment_mode": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "num_craft_batches": {
+          "$ref": "#/definitions/IntChangedInputs"
+        }
+      }
+    },
+    "CustomChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "task_names": false,
+        "params": false
+      }
+    },
+    "SingleStepChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "type": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "subtype": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "details": false
+      }
+    },
+    "VideoRecognitionChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "filename": {
+          "$ref": "#/definitions/StringChangedInputs"
+        }
+      }
+    },
+    "SwitchThemeChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "themes": false
+      }
+    },
+    "OperProgressChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "plans": false
+      }
+    },
+    "StrongholdProtocolChangedInputs": {
+      "properties": {
+        "enable": {
+          "$ref": "#/definitions/BoolChangedInputs"
+        },
+        "mode": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "theme": {
+          "$ref": "#/definitions/StringChangedInputs"
+        },
+        "target": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "runs": {
+          "$ref": "#/definitions/IntChangedInputs"
+        },
+        "attempts": {
+          "$ref": "#/definitions/IntChangedInputs"
+        }
+      }
+    },
+    "OverrideStrategy": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "first",
+          "description": "Apply the first override whose condition is met."
+        },
+        {
+          "type": "string",
+          "const": "merge",
+          "description": "Apply all overrides whose condition is met, in order."
+        }
+      ]
+    },
+    "Session": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "type": "string",
+          "minLength": 1
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "Answers to inputs by their `id`.",
+          "default": {}
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Task"
+          },
+          "description": "Used instead of the `tasks` at the top level.",
+          "minItems": 1
+        }
+      },
+      "required": [
+        "account"
+      ]
+    }
+  }
+}
