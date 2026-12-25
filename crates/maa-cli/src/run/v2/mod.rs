@@ -26,7 +26,6 @@ use maa_executor::{AutoReconnect, Device, DeviceSpec, Executor, Launcher, RunPla
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
 use maa_types::TaskType;
-use serde::Deserialize;
 use serde_json::Value;
 use tokio::select;
 
@@ -39,7 +38,7 @@ use crate::{
     config::{
         FromFile,
         asst::{ResourceConfig, migrate_legacy_tasks_json},
-        find_config_file,
+        find_config_file, is_v2, read_version,
         task::ClientType,
     },
     context::AppContext,
@@ -49,26 +48,16 @@ use crate::{
 /// The argument for running `maa` as the process that MaaCore is loaded in.
 pub const WORKER: &str = "worker";
 
-/// Returns whether a file has any other version than 1, which is the default.
-///
-/// Parsing it as v2 rejects unknown versions.
-pub fn is_v2(path: &Path) -> Result<bool> {
-    #[derive(Deserialize)]
-    struct Versioned {
-        version: Option<Value>,
-    }
-
-    let file = Versioned::from_file(path);
-    let file = file.with_context(|| format!("Failed to read {}", path.display()))?;
-    Ok(file.version.is_some_and(|version| version != 1))
-}
-
 /// Finds the file of the selected profile.
 fn find_profile(app: &AppContext, args: &CommonArgs) -> Result<PathBuf> {
     let name = args.profile.as_deref().unwrap_or("default");
     let dir = app.dirs().config().join("profiles");
-    find_config_file(dir.join(name))
-        .with_context(|| format!("There is no profile `{name}` in {}", dir.display()))
+    find_config_file(dir.join(name)).with_context(|| {
+        format!(
+            "There is no profile `{name}` in {}, create one with `maa init`",
+            dir.display()
+        )
+    })
 }
 
 /// Everything that a command with a profile of config v2 depends on.
@@ -86,7 +75,8 @@ impl<'a> Runner<'a> {
             return Ok(runner);
         }
         bail!(
-            "The profile {} uses config v1, but config v2 is required",
+            "The profile {} uses config v1, but config v2 is required. Convert it with `maa \
+             migrate v1 profile`",
             find_profile(app, args)?.display()
         )
     }
@@ -98,7 +88,7 @@ impl<'a> Runner<'a> {
         let Ok(path) = find_profile(app, args) else {
             return Ok(None);
         };
-        if !is_v2(&path)? {
+        if !is_v2(&read_version(&path)?) {
             return Ok(None);
         }
 

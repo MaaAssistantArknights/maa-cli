@@ -4,6 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use serde::Deserialize;
 use serde_json::Value;
 
 fn file_not_found(path: impl AsRef<Path>) -> std::io::Error {
@@ -114,6 +115,25 @@ pub fn find_config_file(path: impl AsRef<Path>) -> Option<PathBuf> {
         .iter()
         .map(|extension| path.as_ref().with_extension(extension))
         .find(|path| path.exists())
+}
+
+/// Returns the `version` of a config file, or `None` if it does not contain any.
+pub fn read_version(path: &Path) -> Result<Option<Value>> {
+    #[derive(Deserialize)]
+    struct Versioned {
+        version: Option<Value>,
+    }
+
+    let file = Versioned::from_file(path);
+    let file = file.with_context(|| format!("Failed to read {}", path.display()))?;
+    Ok(file.version)
+}
+
+/// Returns whether a version is any other than 1, which is the default.
+///
+/// Parsing the file as v2 rejects unknown versions.
+pub fn is_v2(version: &Option<Value>) -> bool {
+    version.as_ref().is_some_and(|version| *version != 1)
 }
 
 pub trait FindFile: FromFile {

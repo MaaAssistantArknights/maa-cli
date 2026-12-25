@@ -43,7 +43,7 @@ maa self update stable --force
 maa init
 ```
 
-通过这个命令，你可以交互式地配置 [MaaCore 的相关配置][config-core]。
+這個命令以互動方式建立 `version = 2` 的 profile，其中包括遊戲客戶端和連線方式。預設寫入 `profiles/default.toml`，可以用 `--name` 換一個名字。已有 `version = 1` 或沒有寫版本的任務檔案時，不會直接建立預設的 profile，因為這些任務檔案不能和它一起使用，需要先[遷移](#遷移-v1-設定)。
 
 ## 运行任务
 
@@ -77,9 +77,25 @@ maa startup && maa fight BB-7 -m 3 && maa closedown
 
 由于MAA支持的任务繁多，maa-cli无法提供所有任务的预定义选项。除此之外，你可能需要像上述的例子一样运行多个任务。为了解决这个问题，maa-cli提供了自定义任务的功能。自定义任务能够组合不同的任务，并且更精细地控制每个任务的参数以及执行顺序。此外，自定义任务支持条件判断，可以根据条件来决定是否执行某个任务，或者以何种参数执行某个任务。这可以用于自动化你的日常任务。自定义任务通过配置文件定义，具体配置文件的位置和编写方式请参考 [自定义任务文档][custom-task]。在编写好配置文件后，你可以通过 `maa run <task>` 来运行自定义任务，这里的 `<task>` 是一个自定义任务文件名，不包括扩展名。
 
+### 遷移 v1 設定
+
+沒有寫 `version` 的 profile 和任務檔案使用 v1 格式。它們仍然可以用 `maa run` 執行，但 0.9 將不再支援。一次執行中，profile 和任務檔案的版本必須相同。下面的命令把它們轉換成 v2 格式，並預覽轉換後的任務：
+
+```bash
+cd "$(maa dir config)"
+maa migrate v1 profile profiles/default.toml profiles/main-v2.toml
+maa migrate v1 task tasks/daily.yaml tasks/daily-v2.yaml
+maa run daily-v2 -p main-v2 --dry-run
+```
+
+- 每次轉換一個檔案，原檔案保持不變，註解不會複製到新檔案中。
+- 新檔案必須使用不同的名字。只有副檔名不同時會報錯，因為 maa-cli 只會讀取其中一個。
+- 客戶端、上報設定和外部環境在 v2 中由 profile 決定。轉換後會列出需要在 profile 中核對的設定。
+- 任務檔案中有 v2 無法表達的內容時，例如執行時選擇客戶端，會指出對應的位置，不寫入任何檔案。
+
 ### 遷移 WPF GUI 任務
 
-`maa migrate wpf gui.json` 會在同一目錄產生 `gui.toml`。這項功能仍在實驗階段，執行任務前請檢查產生的設定。若輸出檔案已存在，命令會報錯並保留原檔。可用 `maa migrate wpf gui.json daily.yaml` 指定新的輸出路徑。
+`maa migrate wpf gui.json` 會在同一目錄產生 `gui.toml`。產生的任務檔案使用 v2 格式。客戶端由 profile 決定，命令會提示 GUI 使用的是哪個客戶端，請確認 profile 與它一致。這項功能仍在實驗階段，執行任務前請檢查產生的設定。若輸出檔案已存在，命令會報錯並保留原檔。可用 `maa migrate wpf gui.json daily.yaml` 指定新的輸出路徑。
 
 ### 任务总结
 
@@ -116,5 +132,4 @@ maa-cli 默认会向标准误 (stderr) 输出日志。`--log-file` 选项可以�
 
 更多命令的使用方法可以通过 `maa help` 查看，具体命令的使用方法可以 通过 `maa help <command>` 查看。
 
-[config-core]: config.md#maacore-相关配置
 [custom-task]: config.md#自定义任务

@@ -3,16 +3,20 @@ use std::{collections::BTreeMap, io::BufReader, path::Path};
 use anyhow::{Context, Result, bail, ensure};
 use log::trace;
 use maa_question::{Resolver, Select};
+use maa_types::ClientType;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use super::MigrationSummary;
+use super::{MigrationSummary, v1};
 use crate::{config::Filetype, context::AppContext};
 
 const SUPPORTED_CONFIG_VERSION: u32 = 1;
 
+/// A task file of config v1, which is converted to config v2 before it is written.
 #[derive(Debug, Serialize)]
 pub(super) struct CliConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_type: Option<ClientType>,
     pub(super) tasks: Vec<Value>,
 }
 
@@ -62,7 +66,10 @@ impl WpfConfig {
                 "`--custom-schedule` was provided, but the WPF profile is not using custom infrastructure scheduling"
             );
         }
-        Ok(Some(CliConfig { tasks }))
+        Ok(Some(CliConfig {
+            client_type: self.gui.client_type(),
+            tasks,
+        }))
     }
 }
 
@@ -83,7 +90,7 @@ enum WpfTask {
     },
 }
 
-/// Migrate a MAA WPF GUI profile into a maa-cli task config.
+/// Migrates a MAA WPF GUI profile into a task file of config v2.
 ///
 /// ```text
 /// maa migrate wpf <input> [output]
@@ -108,7 +115,13 @@ pub(crate) fn wpf(
         profile.config_version
     );
     let configuration = select_configuration(profile, profile_name, &mut cx.resolver())?;
-    let (value, summary) = migrate_with_base(configuration, custom_schedule, file.parent())?;
+    let (config, summary) = migrate_with_base(configuration, custom_schedule, file.parent())?;
+    let mut notes = Vec::new();
+    if config.client_type.is_none() {
+        notes.push("the client in the GUI is unknown, `Official` is assumed".to_owned());
+    }
+    let value = v1::convert_task(serde_json::to_value(config)?, &mut notes)
+        .context("Failed to convert the tasks to config v2")?;
 
     let mut temp_path = Default::default();
     let out = out.unwrap_or_else(|| {
@@ -125,6 +138,7 @@ pub(crate) fn wpf(
         .with_context(|| format!("Failed to write migrated file {}", out.display()))?;
 
     eprint!("{summary}");
+    v1::print_notes(&notes);
     eprintln!(
         "Experimental WPF migration: results may be inaccurate. Review the generated configuration before use."
     );
@@ -182,13 +196,15 @@ fn resolve_configuration_name(
         .context("Failed to select GUI configuration")
 }
 
-/// Migrate a GUI configuration into maa-cli task config shape.
+/// Migrates a GUI configuration and checks that config v2 can express the result.
 #[cfg(test)]
 pub(super) fn migrate(
     config: WpfConfig,
     custom_schedule: Option<&Path>,
 ) -> Result<(CliConfig, MigrationSummary)> {
-    migrate_with_base(config, custom_schedule, None)
+    let (config, summary) = migrate_with_base(config, custom_schedule, None)?;
+    v1::convert_task(serde_json::to_value(&config)?, &mut Vec::new())?;
+    Ok((config, summary))
 }
 
 pub(super) fn migrate_with_base(
@@ -357,8 +373,8 @@ impl WpfTask {
     ) -> Result<Option<Value>> {
         match self {
             Self::StartUpTask(start_up) => {
-                start_up.report_to(summary);
-                Ok(Some(serde_json::to_value(start_up.to_cli_task(gui)?)?))
+                start_up.report_to(gui, summary);
+                Ok(Some(serde_json::to_value(start_up.to_cli_task(gui))?))
             }
             Self::FightTask(fight) => {
                 fight.report_to(summary);
@@ -412,7 +428,21 @@ pub(super) struct WpfGuiSettings {
     unknown: serde_json::Map<String, Value>,
 }
 
-/// `Gui.RuntimeSettings` fields used by StartUp migration.
+impl WpfGuiSettings {
+    /// Returns the client, or `None` if it is missing or unknown.
+    fn client_type(&self) -> Option<ClientType> {
+        let name = self.runtime_settings.as_ref()?.client_type.as_deref()?;
+        match name {
+            "" => None,
+            "EN" => Some(ClientType::YoStarEN),
+            "JP" => Some(ClientType::YoStarJP),
+            "KR" => Some(ClientType::YoStarKR),
+            name => name.parse().ok(),
+        }
+    }
+}
+
+/// `Gui.RuntimeSettings` fields used by migration.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct WpfRuntimeSettings {
@@ -438,14 +468,6 @@ mod start_up;
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-
-    fn configuration_from_task_queue(task: Value) -> WpfConfig {
-        serde_json::from_value(serde_json::json!({
-            "TaskQueue": [task],
-            "Gui": {},
-        }))
-        .unwrap()
-    }
 
     #[test]
     fn incomplete_tasks_keep_the_rest_of_the_queue() -> Result<()> {
@@ -483,12 +505,11 @@ mod tests {
 
     #[test]
     fn unsupported_task_keeps_original_type_and_name() {
-        let config = configuration_from_task_queue(serde_json::json!({
-            "$type": "UserDataUpdateTask",
-            "Name": "sync",
-            "IsEnable": false,
-        }));
-        let (_, summary) = migrate(config, None).unwrap();
+        let config = serde_json::json!({"TaskQueue": [
+            {"$type": "UserDataUpdateTask", "Name": "sync", "IsEnable": false},
+            {"$type": "AwardTask"},
+        ]});
+        let (_, summary) = migrate(serde_json::from_value(config).unwrap(), None).unwrap();
         assert_eq!(summary.skipped_tasks.len(), 1);
         assert_eq!(summary.skipped_tasks[0].type_tag, "UserDataUpdateTask");
         assert_eq!(summary.skipped_tasks[0].name.as_deref(), Some("sync"));

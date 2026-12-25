@@ -1,43 +1,37 @@
-[[tasks]]
-type = "StartUp"
-
-[tasks.params]
-client_type = "Official"
-start_game_enabled = true
+version = 2
+start_game = true
+close_game = false
 
 [[tasks]]
-name = "剿灭"
 type = "Fight"
+name = "剿灭"
 
 [tasks.params]
 series = 0
 stage = "Annihilation"
 
 [[tasks]]
-name = "理智作战"
 type = "Fight"
+name = "理智作战"
 
 [tasks.params]
 medicine_expire_days = 2
 series = 0
+stage = "LS-6"
 
-[[tasks.variants]]
+[[tasks.overrides]]
 
-[tasks.variants.condition]
-end = "2026-11-22T03:59:59"
-start = "2026-11-01T12:00:00"
+[tasks.overrides.if]
+date_from = "2026-11-01T12:00:00"
+date_until = "2026-11-22T03:59:59"
 timezone = 8
-type = "DateTime"
 
-[tasks.variants.params]
-series = 0
+[tasks.overrides.params]
 stage = "TL-9"
 
-[[tasks.variants]]
+[[tasks.overrides]]
 
-[tasks.variants.condition]
-timezone = "Official"
-type = "Weekday"
+[tasks.overrides.if]
 weekdays = [
     "Tue",
     "Thu",
@@ -45,18 +39,8 @@ weekdays = [
     "Sun",
 ]
 
-[tasks.variants.params]
-series = 0
+[tasks.overrides.params]
 stage = "CE-6"
-
-[[tasks.variants]]
-
-[tasks.variants.condition]
-type = "Always"
-
-[tasks.variants.params]
-series = 0
-stage = "LS-6"
 
 [[tasks]]
 type = "Recruit"
@@ -83,6 +67,16 @@ times = 4
 [[tasks]]
 type = "Infrast"
 
+[[tasks.if.any]]
+time_from = "09:00:00"
+time_until = "21:00:00"
+timezone = "Local"
+
+[[tasks.if.any]]
+time_from = "21:00:00"
+time_until = "09:00:00"
+timezone = "Local"
+
 [tasks.params]
 continue_training = true
 dorm_notstationed_enabled = true
@@ -106,24 +100,24 @@ reception_send_clue = true
 replenish = true
 threshold = 0.3
 
-[[tasks.variants]]
+[[tasks.overrides]]
 
-[tasks.variants.condition]
-end = "21:00:00"
-start = "09:00:00"
-type = "Time"
+[tasks.overrides.if]
+time_from = "09:00:00"
+time_until = "21:00:00"
+timezone = "Local"
 
-[tasks.variants.params]
+[tasks.overrides.params]
 plan_index = 0
 
-[[tasks.variants]]
+[[tasks.overrides]]
 
-[tasks.variants.condition]
-end = "09:00:00"
-start = "21:00:00"
-type = "Time"
+[tasks.overrides.if]
+time_from = "21:00:00"
+time_until = "09:00:00"
+timezone = "Local"
 
-[tasks.variants.params]
+[tasks.overrides.params]
 plan_index = 1
 
 [[tasks]]

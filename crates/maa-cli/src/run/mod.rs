@@ -28,7 +28,7 @@ use crate::{
     config::{
         FindFile,
         asst::{AsstConfig, ResolvedProfile},
-        find_config_file,
+        find_config_file, is_v2, read_version,
         task::TaskConfigTemplate,
     },
     context::AppContext,
@@ -339,23 +339,27 @@ pub fn run_custom(
     let file = find_config_file(&path).unwrap_or(path);
     let runner = v2::Runner::find(app, &args)?;
     // Each version reports a missing file on its own.
-    let is_v2 = if file.exists() {
-        v2::is_v2(&file)?
-    } else {
-        runner.is_some()
-    };
-    if is_v2 {
+    let version = file.exists().then(|| read_version(&file)).transpose()?;
+    if version.as_ref().map_or(runner.is_some(), is_v2) {
         let runner = runner.map_or_else(|| v2::Runner::new(app, &args), Ok)?;
         return runner.run_file(&file, answers);
     }
     if runner.is_some() {
         bail!(
-            "The profile uses config v2, but the task file {} does not",
+            "The profile uses config v2, but the task file {} does not. Convert it with `maa \
+             migrate v1 task`",
             file.display()
         );
     }
     if !answers.is_empty() {
         bail!("`--set` requires config v2");
+    }
+    if version == Some(None) {
+        warn!(
+            "{} uses config v1, which 0.9 will not support. Convert it with `maa migrate v1 task` \
+             and the profile with `maa migrate v1 profile`, or set `version` to 1 to hide this",
+            file.display()
+        );
     }
     run(app, &file, args)
 }

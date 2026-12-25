@@ -45,7 +45,7 @@ maa self update stable --force
 maa init
 ```
 
-通过这个命令，你可以交互式地配置 [MaaCore 的相关配置][config-core]。
+通过这个命令，你可以交互式地创建 `version = 2` 的 profile，其中包括游戏客户端和连接方式。默认写入 `profiles/default.toml`，可以用 `--name` 换一个名字。已有 `version = 1` 或没有写版本的任务文件时，默认的 profile 不会直接创建，因为这些任务文件不能和它一起使用，需要先[迁移](#迁移-v1-配置)。
 
 ## 运行任务
 
@@ -79,6 +79,22 @@ maa startup && maa fight BB-7 -m 3 && maa closedown
 
 由于MAA支持的任务繁多，maa-cli无法提供所有任务的预定义选项。除此之外，你可能需要像上述的例子一样运行多个任务。为了解决这个问题，maa-cli提供了自定义任务的功能。自定义任务能够组合不同的任务，并且更精细地控制每个任务的参数以及执行顺序。此外，自定义任务支持条件判断，可以根据条件来决定是否执行某个任务，或者以何种参数执行某个任务。这可以用于自动化你的日常任务。自定义任务通过配置文件定义，具体配置文件的位置和编写方式请参考 [自定义任务文档][custom-task]。在编写好配置文件后，你可以通过 `maa run <task>` 来运行自定义任务，这里的 `<task>` 是一个自定义任务文件名，不包括扩展名。
 
+### 迁移 v1 配置
+
+没有写 `version` 的 profile 和任务文件使用 v1 格式。它们仍然可以用 `maa run` 运行，但 0.9 将不再支持。一次运行中，profile 和任务文件的版本必须相同。下面的命令把它们转换成 v2 格式，并预览转换后的任务：
+
+```bash
+cd "$(maa dir config)"
+maa migrate v1 profile profiles/default.toml profiles/main-v2.toml
+maa migrate v1 task tasks/daily.yaml tasks/daily-v2.yaml
+maa run daily-v2 -p main-v2 --dry-run
+```
+
+- 每次转换一个文件，原文件保持不变，注释不会复制到新文件中。
+- 新文件必须使用不同的名字。只有扩展名不同时会报错，因为 maa-cli 只会读取其中一个。
+- 客户端、上报设置和外部环境在 v2 中由 profile 决定。转换后会列出需要在 profile 中核对的设置。
+- 任务文件中有 v2 无法表达的内容时，例如运行时选择客户端，会指出对应的位置，不写入任何文件。
+
 ### 迁移 WPF GUI 任务
 
 > **实验功能**：迁移结果可能不准确，即使没有报告问题，也请在运行前检查生成的配置。
@@ -88,11 +104,11 @@ maa migrate wpf gui.json
 maa migrate wpf gui.json daily.yaml --profile-name Default
 ```
 
-默认在输入文件旁生成同名的 `.toml` 文件（如 `gui.toml`）。如果输出文件已存在，命令会报错并保留原文件。可用第二个参数指定新的输出路径，用 `--profile-name` 可在多个配置中按名称选择。
+生成的任务文件使用 v2 格式。客户端由 profile 决定，命令会提示 GUI 使用的是哪个客户端，请确认 profile 与它一致。默认在输入文件旁生成同名的 `.toml` 文件（如 `gui.toml`）。如果输出文件已存在，命令会报错并保留原文件。可用第二个参数指定新的输出路径，用 `--profile-name` 可在多个配置中按名称选择。
 
 选择配置时，按回车或使用 `--batch` 会采用 GUI 的当前配置。当前配置不存在时默认选第一项。输入提前结束时不会写入输出文件。
 
-关闭的任务会保留并带有 `enable = false`。关卡开放时间默认按官服处理，活动时间取自迁移时的本地活动表，不会自动更新。无法读取活动表时，对应关卡会使用 `Always`。基建排班文件路径原样写入，请检查新位置能否访问该文件。
+关闭的任务会保留并带有 `enable = false`。关卡开放时间默认按官服处理，活动时间取自迁移时的本地活动表，不会自动更新。无法读取活动表时，对应关卡视为一直开放。基建排班文件路径原样写入，请检查新位置能否访问该文件。
 
 任务参数见 [MAA 集成文档](https://maa.plus/docs/zh-cn/protocol/integration.html#任务类型一览)。
 
@@ -131,5 +147,4 @@ maa-cli 默认会向标准误 (stderr) 输出日志。`--log-file` 选项可以�
 
 更多命令的使用方法可以通过 `maa help` 查看，具体命令的使用方法可以 通过 `maa help <command>` 查看。
 
-[config-core]: config.md#maacore-相关配置
 [custom-task]: config.md#自定义任务

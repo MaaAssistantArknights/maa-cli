@@ -39,7 +39,7 @@ Once MaaCore is installed, you can typically run tasks directly without addition
 maa init
 ```
 
-With this command, you can interactively configure [MaaCore-related settings][config-core].
+This command interactively creates a profile with `version = 2`, which contains the game client and the connection. By default, it is written to `profiles/default.toml`. Use `--name` for another name. If there are task files with `version = 1` or without a version, the default profile is not created right away, because these task files cannot be used with it and have to be [migrated](#migrate-config-v1) first.
 
 ## Run Tasks
 
@@ -73,6 +73,22 @@ maa startup && maa fight BB-7 -m 3 && maa closedown
 
 Due to MAA's support for numerous tasks, maa-cli cannot provide predefined options for everything. Additionally, you may need to run multiple tasks as in the example above. To address this, maa-cli offers custom task functionality. Custom tasks can combine different tasks, providing finer control over parameters and execution order. They also support conditional execution based on specific criteria, automating your daily routines. Custom tasks are defined via configuration files—see the [Custom Task Documentation][custom-task] for details on location and format. After creating a configuration file, run your custom task with `maa run <task>`, where `<task>` is the filename without extension.
 
+### Migrate Config v1
+
+Profiles and task files without `version` use the format v1. `maa run` still supports them, but 0.9 will not. The profile and the task file of a run must have the same version. These commands convert them to v2 and preview the converted tasks:
+
+```bash
+cd "$(maa dir config)"
+maa migrate v1 profile profiles/default.toml profiles/main-v2.toml
+maa migrate v1 task tasks/daily.yaml tasks/daily-v2.yaml
+maa run daily-v2 -p main-v2 --dry-run
+```
+
+- Each command converts one file and keeps the original. Comments are not copied to the new file.
+- The new file needs another name. The command fails if only the extension differs, because maa-cli would read only one of the files.
+- In v2, the profile decides the client, the reports and the external environment. The commands list the settings that you have to check in the profile.
+- If a task file does something that v2 cannot do, such as asking for the client when it runs, the command points to it and writes nothing.
+
 ### Migrate WPF GUI Tasks
 
 > **Experimental** — Migration results may be inaccurate. Review the generated configuration before running it, even if no issues were reported.
@@ -82,11 +98,11 @@ maa migrate wpf gui.json
 maa migrate wpf gui.json daily.yaml --profile-name Default
 ```
 
-By default, the command writes a sibling file with the same name and a `.toml` extension (e.g. `gui.toml`). If the output file already exists, migration fails and leaves it unchanged. Supply a different output path as the second argument. Use `--profile-name` to select a configuration by name.
+The generated task file uses the format v2. The profile decides the client, so the command tells you which one the GUI uses. Check that the profile uses the same one. By default, the command writes a sibling file with the same name and a `.toml` extension (e.g. `gui.toml`). If the output file already exists, migration fails and leaves it unchanged. Supply a different output path as the second argument. Use `--profile-name` to select a configuration by name.
 
 At the selection prompt, pressing Enter or using `--batch` selects the current GUI configuration, or the first entry if the current one is unavailable. If input ends before you answer, the command leaves the output file untouched.
 
-Disabled tasks are kept with `enable = false`. Stage schedules assume the official Chinese server by default. Event dates come from the local activity data at migration time and do not update automatically. If that data is unreadable, affected stages use `Always`. Base schedule paths are copied verbatim, so check that they still resolve from the new location.
+Disabled tasks are kept with `enable = false`. Stage schedules assume the official Chinese server by default. Event dates come from the local activity data at migration time and do not update automatically. If that data is unreadable, affected stages are treated as always open. Base schedule paths are copied verbatim, so check that they still resolve from the new location.
 
 See the [MAA integration guide](https://maa.plus/docs/en-us/protocol/integration.html) for task parameters.
 
@@ -124,5 +140,4 @@ Besides the above commands, maa-cli provides additional subcommands:
 
 For more command information, use `maa help`. For specific command details, use `maa help <command>`.
 
-[config-core]: config.md#maacore-related-configurations
 [custom-task]: config.md#custom-tasks

@@ -35,6 +35,7 @@ pub(super) const EXPECTED: &[&str] = &[
 pub(super) struct CliFightTask {
     #[serde(rename = "type")]
     task_type: TaskType,
+    #[serde(skip_serializing_if = "str::is_empty")]
     name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     params: Option<CliFightParams>,
@@ -312,11 +313,14 @@ impl WpfFightTask {
         match schedule {
             Ok(Some(schedule)) => Self::activity_schedule_condition(schedule),
             Ok(None) => {
-                warn!("FightTask stage `{stage}` has no known open schedule; treating as Always");
+                warn!(
+                    "FightTask stage `{stage}` has no known open schedule; treating it as always open"
+                );
                 Condition::Always
             }
             Err(err) => {
-                let message = format!("FightTask stage `{stage}`: {err:#}. Using Always");
+                let message =
+                    format!("FightTask stage `{stage}`: {err:#}. Treating it as always open");
                 warn!("{message}");
                 summary.warnings.push(message);
                 Condition::Always
