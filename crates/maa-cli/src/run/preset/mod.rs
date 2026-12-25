@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
+use maa_json_ext::{Map, MapOps, Value, insert, object};
 use maa_types::TaskType;
-use maa_value::prelude::*;
 
 use super::RunContext;
 use crate::config::{
@@ -18,20 +18,20 @@ trait ToTaskType {
 
 struct TaskContext<'c> {
     run: &'c RunContext<'c>,
-    default: MAAValue,
+    default: Value,
 }
 
 trait IntoParameters {
-    fn into_parameters(self, context: TaskContext<'_>) -> Result<MAAValue>;
+    fn into_parameters(self, context: TaskContext<'_>) -> Result<Value>;
 }
 
 /// Command line arguments that are converted to parameters without a [`TaskContext`].
 trait IntoOverrides {
-    fn into_overrides(self) -> Result<MAAValue>;
+    fn into_overrides(self) -> Result<Value>;
 }
 
 impl<T: IntoOverrides> IntoParameters for T {
-    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<Value> {
         context.default.merge(self.into_overrides()?);
         Ok(context.default)
     }
@@ -47,10 +47,13 @@ where
 {
     fn into_task_config(self, cx: &RunContext) -> Result<TaskConfig> {
         let task_type = self.to_task_type();
-        let default = MAAValue::find_file_or_default(default_file(cx.app.dirs(), task_type))
+        let default = Map::find_file_or_default(default_file(cx.app.dirs(), task_type))
             .context("Failed to load default task config")?;
-        let context = TaskContext { run: cx, default };
-        let params: MAAValue = self.into_parameters(context)?;
+        let context = TaskContext {
+            run: cx,
+            default: default.into(),
+        };
+        let params = self.into_parameters(context)?;
         let task = Task::new(task_type, params);
         TaskConfig::new_with_task(task)
     }
@@ -70,14 +73,14 @@ impl ToTaskType for StartUpParams {
 }
 
 impl IntoOverrides for StartUpParams {
-    fn into_overrides(self) -> Result<MAAValue> {
-        let mut value = MAAValue::default();
+    fn into_overrides(self) -> Result<Value> {
+        let mut value = object!();
 
         if let Some(client_type) = self.client_type {
             insert!(value, "start_game_enabled" => true, "client_type" => client_type.to_str());
         }
 
-        insert!(value, "account_name" =>? self.account_name);
+        insert!(value, "account_name" => @if_some self.account_name);
 
         Ok(value)
     }
@@ -96,7 +99,7 @@ impl ToTaskType for CloseDownParams {
 }
 
 impl IntoOverrides for CloseDownParams {
-    fn into_overrides(self) -> Result<MAAValue> {
+    fn into_overrides(self) -> Result<Value> {
         Ok(object! { "client_type" => self.client.to_str() })
     }
 }
@@ -126,6 +129,21 @@ mod tests {
     };
 
     #[test]
+    fn omitted_arguments_keep_overlay_values() -> Result<()> {
+        let Command::Fight { params, .. } =
+            parse_from(["maa", "fight", "1-7", "--medicine", "0", "-D30011=2"]).command
+        else {
+            unreachable!("parsed a fight command");
+        };
+        let mut value = object!("times" => 5, "medicine" => 3, "drops" => object!("30012" => 1));
+        value.merge(params.into_overrides()?);
+        assert_eq!(value["times"], 5);
+        assert_eq!(value["medicine"], 0);
+        assert_eq!(value["drops"], object!("30012" => 1, "30011" => 2));
+        Ok(())
+    }
+
+    #[test]
     fn into_task_config() {
         struct TestParams {
             bar: Option<i32>,
@@ -138,8 +156,8 @@ mod tests {
         }
 
         impl IntoOverrides for TestParams {
-            fn into_overrides(self) -> Result<MAAValue> {
-                let mut value = MAAValue::default();
+            fn into_overrides(self) -> Result<Value> {
+                let mut value = object!();
                 if let Some(bar) = self.bar {
                     insert!(value, "bar" => bar);
                 }
@@ -197,7 +215,7 @@ mod tests {
 
     #[test]
     fn parse_startup_params() {
-        fn parse<I, T>(args: I) -> MAAValue
+        fn parse<I, T>(args: I) -> Value
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,
@@ -234,7 +252,7 @@ mod tests {
 
     #[test]
     fn parse_closedown_params() {
-        fn parse<I, T>(args: I) -> MAAValue
+        fn parse<I, T>(args: I) -> Value
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,

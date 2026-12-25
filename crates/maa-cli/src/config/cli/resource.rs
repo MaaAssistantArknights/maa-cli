@@ -191,7 +191,7 @@ pub enum Certificate {
 
 #[cfg(feature = "git2")]
 impl Certificate {
-    pub fn fetch(&self, username: &str) -> Result<git2::Cred, git2::Error> {
+    pub fn fetch(&self, username: &str, batch: bool) -> Result<git2::Cred, git2::Error> {
         match self {
             Certificate::SshAgent => git2::Cred::ssh_key_from_agent(username),
             Certificate::SshKey { path, passphrase } => git2::Cred::ssh_key(
@@ -199,7 +199,7 @@ impl Certificate {
                 None,
                 expand_tilde(path).as_ref(),
                 passphrase
-                    .get_with_desc("passphrase")
+                    .get_with_desc("passphrase", batch)
                     .map_err(|e| git2::Error::from_str(&format!("Failed to get passphrase {e}")))?
                     .as_deref(),
             ),

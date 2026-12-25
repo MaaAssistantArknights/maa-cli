@@ -84,6 +84,8 @@ maa migrate wpf gui.json daily.yaml --profile-name Default
 
 默认在输入文件旁生成同名的 `.toml` 文件（如 `gui.toml`）。如果输出文件已存在，命令会报错并保留原文件。可用第二个参数指定新的输出路径，用 `--profile-name` 可在多个配置中按名称选择。
 
+选择配置时，按回车或使用 `--batch` 会采用 GUI 的当前配置。当前配置不存在时默认选第一项。输入提前结束时不会写入输出文件。
+
 关闭的任务会保留并带有 `enable = false`。关卡开放时间默认按官服处理，活动时间取自迁移时的本地活动表，不会自动更新。无法读取活动表时，对应关卡会使用 `Always`。基建排班文件路径原样写入，请检查新位置能否访问该文件。
 
 任务参数见 [MAA 集成文档](https://maa.plus/docs/zh-cn/protocol/integration.html#任务类型一览)。
@@ -118,7 +120,7 @@ maa-cli 默认会向标准误 (stderr) 输出日志。`--log-file` 选项可以�
 - `maa convert <input> [output]`: 将 `JSON`，`YAML` 或者 `TOML` 格式的文件转换为其他格式;
 - `maa complete <shell>`: 生成自动补全脚本;
 - `maa activity [client]`: 获取游戏的当前活动信息，`client` 是客户端类型，默认为 `Official`。
-- `maa cleanup`: 清除 `maa-cli` 和 `MaaCore` 的缓存。
+- `maa cleanup`: 清除 `maa-cli` 和 `MaaCore` 的缓存。按回车或使用 `--batch` 会确认删除列出的文件，输入 `n` 或提前结束输入会保留文件。
 - `maa import <file> [-t <type>]:` 导入配置文件，`file` 是配置文件的路径。`-t` 选项可以指定配置文件的类型，如 `cli`, `profile`, `infrast` 等。
 
 更多命令的使用方法可以通过 `maa help` 查看，具体命令的使用方法可以 通过 `maa help <command>` 查看。

@@ -2,26 +2,30 @@ use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 use maa_dirs::Dirs;
+use maa_question::Resolver;
 
 use crate::{
     config::{FindFileOrDefault, cli::CLIConfig},
     state::http_agent,
 };
 
-/// The directories, the CLI config and the HTTP client of one invocation of `maa`.
+/// The directories, the CLI config, the HTTP client and the way to answer questions of one
+/// invocation of `maa`.
 ///
 /// The CLI config is read when it is used for the first time, so that a broken file only blocks the
 /// commands that need it.
 pub(crate) struct AppContext {
     dirs: Dirs,
+    batch: bool,
     config: OnceLock<CLIConfig>,
     http: OnceLock<ureq::Agent>,
 }
 
 impl AppContext {
-    pub fn new(dirs: Dirs) -> Self {
+    pub fn new(dirs: Dirs, batch: bool) -> Self {
         Self {
             dirs,
+            batch,
             config: OnceLock::new(),
             http: OnceLock::new(),
         }
@@ -29,6 +33,11 @@ impl AppContext {
 
     pub fn dirs(&self) -> &Dirs {
         &self.dirs
+    }
+
+    /// Returns whether commands must not ask questions.
+    pub fn batch(&self) -> bool {
+        self.batch
     }
 
     pub fn config(&self) -> Result<&CLIConfig> {
@@ -46,15 +55,26 @@ impl AppContext {
         Ok(self.http.get_or_init(|| http_agent(proxy)))
     }
 
-    /// Creates a context with the directories `data`, `config`, `cache` and `state` under `root`.
+    /// Returns the resolver for questions of commands, which uses the defaults in batch mode.
+    pub fn resolver(&self) -> Resolver<'static> {
+        if self.batch {
+            Resolver::batch()
+        } else {
+            Resolver::stdio()
+        }
+    }
+
+    /// Creates a context in batch mode with the directories `data`, `config`, `cache` and `state`
+    /// under `root`.
     #[cfg(test)]
     pub fn for_test_at(root: &std::path::Path) -> Self {
-        Self::new(Dirs::from_roots(
+        let dirs = Dirs::from_roots(
             root.join("data"),
             root.join("config"),
             root.join("cache"),
             root.join("state"),
-        ))
+        );
+        Self::new(dirs, true)
     }
 }
 

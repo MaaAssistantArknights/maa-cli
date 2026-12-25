@@ -1,13 +1,13 @@
-use std::{collections::BTreeMap, io::BufReader, num::NonZero, path::Path};
+use std::{collections::BTreeMap, io::BufReader, path::Path};
 
 use anyhow::{Context, Result, bail, ensure};
 use log::trace;
-use maa_value::userinput::{SelectD, UserInput};
+use maa_question::{Resolver, Select};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use super::MigrationSummary;
-use crate::config::Filetype;
+use crate::{config::Filetype, context::AppContext};
 
 const SUPPORTED_CONFIG_VERSION: u32 = 1;
 
@@ -89,6 +89,7 @@ enum WpfTask {
 /// maa migrate wpf <input> [output]
 /// ```
 pub(crate) fn wpf(
+    cx: &AppContext,
     file: &Path,
     out: Option<&Path>,
     profile_name: Option<String>,
@@ -106,7 +107,7 @@ pub(crate) fn wpf(
         "Unsupported WPF ConfigVersion {} (expected {SUPPORTED_CONFIG_VERSION})",
         profile.config_version
     );
-    let configuration = select_configuration(profile, profile_name)?;
+    let configuration = select_configuration(profile, profile_name, &mut cx.resolver())?;
     let (value, summary) = migrate_with_base(configuration, custom_schedule, file.parent())?;
 
     let mut temp_path = Default::default();
@@ -137,8 +138,8 @@ pub(crate) fn wpf(
 pub(super) fn select_configuration(
     mut profile: WpfProfile,
     profile_name: Option<String>,
+    resolver: &mut Resolver<'_>,
 ) -> Result<WpfConfig> {
-    let current = profile.current.unwrap_or_default();
     let profile_name = match profile_name {
         Some(name) => name,
         None => match profile.configurations.len() {
@@ -149,7 +150,11 @@ pub(super) fn select_configuration(
                 .next()
                 .context("GUI profile has no configuration")?
                 .clone(),
-            _ => resolve_configuration_name(&profile.configurations, current)?,
+            _ => resolve_configuration_name(
+                &profile.configurations,
+                profile.current.as_deref(),
+                resolver,
+            )?,
         },
     };
     trace!("Selected configuration: {profile_name}");
@@ -161,18 +166,19 @@ pub(super) fn select_configuration(
 
 fn resolve_configuration_name(
     configurations: &BTreeMap<String, WpfConfig>,
-    current: String,
+    current: Option<&str>,
+    resolver: &mut Resolver<'_>,
 ) -> Result<String> {
-    let names: Vec<&str> = configurations.keys().map(String::as_str).collect();
     let default_index = configurations
-        .iter()
-        .position(|(name, _)| *name == current)
-        .and_then(|i| NonZero::new(i + 1));
+        .keys()
+        .position(|name| Some(name.as_str()) == current)
+        .map_or(1, |i| i + 1);
 
-    SelectD::<String>::from_iter(names, default_index)
+    Select::<String>::new(configurations.keys().cloned())
+        .and_then(|question| question.with_default_index(default_index))
         .context("Failed to build configuration selection")?
         .with_description("a GUI configuration")
-        .value()
+        .resolve(resolver)
         .context("Failed to select GUI configuration")
 }
 
@@ -506,7 +512,8 @@ mod tests {
             .to_string(),
         )
         .unwrap();
-        let err = wpf(file.path(), None, None, None).unwrap_err();
+        let cx = AppContext::for_test_at(Path::new("test"));
+        let err = wpf(&cx, file.path(), None, None, None).unwrap_err();
         assert!(
             err.to_string().contains("Unsupported WPF ConfigVersion 2"),
             "{err}"
@@ -545,7 +552,10 @@ mod tests {
             }
         }))
         .unwrap();
-        let cfg = select_configuration(sole, None).unwrap();
+        let mut input = std::io::empty();
+        let mut output = std::io::sink();
+        let mut resolver = Resolver::io(&mut input, &mut output);
+        let cfg = select_configuration(sole, None, &mut resolver).unwrap();
         assert_eq!(cfg.task_queue.len(), 1);
 
         let multi: WpfProfile = serde_json::from_value(serde_json::json!({
@@ -557,7 +567,7 @@ mod tests {
             }
         }))
         .unwrap();
-        select_configuration(multi, Some("Alt".into())).unwrap();
+        select_configuration(multi, Some("Alt".into()), &mut resolver).unwrap();
 
         let missing: WpfProfile = serde_json::from_value(serde_json::json!({
             "ConfigVersion": 1,
@@ -566,7 +576,7 @@ mod tests {
             }
         }))
         .unwrap();
-        let err = select_configuration(missing, Some("Nope".into())).unwrap_err();
+        let err = select_configuration(missing, Some("Nope".into()), &mut resolver).unwrap_err();
         assert!(err.to_string().contains("not found"), "{err}");
 
         let empty: WpfProfile = serde_json::from_value(serde_json::json!({
@@ -574,8 +584,41 @@ mod tests {
             "Configurations": {},
         }))
         .unwrap();
-        let err = select_configuration(empty, None).unwrap_err();
+        let err = select_configuration(empty, None, &mut resolver).unwrap_err();
         assert!(err.to_string().contains("no configuration"), "{err}");
+    }
+
+    #[test]
+    fn choose_profile_by_number_or_default() -> Result<()> {
+        let configs = serde_json::from_value(serde_json::json!({
+            "Alt": {"TaskQueue": []},
+            "Default": {"TaskQueue": []},
+        }))?;
+        let current = Some("Default");
+        let mut batch = Resolver::batch();
+        assert_eq!(
+            resolve_configuration_name(&configs, current, &mut batch)?,
+            "Default"
+        );
+        for missing in [None, Some("Missing")] {
+            assert_eq!(
+                resolve_configuration_name(&configs, missing, &mut batch)?,
+                "Alt"
+            );
+        }
+        let mut input = "1\n\n".as_bytes();
+        let mut output = Vec::new();
+        let mut resolver = Resolver::io(&mut input, &mut output);
+        assert_eq!(
+            resolve_configuration_name(&configs, current, &mut resolver)?,
+            "Alt"
+        );
+        assert_eq!(
+            resolve_configuration_name(&configs, current, &mut resolver)?,
+            "Default"
+        );
+        assert!(resolve_configuration_name(&configs, current, &mut resolver).is_err());
+        Ok(())
     }
 
     #[test]

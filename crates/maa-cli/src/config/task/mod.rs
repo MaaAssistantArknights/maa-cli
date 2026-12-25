@@ -6,8 +6,10 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 pub use condition::{Condition, TimeOffset, remainder_of_day_mod};
+use maa_json_ext::{MapOps, Value, insert, object};
+use maa_str_ext::ToUtf8String;
+use maa_task_params_v1::value::MAAValueTemplate;
 use maa_types::TaskType;
-use maa_value::prelude::*;
 use serde::Deserialize;
 
 use crate::dirs;
@@ -155,6 +157,9 @@ impl TaskConfigTemplate {
 
             let task_type = task.task_type();
             let mut params = task.params().resolve()?;
+            if matches!(task_type, StartUp | CloseDown | Fight | Recruit) && !params.is_object() {
+                anyhow::bail!("{task_type} params must be an object");
+            }
 
             // If startup task is not enabled, enable it automatically
             match task_type {
@@ -238,7 +243,7 @@ impl TaskConfigTemplate {
             }
 
             if matches!(task_type, Fight | Recruit) && params.get("server").is_none() {
-                insert!(*params, "server" =>? client_type.server_report());
+                insert!(*params, "server" => @if_some client_type.server_report());
             }
         }
 
@@ -313,22 +318,22 @@ impl TaskConfig {
     }
 }
 
-fn determine_start_app(params: &MAAValue) -> bool {
+fn determine_start_app(params: &Value) -> bool {
     params.get_or("enable", true) && params.get_or("start_game_enabled", false)
 }
 
-fn determine_close_app(params: &MAAValue) -> bool {
+fn determine_close_app(params: &Value) -> bool {
     params.get_or("enable", true)
 }
 
-fn normalize_task_params(task_type: TaskType, params: &mut MAAValue) -> Result<()> {
+fn normalize_task_params(task_type: TaskType, params: &mut Value) -> Result<()> {
     // For any task that has a filename parameter and the filename parameter is
     // not an absolute path, treat it as relative to the config directory.
     if let Some(value) = params.get_mut("filename") {
         let file = PathBuf::from(value.as_str().context("filename must be a string")?);
         let sub_dir = task_type.to_str().to_lowercase();
         if let Some(path) = dirs::abs_config(file, Some(sub_dir)) {
-            *value = path.try_into()?;
+            *value = Value::String(path.to_utf8_string()?);
         }
     }
 
@@ -339,11 +344,11 @@ fn normalize_task_params(task_type: TaskType, params: &mut MAAValue) -> Result<(
 pub struct Task {
     pub name: Option<String>,
     pub task_type: TaskType,
-    pub params: MAAValue,
+    pub params: Value,
 }
 
 impl Task {
-    pub const fn new(task_type: TaskType, params: MAAValue) -> Self {
+    pub const fn new(task_type: TaskType, params: Value) -> Self {
         Self {
             name: None,
             task_type,
@@ -368,6 +373,11 @@ impl Task {
 mod tests {
     use super::*;
 
+    fn params(value: Value) -> MAAValueTemplate {
+        // These fixtures contain only literal v1 parameters.
+        serde_json::from_value(value).expect("valid v1 parameters")
+    }
+
     mod task {
         use super::*;
 
@@ -375,7 +385,7 @@ mod tests {
         fn is_active() {
             fn test_with_veriants(variants: Vec<TaskVariant>, expected: bool) {
                 assert_eq!(
-                    TaskTemplate::new(TaskType::StartUp, template!())
+                    TaskTemplate::new(TaskType::StartUp, MAAValueTemplate::default())
                         .with_variants(variants)
                         .is_active(),
                     expected
@@ -408,7 +418,7 @@ mod tests {
         #[test]
         fn get_type() {
             assert_eq!(
-                TaskTemplate::new(TaskType::StartUp, template!()).task_type(),
+                TaskTemplate::new(TaskType::StartUp, MAAValueTemplate::default()).task_type(),
                 TaskType::StartUp,
             );
         }
@@ -433,86 +443,86 @@ mod tests {
             }
 
             test_with_variants(
-                template!("a" => 1),
+                params(object!("a" => 1)),
                 Strategy::First,
                 vec![],
-                template!("a" => 1),
+                params(object!("a" => 1)),
             );
 
             test_with_variants(
-                template!("a" => 1),
+                params(object!("a" => 1)),
                 Strategy::First,
-                vec![template!()],
-                template!("a" => 1),
+                vec![MAAValueTemplate::default()],
+                params(object!("a" => 1)),
             );
 
             test_with_variants(
-                template!(),
+                MAAValueTemplate::default(),
                 Strategy::First,
-                vec![template!("a" => 1)],
-                template!("a" => 1),
+                vec![params(object!("a" => 1))],
+                params(object!("a" => 1)),
             );
 
             test_with_variants(
-                template!("a" => 1),
+                params(object!("a" => 1)),
                 Strategy::First,
-                vec![template!("b" => 2)],
-                template!("a" => 1, "b" => 2),
+                vec![params(object!("b" => 2))],
+                params(object!("a" => 1, "b" => 2)),
             );
 
             test_with_variants(
-                template!("a" => 1),
+                params(object!("a" => 1)),
                 Strategy::First,
-                vec![template!("a" => 2)],
-                template!("a" => 2),
+                vec![params(object!("a" => 2))],
+                params(object!("a" => 2)),
             );
 
             test_with_variants(
-                template!("a" => 1),
+                params(object!("a" => 1)),
                 Strategy::First,
-                vec![template!("a" => 2), template!("a" => 3)],
-                template!("a" => 2),
+                vec![params(object!("a" => 2)), params(object!("a" => 3))],
+                params(object!("a" => 2)),
             );
 
             test_with_variants(
-                template!("a" => 1),
+                params(object!("a" => 1)),
                 Strategy::Merge,
-                vec![template!("a" => 2), template!("a" => 3)],
-                template!("a" => 3),
+                vec![params(object!("a" => 2)), params(object!("a" => 3))],
+                params(object!("a" => 3)),
             );
 
             test_with_variants(
-                template!("a" => 1),
+                params(object!("a" => 1)),
                 Strategy::First,
-                vec![template!("a" => 2), template!("b" => 4)],
-                template!("a" => 2),
+                vec![params(object!("a" => 2)), params(object!("b" => 4))],
+                params(object!("a" => 2)),
             );
 
             test_with_variants(
-                template!("a" => 1),
+                params(object!("a" => 1)),
                 Strategy::Merge,
-                vec![template!("a" => 2), template!("b" => 4)],
-                template!("a" => 2, "b" => 4),
+                vec![params(object!("a" => 2)), params(object!("b" => 4))],
+                params(object!("a" => 2, "b" => 4)),
             );
 
             assert_eq!(
                 {
                     let mut task =
-                        TaskTemplate::new(TaskType::StartUp, template!("a" => 1, "c" => 5))
+                        TaskTemplate::new(TaskType::StartUp, params(object!("a" => 1, "c" => 5)))
                             .with_strategy(Strategy::First);
                     task.push_variant(TaskVariant {
                         condition: Condition::Not {
                             condition: Box::new(Condition::Always),
                         },
-                        params: template!("a" => 2),
+                        params: params(object!("a" => 2)),
                     });
                     task.push_variant(TaskVariant {
                         condition: Condition::Always,
-                        params: template!("a" => 3, "b" => 4),
+                        params: params(object!("a" => 3, "b" => 4)),
                     });
                     task.params()
                 },
-                template!("a" => 3, "b" => 4, "c" => 5),
+                params(object!("a" => 3, "b" => 4, "c" => 5)),
             );
         }
     }
@@ -525,7 +535,7 @@ mod tests {
         mod serde {
             use condition::TimeOffset;
             use jiff::civil::{Weekday, date, time};
-            use maa_value::userinput::{BoolInput, Input, SelectD};
+            use maa_task_params_v1::userinput::{BoolInput, Input, SelectD};
 
             use super::*;
 
@@ -534,26 +544,45 @@ mod tests {
 
                 let mut task_list = Vec::new();
 
-                task_list.push(TaskTemplate::new(
-                    StartUp,
-                    template!(
-                        "start_game_enabled" => BoolInput::new(
-                            Some(true),
-                        ).with_description("start the game"),
-                        "client_type" if "start_game_enabled" == true =>
-                            SelectD::<String>::from_iter(
-                                [
-                                    Official.to_str(),
-                                    YoStarEN.to_str(),
-                                    YoStarJP.to_str(),
-                                ],
-                                None,
-                            ).unwrap().with_description("a client type"),
-                    ),
-                ));
+                // Construct the expected inputs independently of the configuration parser.
+                let mut startup = MAAValueTemplate::default();
+                startup.insert(
+                    "start_game_enabled",
+                    BoolInput::new(Some(true))
+                        .with_description("start the game")
+                        .into(),
+                );
+                let client = SelectD::<String>::from_iter(
+                    [Official.to_str(), YoStarEN.to_str(), YoStarJP.to_str()],
+                    None,
+                )
+                .expect("three client choices")
+                .with_description("a client type");
+                startup.insert("client_type", MAAValueTemplate::Optional {
+                    conditions: [("start_game_enabled".to_owned(), true.into())].into(),
+                    value: client.into(),
+                });
+                task_list.push(TaskTemplate::new(StartUp, startup));
+
+                let mut stage = MAAValueTemplate::default();
+                stage.insert(
+                    "stage",
+                    Input::new(Some("1-7".to_owned()))
+                        .with_description("a stage to fight")
+                        .into(),
+                );
+                let mut event = MAAValueTemplate::default();
+                let choice = SelectD::<String>::from_iter(
+                    ["SL-6", "SL-7", "SL-8"],
+                    std::num::NonZero::new(2),
+                )
+                .expect("second of three stage choices")
+                .with_description("a stage to fight in summer event")
+                .with_allow_custom(true);
+                event.insert("stage", choice.into());
 
                 task_list.push(
-                    TaskTemplate::new(Fight, template!())
+                    TaskTemplate::new(Fight, MAAValueTemplate::default())
                         .with_name("Fight Daily".to_string())
                         .with_strategy(Strategy::Merge)
                         .with_variants(vec![
@@ -562,15 +591,11 @@ mod tests {
                                     weekdays: vec![Weekday::Sunday],
                                     timezone: TimeOffset::Local,
                                 },
-                                params: template!("medicine_expire_days" => 1),
+                                params: params(object!("medicine_expire_days" => 1)),
                             },
                             TaskVariant {
                                 condition: Condition::Always,
-                                params: template!(
-                                    "stage" => Input::new(
-                                        Some("1-7".to_string()),
-                                    ).with_description("a stage to fight"),
-                                ),
+                                params: stage,
                             },
                             TaskVariant {
                                 condition: Condition::Weekday {
@@ -581,7 +606,7 @@ mod tests {
                                     ],
                                     timezone: TimeOffset::Client(ClientType::Official),
                                 },
-                                params: template!("stage" => "CE-6"),
+                                params: params(object!("stage" => "CE-6")),
                             },
                             TaskVariant {
                                 condition: Condition::DateTime {
@@ -589,18 +614,7 @@ mod tests {
                                     end: Some(date(2023, 8, 21).at(3, 59, 59, 0)),
                                     timezone: TimeOffset::TimeZone(8),
                                 },
-                                params: template!(
-                                    "stage" => SelectD::<String>::from_iter(
-                                        [
-                                            "SL-6",
-                                            "SL-7",
-                                            "SL-8",
-                                        ],
-                                        std::num::NonZero::new(2),
-                                    ).unwrap()
-                                    .with_description("a stage to fight in summer event")
-                                    .with_allow_custom(true),
-                                ),
+                                params: event,
                             },
                         ]),
                 );
@@ -608,7 +622,7 @@ mod tests {
                 task_list.push(
                     TaskTemplate::new(
                         Mall,
-                        template!(
+                        params(object!(
                             "shopping" => true,
                             "credit_fight" => true,
                             "buy_first" => [
@@ -620,7 +634,7 @@ mod tests {
                                 "家具",
                                 "加急许可",
                             ],
-                        ),
+                        )),
                     )
                     .with_variants(vec![TaskVariant {
                         condition: Condition::Time {
@@ -628,11 +642,11 @@ mod tests {
                             end: None,
                             timezone: TimeOffset::Local,
                         },
-                        params: template!(),
+                        params: MAAValueTemplate::default(),
                     }]),
                 );
 
-                task_list.push(TaskTemplate::new(CloseDown, template!()));
+                task_list.push(TaskTemplate::new(CloseDown, MAAValueTemplate::default()));
 
                 TaskConfigTemplate {
                     client_type: None,
@@ -671,7 +685,7 @@ mod tests {
         }
 
         #[test]
-        fn init() {
+        fn init() -> Result<()> {
             use ClientType::*;
 
             // Default client type is Official
@@ -699,12 +713,12 @@ mod tests {
                     startup: None,
                     closedown: None,
                     tasks: vec![
-                        TaskTemplate::new(StartUp, template!("start_game_enabled" => true))
+                        TaskTemplate::new(StartUp, params(object!("start_game_enabled" => true)))
                             .with_variants(vec![TaskVariant {
                                 condition: Condition::Not {
                                     condition: Box::new(Condition::Always),
                                 },
-                                params: template!(),
+                                params: MAAValueTemplate::default(),
                             }]),
                     ],
                 }
@@ -726,10 +740,10 @@ mod tests {
                     tasks: vec![
                         TaskTemplate::new(
                             StartUp,
-                            template!(
+                            params(object!(
                                 "start_game_enabled" => true,
                                 "client_type" => "YoStarEN",
-                            )
+                            ))
                         )
                         .with_name(String::from("StartUp"))
                     ],
@@ -743,12 +757,10 @@ mod tests {
                     tasks: vec![
                         Task::new(
                             StartUp,
-                            template!(
+                            object!(
                                 "start_game_enabled" => true,
                                 "client_type" => "YoStarEN",
                             )
-                            .resolve()
-                            .unwrap()
                         )
                         .with_name(String::from("StartUp"))
                     ]
@@ -762,10 +774,10 @@ mod tests {
                     closedown: None,
                     tasks: vec![TaskTemplate::new(
                         StartUp,
-                        template!(
+                        params(object!(
                             "start_game_enabled" => false,
                             "client_type" => "YoStarEN",
-                        )
+                        ))
                     )],
                 }
                 .init()
@@ -776,12 +788,10 @@ mod tests {
                     close_app: false,
                     tasks: vec![Task::new(
                         StartUp,
-                        template!(
+                        object!(
                             "start_game_enabled" => false,
                             "client_type" => "YoStarEN",
                         )
-                        .resolve()
-                        .unwrap()
                     )]
                 }
             );
@@ -794,7 +804,7 @@ mod tests {
                     closedown: None,
                     tasks: vec![TaskTemplate::new(
                         CloseDown,
-                        template!("client_type" => "YoStarEN")
+                        params(object!("client_type" => "YoStarEN"))
                     )],
                 }
                 .init()
@@ -803,10 +813,7 @@ mod tests {
                     client_type: YoStarEN,
                     start_app: false,
                     close_app: true,
-                    tasks: vec![Task::new(
-                        CloseDown,
-                        template!("client_type" => "YoStarEN").resolve().unwrap()
-                    )]
+                    tasks: vec![Task::new(CloseDown, object!("client_type" => "YoStarEN"))]
                 }
             );
 
@@ -817,10 +824,10 @@ mod tests {
                     closedown: None,
                     tasks: vec![TaskTemplate::new(
                         CloseDown,
-                        template!(
+                        params(object!(
                             "enable" => false,
                             "client_type" => "YoStarEN",
-                        )
+                        ))
                     )],
                 }
                 .init()
@@ -831,12 +838,10 @@ mod tests {
                     close_app: false,
                     tasks: vec![Task::new(
                         CloseDown,
-                        template!(
+                        object!(
                             "enable" => false,
                             "client_type" => "YoStarEN",
                         )
-                        .resolve()
-                        .unwrap()
                     )]
                 }
             );
@@ -846,7 +851,7 @@ mod tests {
                     client_type: None,
                     startup: None,
                     closedown: None,
-                    tasks: vec![TaskTemplate::new(CloseDown, template!())],
+                    tasks: vec![TaskTemplate::new(CloseDown, MAAValueTemplate::default())],
                 }
                 .init()
                 .unwrap(),
@@ -854,10 +859,7 @@ mod tests {
                     client_type: Official,
                     start_app: false,
                     close_app: true,
-                    tasks: vec![Task::new(
-                        CloseDown,
-                        template!("client_type" => "Official").resolve().unwrap()
-                    )]
+                    tasks: vec![Task::new(CloseDown, object!("client_type" => "Official"))]
                 }
             );
 
@@ -868,7 +870,7 @@ mod tests {
                     closedown: None,
                     tasks: vec![TaskTemplate::new(
                         Fight,
-                        template!("client_type" => "YoStarEN")
+                        params(object!("client_type" => "YoStarEN"))
                     )],
                 }
                 .init()
@@ -879,9 +881,7 @@ mod tests {
                     close_app: false,
                     tasks: vec![Task::new(
                         Fight,
-                        template!("client_type" => "YoStarEN", "server" => "US")
-                            .resolve()
-                            .unwrap()
+                        object!("client_type" => "YoStarEN", "server" => "US")
                     )]
                 }
             );
@@ -894,13 +894,13 @@ mod tests {
                     tasks: vec![
                         TaskTemplate::new(
                             StartUp,
-                            template!(
+                            params(object!(
                                 "start_game_enabled" => true,
                                 "client_type" => "Official",
-                            ),
+                            )),
                         ),
-                        TaskTemplate::new(Fight, template!("stage" => "1-7")),
-                        TaskTemplate::new(CloseDown, template!()),
+                        TaskTemplate::new(Fight, params(object!("stage" => "1-7"))),
+                        TaskTemplate::new(CloseDown, MAAValueTemplate::default()),
                     ],
                 }
                 .init()
@@ -912,27 +912,20 @@ mod tests {
                     tasks: vec![
                         Task::new(
                             StartUp,
-                            template!(
+                            object!(
                                 "client_type" => "Official",
                                 "start_game_enabled" => true,
                             )
-                            .resolve()
-                            .unwrap()
                         ),
                         Task::new(
                             Fight,
-                            template!(
+                            object!(
                                 "stage" => "1-7",
                                 "client_type" => "Official",
                                 "server" => "CN",
                             )
-                            .resolve()
-                            .unwrap()
                         ),
-                        Task::new(
-                            CloseDown,
-                            template!("client_type" => "Official").resolve().unwrap()
-                        ),
+                        Task::new(CloseDown, object!("client_type" => "Official")),
                     ]
                 }
             );
@@ -943,9 +936,9 @@ mod tests {
                     startup: Some(true),
                     closedown: Some(true),
                     tasks: vec![
-                        TaskTemplate::new(StartUp, template!( "start_game_enabled" => false)),
-                        TaskTemplate::new(Fight, template!("stage" => "1-7")),
-                        TaskTemplate::new(CloseDown, template!("enable" => false)),
+                        TaskTemplate::new(StartUp, params(object!("start_game_enabled" => false))),
+                        TaskTemplate::new(Fight, params(object!("stage" => "1-7"))),
+                        TaskTemplate::new(CloseDown, params(object!("enable" => false))),
                     ],
                 }
                 .init()
@@ -957,32 +950,26 @@ mod tests {
                     tasks: vec![
                         Task::new(
                             StartUp,
-                            template!(
+                            object!(
                                 "enable" => true,
                                 "client_type" => "Official",
                                 "start_game_enabled" => true,
                             )
-                            .resolve()
-                            .unwrap()
                         ),
                         Task::new(
                             Fight,
-                            template!(
+                            object!(
                                 "stage" => "1-7",
                                 "client_type" => "Official",
                                 "server" => "CN",
                             )
-                            .resolve()
-                            .unwrap()
                         ),
                         Task::new(
                             CloseDown,
-                            template!(
+                            object!(
                                 "enable" => true,
                                 "client_type" => "Official",
                             )
-                            .resolve()
-                            .unwrap()
                         ),
                     ]
                 },
@@ -993,7 +980,7 @@ mod tests {
                     client_type: None,
                     startup: Some(true),
                     closedown: Some(true),
-                    tasks: vec![TaskTemplate::new(Fight, template!("stage" => "1-7"))],
+                    tasks: vec![TaskTemplate::new(Fight, params(object!("stage" => "1-7")))],
                 }
                 .init()
                 .unwrap(),
@@ -1004,27 +991,20 @@ mod tests {
                     tasks: vec![
                         Task::new(
                             StartUp,
-                            template!(
+                            object!(
                                 "client_type" => "Official",
                                 "start_game_enabled" => true,
                             )
-                            .resolve()
-                            .unwrap()
                         ),
                         Task::new(
                             Fight,
-                            template!(
+                            object!(
                                 "stage" => "1-7",
                                 "client_type" => "Official",
                                 "server" => "CN",
                             )
-                            .resolve()
-                            .unwrap()
                         ),
-                        Task::new(
-                            CloseDown,
-                            template!("client_type" => "Official").resolve().unwrap(),
-                        ),
+                        Task::new(CloseDown, object!("client_type" => "Official"),),
                     ]
                 },
             );
@@ -1034,7 +1014,7 @@ mod tests {
                     client_type: Some(YoStarEN),
                     startup: Some(true),
                     closedown: Some(true),
-                    tasks: vec![TaskTemplate::new(Fight, template!("stage" => "1-7"))],
+                    tasks: vec![TaskTemplate::new(Fight, params(object!("stage" => "1-7")))],
                 }
                 .init()
                 .unwrap(),
@@ -1045,27 +1025,20 @@ mod tests {
                     tasks: vec![
                         Task::new(
                             StartUp,
-                            template!(
+                            object!(
                                 "start_game_enabled" => true,
                                 "client_type" => "YoStarEN",
                             )
-                            .resolve()
-                            .unwrap()
                         ),
                         Task::new(
                             Fight,
-                            template!(
+                            object!(
                                 "stage" => "1-7",
                                 "client_type" => "YoStarEN",
                                 "server" => "US",
                             )
-                            .resolve()
-                            .unwrap()
                         ),
-                        Task::new(
-                            CloseDown,
-                            template!("client_type" => "YoStarEN").resolve().unwrap(),
-                        ),
+                        Task::new(CloseDown, object!("client_type" => "YoStarEN"),),
                     ]
                 }
             );
@@ -1077,8 +1050,8 @@ mod tests {
                     startup: None,
                     closedown: None,
                     tasks: vec![
-                        TaskTemplate::new(StartUp, template!("client_type" => "YoStarEN")),
-                        TaskTemplate::new(CloseDown, template!("client_type" => "YoStarJP")),
+                        TaskTemplate::new(StartUp, params(object!("client_type" => "YoStarEN"))),
+                        TaskTemplate::new(CloseDown, params(object!("client_type" => "YoStarJP"))),
                     ],
                 }
                 .init()
@@ -1088,14 +1061,8 @@ mod tests {
                     start_app: false,
                     close_app: true,
                     tasks: vec![
-                        Task::new(
-                            StartUp,
-                            template!("client_type" => "Official").resolve().unwrap()
-                        ),
-                        Task::new(
-                            CloseDown,
-                            template!("client_type" => "Official").resolve().unwrap()
-                        ),
+                        Task::new(StartUp, object!("client_type" => "Official")),
+                        Task::new(CloseDown, object!("client_type" => "Official")),
                     ]
                 }
             );
@@ -1108,8 +1075,11 @@ mod tests {
                     startup: None,
                     closedown: None,
                     tasks: vec![
-                        TaskTemplate::new(Infrast, template!("filename" => "daily.json")),
-                        TaskTemplate::new(Infrast, template!("filename" => "/tmp/daily.json")),
+                        TaskTemplate::new(Infrast, params(object!("filename" => "daily.json"))),
+                        TaskTemplate::new(
+                            Infrast,
+                            params(object!("filename" => "/tmp/daily.json"))
+                        ),
                     ],
                 }
                 .init()
@@ -1121,35 +1091,67 @@ mod tests {
                     tasks: vec![
                         Task::new(
                             Infrast,
-                            template!("filename" => dirs::abs_config("daily.json", Some("infrast")).unwrap()??).resolve().unwrap(),
+                            object!(
+                                "filename" => @try_into dirs::config().join("infrast/daily.json")
+                            ),
                         ),
-                        Task::new(Infrast, template!("filename" => "/tmp/daily.json").resolve().unwrap())
+                        Task::new(Infrast, object!("filename" => "/tmp/daily.json"))
                     ]
                 }
             );
+            Ok(())
+        }
+
+        #[test]
+        fn resolved_params_keep_nested_v1_values() -> Result<()> {
+            let input = r#"{
+                "tasks": [{
+                    "type": "Mall",
+                    "params": {
+                        "z": {"default": true},
+                        "opts": {"threshold": 0.1, "items": [1, 2, 3]},
+                        "skipped": {"conditions": {"z": false}, "default": 42}
+                    },
+                    "variants": [{"params": {"opts": {"items": [4]}}}]
+                }]
+            }"#;
+            let config = serde_json::from_str::<TaskConfigTemplate>(input)?.init()?;
+            assert_eq!(
+                serde_json::to_string(&config.tasks[0].params)?,
+                r#"{"z":true,"opts":{"threshold":0.1,"items":[4]}}"#
+            );
+            Ok(())
+        }
+
+        #[test]
+        fn invalid_params_fail_before_automatic_fields_are_inserted() {
+            let config = TaskConfigTemplate {
+                client_type: None,
+                startup: None,
+                closedown: None,
+                tasks: vec![TaskTemplate::new(Fight, [1, 2].into())],
+            };
+            assert!(config.init().is_err());
         }
 
         #[test]
         fn init_report_server() {
-            fn server(client_type: ClientType, task_type: TaskType) -> Option<String> {
+            fn server(client_type: ClientType, task_type: TaskType) -> Option<Value> {
                 let config = TaskConfigTemplate {
                     client_type: Some(client_type),
                     startup: None,
                     closedown: None,
-                    tasks: vec![TaskTemplate::new(task_type, template!())],
+                    tasks: vec![TaskTemplate::new(task_type, MAAValueTemplate::default())],
                 }
                 .init()
                 .unwrap();
-                config.tasks[0]
-                    .params
-                    .get_typed::<&str>("server")
-                    .map(ToOwned::to_owned)
+                config.tasks[0].params.get("server").cloned()
             }
 
             for task_type in [Fight, Recruit] {
                 assert_eq!(
-                    server(ClientType::YoStarJP, task_type).as_deref(),
-                    Some("JP")
+                    server(ClientType::YoStarJP, task_type),
+                    Some(Value::from("JP"))
                 );
                 assert_eq!(server(ClientType::Txwy, task_type), None);
             }
@@ -1159,7 +1161,7 @@ mod tests {
                 client_type: Some(ClientType::YoStarJP),
                 startup: None,
                 closedown: None,
-                tasks: vec![TaskTemplate::new(Fight, template!("server" => "US"))],
+                tasks: vec![TaskTemplate::new(Fight, params(object!("server" => "US")))],
             }
             .init()
             .unwrap();
@@ -1172,27 +1174,21 @@ mod tests {
                 Task::new(Fight, object!("stage" => "1-7")).with_name("Fight Daily".to_string());
             assert_eq!(task.name_or_default(), "Fight Daily");
             assert_eq!(task.task_type, Fight);
-            assert_eq!(
-                &task.params,
-                &template!("stage" => "1-7").resolve().unwrap()
-            );
+            assert_eq!(&task.params, &object!("stage" => "1-7"));
             assert_eq!(task.name, Some(String::from("Fight Daily")));
 
             let task = Task::new(Fight, object!("stage" => "1-7"));
             assert_eq!(task.name_or_default(), "Fight");
             assert_eq!(task.task_type, Fight);
-            assert_eq!(
-                &task.params,
-                &template!("stage" => "1-7").resolve().unwrap()
-            );
+            assert_eq!(&task.params, &object!("stage" => "1-7"));
             assert_eq!(task.name, None);
         }
 
         #[test]
-        fn new_task_config() {
+        fn new_task_config() -> Result<()> {
             fn assert_new_task_config(
                 task_type: TaskType,
-                params: MAAValue,
+                params: Value,
                 client_type: ClientType,
                 start_app: bool,
                 close_app: bool,
@@ -1274,11 +1270,9 @@ mod tests {
                     .unwrap()
                     .tasks[0]
                     .params,
-                template!(
-                    "filename" => dirs::abs_config("daily.json", Some("infrast")).unwrap()??
+                object!(
+                    "filename" => @try_into dirs::config().join("infrast/daily.json")
                 )
-                .resolve()
-                .unwrap()
             );
 
             #[cfg(unix)]
@@ -1290,9 +1284,7 @@ mod tests {
                 .unwrap()
                 .tasks[0]
                     .params,
-                template!("filename" => "/tmp/daily.json")
-                    .resolve()
-                    .unwrap()
+                object!("filename" => "/tmp/daily.json")
             );
 
             assert!(
@@ -1321,6 +1313,7 @@ mod tests {
                 ))
                 .is_err()
             );
+            Ok(())
         }
     }
 }

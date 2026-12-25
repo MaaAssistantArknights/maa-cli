@@ -34,11 +34,7 @@ fn main() -> Result<()> {
 
     cli.log.init_logger()?;
 
-    if cli.batch {
-        maa_value::userinput::enable_batch_mode()
-    }
-
-    let cx = &AppContext::new(dirs::Dirs::default());
+    let cx = &AppContext::new(dirs::Dirs::default(), cli.batch);
 
     match cli.command {
         #[cfg(feature = "core_installer")]
@@ -101,7 +97,12 @@ fn main() -> Result<()> {
                 _ => {}
             }
         }
-        Command::Run { task, common } => run::run_custom(cx, task, common)?,
+        Command::Run { task, common } => {
+            if cli.batch {
+                maa_task_params_v1::userinput::enable_batch_mode();
+            }
+            run::run_custom(cx, task, common)?
+        }
         Command::StartUp { params, common } => run::run_preset(cx, params, common)?,
         Command::CloseDown { params, common } => run::run_preset(cx, params, common)?,
         Command::Fight { params, common } => run::run_preset(cx, params, common)?,
@@ -121,6 +122,7 @@ fn main() -> Result<()> {
             profile_name,
             custom_schedule,
         }) => config::migrate::wpf(
+            cx,
             &input,
             output.as_deref(),
             profile_name,
@@ -137,7 +139,7 @@ fn main() -> Result<()> {
                 )
             );
         }
-        Command::Cleanup { targets } => cleanup::cleanup(&targets)?,
+        Command::Cleanup { targets } => cleanup::cleanup(cx, &targets)?,
         Command::List => {
             print!("{}", tasks::Tasks::new()?)
         }
@@ -149,7 +151,7 @@ fn main() -> Result<()> {
             name,
             format,
             force,
-        } => config::init::init(name.as_deref(), format, force)?,
+        } => config::init::init(cx, name.as_deref(), format, force)?,
         Command::Mangen { path } => {
             clap_mangen::generate_to(Cli::command(), path)?;
         }

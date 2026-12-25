@@ -1,11 +1,9 @@
+pub use maa_json_ext::TryAs;
+
 use crate::{
     primitive::{Float, Int, MAAPrimitive},
-    value::{MAAValue, MAAValueTemplate},
+    value::MAAValueTemplate,
 };
-
-pub trait TryAs<'a, V> {
-    fn try_as(&'a self) -> Option<V>;
-}
 
 pub trait AsPrimitive {
     /// Get the value if the value is primitive
@@ -58,43 +56,41 @@ impl AsPrimitive for MAAValueTemplate {
     }
 }
 
-impl AsPrimitive for MAAValue {
-    fn as_primitive(&self) -> Option<&MAAPrimitive> {
-        match self {
-            Self::Primitive(v) => Some(v),
-            _ => None,
+macro_rules! impl_try_as {
+    ($ty:ty) => {
+        impl TryAs<'_, bool> for $ty {
+            fn try_as(&self) -> Option<bool> {
+                self.as_bool()
+            }
         }
-    }
+
+        impl TryAs<'_, Int> for $ty {
+            fn try_as(&self) -> Option<Int> {
+                self.as_int()
+            }
+        }
+
+        impl TryAs<'_, Float> for $ty {
+            fn try_as(&self) -> Option<Float> {
+                self.as_float()
+            }
+        }
+
+        impl<'a> TryAs<'a, &'a str> for $ty {
+            fn try_as(&'a self) -> Option<&'a str> {
+                self.as_str()
+            }
+        }
+    };
 }
 
-impl<T: AsPrimitive> TryAs<'_, bool> for T {
-    fn try_as(&self) -> Option<bool> {
-        self.as_bool()
-    }
-}
-
-impl<T: AsPrimitive> TryAs<'_, Int> for T {
-    fn try_as(&self) -> Option<Int> {
-        self.as_int()
-    }
-}
-
-impl<T: AsPrimitive> TryAs<'_, Float> for T {
-    fn try_as(&self) -> Option<Float> {
-        self.as_float()
-    }
-}
-
-impl<'a, T: AsPrimitive> TryAs<'a, &'a str> for T {
-    fn try_as(&'a self) -> Option<&'a str> {
-        self.as_str()
-    }
-}
+impl_try_as!(MAAPrimitive);
+impl_try_as!(MAAValueTemplate);
 
 macro_rules! impl_from_by_from_primitive {
-    ($t:path, $($p:ty),*) => {
+    ($($p:ty),*) => {
         $(
-            impl From<$p> for $t {
+            impl From<$p> for MAAValueTemplate {
                 fn from(v: $p) -> Self {
                     let primitive = $crate::primitive::MAAPrimitive::from(v);
                     Self::from(primitive)
@@ -105,9 +101,9 @@ macro_rules! impl_from_by_from_primitive {
 }
 
 macro_rules! impl_try_from_by_from_primitive {
-    ($t:path, $($p:ty),*) => {
+    ($($p:ty),*) => {
         $(
-            impl TryFrom<$p> for $t {
+            impl TryFrom<$p> for MAAValueTemplate {
                 type Error = $crate::error::Error;
 
                 fn try_from(v: $p) -> Result<Self, Self::Error> {
@@ -119,28 +115,13 @@ macro_rules! impl_try_from_by_from_primitive {
     };
 }
 
-macro_rules! impl_all_by_from_primitive {
-    ($t:path) => {
-        impl_from_by_from_primitive!(
-            $t,
-            bool,
-            $crate::primitive::Int,
-            $crate::primitive::Float,
-            &str,
-            String
-        );
-        impl_try_from_by_from_primitive!(
-            $t,
-            &std::path::Path,
-            std::path::PathBuf,
-            &std::ffi::OsStr,
-            std::ffi::OsString
-        );
-    };
-}
-
-impl_all_by_from_primitive!(crate::value::MAAValueTemplate);
-impl_all_by_from_primitive!(crate::value::MAAValue);
+impl_from_by_from_primitive!(bool, Int, Float, &str, String);
+impl_try_from_by_from_primitive!(
+    &std::path::Path,
+    std::path::PathBuf,
+    &std::ffi::OsStr,
+    std::ffi::OsString
+);
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]

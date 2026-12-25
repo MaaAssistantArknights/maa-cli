@@ -78,6 +78,8 @@ maa migrate wpf gui.json daily.yaml --profile-name Default
 
 By default, the command writes a sibling file with the same name and a `.toml` extension (e.g. `gui.toml`). If the output file already exists, migration fails and leaves it unchanged. Supply a different output path as the second argument. Use `--profile-name` to select a configuration by name.
 
+At the selection prompt, pressing Enter or using `--batch` selects the current GUI configuration, or the first entry if the current one is unavailable. If input ends before you answer, the command leaves the output file untouched.
+
 Disabled tasks are kept with `enable = false`. Stage schedules assume the official Chinese server by default. Event dates come from the local activity data at migration time and do not update automatically. If that data is unreadable, affected stages use `Always`. Base schedule paths are copied verbatim, so check that they still resolve from the new location.
 
 See the [MAA integration guide](https://maa.plus/docs/en-us/protocol/integration.html) for task parameters.
@@ -111,7 +113,7 @@ Besides the above commands, maa-cli provides additional subcommands:
 - `maa convert <input> [output]`: Convert between `JSON`, `YAML`, or `TOML` format files
 - `maa complete <shell>`: Generate auto-completion scripts
 - `maa activity [client]`: Get current in-game activity information, with `[client]` defaulting to `Official`
-- `maa cleanup`: Clean `maa-cli` and `MaaCore` caches
+- `maa cleanup`: Clean the `maa-cli` and `MaaCore` caches. Pressing Enter or using `--batch` confirms deletion of the listed files. Entering `n` or reaching the end of input leaves them intact.
 - `maa import <file> [-t <type>]`: Import a configuration file, with `-t` specifying the type (e.g., `cli`, `profile`, `infrast`)
 
 For more command information, use `maa help`. For specific command details, use `maa help <command>`.
