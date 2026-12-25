@@ -165,7 +165,7 @@ The `tasks` are executed one after another. See the [MAA integration documentati
 
 - The profile determines the client, the account and the reports. Therefore, `client_type`, `account_name`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu` and `yituliu_id` cannot be used as parameters.
 - A parameter with a value of the wrong type is an error. An unknown parameter only causes a warning and is still passed to MaaCore.
-- Tasks whose parameter `enable` is `false` are skipped.
+- Tasks whose parameter `enable` is `false` are skipped without asking for their inputs.
 - A relative path in the parameter `filename` starts from the subdirectory of `$MAA_CONFIG_DIR` whose name is the type of the task in lower case. For example, custom infrastructure plans are relative to `$MAA_CONFIG_DIR/infrast`, and copilot files of Stationary Security Service are relative to `$MAA_CONFIG_DIR/ssscopilot`. MaaCore reads these files, so they must be in JSON format.
 
 ### Start and Close the Game
@@ -303,7 +303,7 @@ tasks:
 - The keys are the names of the parameters. A parameter cannot be in both `params` and `inputs`.
 - `type` can be omitted if it follows from `default` or `options`. Arrays and objects cannot be entered.
 - An empty input selects the default. Without a default, the question is asked again. With the option `--batch` or without a terminal, no question is asked and the default is used. This is an error if there is no default.
-- Inputs with an `id` can be answered in advance, such as `maa run daily -S stage=1-7 -S medicine=3`.
+- Inputs with an `id` can be answered in advance, such as `maa run daily -S stage=1-7 -S medicine=3`. Such an answer has no effect if the task is skipped or an override fixes the parameter, and a warning is shown.
 
 Overrides can also contain `inputs`, with only those fields that change. Parameters in `params` of an override are not asked for any more:
 

@@ -1,6 +1,7 @@
 //! The messages of MaaCore as log entries.
 
 use log::{Level, log, trace};
+use maa_config::mask;
 use maa_types::MessageKind;
 use maa_worker::CoreMessage;
 use serde_json::Value;
@@ -140,6 +141,12 @@ fn describe_info(what: &str, details: &Value) -> Option<(Level, String)> {
         Some(join(names.map(str::to_owned).collect()))
     };
     Some(match what {
+        // StartUp
+        "AccountSwitch" => {
+            let account = mask(text("account_name")?);
+            (Info, format!("Switched to account {account}"))
+        }
+
         // Fight
         "StageDrops" => {
             let drops = details["drops"].as_array()?.iter().map(|drop| {
@@ -398,6 +405,12 @@ mod tests {
     #[test]
     fn details() {
         for (what, details, level, text) in [
+            (
+                "AccountSwitch",
+                json!({"account_name": "123****4567"}),
+                Info,
+                "Switched to account 1*********7",
+            ),
             (
                 "StageDrops",
                 json!({"drops": [

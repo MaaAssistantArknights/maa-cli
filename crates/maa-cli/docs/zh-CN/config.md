@@ -165,7 +165,7 @@ tasks:
 
 - 客户端、账号和上报由 profile 决定，因此任务的参数中不能包含 `client_type`，`account_name`，`server`，`report_to_penguin`，`penguin_id`，`report_to_yituliu` 和 `yituliu_id`。
 - 参数值的类型错误时会报错。参数名未知时只会警告，参数仍然会传给 MaaCore。
-- 参数 `enable` 为 `false` 的任务会被跳过。
+- 参数 `enable` 为 `false` 的任务会被跳过，其中的输入也不需要回答。
 - 参数 `filename` 为相对路径时，相对于 `$MAA_CONFIG_DIR` 中以任务类型的小写形式命名的子目录。例如，自定义基建计划文件相对于 `$MAA_CONFIG_DIR/infrast`，保全派驻的作业文件相对于 `$MAA_CONFIG_DIR/ssscopilot`。这些文件由 MaaCore 读取，必须是 JSON 格式。
 
 ### 启动和关闭游戏
@@ -303,7 +303,7 @@ tasks:
 - 键是参数名，同一个参数不能同时出现在 `params` 和 `inputs` 中。
 - `type` 可以根据 `default` 或者 `options` 推断时，可以省略。不支持输入数组和对象。
 - 直接按回车会使用默认值，没有默认值时会重新提示输入。使用 `--batch` 选项，或者不在终端中运行时，不会提示输入，而是使用默认值，没有默认值时会报错。
-- 设置了 `id` 的输入可以提前回答，例如 `maa run daily -S stage=1-7 -S medicine=3`。
+- 设置了 `id` 的输入可以提前回答，例如 `maa run daily -S stage=1-7 -S medicine=3`。任务被跳过或者覆盖项固定了参数时，提前给出的回答不会生效，此时会显示警告。
 
 覆盖项也可以包含 `inputs`，其中只需要写出需要修改的字段。写在覆盖项的 `params` 中的参数不再需要输入：
 
