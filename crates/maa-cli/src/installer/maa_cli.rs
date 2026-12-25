@@ -190,22 +190,11 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn check_binary_checks_version_exit_status() -> Result<()> {
-        use std::{fs, os::unix::fs::PermissionsExt};
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+        check_binary(&fixtures.join("check_binary_success.sh"))?;
 
-        let tmp = tempfile::tempdir()?;
-        let binary = tmp.path().join(MAA_CLI_EXE);
-        fs::write(
-            &binary,
-            "#!/bin/sh\n[ \"$#\" -eq 1 ] && [ \"$1\" = --version ]\n",
-        )?;
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
-        check_binary(&binary)?;
-
-        fs::write(
-            &binary,
-            "#!/bin/sh\nprintf 'missing GLIBC_2.39\n' >&2\nexit 42\n",
-        )?;
-        let error = check_binary(&binary).expect_err("the test binary exits with status 42");
+        let error = check_binary(&fixtures.join("check_binary_failure.sh"))
+            .expect_err("the test binary exits with status 42");
         assert_eq!(error.kind(), ErrorKind::Other);
         let message = error.to_string();
         assert!(message.contains("42"));
