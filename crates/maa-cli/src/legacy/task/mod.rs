@@ -1,6 +1,3 @@
-mod client_type;
-pub use client_type::ClientType;
-
 mod condition;
 use std::path::PathBuf;
 
@@ -9,7 +6,7 @@ pub use condition::{Condition, TimeOffset, remainder_of_day_mod};
 use maa_json_ext::{MapOps, Value, insert, object};
 use maa_str_ext::ToUtf8String;
 use maa_task_params_v1::value::MAAValueTemplate;
-use maa_types::TaskType;
+use maa_types::{ClientType, TaskType};
 use serde::Deserialize;
 
 use crate::dirs;

@@ -10,11 +10,10 @@ use std::{
 
 use anyhow::{Result, bail};
 use log::{error, info, warn};
-use maa_core::Callback;
 use maa_executor::{Error, Event, Events, Outcome, Phase, Run, RunStatus};
 use tokio::{select, time::sleep};
 
-use crate::run::{callback::MaaCallback, interrupt_flag};
+use super::{super::interrupt_flag, messages};
 
 /// A flag that the first Ctrl-C or termination signal sets. The next one ends the process.
 pub struct Interrupt(Arc<AtomicBool>);
@@ -37,23 +36,10 @@ impl Interrupt {
     }
 }
 
-/// Returns the logger for the messages of MaaCore.
-///
-/// It never uses the HTTP client, because the executor sends the reports.
-pub fn logger(http: &ureq::Agent) -> MaaCallback {
-    let auto_reconnect = true;
-    MaaCallback::new(http.clone(), auto_reconnect).0
-}
-
 /// Logs the progress of a run and cancels it on the first interrupt.
 ///
 /// Returns the status at the end of the run.
-pub async fn follow(
-    run: &Run,
-    mut events: Events,
-    interrupt: &Interrupt,
-    logger: &MaaCallback,
-) -> Arc<RunStatus> {
+pub async fn follow(run: &Run, mut events: Events, interrupt: &Interrupt) -> Arc<RunStatus> {
     let mut cancelled = false;
     let mut session = None;
     loop {
@@ -74,7 +60,7 @@ pub async fn follow(
                 {
                     info!("Account {name}");
                 }
-                logger.on_message(message.kind, Some(message.details.get()));
+                messages::log(&message);
             }
             Some(Event::Error(message)) => error!("{message}"),
             Some(Event::Phase(_) | Event::Task { .. }) => {}

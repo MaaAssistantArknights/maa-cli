@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use clap_complete::{ArgValueCompleter, Shell};
+use maa_types::ClientType;
 
 use crate::{cleanup, config, log, run, tasks::Tasks};
 
@@ -206,8 +207,8 @@ pub(crate) enum Command {
     Migrate(MigrateCommand),
     /// Show stage activity of given client
     Activity {
-        #[arg(default_value_t = config::task::ClientType::Official)]
-        client: config::task::ClientType,
+        #[arg(default_value_t = ClientType::Official, ignore_case = true)]
+        client: ClientType,
     },
     /// Get the remainder of given divisor and current date
     ///
@@ -778,15 +779,24 @@ mod test {
     #[test]
     fn activity() {
         assert_matches!(parse_from(["maa", "activity"]).command, Command::Activity {
-            client: config::task::ClientType::Official,
+            client: ClientType::Official,
         });
 
         assert_matches!(
             parse_from(["maa", "activity", "YoStarEN"]).command,
             Command::Activity {
-                client: config::task::ClientType::YoStarEN,
+                client: ClientType::YoStarEN,
             }
         );
+
+        for name in ["txwy", "Txwy"] {
+            assert_matches!(
+                parse_from(["maa", "activity", name]).command,
+                Command::Activity {
+                    client: ClientType::Txwy,
+                }
+            );
+        }
     }
 
     #[test]

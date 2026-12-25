@@ -4,9 +4,9 @@ use jiff::{
     fmt::strtime::BrokenDownTime,
     tz::{self, TimeZone},
 };
+use maa_types::ClientType;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
 
-use super::client_type::ClientType;
 use crate::activity::has_side_story_open;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -88,7 +88,7 @@ pub enum Condition {
         timezone: TimeOffset,
     },
     OnSideStory {
-        #[serde(default, skip_serializing_if = "ClientType::is_official")]
+        #[serde(default, skip_serializing_if = "is_official")]
         client: ClientType,
     },
     /// The task is active if all the sub-conditions are met
@@ -162,6 +162,10 @@ pub enum TimeOffset {
     TimeZone(i8),
     #[default]
     Local,
+}
+
+fn is_official(client: &ClientType) -> bool {
+    *client == ClientType::Official
 }
 
 impl TimeOffset {

@@ -6,12 +6,12 @@ use maa_json_ext::{MapOps, insert, object};
 use maa_task_params_v1::{
     map::StringMap, primitive::MAAPrimitive, value::MAAValueTemplate as Template,
 };
-use maa_types::TaskType;
+use maa_types::{ClientType, TaskType};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::condition::{self, combine};
-use crate::config::task::{ClientType, Condition, Strategy};
+use crate::legacy::task::{Condition, Strategy};
 
 /// A task file of config v1 whose parameters are kept as written.
 #[derive(Deserialize)]
@@ -141,7 +141,6 @@ pub(in super::super) fn convert(value: Value, notes: &mut Vec<String>) -> Result
         insert!(converted, "tasks" => lists[0].clone());
     }
     if sessions[0].account.is_some() {
-        let client: maa_types::ClientType = client.to_str().parse()?;
         ensure!(
             client.can_switch_account(),
             "client type `{client}` does not support switching accounts, remove `account_name`"
@@ -183,7 +182,7 @@ fn client_type(tasks: &[Task]) -> Result<ClientType> {
     }
     let client = client.unwrap_or_default();
     ensure!(
-        is_certain || client.is_official(),
+        is_certain || client == ClientType::Official,
         "the client is `{client}` only if the conditions of some tasks are met. Write \
          `client_type: {client}` at the top level of the file"
     );
@@ -891,7 +890,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::config::task::TaskConfigTemplate;
+    use crate::legacy::task::TaskConfigTemplate;
 
     fn migrate(yaml: &str) -> Result<(Value, Vec<String>)> {
         let mut notes = Vec::new();
@@ -904,7 +903,7 @@ mod tests {
         let file: TaskConfigTemplate = yaml_serde::from_str(yaml).unwrap();
         let file = file.init().unwrap();
         let mut context = TaskContext {
-            client_type: file.client_type.to_str().parse().unwrap(),
+            client_type: file.client_type,
             ..TaskContext::default()
         };
         let mut tasks = Vec::new();

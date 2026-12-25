@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{MigrationSummary, report_unknown_fields};
-use crate::config::task::{Condition, TimeOffset};
+use crate::legacy::task::{Condition, TimeOffset};
 
 pub(super) const EXPECTED: &[&str] = &[
     "Name",

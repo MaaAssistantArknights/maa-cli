@@ -110,7 +110,7 @@ graph TD
 
 **Application Layer:**
 
-- `maa-cli`: CLI entry point, command routing, task orchestration, config handling, and installers. **Use when**: Adding commands, task presets, or installer logic.
+- `maa-cli`: CLI entry point, command routing, task orchestration, config handling, and installers. **Use when**: Adding commands, task presets, or installer logic. Config v1 and its execution are in `src/legacy`, which only gets fixes and is removed in 0.9.
 
 **Core / FFI Layer:**
 
