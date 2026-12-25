@@ -120,19 +120,20 @@ pub fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
         },
     )
     .with_current_version(&CLI_VERSION)
-    .with_allow_downgrade(force)
-    .with_post_install_hook(|| {
-        check_binary(&tmp_exe)?;
-        // Perform self-replacement
-        self_replace::self_replace(&tmp_exe).with_desc("Failed to replace maa-cli binary")
-    });
+    .with_allow_downgrade(force);
 
-    installer
+    let version = installer
         .exec(
             cx.dirs().cache().ensure()?,
             &format!("cli-manifest-{}.json", config.channel()),
         )
         .context("Failed to install maa-cli")?;
+    if let Some(version) = version {
+        check_binary(&tmp_exe)?;
+        // Perform self-replacement
+        self_replace::self_replace(&tmp_exe).context("Failed to replace maa-cli binary")?;
+        println!("Installed maa-cli v{version}");
+    }
 
     Ok(())
 }

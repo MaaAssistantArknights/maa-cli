@@ -150,7 +150,6 @@ graph TD
     CHANNEL --> XLIB
     PACKAGE --> XLIB
     TAG --> XLIB
-    TEST --> DIRS
     PACKAGE --> VERSION
     X -.shells out to.-> BUILD
     X -.shells out to.-> TEST
@@ -171,7 +170,7 @@ graph TD
 - `maa-ffi-string`：面向 MaaCore FFI 的字符串转换层，把 Rust 字符串安全地转成 `CString`。
 - `maa-str-ext`：通用 UTF-8 / `OsStr` / `Path` 字符串工具 crate，属于基础工具层。
 - `maa-atomic-fs`：单文件原子替换工具（同目录暂存、fsync 后 rename），供 CLI、安装器和 xtask 写入配置、缓存与发布元数据。
-- `maa-snapshot`：保存一个目录的多个版本。更新时写入新的版本并切换，正在使用的旧版本不会被修改或删除，目前用于 MaaResource。
+- `maa-snapshot`：保存一个目录的多个版本。更新时写入新的版本并切换，正在使用的旧版本不会被修改或删除，用于 MaaCore 和 MaaResource。
 - `maa-json-ext`：为 `serde_json::Value` 提供 `object!` 和 `insert!` 宏，以及字段转换和递归合并。
 - `maa-task-params-v1`：处理 v1 配置的模板合并、条件参数和用户输入。`MAAValueTemplate::resolve()` 返回 `serde_json::Value`。
 - `maa-question`：带类型的提问，以及交互、默认值和预设答案等回答方式，供 CLI 命令和配置 v2 使用。凭据输入单独使用 `rpassword`。

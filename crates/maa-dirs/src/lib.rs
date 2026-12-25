@@ -208,6 +208,8 @@ impl Dirs {
 
     /// Find the library directory.
     ///
+    /// This does not find the versions of MaaCore that maa-cli has installed since 0.8.
+    ///
     /// By default, the library directory is the `lib` directory in the data directory.
     /// If the library MaaCore is not found in the default library directory,
     /// Try to find it in the directory relative to the executable file.
@@ -283,6 +285,8 @@ impl Dirs {
     }
 
     /// Find the resource directory.
+    ///
+    /// This does not find the versions of MaaCore that maa-cli has installed since 0.8.
     ///
     /// By default, the resource directory is the `resource` directory in the data directory.
     /// If the resource directory is not found in the default resource directory,
@@ -670,20 +674,6 @@ mod tests {
             assert_eq!(hot_update_resource(), cache().join("resource"));
             assert_eq!(copilot(), cache().join("copilot"));
             assert_eq!(log(), state().join("debug"));
-        }
-
-        #[test]
-        #[ignore = "need installed MaaCore and resource"]
-        fn find_std_dirs() {
-            if env::var_os("SKIP_CORE_TEST").is_some() {
-                return;
-            }
-
-            clear_env();
-
-            assert_eq!(find_library().unwrap(), library());
-
-            assert_eq!(find_resource().unwrap(), resource());
         }
 
         static PROJECT: LazyLock<Option<ProjectDirs>> =
