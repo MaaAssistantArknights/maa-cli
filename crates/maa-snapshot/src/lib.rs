@@ -58,6 +58,14 @@ impl Snapshot {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// Returns the file that is locked to keep the version on disk.
+    ///
+    /// Another process can lock it as well, so that the version outlives this one. It must take a
+    /// shared lock before this is dropped.
+    pub fn lock_path(&self) -> PathBuf {
+        self.path.join(USAGE_LOCK)
+    }
 }
 
 /// The versions of a directory, with information of type `T` about the current one.

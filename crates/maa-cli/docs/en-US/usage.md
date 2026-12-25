@@ -49,8 +49,8 @@ After installing and configuring MaaCore, you can run tasks. maa-cli supports tw
 
 For common tasks, maa-cli provides several predefined options:
 
-- `maa startup [client]`: Start the game and enter the main interface. `[client]` is the client type; leave empty to not start any game client.
-- `maa closedown [client]`: Close the game client. `[client]` is the client type, defaulting to `Official`.
+- `maa startup`: Start the game and enter the main interface.
+- `maa closedown`: Close the game client. With Waydroid, `--runtime` also stops Waydroid.
 - `maa fight [stage]`: Run a combat task. `[stage]` is the stage name like `1-7`; leave empty to select the last or current stage.
 - `maa copilot <maa_uri>...`: Auto-run copilot tasks. `<maa_uri>` is the task URI, multiple URIs will execute in sequence. `maa_uri` can be `maa://1234` or a local file path like `./1234.json`.
 - `maa ssscopilot <maa_uri>`: Auto-run Stationary Security Service tasks. `<maa_uri>` is the task URI.
@@ -59,12 +59,14 @@ For common tasks, maa-cli provides several predefined options:
 
 These tasks accept various parameters. You can view the specific parameters with `maa <task> --help`.
 
+Predefined tasks require a profile with `version = 2`, which sets the client, the account and the reports. Except for `maa startup`, they use the game as it is, and neither start it nor switch the account.
+
 Use `maa copilot 'prts://s12345' --raid auto` to run each task in a set at its declared normal and/or raid difficulty. Tasks without a difficulty default to normal. Sets use multi-task mode and must start from the map for their shared area. The default remains `--raid normal`.
 
 For example, if you want to open the game, use 3 sanity potions to farm BB-7, and then close the game, you can run:
 
 ```bash
-maa startup Official && maa fight BB-7 -m 3 && maa closedown
+maa startup && maa fight BB-7 -m 3 && maa closedown
 ```
 
 ### Custom Tasks

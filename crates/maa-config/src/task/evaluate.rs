@@ -34,7 +34,7 @@ pub struct EvaluateArgs<'a> {
 /// The tasks of an account in a run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccountTasks {
-    /// The masked account, or `None` for the one that is logged in.
+    /// The masked account of the session or the login, or `None` for the one that is logged in.
     pub account: Option<String>,
     /// The tasks in the order of the file, including skipped ones, after the login if `start_game`
     /// is set and there is anything else to do.
@@ -284,8 +284,11 @@ impl Evaluation<'_> {
                 outcome,
             });
         }
+        let logs_in = evaluated.iter().any(|task| {
+            task.kind == TaskType::StartUp && matches!(task.outcome, TaskOutcome::Planned { .. })
+        });
         Ok(AccountTasks {
-            account,
+            account: account.filter(|_| logs_in || session.is_some()),
             tasks: evaluated,
         })
     }
@@ -792,11 +795,19 @@ tasks:
         let close = task(TaskType::CloseDown, json!({ "client_type": "Official" }));
         let mut silent = start_up("1234");
         silent.params.remove("start_game_enabled");
-        assert_eq!(sessions(&Run::new(yaml).account("1234").batch()), [
+        let accounts = Run::new(yaml).account("1234").batch();
+        assert_eq!(accounts[0].account.as_deref(), Some("1**4"));
+        assert_eq!(sessions(&accounts), [
             session(None, None, vec![award]),
             session(Some("1**4"), Some(start_up("1234")), vec![close]),
             session(Some("1**4"), Some(silent), vec![]),
         ]);
+    }
+
+    #[test]
+    fn default_account_is_not_used_without_a_login() {
+        let yaml = "{ version: 2, start_game: false, tasks: [{ type: Award }] }";
+        assert_eq!(Run::new(yaml).account("1234").batch()[0].account, None);
     }
 
     #[test]

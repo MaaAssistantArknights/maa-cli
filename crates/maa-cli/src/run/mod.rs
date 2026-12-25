@@ -5,9 +5,14 @@ mod external;
 
 pub mod preset;
 
+mod v2;
+
 use std::{
     path::Path,
-    sync::{Arc, atomic},
+    sync::{
+        Arc,
+        atomic::{self, AtomicBool},
+    },
 };
 
 use anyhow::{Context, Result, bail};
@@ -17,12 +22,14 @@ use maa_core::Assistant;
 use maa_dirs::{Dirs, Ensure, MAA_CORE_LIB};
 use maa_types::InstanceOptionKey;
 use signal_hook::consts::TERM_SIGNALS;
+pub use v2::WORKER;
 
 use crate::{
     config::{
         FindFile,
         asst::{AsstConfig, ResolvedProfile},
-        task::{TaskConfig, TaskConfigTemplate},
+        find_config_file,
+        task::TaskConfigTemplate,
     },
     context::AppContext,
     installer::{self, core_files::CoreFiles, resource::MaaResource},
@@ -126,9 +133,9 @@ fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstCon
 /// The context of a single run.
 ///
 /// It is created after the resources have been updated, because the profile refers to them.
-pub(crate) struct RunContext<'a> {
-    pub app: &'a AppContext,
-    pub profile: ResolvedProfile,
+struct RunContext<'a> {
+    app: &'a AppContext,
+    profile: ResolvedProfile,
     // These keep the files that the profile refers to on disk.
     core: CoreFiles,
     _maa_resource: Option<MaaResource>,
@@ -147,10 +154,22 @@ impl<'a> RunContext<'a> {
     }
 }
 
-fn run_core<F>(app: &AppContext, f: F, args: CommonArgs) -> Result<()>
-where
-    F: FnOnce(&RunContext) -> Result<TaskConfig>,
-{
+/// Returns a flag that is set by Ctrl-C and termination signals.
+///
+/// While it is set, another one of these signals ends the process.
+fn interrupt_flag() -> Result<Arc<AtomicBool>> {
+    let flag = Arc::new(AtomicBool::new(false));
+    for signal in TERM_SIGNALS {
+        signal_hook::flag::register_conditional_default(*signal, Arc::clone(&flag))
+            .context("Failed to register signal handler!")?;
+        signal_hook::flag::register(*signal, Arc::clone(&flag))
+            .context("Failed to register signal handler!")?;
+    }
+    Ok(flag)
+}
+
+/// Runs a task file of config v1.
+fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     // Load asst config
     let mut asst_config = find_profile(app.dirs().config(), args.profile.as_deref())?;
 
@@ -162,7 +181,10 @@ where
 
     let mut cx = RunContext::new(app, asst_config)?;
 
-    let task_config = f(&cx)?;
+    let task_config = TaskConfigTemplate::find_file(file)
+        .context("Failed to find task file!")?
+        .init()
+        .context("Failed to initialize task config!")?;
     if let Some(resource) = task_config.client_type.resource() {
         cx.profile.resources.use_global_resource(resource);
     }
@@ -172,14 +194,7 @@ where
     setup_core(&cx)?;
     let profile = &cx.profile;
 
-    // Register signal handlers
-    let stop_bool = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    for sig in TERM_SIGNALS {
-        signal_hook::flag::register_conditional_default(*sig, Arc::clone(&stop_bool))
-            .context("Failed to register signal handler!")?;
-        signal_hook::flag::register(*sig, Arc::clone(&stop_bool))
-            .context("Failed to register signal handler!")?;
-    }
+    let stop_bool = interrupt_flag()?;
 
     // Create and setup Assistant
     let auto_reconnect = profile.behavior.auto_reconnect && !args.no_auto_reconnect;
@@ -282,11 +297,8 @@ where
 
 // Wrapper for run_core, always try to display summary even if error occurred
 // It's safe to display summary even if summary is not initialized
-fn run<F>(app: &AppContext, f: F, args: CommonArgs) -> Result<()>
-where
-    F: FnOnce(&RunContext) -> Result<TaskConfig>,
-{
-    let ret = run_core(app, f, args);
+fn run(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
+    let ret = run_core(app, file, args);
 
     summary::display();
 
@@ -299,30 +311,53 @@ where
     Ok(())
 }
 
-pub fn run_preset(
-    app: &AppContext,
-    params: impl preset::IntoTaskConfig,
-    args: CommonArgs,
-) -> Result<()> {
-    run(app, |cx| params.into_task_config(cx), args)
+/// Runs a single task, which requires a profile of config v2.
+pub fn run_preset(app: &AppContext, preset: impl preset::Preset, args: CommonArgs) -> Result<()> {
+    v2::Runner::new(app, &args)?.run_preset(preset)
 }
 
-pub fn run_custom(app: &AppContext, path: impl AsRef<Path>, args: CommonArgs) -> Result<()> {
-    run(
-        app,
-        |_| {
-            let path = path.as_ref();
-            let config = if let Some(abs_path) = app.dirs().abs_config(path, Some("tasks")) {
-                TaskConfigTemplate::find_file(abs_path)
-            } else {
-                TaskConfigTemplate::find_file(path)
-            }
-            .context("Failed to find task file!")?;
+/// Stops the environment that the game runs in, which requires a profile of config v2.
+pub fn stop_env(app: &AppContext, args: CommonArgs) -> Result<()> {
+    v2::Runner::new(app, &args)?.stop_env()
+}
 
-            config.init().context("Failed to initialize task config!")
-        },
-        args,
-    )
+/// Runs a task file, which must have the same version as the profile.
+///
+/// `answers` are the answers to questions by their ID, which require config v2.
+pub fn run_custom(
+    app: &AppContext,
+    path: impl AsRef<Path>,
+    answers: &[(String, String)],
+    args: CommonArgs,
+) -> Result<()> {
+    let path = path.as_ref();
+    let path = app
+        .dirs()
+        .abs_config(path, Some("tasks"))
+        .unwrap_or_else(|| path.to_owned());
+
+    let file = find_config_file(&path).unwrap_or(path);
+    let runner = v2::Runner::find(app, &args)?;
+    // Each version reports a missing file on its own.
+    let is_v2 = if file.exists() {
+        v2::is_v2(&file)?
+    } else {
+        runner.is_some()
+    };
+    if is_v2 {
+        let runner = runner.map_or_else(|| v2::Runner::new(app, &args), Ok)?;
+        return runner.run_file(&file, answers);
+    }
+    if runner.is_some() {
+        bail!(
+            "The profile uses config v2, but the task file {} does not",
+            file.display()
+        );
+    }
+    if !answers.is_empty() {
+        bail!("`--set` requires config v2");
+    }
+    run(app, &file, args)
 }
 
 pub fn core_version() -> Result<String> {

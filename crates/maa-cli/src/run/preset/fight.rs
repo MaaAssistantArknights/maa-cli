@@ -1,8 +1,6 @@
 use anyhow::{Context, bail};
 use maa_json_ext::{Value, insert, object};
 
-use crate::config::task::ClientType;
-
 #[derive(clap::Args)]
 pub struct FightParams {
     /// Stage to fight, e.g. 1-7, leave empty to fight current/last stage
@@ -41,21 +39,6 @@ pub struct FightParams {
     /// Clients with older resources only accept -1 ~ 6.
     series: Option<i32>,
     #[clap(long)]
-    /// Whether report drops to the Penguin Statistics
-    report_to_penguin: bool,
-    #[clap(long)]
-    /// Penguin Statistics ID to report drops, leave empty to report anonymously
-    penguin_id: Option<String>,
-    #[clap(long)]
-    /// Whether report drops to the yituliu
-    report_to_yituliu: bool,
-    #[clap(long)]
-    /// Yituliu ID to report drops, leave empty to report anonymously
-    yituliu_id: Option<String>,
-    #[clap(long)]
-    /// Client type used to restart the game client if game crashed
-    client_type: Option<ClientType>,
-    #[clap(long)]
     /// Whether to use Originites like Dr. Grandet
     ///
     /// In DrGrandet mode, Wait in the using Originites confirmation screen until
@@ -63,14 +46,12 @@ pub struct FightParams {
     dr_grandet: bool,
 }
 
-impl super::ToTaskType for FightParams {
+impl super::Preset for FightParams {
     fn to_task_type(&self) -> super::TaskType {
         super::TaskType::Fight
     }
-}
 
-impl super::IntoOverrides for FightParams {
-    fn into_overrides(self) -> anyhow::Result<Value> {
+    fn into_parameters(self, _: &super::PresetContext<'_>) -> anyhow::Result<Value> {
         if self.expiring_medicine.is_some() {
             log::warn!(
                 "--expiring-medicine is deprecated; use --medicine together with --medicine-expire-days instead"
@@ -119,30 +100,6 @@ impl super::IntoOverrides for FightParams {
             insert!(params, "drops" => Value::Object(drop_map));
         }
 
-        // Penguin Statistics reporting
-        if self.report_to_penguin {
-            insert!(params,
-                "report_to_penguin" => true,
-                "penguin_id" => @if_some self.penguin_id
-            );
-        }
-
-        // Yituliu reporting
-        if self.report_to_yituliu {
-            insert!(params,
-                "report_to_yituliu" => true,
-                "yituliu_id" => @if_some self.yituliu_id
-            );
-        }
-
-        // Client type
-        if let Some(client_type) = self.client_type {
-            insert!(params,
-                "client_type" => client_type.to_str(),
-                "server" => @if_some client_type.server_report()
-            );
-        }
-
         Ok(params)
     }
 }
@@ -165,9 +122,9 @@ mod tests {
             let command = parse_from(args).command;
             match command {
                 Command::Fight { params, .. } => {
-                    use super::super::{IntoOverrides, TaskType, ToTaskType};
+                    use super::super::{Preset, TaskType, parameters};
                     assert_eq!(params.to_task_type(), TaskType::Fight);
-                    params.into_overrides()
+                    parameters(params)
                 }
                 _ => panic!("Not a Fight command"),
             }
@@ -181,43 +138,16 @@ mod tests {
         assert_eq!(parse(["maa", "fight"]).unwrap(), default_params.clone());
 
         assert_eq!(
-            parse([
-                "maa",
-                "fight",
-                "1-7",
-                "-m1",
-                "-D30012=100",
-                "--report-to-penguin",
-                "--penguin-id=123456789",
-                "--report-to-yituliu",
-                "--yituliu-id=123456789",
-                "--client-type=YoStarJP",
-            ])
-            .unwrap(),
+            parse(["maa", "fight", "1-7", "-m1", "-D30012=100",]).unwrap(),
             default_params.join(object!(
                 "stage" => "1-7",
                 "medicine" => 1,
                 "drops" => object!("30012" => 100),
-                "report_to_penguin" => true,
-                "penguin_id" => "123456789",
-                "report_to_yituliu" => true,
-                "yituliu_id" => "123456789",
-                "client_type" => "YoStarJP",
-                "server" => "JP",
             ))
         );
 
         assert_eq!(
-            parse([
-                "maa",
-                "fight",
-                "1-7",
-                "-m1",
-                "-D30011=100",
-                "-D30012=100",
-                "--client-type=YoStarJP",
-            ])
-            .unwrap(),
+            parse(["maa", "fight", "1-7", "-m1", "-D30011=100", "-D30012=100",]).unwrap(),
             default_params.join(object!(
                 "stage" => "1-7",
                 "medicine" => 1,
@@ -225,8 +155,6 @@ mod tests {
                     "30011" => 100,
                     "30012" => 100,
                 ),
-                "client_type" => "YoStarJP",
-                "server" => "JP",
             ))
         );
 
