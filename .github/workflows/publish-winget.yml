@@ -90,7 +90,7 @@ jobs:
         run: |
           cargo x build --output-dir "$RUNNER_TEMP/winget" \
             --profile release-lto --rename maa-cli.exe -- \
-            --no-default-features --features core_installer,gix
+            --no-default-features --features core_installer
       - name: Create Zip
         if: steps.asset.outputs.exists != 'true'
         shell: pwsh

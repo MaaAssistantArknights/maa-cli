@@ -17,7 +17,6 @@ use crate::{
     context::AppContext,
 };
 
-#[cfg(feature = "gix")]
 mod builtin;
 
 /// The reference in the cache that points to the fetched commit.
@@ -85,7 +84,6 @@ fn fetch(config: &GitConfig, cache: &Path) -> Result<()> {
             }
             match command.status() {
                 Ok(status) => ensure!(status.success(), "git failed ({status})"),
-                #[cfg(feature = "gix")]
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     log::warn!("Git is not installed, using the built-in implementation");
                     builtin::fetch(remote.url(), &refspec, ssh_command, cache)?;
@@ -96,7 +94,6 @@ fn fetch(config: &GitConfig, cache: &Path) -> Result<()> {
                 }
             }
         }
-        #[cfg(feature = "gix")]
         GitBackend::Gix => builtin::fetch(remote.url(), &refspec, ssh_command, cache)?,
     }
     Ok(())
@@ -257,7 +254,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "gix")]
     fn updates_with_gix() {
         check_updates("backend = 'gix'");
     }

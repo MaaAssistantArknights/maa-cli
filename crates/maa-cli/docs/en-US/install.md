@@ -87,7 +87,6 @@ These features are enabled by default. Disable all of them with `--no-default-fe
 
 - `cli_installer`: the command `maa self update`
 - `core_installer`: the commands `maa install` and `maa update`
-- `gix`: a built-in implementation of Git, which updates the resources without an installed `git`
 
 ## Install MaaCore
 

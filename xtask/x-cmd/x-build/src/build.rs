@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn licenses_forward_build_arguments_for_host_target() {
         let build_args =
-            ["--no-default-features", "--features", "core_installer,gix"].map(OsString::from);
+            ["--no-default-features", "--features", "core_installer"].map(OsString::from);
         let cmd = license_command(&build_args, Path::new("licenses.md"));
         let args: Vec<_> = cmd
             .get_args()

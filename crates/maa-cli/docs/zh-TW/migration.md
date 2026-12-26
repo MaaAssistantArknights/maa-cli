@@ -15,7 +15,7 @@
 | 透過 SSH 更新資源時，需要安裝 `ssh`，並且不再讀取 `passphrase` | 使用 ssh-agent，或者在終端中輸入密碼 |
 | MaaCore 和資源的安裝目錄在每次更新後都會變化 | 腳本中透過 `maa dir library`、`maa dir resource` 和 `maa dir hot-update` 取得 |
 | `maa remainder` 預設使用 v2 profile 的遊戲時間，而不是本地時間 | 需要本地時間時加上 `--timezone=Local` |
-| 編譯特性 `git2` 改為 `gix`，刪除了 `vendored-openssl` 和 `vendored-libgit2` | 從原始碼編譯時修改 `--features` |
+| 刪除了編譯特性 `git2`、`vendored-openssl` 和 `vendored-libgit2`，內建的 Git 實現始終啟用 | 從原始碼編譯時修改 `--features` |
 
 0.7 安裝的 MaaCore 和資源可以繼續使用，直到下次更新。更新會安裝到新的目錄，不修改 0.7 的檔案，因此仍然可以換回 0.7。不再需要時，執行 `maa cleanup` 刪除這些檔案。
 

@@ -24,7 +24,12 @@ directories = "6"
 dunce = "1.0.4"
 env_logger = { version = "0.11", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-gix = { version = "0.91", default-features = false, features = ["anyhow", "revision", "sha1"] }
+gix = { version = "0.91", default-features = false, features = [
+    "anyhow",
+    "blocking-http-transport-reqwest-rust-tls",
+    "revision",
+    "sha1",
+] }
 indexmap = "2.13.1"
 indicatif = "0.18"
 jiff = "1"
