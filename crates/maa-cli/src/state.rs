@@ -1,6 +1,6 @@
 //! Version information and the HTTP client.
 
-use std::sync::LazyLock;
+use std::{sync::LazyLock, time::Duration};
 
 use semver::Version;
 use ureq::{
@@ -66,6 +66,11 @@ pub fn http_agent(proxy: Option<String>) -> Agent {
 
     let mut config = Agent::config_builder()
         .tls_config(TlsConfig::builder().root_certs(root_certs).build())
+        .timeout_resolve(Some(Duration::from_secs(10)))
+        // All addresses of a host share this time, so that enough is left for IPv4 if IPv6 fails.
+        .timeout_connect(Some(Duration::from_secs(30)))
+        // This does not limit how long a download takes while data arrives.
+        .timeout_per_read(Some(Duration::from_secs(30)))
         .user_agent(format!("maa-cli/{CLI_VERSION_STR}"));
 
     if let Some(proxy) = proxy {
@@ -87,6 +92,18 @@ mod tests {
         assert!(matches!(root_certs, RootCerts::WebPki));
         #[cfg(not(target_os = "android"))]
         assert!(matches!(root_certs, RootCerts::PlatformVerifier));
+    }
+
+    #[test]
+    fn agent_timeouts() {
+        let agent = http_agent(None);
+        let config = agent.config();
+        assert!(config.timeout_per_read().is_some());
+        let timeouts = config.timeouts();
+        assert!(timeouts.resolve.is_some() && timeouts.connect.is_some());
+        // Large downloads take long.
+        let total = [timeouts.global, timeouts.per_call, timeouts.recv_body];
+        assert_eq!(total, [None; 3]);
     }
 
     #[test]
