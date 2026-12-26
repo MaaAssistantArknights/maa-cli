@@ -110,6 +110,7 @@ Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connecti
 | `run(plan) -> (Run, Events)` | 执行计划 | 由 `environment.start` 决定 |
 | `screenshot()` | 获取新的截图 | 报错 |
 | `click(x, y)` | 点击截图上的坐标 | 报错 |
+| `is_connected()` | 是否有可以继续使用的连接。没有加载 MaaCore，或者最近一次任务或操作失败时没有 | |
 | `close()` | 取消运行并等待其结束，发送剩余的上报，关闭 MaaCore，释放设备锁 | 正常关闭 |
 
 - `run` 立即返回。参数错误、环境未运行和连接失败等错误记录在运行状态中。

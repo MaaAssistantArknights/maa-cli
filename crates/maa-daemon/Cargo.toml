@@ -1,0 +1,27 @@
+[package]
+name = "maa-daemon"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Let several programs share the devices that maa-cli controls"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true }
+log = { workspace = true }
+maa-executor = { workspace = true }
+maa-worker = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+maa-types = { workspace = true }
+maa-worker = { workspace = true, features = ["testing"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+tempfile = { workspace = true }
+ureq = { workspace = true }
+
+[lints]
+workspace = true

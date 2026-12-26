@@ -2368,6 +2368,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "maa-daemon"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "log",
+ "maa-executor",
+ "maa-types",
+ "maa-worker",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "ureq",
+ "walkdir",
+]
+
+[[package]]
 name = "maa-dirs"
 version = "0.3.0"
 dependencies = [

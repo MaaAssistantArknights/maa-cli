@@ -42,18 +42,7 @@ impl Executor {
     /// - [`Error::Env`]: The environment is not available on this operating system.
     /// - [`Error::Lock`]: The directory of the device could not be created or locked.
     pub fn open(&self, spec: DeviceSpec) -> Result<Device> {
-        let address = spec.connection.address.as_str();
-        match (spec.environment, address.is_empty()) {
-            (Some(Env::Waydroid), false) => {
-                return Err(Error::InvalidSpec(
-                    "Waydroid chooses the address, so it cannot be set",
-                ));
-            }
-            (None, true) => {
-                return Err(Error::InvalidSpec("the address is missing"));
-            }
-            _ => {}
-        }
+        spec.check()?;
         let env = Environment::new(&spec)?;
         self.lock(spec, env)
     }
@@ -125,6 +114,16 @@ impl Device {
     pub async fn click(&mut self, x: i32, y: i32) -> Result<()> {
         let control = self.idle()?;
         control.call(|worker| Box::pin(worker.click(x, y))).await
+    }
+
+    /// Returns whether there is a connection that the next operation can use.
+    ///
+    /// There is none if MaaCore was not needed yet, or if the last task or operation has failed.
+    /// The connection may have been lost since it was last used, which only the next operation
+    /// notices.
+    pub fn is_connected(&mut self) -> bool {
+        self.idle()
+            .is_ok_and(|control| control.connected().is_some())
     }
 
     /// Closes the device.

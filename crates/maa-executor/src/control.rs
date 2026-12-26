@@ -171,7 +171,7 @@ impl Control {
     }
 
     /// Returns the worker if it is connected as far as anyone knows.
-    fn connected(&mut self) -> Option<&mut Loaded> {
+    pub fn connected(&mut self) -> Option<&mut Loaded> {
         self.loaded.as_mut().filter(|loaded| loaded.is_connected())
     }
 
