@@ -2336,6 +2336,7 @@ dependencies = [
  "maa-worker",
  "reqwest",
  "rustix",
+ "same-file",
  "serde",
  "serde_json",
  "sha2",

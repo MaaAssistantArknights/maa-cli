@@ -146,7 +146,7 @@ maa watch
 
 此时命令的退出状态只表示任务是否提交成功。停止后台服务会取消后台的任务。
 
-后台服务只支持 v2 的 profile。更新 maa-cli 后需要重启后台服务。没有后台服务时，`maa run` 也会等待其他命令结束，但不保证先后顺序。
+后台服务只支持 v2 的 profile。更新 maa-cli 后，下次执行任务或操作设备时，空闲的系统服务会自动重启。在终端中启动的后台服务需要手动重启。没有后台服务时，`maa run` 也会等待其他命令结束，但不保证先后顺序。
 
 ### 登录时启动
 
@@ -158,7 +158,7 @@ maa watch
 | `maa daemon uninstall` | 停止并删除服务 |
 | `maa daemon start` | 启动已安装的服务。后台服务已在运行时不做任何操作 |
 | `maa daemon stop` | 停止服务，直到下次登录或执行 `maa daemon start` |
-| `maa daemon restart` | 重启服务，更新 maa-cli 后需要执行 |
+| `maa daemon restart` | 重启服务 |
 | `maa daemon status` | 显示服务是否已经安装、后台服务是否正在运行 |
 
 - 如果在终端中启动了后台服务，请先在该终端按 `Ctrl+C` 退出，再停止、重启或卸载系统服务。

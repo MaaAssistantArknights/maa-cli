@@ -1,7 +1,9 @@
 //! Commands run by the system at login or at fixed times.
 
 use std::{
-    env, thread,
+    env,
+    path::PathBuf,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -31,7 +33,11 @@ pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
     };
     match command {
         ServiceCommand::Install { idle_timeout } => {
-            let mut args = vec!["daemon".to_owned(), "serve".to_owned()];
+            let mut args = vec![
+                "daemon".to_owned(),
+                "serve".to_owned(),
+                "--managed".to_owned(),
+            ];
             if let Some(seconds) = idle_timeout {
                 args.push(format!("--idle-timeout={seconds}"));
             }
@@ -66,6 +72,15 @@ pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
 
     service.start()?;
     wait(30, running).context("The daemon did not start. Run `maa daemon serve` to see why")
+}
+
+/// Starts the service after the daemon has exited to restart, which Task Scheduler does not do on
+/// its own.
+#[cfg(windows)]
+pub fn start_again() -> Result<()> {
+    let service = Service::new("daemon")?;
+    wait(30, || Ok(service.ready()?))?;
+    Ok(service.start()?)
 }
 
 pub fn schedule(cx: &AppContext, command: ScheduleCommand) -> Result<()> {
@@ -134,7 +149,7 @@ fn definition(cx: &AppContext, name: &str, mut args: Vec<String>) -> Result<Defi
     }
     Ok(Definition {
         description,
-        program: program()?,
+        program: program()?.to_utf8_string()?,
         args,
         log,
         environment: environment()?,
@@ -143,7 +158,7 @@ fn definition(cx: &AppContext, name: &str, mut args: Vec<String>) -> Result<Defi
 }
 
 /// Returns whether there is a daemon, which does not have to belong to the service.
-pub async fn running(cx: &AppContext) -> bool {
+async fn running(cx: &AppContext) -> bool {
     let client = maa_daemon::Client::connect(cx.dirs().state(), daemon::NAME).await;
     !matches!(client, Ok(None))
 }
@@ -160,14 +175,14 @@ fn wait(seconds: u64, done: impl Fn() -> Result<bool>) -> Result<()> {
 }
 
 /// Returns the path of this program that stays the same when a package manager updates it.
-fn program() -> Result<String> {
+pub fn program() -> Result<PathBuf> {
     let exe = env::current_exe()?;
     let target = dunce::canonicalize(&exe)?;
     let path = env::var_os("PATH").unwrap_or_default();
     let stable = env::split_paths(&path)
         .map(|dir| dir.join(MAA_CLI_EXE))
         .find(|path| path.is_absolute() && dunce::canonicalize(path).is_ok_and(|p| p == target));
-    Ok(stable.unwrap_or(exe).to_utf8_string()?)
+    Ok(stable.unwrap_or(exe))
 }
 
 /// Returns the variables to save with the command.

@@ -58,6 +58,7 @@ pub(crate) struct Answer {
 
 #[derive(Deserialize)]
 pub(crate) struct AnswerError {
+    pub data: Option<String>,
     pub message: String,
 }
 
@@ -165,6 +166,8 @@ impl From<Error> for RpcError {
                 Error::Busy => "busy",
                 Error::Device(_) => "device_failed",
                 Error::NotFound(_) => "not_found",
+                Error::RestartRefused(_) => "restart_refused",
+                Error::Restarting => "restarting",
                 Error::ShuttingDown => "shutting_down",
             }),
         }
@@ -234,7 +237,7 @@ mod tests {
 
     /// Clients in other languages rely on these names.
     #[test]
-    fn names_in_submissions() {
+    fn protocol_one_submission() {
         let submission = json!({
             "name": "run daily",
             "device": {
@@ -269,6 +272,51 @@ mod tests {
         });
         let parsed: Submission = serde_json::from_value(submission.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), submission);
+        for path in [
+            "",
+            "/device",
+            "/device/core",
+            "/device/connection",
+            "/plan",
+            "/plan/environment",
+            "/plan/behavior",
+            "/plan/sessions/0",
+            "/plan/sessions/0/login",
+            "/plan/sessions/0/tasks/0",
+        ] {
+            let mut unknown = submission.clone();
+            unknown.pointer_mut(path).unwrap()["unknown"] = json!(true);
+            assert!(
+                serde_json::from_value::<Submission>(unknown).is_err(),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn protocol_one_run_info() {
+        let info = json!({
+            "id": 1, "name": "run daily", "device": "waydroid", "finished": true,
+            "client": "maa-cli/0.8.0", "submitted_at": "2026-12-21T10:00:59Z", "waiting": null,
+            "status": {
+                "phase": {"finished": "succeeded"}, "errors": [],
+                "sessions": [{"name": null, "tasks": [{
+                    "name": "battle", "type": "Fight", "state": "succeeded",
+                    "started_at": "2026-12-21T10:01:00Z", "ended_at": "2026-12-21T10:03:00Z",
+                    "detail": {"Fight": {
+                        "stage": "1-7", "times": 1, "series": 1, "medicine": 0,
+                        "expiring_medicine": 0, "stone": 0, "drops": [[]], "total_drops": []
+                    }}
+                }]}]
+            }
+        });
+        let run: crate::RunInfo = serde_json::from_value(info.clone()).unwrap();
+        let updated = crate::Notification::Updated(run.into());
+        let message: Value = serde_json::from_str(&notification(1, &updated)).unwrap();
+        assert_eq!(
+            message,
+            json!({"jsonrpc":"2.0", "method":"run.updated", "params":info})
+        );
     }
 
     #[test]

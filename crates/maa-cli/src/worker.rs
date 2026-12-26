@@ -8,7 +8,7 @@ pub const WORKER: &str = "worker";
 
 /// Creates a launcher for the processes.
 pub fn launcher() -> Result<Launcher> {
-    let program = std::env::current_exe().context("Failed to find the program of maa")?;
+    let program = crate::service::program().context("Failed to find the program of maa")?;
     Ok(Launcher::new(program, [WORKER]))
 }
 

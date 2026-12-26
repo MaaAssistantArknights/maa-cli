@@ -25,7 +25,7 @@ const FAREWELL: Duration = Duration::from_secs(5);
 /// they can be sent, so they do not take up memory.
 const PENDING: usize = 16;
 
-/// Serves clients until `shutdown` is ready, and then shuts the daemon down.
+/// Serves clients until shutdown is requested by `shutdown` or a client.
 ///
 /// Clients can still follow their runs until these have ended. `name` is the name and version of
 /// this program, for example `maa-cli/0.8.0`.
@@ -40,7 +40,10 @@ pub async fn serve(
     let (closing, closed) = watch::channel(false);
     let mut connections = JoinSet::new();
     let mut end = pin!(async {
-        shutdown.await;
+        select! {
+            () = shutdown => {}
+            () = daemon.restart_requested.notified() => {}
+        }
         daemon.shutdown().await;
     });
     loop {
@@ -159,6 +162,7 @@ impl Connection {
         let id = &request.id;
         let answer = match &*request.method {
             "hello" => response(id, self.hello(&request)),
+            "daemon.restart" => response(id, self.restart(&request)),
             "run.list" => response(id, self.list(&request)),
             "run.cancel" => response(id, self.cancel(&request)),
             "run.submit" => match self.submit(&request) {
@@ -241,6 +245,9 @@ impl Connection {
 
     fn hello(&mut self, request: &Request) -> Result<HelloResult, RpcError> {
         let hello: Hello = request.params()?;
+        if self.daemon.restarting() {
+            return Err(crate::Error::Restarting.into());
+        }
         self.client = Some(Client {
             name: hello.client,
             compatible: hello.protocol == PROTOCOL,
@@ -265,6 +272,13 @@ impl Connection {
         } else {
             Err(RpcError::protocol_mismatch())
         }
+    }
+
+    fn restart(&self, request: &Request) -> Result<Empty, RpcError> {
+        self.client()?;
+        let Empty {} = request.params()?;
+        self.daemon.restart()?;
+        Ok(Empty {})
     }
 
     fn list(&self, request: &Request) -> Result<Vec<Arc<RunInfo>>, RpcError> {
@@ -533,9 +547,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn restart_after_replacement() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("maa");
+        fs::write(&path, "old").unwrap();
+        let server = Server::start_with(|mut executor| {
+            executor.launcher = maa_worker::Launcher::new(&path, ["worker"]);
+            Daemon::new(executor, Duration::ZERO).managed().unwrap()
+        });
+        let mut client = server.connect().await;
+        client.hello(PROTOCOL + 1).await;
+        for reason in ["not been replaced", "no longer available"] {
+            let error = client
+                .request("daemon.restart", json!({}))
+                .await
+                .unwrap_err();
+            assert_eq!(error["data"], "restart_refused");
+            assert!(error["message"].as_str().unwrap().contains(reason));
+            if path.exists() {
+                fs::rename(&path, dir.path().join("old")).unwrap();
+            }
+        }
+        fs::write(path, "new").unwrap();
+        assert_eq!(
+            client.request("daemon.restart", json!({})).await,
+            Ok(json!({}))
+        );
+        assert_eq!(client.receive().await, None);
+    }
+
+    #[tokio::test]
     async fn invalid_requests() {
         let server = Server::start();
         let mut client = server.connect().await;
+        let error = client
+            .request("daemon.restart", json!({}))
+            .await
+            .unwrap_err();
+        assert_eq!(error["code"], INVALID_REQUEST);
         let error = client.request("run.list", json!({})).await.unwrap_err();
         assert_eq!(error["code"], INVALID_REQUEST);
         client.hello(PROTOCOL).await;
@@ -563,6 +614,18 @@ mod tests {
                 json!({"device": device, "x": 1280, "y": 0}),
                 -32000,
                 json!("device_failed"),
+            ),
+            (
+                "daemon.restart",
+                json!({"force":true}),
+                INVALID_PARAMS,
+                json!(null),
+            ),
+            (
+                "daemon.restart",
+                json!({}),
+                -32000,
+                json!("restart_refused"),
             ),
             ("x", json!({}), METHOD_NOT_FOUND, json!(null)),
             ("run.submit", unknown_field, INVALID_PARAMS, json!(null)),

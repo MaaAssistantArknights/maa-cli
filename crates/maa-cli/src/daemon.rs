@@ -5,10 +5,13 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use jiff::{Timestamp, tz::TimeZone};
 use log::{error, warn};
-use maa_daemon::{Client, Daemon, Listener, RunId, RunInfo, Waiting};
+use maa_daemon::{Client, ClientError, Daemon, Listener, RunId, RunInfo, Waiting};
 use maa_executor::{Executor, Outcome, Phase, TaskState};
 use prettytable::{Table, format, row};
-use tokio::select;
+use tokio::{
+    select,
+    time::{sleep, timeout},
+};
 
 use crate::{
     context::AppContext,
@@ -28,13 +31,13 @@ pub fn executor(app: &AppContext) -> Result<Executor> {
     })
 }
 
-/// Serves other commands until the first interrupt, and then cancels all runs.
-pub fn serve(app: &AppContext, idle_timeout: Duration) -> Result<()> {
-    let executor = executor(app)?;
+/// Serves other commands until an interrupt or a restart request.
+pub fn serve(app: &AppContext, idle_timeout: Duration, managed: bool) -> Result<()> {
+    let daemon = Daemon::new(executor(app)?, idle_timeout);
+    let daemon = if managed { daemon.managed()? } else { daemon };
     worker::block_on(async {
         let listener = Listener::bind(app.dirs().state()).context("Failed to start the daemon")?;
         println!("The daemon is ready");
-        let daemon = Daemon::new(executor, idle_timeout);
         maa_daemon::serve(daemon, listener, NAME, async {
             if let Err(error) = interrupted().await {
                 error!("Failed to wait for a signal: {error}");
@@ -65,32 +68,86 @@ async fn interrupted() -> std::io::Result<()> {
     }
 }
 
-/// Connects to the running daemon. Returns `None` if there is none.
-pub async fn connect(app: &AppContext) -> Result<Option<Client>> {
-    let client = Client::connect(app.dirs().state(), NAME).await;
-    client.context("Failed to connect to the daemon")
+/// Executes a request remotely, or returns `None` if there is no daemon.
+pub async fn execute<T>(
+    app: &AppContext,
+    request: impl AsyncFn(Client) -> Result<T, ClientError>,
+) -> Result<Option<T>> {
+    let Some(client) = connect(app, false).await? else {
+        return Ok(None);
+    };
+    match request(client).await {
+        // Only an explicit refusal guarantees that the request had no effect.
+        Err(ClientError::Restarting) => match wait_for_restart(app).await? {
+            Some(client) => Ok(Some(request(client).await?)),
+            None => Ok(None),
+        },
+        result => Ok(Some(result?)),
+    }
+}
+
+const RESTART: &str = "run `maa daemon restart` or restart `maa daemon serve`";
+
+/// Connects to the daemon, or returns `None` if there is none.
+///
+/// If it does not use the installed program any more, it is asked to restart first. This is known
+/// from its version, or because the program has just been `updated`.
+pub async fn connect(app: &AppContext, updated: bool) -> Result<Option<Client>> {
+    let mut client = match Client::connect(app.dirs().state(), NAME).await {
+        Ok(Some(client)) if updated || client.server() != NAME => client,
+        Err(ClientError::Restarting) => return wait_for_restart(app).await,
+        result => return result.context("Failed to connect to the daemon"),
+    };
+    match client.restart().await {
+        Ok(()) => {
+            warn!("Restarting the daemon of {}", client.server());
+            drop(client);
+            #[cfg(windows)]
+            if let Err(error) = crate::service::start_again() {
+                warn!("Failed to start the updated daemon: {error:#}");
+            }
+        }
+        Err(ClientError::Restarting) => {}
+        Err(ClientError::Refused(reason)) => {
+            warn!(
+                "The daemon still uses {} ({reason}), {RESTART}",
+                client.server()
+            );
+            return Ok(Some(client));
+        }
+        Err(error) => return Err(error.into()),
+    }
+    wait_for_restart(app).await
+}
+
+/// Connects to the daemon as soon as it has started again, or returns `None` if it does not.
+async fn wait_for_restart(app: &AppContext) -> Result<Option<Client>> {
+    let wait = async {
+        loop {
+            sleep(Duration::from_millis(100)).await;
+            match Client::connect(app.dirs().state(), NAME).await {
+                Ok(None) | Err(ClientError::Restarting | ClientError::Connection(_)) => {}
+                result => return Ok(result?),
+            }
+        }
+    };
+    timeout(Duration::from_secs(30), wait)
+        .await
+        .unwrap_or(Ok(None))
 }
 
 /// Connects to the running daemon, which can have another version.
 async fn connect_to_any(app: &AppContext) -> Result<Client> {
-    let client = connect(app).await?;
-    let client = client.context("There is no daemon, start it with `maa daemon serve`")?;
-    if let Err(error) = check_version(&client) {
-        warn!("{error}");
-    }
-    Ok(client)
-}
-
-/// Returns an error if the daemon was started by another version of maa-cli.
-pub fn check_version(client: &Client) -> Result<()> {
-    let server = client.server();
-    if server != NAME {
-        bail!(
-            "The daemon belongs to {server}, \
-             run `maa daemon restart` or restart `maa daemon serve` to use {NAME}"
+    let client = Client::connect(app.dirs().state(), NAME)
+        .await?
+        .context("There is no daemon, start it with `maa daemon serve`")?;
+    if client.server() != NAME {
+        warn!(
+            "The daemon belongs to {}, {RESTART} to use {NAME}",
+            client.server()
         );
     }
-    Ok(())
+    Ok(client)
 }
 
 /// Lists all runs.
@@ -252,6 +309,16 @@ mod tests {
                 errors: Vec::new(),
             },
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn restart_times_out_without_a_daemon() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let app = AppContext::for_test_at(dir.path());
+        let start = tokio::time::Instant::now();
+        assert!(wait_for_restart(&app).await?.is_none());
+        assert_eq!(start.elapsed(), Duration::from_secs(30));
+        Ok(())
     }
 
     #[test]

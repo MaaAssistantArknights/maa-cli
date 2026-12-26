@@ -134,9 +134,10 @@ fn main() -> Result<()> {
         Command::ParadoxCopilot { params, common } => run::run_preset(cx, params, common)?,
         Command::Reclamation { params, common } => run::run_preset(cx, params, common)?,
         Command::Daemon(command) => match command {
-            command::DaemonCommand::Serve { idle_timeout } => {
-                daemon::serve(cx, Duration::from_secs(idle_timeout))?
-            }
+            command::DaemonCommand::Serve {
+                idle_timeout,
+                managed,
+            } => daemon::serve(cx, Duration::from_secs(idle_timeout), managed)?,
             command::DaemonCommand::Service(command) => service::run(cx, command)?,
         },
         Command::Schedule(command) => service::schedule(cx, command)?,

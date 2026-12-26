@@ -30,6 +30,8 @@ pub enum ClientError {
     OtherVersion(String),
     #[error("{0}")]
     Refused(String),
+    #[error("the daemon is restarting")]
+    Restarting,
 }
 
 type Result<T, E = ClientError> = std::result::Result<T, E>;
@@ -37,8 +39,9 @@ type Result<T, E = ClientError> = std::result::Result<T, E>;
 /// A connection to the daemon of another process.
 ///
 /// All methods return [`ClientError::Connection`] if the connection fails or there is no answer in
-/// time, and [`ClientError::Refused`] if the daemon returns an error. After the former, or if the
-/// future of a method is dropped, the connection must not be used any more.
+/// time. After that, or if the future of a method is dropped, the connection must not be used
+/// any more. A daemon that is restarting returns [`ClientError::Restarting`]. Other refusals
+/// are reported as [`ClientError::Refused`].
 pub struct Client {
     reader: BufReader<ReadHalf<ClientStream>>,
     writer: WriteHalf<ClientStream>,
@@ -46,18 +49,19 @@ pub struct Client {
     line: Vec<u8>,
     last_id: u64,
     server: String,
+    protocol: u32,
 }
 
 impl Client {
     /// Connects to the daemon that uses this state directory.
     ///
     /// `name` is the name and version of this program, for example `maa-cli/0.8.0`. Returns `None`
-    /// if there is no daemon.
+    /// if there is no daemon. With another protocol version, only [`restart`](Self::restart)
+    /// is available. All other methods return [`ClientError::OtherVersion`].
     ///
     /// # Errors
     ///
-    /// Returns an error if there may be a daemon, but it cannot be used. This is
-    /// [`ClientError::OtherVersion`] if it uses another version of the protocol.
+    /// Fails if a daemon may be running but does not answer the greeting successfully.
     pub async fn connect(state_dir: &Path, name: &str) -> Result<Option<Self>> {
         in_time(async {
             let Some(stream) = socket::connect(state_dir).await? else {
@@ -70,15 +74,14 @@ impl Client {
                 line: Vec::new(),
                 last_id: 0,
                 server: String::new(),
+                protocol: PROTOCOL,
             };
             let hello = Hello {
                 protocol: PROTOCOL,
                 client: name.to_owned(),
             };
             let HelloResult { protocol, server } = client.request("hello", &hello).await?;
-            if protocol != PROTOCOL {
-                return Err(ClientError::OtherVersion(server));
-            }
+            client.protocol = protocol;
             client.server = server;
             Ok(Some(client))
         })
@@ -88,6 +91,17 @@ impl Client {
     /// Returns the name and version of the program that the daemon belongs to.
     pub fn server(&self) -> &str {
         &self.server
+    }
+
+    /// Asks the daemon to exit so the service manager can start the updated program.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Refused`] if the daemon cannot restart or
+    /// [`ClientError::Restarting`] if another client already requested it.
+    pub async fn restart(&mut self) -> Result<()> {
+        let Empty {} = in_time(self.request("daemon.restart", &Empty {})).await?;
+        Ok(())
     }
 
     /// Returns all runs that have not finished and the last ones that have, in the order of their
@@ -156,11 +170,17 @@ impl Client {
         method: &str,
         params: &impl Serialize,
     ) -> Result<T> {
+        if self.protocol != PROTOCOL && method != "daemon.restart" {
+            return Err(ClientError::OtherVersion(self.server.clone()));
+        }
         self.send(method, params).await?;
         loop {
             let answer = self.receive().await?;
             if answer.id == Some(self.last_id) {
                 if let Some(error) = answer.error {
+                    if error.data.as_deref() == Some("restarting") {
+                        return Err(ClientError::Restarting);
+                    }
                     return Err(ClientError::Refused(error.message));
                 }
                 return Ok(parse(answer.result)?);
@@ -382,7 +402,7 @@ mod tests {
             stream
         };
         let (_stream, client) = tokio::join!(daemon, Client::connect(dir.path(), "test/1.0"));
-        let error = client.err().unwrap();
+        let error = client.unwrap().unwrap().runs().await.unwrap_err();
         assert!(matches!(&error, ClientError::OtherVersion(server) if server == "new/1.0"));
     }
 }

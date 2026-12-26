@@ -129,7 +129,13 @@ pub(crate) struct Runs {
     finished: VecDeque<Arc<RunInfo>>,
     /// The devices that are being opened for a run that only exists if this succeeds.
     reserved: HashSet<String>,
-    closed: bool,
+    operations: usize,
+    closing: Option<Closing>,
+}
+
+enum Closing {
+    Shutdown,
+    Restart,
 }
 
 /// A run that has not finished.
@@ -167,9 +173,7 @@ impl Handle {
 impl Runs {
     /// Adds a run that waits for its turn. The ID and the reason for waiting are filled in.
     pub fn add(&mut self, mut info: RunInfo) -> Result<(Handle, Arc<RunInfo>, Notifications)> {
-        if self.closed {
-            return Err(Error::ShuttingDown);
-        }
+        self.check_open()?;
         self.last_id += 1;
         info.id = self.last_id;
         info.waiting = self.is_busy(&info.device).then_some(Waiting::Runs);
@@ -196,11 +200,40 @@ impl Runs {
         Ok((handle, info, notifications))
     }
 
-    /// Returns an error if there is already a run on a device.
-    pub fn check_idle(&self, device: &str) -> Result<()> {
-        if self.closed {
-            return Err(Error::ShuttingDown);
+    pub fn check_open(&self) -> Result<()> {
+        match self.closing {
+            None => Ok(()),
+            Some(Closing::Shutdown) => Err(Error::ShuttingDown),
+            Some(Closing::Restart) => Err(Error::Restarting),
         }
+    }
+
+    /// Stops accepting work only if there is nothing left to do.
+    pub fn restart(&mut self) -> Result<()> {
+        self.check_open()?;
+        if !self.active.is_empty() || !self.reserved.is_empty() {
+            return Err(Error::RestartRefused("a run has not finished"));
+        }
+        if self.operations != 0 {
+            return Err(Error::RestartRefused("a device operation is in progress"));
+        }
+        self.closing = Some(Closing::Restart);
+        Ok(())
+    }
+
+    pub fn begin_operation(&mut self, device: &str) -> Result<()> {
+        self.check_idle(device)?;
+        self.operations += 1;
+        Ok(())
+    }
+
+    pub fn end_operation(&mut self) {
+        self.operations -= 1;
+    }
+
+    /// Returns an error if there is already a run on a device.
+    fn check_idle(&self, device: &str) -> Result<()> {
+        self.check_open()?;
         if self.is_busy(device) {
             return Err(Error::Busy);
         }
@@ -314,7 +347,7 @@ impl Runs {
 
     /// Cancels all runs, and accepts no other ones.
     pub fn close(&mut self) {
-        self.closed = true;
+        self.closing.get_or_insert(Closing::Shutdown);
         let ids: Vec<_> = self.active.keys().copied().collect();
         for id in ids {
             let _ = self.cancel(id);

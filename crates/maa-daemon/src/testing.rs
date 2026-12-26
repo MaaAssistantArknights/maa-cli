@@ -126,8 +126,12 @@ pub(crate) struct Server {
 
 impl Server {
     pub fn start() -> Self {
+        Self::start_with(|executor| Daemon::new(executor, IDLE_TIMEOUT))
+    }
+
+    pub fn start_with(make: impl FnOnce(Executor) -> Daemon) -> Self {
         let program = Program::new();
-        let daemon = Daemon::new(program.other_program(), IDLE_TIMEOUT);
+        let daemon = make(program.other_program());
         let state_dir = tempfile::tempdir().unwrap();
         let listener = Listener::bind(state_dir.path()).unwrap();
         let (stop, stopped) = oneshot::channel();
