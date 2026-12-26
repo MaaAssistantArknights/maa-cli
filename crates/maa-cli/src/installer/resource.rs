@@ -16,18 +16,18 @@ mod mirrorchyan;
 /// The version of MaaResource, which tells whether an update would change it.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Version {
+pub(super) enum Version {
     /// The ID of the Git tree `resource`.
     Git(String),
     /// The version of the package.
     MirrorChyan(String),
 }
 
-type Store = maa_snapshot::Store<Version>;
+pub(super) type Store = maa_snapshot::Store<Version>;
 type Writer<'a> = maa_snapshot::Writer<'a, Version>;
 
 /// Returns the store of MaaResource, which all sources share.
-fn store(dirs: &Dirs) -> Store {
+pub(super) fn store(dirs: &Dirs) -> Store {
     Store::new(dirs.data().join("resources"))
 }
 

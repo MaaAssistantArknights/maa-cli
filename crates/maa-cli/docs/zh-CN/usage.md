@@ -168,6 +168,6 @@ maa self update # 更新 maa-cli 自身
 | `maa convert <输入> [输出]` | 在 TOML、YAML 和 JSON 之间转换配置文件的格式 |
 | `maa import <文件或 URL>` | 将文件导入配置目录，文件的类型通过 `-t` 指定，默认为任务文件 |
 | `maa migrate` | [迁移旧的配置](migration.md) |
-| `maa cleanup` | 删除缓存、日志和调试文件，正在使用的设备除外。会先列出这些文件，直接按回车即确认删除 |
+| `maa cleanup` | 删除缓存、日志、调试文件和 0.7 留下的不再使用的文件，正在使用的设备除外。会先列出这些文件，直接按回车即确认删除 |
 
 其他选项可以通过 `maa help <命令>` 查看。

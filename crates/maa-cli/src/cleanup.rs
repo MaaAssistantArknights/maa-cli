@@ -9,7 +9,7 @@ use log::warn;
 use maa_executor::DeviceLock;
 use maa_question::{Confirm, Resolver};
 
-use crate::{context::AppContext, dirs::Dirs};
+use crate::{context::AppContext, dirs::Dirs, installer};
 
 pub trait PathProvider {
     /// Path to a directory to be cleaned up
@@ -59,6 +59,8 @@ pub enum CleanupTarget {
     Debug,
     /// Log files (both for MaaCore and maa-cli)
     Log,
+    /// MaaCore and resources installed by maa-cli 0.7 that are no longer used
+    OldInstall,
 }
 
 use CleanupTarget::*;
@@ -69,12 +71,13 @@ impl PathProvider for CleanupTarget {
             CliCache => dirs.cache().into(),
             CoreCache => join!(dirs.state(), "cache").into(),
             Debug | Log => dirs.log().into(),
+            OldInstall => dirs.data().into(),
         }
     }
 
     fn device_dir(&self) -> Option<&'static str> {
         match self {
-            CliCache => None,
+            CliCache | OldInstall => None,
             CoreCache => Some("cache"),
             Debug | Log => Some("debug"),
         }
@@ -98,11 +101,14 @@ impl PathProvider for CleanupTarget {
         }
     }
 
-    #[cfg(feature = "core_installer")]
     fn should_keep(&self, entry: &DirEntry, dirs: &Dirs) -> bool {
-        *self == CliCache
-            && crate::installer::maa_core::installed_package(dirs)
-                .is_some_and(|name| entry.file_name() == *name)
+        match self {
+            #[cfg(feature = "core_installer")]
+            CliCache => installer::maa_core::installed_package(dirs)
+                .is_some_and(|name| entry.file_name() == *name),
+            OldInstall => !installer::replaced_dirs(dirs).contains(&entry.path()),
+            _ => false,
+        }
     }
 }
 
@@ -232,6 +238,7 @@ mod tests {
             assert_eq!(CoreCache.target_dir(dirs), join!(dirs.state(), "cache"));
             assert_eq!(Debug.target_dir(dirs), dirs.log());
             assert_eq!(Log.target_dir(dirs), dirs.log());
+            assert_eq!(OldInstall.target_dir(dirs), dirs.data());
         }
 
         fn create_target_entry(dir: &Path, name: &str) -> Result<DirEntry> {

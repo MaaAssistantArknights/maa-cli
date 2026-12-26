@@ -168,6 +168,6 @@ maa self update # update maa-cli itself
 | `maa convert <input> [output]` | Convert a configuration file between TOML, YAML and JSON |
 | `maa import <file or URL>` | Copy a file into the configuration directory. `-t` sets its type, a task file by default |
 | `maa migrate` | [Migrate old configuration](migration.md) |
-| `maa cleanup` | Delete caches, logs and debug files, except those of devices in use. It lists them first, and pressing Enter confirms the deletion |
+| `maa cleanup` | Delete caches, logs, debug files and unused files left by 0.7, except those of devices in use. It lists them first, and pressing Enter confirms the deletion |
 
 `maa help <command>` prints the other options.

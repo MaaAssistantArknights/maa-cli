@@ -17,7 +17,7 @@
 | `maa remainder` 默认使用 v2 profile 的游戏时间，而不是本地时间 | 需要本地时间时加上 `--timezone=Local` |
 | 编译特性 `git2` 改为 `gix`，删除了 `vendored-openssl` 和 `vendored-libgit2` | 从源码编译时修改 `--features` |
 
-0.7 安装的 MaaCore 和资源可以继续使用，直到下次更新。更新后，数据目录（`maa dir data`）中的 `MaaResource` 和 `MirrorChyan` 不再使用，可以手动删除。
+0.7 安装的 MaaCore 和资源可以继续使用，直到下次更新。更新会安装到新的目录，不修改 0.7 的文件，因此仍然可以换回 0.7。不再需要时，运行 `maa cleanup` 删除这些文件。
 
 ## 迁移 v1 配置
 
