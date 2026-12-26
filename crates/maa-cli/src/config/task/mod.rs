@@ -562,7 +562,7 @@ mod tests {
                                     weekdays: vec![Weekday::Sunday],
                                     timezone: TimeOffset::Local,
                                 },
-                                params: template!("medicine" => 5, "medicine_expire_days" => 1),
+                                params: template!("medicine_expire_days" => 1),
                             },
                             TaskVariant {
                                 condition: Condition::Always,

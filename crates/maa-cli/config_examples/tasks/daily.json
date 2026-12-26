@@ -28,7 +28,6 @@
             "weekdays": ["Sun"]
           },
           "params": {
-            "medicine": 5,
             "medicine_expire_days": 1
           }
         },
