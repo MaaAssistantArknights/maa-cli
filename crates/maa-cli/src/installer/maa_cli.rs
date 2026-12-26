@@ -133,6 +133,9 @@ pub fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
         // Perform self-replacement
         self_replace::self_replace(&tmp_exe).context("Failed to replace maa-cli binary")?;
         println!("Installed maa-cli v{version}");
+        if let Some(hint) = crate::service::restart_hint(cx) {
+            println!("{hint}");
+        }
     }
 
     Ok(())

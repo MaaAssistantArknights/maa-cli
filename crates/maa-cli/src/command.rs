@@ -192,6 +192,9 @@ pub(crate) enum Command {
         #[arg(long, value_name = "SECONDS", default_value_t = 300)]
         idle_timeout: u64,
     },
+    /// Manage `maa serve` as a service for the current user
+    #[command(subcommand)]
+    Service(ServiceCommand),
     /// List the active and most recent runs of `maa serve`
     Ps,
     /// Show the progress of a run of `maa serve` until it ends, and then its summary
@@ -302,6 +305,22 @@ pub(crate) enum Command {
 fn parse_answer(answer: &str) -> Result<(String, String), &'static str> {
     let (id, answer) = answer.split_once('=').ok_or("expected `ID=ANSWER`")?;
     Ok((id.to_owned(), answer.to_owned()))
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ServiceCommand {
+    /// Start the service now and at login, replacing any previous installation
+    Install {
+        /// Close idle devices after this many seconds, as in `maa serve`
+        #[arg(long, value_name = "SECONDS")]
+        idle_timeout: Option<u64>,
+    },
+    /// Stop the service and remove it
+    Uninstall,
+    /// Restart the installed service
+    Restart,
+    /// Show whether the service is installed and the daemon is running
+    Status,
 }
 
 #[derive(Subcommand)]

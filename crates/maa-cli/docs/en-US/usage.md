@@ -121,6 +121,14 @@ You can omit the ID for `maa watch` and `maa cancel` if there is only one active
 
 The service only supports profiles of config v2. Restart `maa serve` after updating maa-cli. Without the service, `maa run` also waits for other commands to finish, but the order is not guaranteed.
 
+### Start at Login
+
+Run `maa service install [--idle-timeout <SECONDS>]` to start `maa serve` now and at each login for the current user. Installing again replaces the settings and restarts the service. Use `maa service status` to check it, `maa service restart` after updating maa-cli, and `maa service uninstall` to stop and remove it.
+
+- On Linux (systemd) and macOS (launchd), install again after changing `PATH`, MAA or XDG directories, or proxy variables. The service definition stores these values in plain text.
+- On Linux, install from a graphical session for Waydroid. Running a user service without a login session requires `loginctl enable-linger`. Read logs with `journalctl --user -u maa.service`.
+- Windows Task Scheduler uses the login environment and cannot save shell variables. A console window may stay open. On Windows and macOS, look for `serve.log` in the directory shown by `maa dir log`.
+
 ## Summary
 
 At the end of a run, maa-cli prints when each task started and ended, and its result. The summary is grouped by account if there are several:

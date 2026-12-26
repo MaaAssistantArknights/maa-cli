@@ -321,7 +321,7 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 
 ## 10. 使用者的责任
 
-- `maa serve` 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid 和 PlayCover，通过代理的变量发送上报。由服务管理器启动时，需要传入这些变量。
-- 服务管理器停止 `maa serve` 时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=mixed`，否则 Worker 同时被终止，任务不能正常停止。时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
-- 更新 maa-cli 后重启 `maa serve`。
+- `maa serve` 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid 和 PlayCover，通过代理的变量发送上报。Linux 和 macOS 上，`maa service install` 保存安装时的 `PATH`、目录和代理变量，修改后需要重新安装。Windows 上需要在登录环境中设置这些变量。
+- 自行配置服务管理器时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=mixed`，否则 Worker 同时被终止，任务不能正常停止。时限应长于停止任务的时限，建议 120 秒。被强制结束时，运行没有结局。
+- 更新 maa-cli 后重启 `maa serve`。使用 `maa service install` 安装的服务用 `maa service restart` 重启。
 - 同一台手机的 USB 序列号和网络地址视为两台设备，不能同时使用。

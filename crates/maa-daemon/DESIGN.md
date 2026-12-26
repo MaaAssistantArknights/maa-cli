@@ -81,6 +81,8 @@ flowchart LR
 
 ## 6. 入口
 
+所有系统都用 `state_dir` 定位 Daemon。只有 Linux 提供 `XDG_RUNTIME_DIR`，而且在没有 systemd 的容器中或通过 `sudo -u` 执行命令时可能没有设置，客户端会因此找不到 Daemon。
+
 `Listener` 先取得 `daemon.lock` 的独占锁，再创建入口。锁由系统在进程结束时释放，因此取得锁就说明残留的 `daemon.sock` 没有程序监听，可以删除。
 
 Windows 的命名管道不在文件系统中，名称由 `state_dir` 的哈希值得到。每个客户端使用管道的一个实例，`Listener` 总是先创建下一个实例，再处理当前的客户端，因此管道始终存在，客户端可以根据管道不存在判断没有 Daemon。

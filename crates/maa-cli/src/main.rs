@@ -17,6 +17,7 @@ mod daemon;
 mod installer;
 mod legacy;
 mod run;
+mod service;
 mod tasks;
 mod worker;
 
@@ -136,6 +137,7 @@ fn main() -> Result<()> {
         Command::ParadoxCopilot { params, common } => run::run_preset(cx, params, common)?,
         Command::Reclamation { params, common } => run::run_preset(cx, params, common)?,
         Command::Serve { idle_timeout } => daemon::serve(cx, Duration::from_secs(idle_timeout))?,
+        Command::Service(command) => service::run(cx, command)?,
         Command::Ps => daemon::ps(cx)?,
         Command::Watch { id } => daemon::watch(cx, id)?,
         Command::Cancel { ids } => daemon::cancel(cx, ids)?,

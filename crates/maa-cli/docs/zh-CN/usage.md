@@ -121,6 +121,14 @@ Close the game
 
 后台服务只支持 v2 的 profile。更新 maa-cli 后，需要重新启动 `maa serve`。没有后台服务时，`maa run` 也会等待其他命令结束，但不保证先后顺序。
 
+### 登录时启动
+
+运行 `maa service install [--idle-timeout <秒>]`，立即启动 `maa serve`，以后当前用户每次登录时自动启动。重新安装会替换设置并重启服务。用 `maa service status` 查看状态，更新 maa-cli 后用 `maa service restart` 重启，用 `maa service uninstall` 停止并卸载。
+
+- Linux（systemd）和 macOS（launchd）会将安装时的 `PATH`、MAA 和 XDG 目录变量以及代理变量明文写入服务定义。修改这些变量后需要重新安装。
+- Linux 上使用 Waydroid 时，请在图形会话中安装。要在没有登录会话时运行用户服务，需要执行 `loginctl enable-linger`。用 `journalctl --user -u maa.service` 查看日志。
+- Windows 任务计划程序使用登录时的环境，无法保存当前终端的环境变量。运行期间可能一直显示控制台窗口。Windows 和 macOS 的日志是 `maa dir log` 所示目录下的 `serve.log`。
+
 ## 任务总结
 
 运行结束后，maa-cli 会输出每个任务的开始时间、结束时间和结果，有多个账号时按账号分组：

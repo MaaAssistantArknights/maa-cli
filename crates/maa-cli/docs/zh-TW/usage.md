@@ -121,6 +121,14 @@ Close the game
 
 背景服務只支援 v2 的 profile。更新 maa-cli 後，需要重新啟動 `maa serve`。沒有背景服務時，`maa run` 也會等待其他命令結束，但不保證先後順序。
 
+### 登入時啟動
+
+執行 `maa service install [--idle-timeout <秒>]`，立即啟動 `maa serve`，之後目前使用者每次登入時都會自動啟動。重新安裝會取代設定並重新啟動服務。用 `maa service status` 查看狀態，更新 maa-cli 後用 `maa service restart` 重新啟動，用 `maa service uninstall` 停止並解除安裝。
+
+- Linux（systemd）和 macOS（launchd）會將安裝時的 `PATH`、MAA 和 XDG 目錄變數以及代理變數以明文寫入服務定義。修改這些變數後需要重新安裝。
+- 在 Linux 上使用 Waydroid 時，請在圖形工作階段中安裝。若要在沒有登入工作階段時執行使用者服務，需要執行 `loginctl enable-linger`。用 `journalctl --user -u maa.service` 查看日誌。
+- Windows 工作排程器使用登入時的環境，無法儲存目前終端機的環境變數。執行期間可能一直顯示主控台視窗。Windows 和 macOS 的日誌是 `maa dir log` 所示目錄下的 `serve.log`。
+
 ## 任務總結
 
 執行結束後，maa-cli 會輸出每個任務的開始時間、結束時間和結果，有多個帳號時按帳號分組：
