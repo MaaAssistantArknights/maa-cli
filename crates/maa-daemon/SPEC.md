@@ -1,6 +1,6 @@
 # maa-daemon 规范
 
-`maa-daemon` 让多个程序共用一组设备：同一台设备上的运行依次执行，连续的操作共用一个连接，任何终端都可以查看和取消运行。它包括 `maa serve` 使用的服务端和其他程序使用的客户端。
+`maa-daemon` 让多个程序共用一组设备：同一台设备上的运行依次执行，连续的操作共用一个连接，任何终端都可以查看和取消运行。它提供服务端和客户端。
 
 ## 1. 范围
 
@@ -274,7 +274,7 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 | --- | --- |
 | 入口不存在，或没有程序监听 | 在本进程中执行 |
 | 已连接，协议和 maa-cli 的版本都相同 | 通过 Daemon 执行 |
-| 已连接，任意一个版本不同 | 报错，提示重启 `maa serve` |
+| 已连接，任意一个版本不同 | 报错，提示重启 Daemon |
 | 其他错误，例如权限不足或超时 | 报错 |
 | 提交后连接断开 | 报错，结果未知，不重试 |
 
@@ -311,35 +311,38 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 
 | 命令 | 作用 |
 | --- | --- |
-| `maa serve [--idle-timeout <秒>]` | 启动 Daemon |
 | `maa ps` | 列出运行、它们的状态和正在执行的任务 |
 | `maa watch [编号]` | 显示进度直到运行结束，然后输出汇总 |
 | `maa cancel [编号]...` | 取消一次或多次运行 |
 
-- `maa ps`、`maa watch` 和 `maa cancel` 需要 Daemon。maa-cli 的版本不同时仍然可用，并提示重启 `maa serve`。协议版本不同时报错。
+- `maa ps`、`maa watch` 和 `maa cancel` 需要 Daemon。maa-cli 的版本不同时仍然可用，并提示重启 Daemon。协议版本不同时报错。
 - 只有一次未结束的运行时，可以省略编号。有多次时报错，并列出它们的编号和名称。
 - `maa watch` 被中断时只停止显示，不取消运行。
 - `maa cancel` 从编号最大的运行开始取消，避免排队的运行在此期间开始。任意一个编号不存在时报错，不取消任何运行。没有需要取消的运行时成功。
 - `maa cancel` 不关闭游戏，关闭游戏使用 `maa closedown`。
 
-### 由系统启动 Daemon
+### Daemon 的启动和停止
 
 | 命令 | 作用 |
 | --- | --- |
-| `maa service install [--idle-timeout <秒>]` | 安装并启动服务，以后在当前用户登录时启动。服务已经安装时替换它的设置 |
-| `maa service uninstall` | 停止并删除服务 |
-| `maa service restart` | 停止并重新启动服务 |
-| `maa service status` | 输出服务是否已经安装、Daemon 是否正在运行 |
+| `maa daemon serve [--idle-timeout <秒>]` | 在前台运行 Daemon |
+| `maa daemon install [--idle-timeout <秒>]` | 安装并启动服务，以后在当前用户登录时启动。服务已经安装时替换它的设置 |
+| `maa daemon uninstall` | 停止并删除服务 |
+| `maa daemon start` | 启动已安装的服务。已有 Daemon 运行时直接成功 |
+| `maa daemon stop` | 停止服务，直到下次登录或执行 `maa daemon start`。服务已停止时也成功 |
+| `maa daemon restart` | 停止并重新启动服务 |
+| `maa daemon status` | 输出服务是否已经安装、Daemon 是否正在运行 |
 
 - 服务由系统的服务管理器执行：Linux 使用 systemd，macOS 使用 launchd，Windows 使用任务计划程序。其他系统和没有 systemd 的 Linux 报错。
-- `install` 和 `restart` 在 Daemon 可以使用后返回。不属于服务的 Daemon 正在运行时报错。
+- 服务未安装时，`start`、`stop`、`restart` 和 `uninstall` 报错，提示执行 `maa daemon install`。
+- `install`、`start` 和 `restart` 启动服务后等待 Daemon 可以使用。`stop`、`restart` 和 `uninstall` 停止服务后等待 Daemon 退出。不属于服务的 Daemon 正在运行时，`install`、`stop`、`restart` 和 `uninstall` 报错。
 - systemd 和 launchd 的服务使用安装时的 `PATH`、代理、`MAA_*` 和 `XDG_*_HOME`。任务计划程序不能保存变量，服务使用登录时的环境。
 - systemd 和 launchd 停止服务时发送终止信号，等待 Daemon 退出的时限分别为 120 秒和 60 秒。任务计划程序立即结束 Daemon，正在执行的运行没有结局。
 - `maa self update` 不重启 Daemon，只在 Daemon 正在运行时提示重启。
 
 ## 10. 使用者的责任
 
-- `maa serve` 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid 和 PlayCover，通过代理的变量发送上报。自行配置服务管理器时，需要传入这些变量。
-- 自行配置的服务管理器停止 `maa serve` 时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=mixed`，否则 Worker 同时被终止，任务不能正常停止。时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
-- 更新 maa-cli 后重启 `maa serve`。
+- Daemon 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid 和 PlayCover，通过代理的变量发送上报。自行配置服务管理器时，需要传入这些变量。
+- 自行配置的服务管理器停止 Daemon 时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=mixed`，否则 Worker 同时被终止，任务不能正常停止。时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
+- 更新 maa-cli 后重启 Daemon。
 - 同一台手机的 USB 序列号和网络地址视为两台设备，不能同时使用。

@@ -219,8 +219,14 @@ impl Service {
     pub fn start(&self) -> Result<()> {
         match &self.manager {
             Launchd { domain, plist } => {
-                let path = plist.as_path().to_utf8_string()?;
-                checked("launchctl", &["bootstrap", domain, &path])
+                // The agent stays loaded if the program exits on its own.
+                let service = format!("{domain}/{}", self.name);
+                if output("launchctl", &["print", &service])?.status.success() {
+                    checked("launchctl", &["kickstart", &service])
+                } else {
+                    let path = plist.as_path().to_utf8_string()?;
+                    checked("launchctl", &["bootstrap", domain, &path])
+                }
             }
             Systemd { .. } => checked("systemctl", &["--user", "start", &self.name]),
             TaskScheduler { .. } => checked("schtasks", &["/Run", "/TN", &self.name]),

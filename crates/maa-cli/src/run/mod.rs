@@ -78,9 +78,9 @@ pub struct CommonArgs {
     /// disable this behavior for this run.
     #[arg(long, verbatim_doc_comment)]
     pub no_auto_reconnect: bool,
-    /// Exit immediately and let `maa serve` execute the tasks in the background
+    /// Exit immediately and let the daemon execute the tasks in the background
     ///
-    /// This requires a running `maa serve`. The exit status only tells whether the tasks were
+    /// This requires a running daemon. The exit status only tells whether the tasks were
     /// submitted. Use `maa watch` to see their progress and results.
     #[arg(short, long, conflicts_with = "dry_run")]
     pub detach: bool,

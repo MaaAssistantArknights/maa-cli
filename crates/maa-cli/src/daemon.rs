@@ -1,5 +1,4 @@
-//! `maa serve`, the process that lets other commands share devices, and the commands about its
-//! runs.
+//! The daemon that lets commands share devices, and the commands that manage its runs.
 
 use std::time::Duration;
 
@@ -69,13 +68,13 @@ async fn interrupted() -> std::io::Result<()> {
 /// Connects to the running daemon. Returns `None` if there is none.
 pub async fn connect(app: &AppContext) -> Result<Option<Client>> {
     let client = Client::connect(app.dirs().state(), NAME).await;
-    client.context("Failed to connect to `maa serve`")
+    client.context("Failed to connect to the daemon")
 }
 
 /// Connects to the running daemon, which can have another version.
 async fn connect_to_any(app: &AppContext) -> Result<Client> {
     let client = connect(app).await?;
-    let client = client.context("There is no daemon, start it with `maa serve`")?;
+    let client = client.context("There is no daemon, start it with `maa daemon serve`")?;
     if let Err(error) = check_version(&client) {
         warn!("{error}");
     }
@@ -88,7 +87,7 @@ pub fn check_version(client: &Client) -> Result<()> {
     if server != NAME {
         bail!(
             "The daemon belongs to {server}, \
-             run `maa service restart` or restart `maa serve` to use {NAME}"
+             run `maa daemon restart` or restart `maa daemon serve` to use {NAME}"
         );
     }
     Ok(())

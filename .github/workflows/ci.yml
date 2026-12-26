@@ -192,20 +192,38 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --locked --package maa-cli
-      - name: Install, restart and uninstall
+      - name: Install, stop, start, restart and uninstall the daemon
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             sudo loginctl enable-linger "$USER"
             export XDG_RUNTIME_DIR="/run/user/$UID"
           fi
           export PATH="$PWD/target/debug:$PATH"
-          maa service install --idle-timeout 60
+          maa daemon install --idle-timeout 60
           maa ps
-          maa service install
+          maa daemon install
           maa ps
-          maa service restart
+          maa daemon stop
+          if maa ps; then exit 1; fi
+          maa daemon stop
+          maa daemon start
           maa ps
-          maa service uninstall
+          maa daemon start
+          maa ps
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            # The agent stays loaded when the daemon exits on its own.
+            launchctl kill SIGTERM "gui/$UID/com.loong.maa.daemon"
+            deadline=$((SECONDS + 30))
+            while maa ps; do
+              if (( SECONDS >= deadline )); then exit 1; fi
+              sleep 1
+            done
+            maa daemon start
+            maa ps
+          fi
+          maa daemon restart
+          maa ps
+          maa daemon uninstall
           if maa ps; then exit 1; fi
       - name: Schedule a daily task
         run: |

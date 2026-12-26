@@ -34,7 +34,7 @@ impl Interrupt {
     }
 }
 
-/// A run in `maa serve` or in this process.
+/// A run in the daemon or in this process.
 pub enum ActiveRun {
     Remote(RemoteRun),
     /// The daemon only exists for this run, so that it behaves in the same way.
@@ -42,14 +42,14 @@ pub enum ActiveRun {
 }
 
 impl ActiveRun {
-    /// Submits a run to `maa serve`, or starts it in this process if there is no such daemon.
+    /// Submits a run to the daemon, or starts it in this process if there is no daemon.
     pub async fn submit(app: &AppContext, submission: Submission) -> Result<Self> {
         if let Some(client) = daemon::connect(app).await? {
             daemon::check_version(&client)?;
             return Ok(Self::Remote(client.submit(&submission).await?));
         }
         if submission.detached {
-            bail!("`--detach` requires a running `maa serve`");
+            bail!("`--detach` requires a running daemon");
         }
         let daemon = Daemon::new(daemon::executor(app)?, Duration::ZERO);
         let run = daemon.submit(daemon::NAME, submission).await?;
@@ -106,7 +106,7 @@ impl ActiveRun {
             Self::Remote(run) => run
                 .recv()
                 .await
-                .context("Lost the connection to `maa serve`, the result is unknown"),
+                .context("Lost the connection to the daemon, the result is unknown"),
             Self::Local(run, _) => Ok(run.notifications.recv().await),
         }
     }

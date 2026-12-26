@@ -136,7 +136,9 @@ pub async fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<(
         self_replace::self_replace(&tmp_exe).context("Failed to replace maa-cli binary")?;
         println!("Installed maa-cli v{version}");
         if crate::service::running(cx).await {
-            println!("Run `maa service restart` or restart `maa serve` to use it in the daemon");
+            println!(
+                "Run `maa daemon restart` or restart `maa daemon serve` to use it in the daemon"
+            );
         }
     }
 

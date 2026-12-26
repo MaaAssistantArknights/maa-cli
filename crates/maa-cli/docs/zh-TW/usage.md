@@ -122,7 +122,7 @@ Close the game
 
 ## 背景服務
 
-預設情況下，每個命令單獨載入 MaaCore 並連線裝置，結束後斷開。執行 `maa serve` 後，其他命令都由這個背景服務執行：
+預設情況下，每個命令單獨載入 MaaCore 並連線裝置，結束後斷開。啟動背景服務後，其他命令的任務都由它執行：
 
 - **共用連線**：任務成功後，如果沒有關閉遊戲，裝置會保持連線 5 分鐘，因此下一個命令不需要重新載入 MaaCore。在此期間，其他程式不能使用這台裝置。`--idle-timeout <秒>` 可以修改這個時間，`0` 表示不保持連線。
 - **依次執行**：同一台裝置上的 `maa run` 按順序排隊，不同的裝置互不影響。其他命令依賴目前的遊戲畫面，因此裝置正在使用時會直接報錯。
@@ -130,7 +130,7 @@ Close the game
 
 | 命令 | 作用 |
 | --- | --- |
-| `maa serve` | 啟動背景服務，按下 `Ctrl+C` 會停止所有任務並退出 |
+| `maa daemon serve` | 在目前的終端機啟動背景服務，按下 `Ctrl+C` 會停止所有任務並退出 |
 | `maa ps` | 列出正在執行、排隊和最近結束的任務 |
 | `maa watch [編號]` | 顯示任務的進度直到它結束，然後輸出任務總結。按下 `Ctrl+C` 只會停止顯示，不影響任務 |
 | `maa cancel [編號]...` | 取消一個或者多個任務，但不關閉遊戲 |
@@ -144,25 +144,28 @@ maa run daily -d
 maa watch
 ```
 
-此時命令的退出狀態只表示任務是否提交成功。停止 `maa serve` 會取消背景的任務。
+此時命令的退出狀態只表示任務是否提交成功。停止背景服務會取消背景的任務。
 
-背景服務只支援 v2 的 profile。更新 maa-cli 後，需要重新啟動 `maa serve`。沒有背景服務時，`maa run` 也會等待其他命令結束，但不保證先後順序。
+背景服務只支援 v2 的 profile。更新 maa-cli 後需要重新啟動背景服務。沒有背景服務時，`maa run` 也會等待其他命令結束，但不保證先後順序。
 
 ### 登入時啟動
 
-`maa service` 讓系統在登入時啟動 `maa serve`，不需要保留終端機：
+將背景服務安裝為系統服務後，系統會在登入時自動啟動它，不需要保留終端機。
 
 | 命令 | 作用 |
 | --- | --- |
-| `maa service install` | 安裝並立即啟動服務，同樣支援 `--idle-timeout`。再次安裝會取代之前的設定 |
-| `maa service uninstall` | 停止並刪除服務 |
-| `maa service restart` | 重新啟動服務，更新 maa-cli 後需要執行 |
-| `maa service status` | 顯示服務是否已經安裝、`maa serve` 是否正在執行 |
+| `maa daemon install` | 安裝並立即啟動服務，同樣支援 `--idle-timeout`。再次安裝會取代之前的設定 |
+| `maa daemon uninstall` | 停止並刪除服務 |
+| `maa daemon start` | 啟動已安裝的服務。背景服務已在執行時不做任何操作 |
+| `maa daemon stop` | 停止服務，直到下次登入或執行 `maa daemon start` |
+| `maa daemon restart` | 重新啟動服務，更新 maa-cli 後需要執行 |
+| `maa daemon status` | 顯示服務是否已經安裝、背景服務是否正在執行 |
 
+- 如果在終端機中啟動了背景服務，請先在該終端機按 `Ctrl+C` 結束，再停止、重新啟動或移除系統服務。
 - 在 Linux（systemd）和 macOS（launchd）上，服務使用安裝時的 `PATH`、代理和 maa-cli 的環境變數，修改後需要重新安裝。在 Windows（工作排程器）上，服務使用系統設定中的環境變數。
 - 在 Linux 上，使用 Waydroid 時請在圖形工作階段中安裝服務。在圖形工作階段外安裝的服務預設會在登出後停止，執行 `loginctl enable-linger` 可使其繼續執行。
 - 在 Windows 上，停止或者重新啟動服務會立即結束正在執行的任務。
-- 日誌位於 `maa dir log` 目錄中的 `serve.log`，在 Linux 上用 `journalctl --user -u maa-serve` 查看。
+- 日誌位於 `maa dir log` 目錄中的 `daemon.log`，在 Linux 上用 `journalctl --user -u maa-daemon` 查看。
 
 ## 任務總結
 
