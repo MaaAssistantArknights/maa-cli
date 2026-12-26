@@ -6,8 +6,8 @@
 
 ```yaml
 version: 2
-start_game: true  # 执行任务前启动游戏并登录，默认为 true
-close_game: false # 执行所有任务后关闭游戏，默认为 false
+start_game: true # 执行任务前启动游戏并登录，默认为 true
+close_game: true # 执行所有任务后关闭游戏，默认为 true
 
 tasks:
   - type: Fight    # 任务的类型
@@ -31,9 +31,11 @@ tasks:
 
 ## 启动和关闭游戏
 
-`start_game` 默认为 `true`，执行第一个任务前会启动游戏并登录 profile 中的账号。如果当天没有需要执行的任务，则不会启动游戏。`close_game` 为 `true` 时，执行完所有任务后会关闭游戏。
+默认情况下，执行第一个任务前会启动游戏并登录 profile 中的账号，执行完所有任务后会关闭游戏。任务失败时同样会关闭游戏，按 Ctrl-C 中断时不会。如果当天没有需要执行的任务，则不会启动或者关闭游戏。
 
-需要在其他时机启动或者关闭游戏时，关闭对应的选项，并在 `tasks` 中加入 `StartUp` 或者 `CloseDown`。在第一个 `StartUp` 之前的任务会直接操作当前的游戏，使用游戏当前登录的账号。
+需要在结束后保留游戏时，将 `close_game` 设为 `false`。需要直接操作当前的游戏时，将 `start_game` 设为 `false`，这时同样默认在结束后关闭游戏。
+
+需要在其他时机启动或者关闭游戏时，将对应的选项设为 `false`，并在 `tasks` 中加入 `StartUp` 或者 `CloseDown`。在第一个 `StartUp` 之前的任务会直接操作当前的游戏，使用游戏当前登录的账号。
 
 ## 条件
 
@@ -175,7 +177,6 @@ tasks:
 
 ```yaml
 version: 2
-close_game: true
 
 tasks:
   - type: Fight
@@ -208,7 +209,6 @@ sessions:
 
 ```yaml
 version: 2
-close_game: true
 
 tasks:
   - type: Infrast

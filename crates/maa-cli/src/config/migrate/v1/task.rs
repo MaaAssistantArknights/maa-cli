@@ -103,6 +103,7 @@ pub(in super::super) fn convert(value: Value, notes: &mut Vec<String>) -> Result
         TaskFile::deserialize(&object!(
             "version" => 2,
             "start_game" => false,
+            "close_game" => false,
             "tasks" => to_values(&tasks),
         ))?;
     }

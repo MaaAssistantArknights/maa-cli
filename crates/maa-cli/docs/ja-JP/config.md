@@ -31,7 +31,6 @@ type = "MuMuPro"
 
 ```yaml
 version: 2
-close_game: true
 tasks:
   - type: Fight
     params: { stage: "1-7" }
@@ -142,7 +141,7 @@ lifecycle = "auto"
 
 カスタムタスクと `maa startup` の実行時には、Waydroid を自動で起動できます。`lifecycle` で起動と停止の方法を指定します：
 
-| `lifecycle` | Waydroid が動作していない場合 | タスクファイルに `close_game: true` がある場合 |
+| `lifecycle` | Waydroid が動作していない場合 | タスクファイルがゲームを終了する場合 |
 | --- | --- | --- |
 | `auto`（デフォルト） | 起動する | 今回の実行で起動した場合は Waydroid を停止し、それ以外はゲームだけを終了する |
 | `managed` | 起動する | Waydroid を停止する |

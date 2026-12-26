@@ -99,10 +99,10 @@ struct RawTaskFile {
     #[cfg_attr(test, schemars(schema_with = "crate::schema::version"))]
     _version: Version,
     /// Whether to start the game before the tasks of each session.
-    #[serde(default = "default_start_game")]
+    #[serde(default = "default_true")]
     start_game: bool,
     /// Whether to close the game after the last session.
-    #[serde(default)]
+    #[serde(default = "default_true")]
     close_game: bool,
     #[cfg_attr(test, schemars(length(min = 1)))]
     tasks: Option<Vec<RawTask>>,
@@ -172,7 +172,7 @@ struct RawOverride {
     inputs: Option<Map<String, Value>>,
 }
 
-fn default_start_game() -> bool {
+fn default_true() -> bool {
     true
 }
 
@@ -432,11 +432,20 @@ tasks = [
     }
 
     #[test]
-    fn only_the_login_is_automatic_by_default() {
-        let file: TaskFile =
-            yaml_serde::from_str("{ version: 2, tasks: [{ type: Mall }] }").unwrap();
-        assert!(file.start_game);
-        assert!(!file.close_game());
+    fn the_game_is_started_and_closed_by_default() {
+        for (options, start_game, close_game) in [
+            ("", true, true),
+            ("start_game: false, ", false, true),
+            ("close_game: false, ", true, false),
+        ] {
+            let yaml = format!("{{ version: 2, {options}tasks: [{{ type: Mall }}] }}");
+            let file: TaskFile = yaml_serde::from_str(&yaml).unwrap();
+            assert_eq!(
+                (file.start_game, file.close_game()),
+                (start_game, close_game),
+                "{yaml}"
+            );
+        }
     }
 
     #[test]
@@ -458,7 +467,7 @@ tasks = [
                 "`tasks[1]`: set `start_game: false` to use your own StartUp task",
             ),
             (
-                "{ version: 2, close_game: true, tasks: [{ type: CloseDown }] }",
+                "{ version: 2, tasks: [{ type: CloseDown }] }",
                 "`tasks[0]`: set `close_game: false` to use your own CloseDown task",
             ),
         ] {

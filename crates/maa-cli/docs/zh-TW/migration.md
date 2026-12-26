@@ -58,7 +58,7 @@
 | --- | --- |
 | 任務的 `variants` 決定參數，都不匹配時跳過任務 | [`overrides`](tasks.md#根據條件修改參數) 修改參數，[`if`](tasks.md#條件) 決定是否執行 |
 | `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }`，預設使用遊戲時間 |
-| `StartUp` 和 `CloseDown` 任務，或者 `startup` 和 `closedown` | [`start_game` 和 `close_game`](tasks.md#啟動和關閉遊戲)，預設啟動遊戲 |
+| `StartUp` 和 `CloseDown` 任務，或者 `startup` 和 `closedown` | [`start_game` 和 `close_game`](tasks.md#啟動和關閉遊戲)，預設啟動和關閉遊戲 |
 | 需要輸入的參數寫在 `params` 中 | 寫在 [`inputs`](tasks.md#執行時輸入參數) 中 |
 | `StartUp` 的 `account_name` | profile 中的 [`account`](config.md#帳號) 或者任務檔案中的 [`sessions`](tasks.md#多個帳號) |
 | `[connection]` 中的 `preset` | [`connection.type`](config.md#裝置)，預設觸控模式從 `MiniTouch` 改為 `MaaTouch` |

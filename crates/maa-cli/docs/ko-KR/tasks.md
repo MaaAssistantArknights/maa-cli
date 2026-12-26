@@ -6,8 +6,8 @@
 
 ```yaml
 version: 2
-start_game: true  # 작업 전에 게임을 시작하고 로그인. 기본값은 true
-close_game: false # 모든 작업 후에 게임을 종료. 기본값은 false
+start_game: true # 작업 전에 게임을 시작하고 로그인. 기본값은 true
+close_game: true # 모든 작업 후에 게임을 종료. 기본값은 true
 
 tasks:
   - type: Fight    # 작업의 종류
@@ -31,9 +31,11 @@ tasks:
 
 ## 게임 시작과 종료
 
-`start_game`의 기본값은 `true`이며, 첫 작업 전에 게임을 시작하고 profile의 계정에 로그인합니다. 그날 실행할 작업이 없으면 게임을 시작하지 않습니다. `close_game`이 `true`이면 모든 작업을 실행한 후 게임을 종료합니다.
+기본적으로 첫 작업 전에 게임을 시작하고 profile의 계정에 로그인하며, 모든 작업을 실행한 후 게임을 종료합니다. 작업이 실패해도 게임을 종료하지만, Ctrl-C로 중단하면 종료하지 않습니다. 그날 실행할 작업이 없으면 게임을 시작하지도 종료하지도 않습니다.
 
-다른 시점에 게임을 시작하거나 종료하려면 해당 옵션을 끄고 `tasks`에 `StartUp` 또는 `CloseDown`을 추가합니다. 첫 `StartUp` 이전의 작업은 현재 게임을 그대로 조작하며, 게임에 현재 로그인된 계정을 사용합니다.
+끝난 후에도 게임을 유지하려면 `close_game`을 `false`로 설정합니다. 현재 게임을 그대로 조작하려면 `start_game`을 `false`로 설정합니다. 이때도 기본적으로 끝난 후 게임을 종료합니다.
+
+다른 시점에 게임을 시작하거나 종료하려면 해당 옵션을 `false`로 설정하고 `tasks`에 `StartUp` 또는 `CloseDown`을 추가합니다. 첫 `StartUp` 이전의 작업은 현재 게임을 그대로 조작하며, 게임에 현재 로그인된 계정을 사용합니다.
 
 ## 조건
 
@@ -175,7 +177,6 @@ tasks:
 
 ```yaml
 version: 2
-close_game: true
 
 tasks:
   - type: Fight
@@ -208,7 +209,6 @@ sessions:
 
 ```yaml
 version: 2
-close_game: true
 
 tasks:
   - type: Infrast
