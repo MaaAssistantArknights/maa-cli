@@ -1,5 +1,6 @@
 use std::{pin::pin, sync::Arc, time::Duration};
 
+use base64::prelude::{BASE64_STANDARD, Engine as _};
 use log::{debug, warn};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
@@ -12,8 +13,9 @@ use tokio::{
 use crate::{
     Daemon, Listener, Notifications, Result, RunId, RunInfo, Submission, SubmittedRun,
     protocol::{
-        Empty, Hello, HelloResult, INVALID_REQUEST, MAX_LENGTH, METHOD_NOT_FOUND, PARSE_ERROR,
-        PROTOCOL, Request, RpcError, Run, notification, response,
+        Click, Empty, Hello, HelloResult, INVALID_REQUEST, MAX_LENGTH, METHOD_NOT_FOUND,
+        PARSE_ERROR, PROTOCOL, Request, RpcError, Run, Screenshot, ScreenshotResult, notification,
+        response,
     },
 };
 
@@ -191,6 +193,10 @@ impl Connection {
                 }
                 Err(error) => response::<Empty>(id, Err(error)),
             },
+            "device.screenshot" | "device.click" => match self.operate(&request, output, tasks) {
+                Ok(()) => return,
+                Err(error) => response::<Empty>(id, Err(error)),
+            },
             method => response::<Empty>(
                 id,
                 self.compatible_client().and_then(|_| {
@@ -201,6 +207,36 @@ impl Connection {
         };
         // If this fails, the connection is about to end.
         let _ = output.send(answer).await;
+    }
+
+    fn operate(
+        &self,
+        request: &Request,
+        output: &mpsc::Sender<String>,
+        tasks: &mut JoinSet<()>,
+    ) -> Result<(), RpcError> {
+        self.compatible_client()?;
+        let (id, output) = (request.id.clone(), output.clone());
+        if request.method == "device.screenshot" {
+            let Screenshot { device } = request.params()?;
+            let result = self.daemon.screenshot(device);
+            tasks.spawn(async move {
+                let answer = result.await.map(|png| ScreenshotResult {
+                    png: BASE64_STANDARD.encode(png),
+                });
+                let answer = response(&id, answer.map_err(Into::into));
+                let _ = output.send(answer).await;
+            });
+        } else {
+            let Click { device, x, y } = request.params()?;
+            let result = self.daemon.click(device, x, y);
+            tasks.spawn(async move {
+                let answer = result.await.map(|()| Empty {});
+                let answer = response(&id, answer.map_err(Into::into));
+                let _ = output.send(answer).await;
+            });
+        }
+        Ok(())
     }
 
     fn hello(&mut self, request: &Request) -> Result<HelloResult, RpcError> {
@@ -446,6 +482,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn operations_outlive_the_connection() {
+        let server = Server::start();
+        let mut client = server.client().await;
+        let device = server.program.spec("a");
+        let click = json!({"device": device, "x": 640, "y": 360});
+        let request = json!({"jsonrpc": "2.0", "id": 2, "method": "device.click", "params": click});
+        client.send(&request.to_string()).await;
+        drop(client);
+        crate::testing::wait_until(|| server.program.count_calls("a", "click 640 360") == 1).await;
+        let mut other = server.client().await;
+        let answer = other
+            .request("device.screenshot", json!({"device": device}))
+            .await;
+        assert_eq!(answer.unwrap(), json!({"png": "iVBORw0KGgoA/w=="}));
+        assert_eq!(server.program.count_calls("a", "load"), 1);
+        server.stop().await;
+    }
+
+    #[tokio::test]
     async fn other_version_of_the_protocol() {
         let server = Server::start();
         let mut client = server.client().await;
@@ -454,7 +509,12 @@ mod tests {
 
         let mut other = server.connect().await;
         other.hello(PROTOCOL + 1).await;
-        let methods = ["run.submit", "run.subscribe", "device.screenshot"];
+        let methods = [
+            "run.submit",
+            "run.subscribe",
+            "device.screenshot",
+            "device.click",
+        ];
         for method in methods {
             let error = other.request(method, json!({"id": 1})).await.unwrap_err();
             assert_eq!(error["data"], "protocol_mismatch");
@@ -490,7 +550,20 @@ mod tests {
         unknown_field["device"]["unknown"] = json!(true);
         let mut relative_path = server.submission("x");
         relative_path["device"]["core"]["library"] = json!("core/library");
+        let device = server.program.spec("a");
         for (method, params, code, data) in [
+            (
+                "device.screenshot",
+                json!({"device": device, "x": 1}),
+                INVALID_PARAMS,
+                json!(null),
+            ),
+            (
+                "device.click",
+                json!({"device": device, "x": 1280, "y": 0}),
+                -32000,
+                json!("device_failed"),
+            ),
             ("x", json!({}), METHOD_NOT_FOUND, json!(null)),
             ("run.submit", unknown_field, INVALID_PARAMS, json!(null)),
             ("run.submit", relative_path, -32000, json!("invalid_spec")),

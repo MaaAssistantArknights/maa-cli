@@ -1,5 +1,7 @@
 use std::{io, path::Path, sync::Arc, time::Duration};
 
+use base64::prelude::{BASE64_STANDARD, Engine as _};
+use maa_executor::DeviceSpec;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::value::RawValue;
 use tokio::{
@@ -9,7 +11,10 @@ use tokio::{
 
 use crate::{
     Notification, PROTOCOL, RunId, RunInfo, Submission,
-    protocol::{Answer, Empty, Hello, HelloResult, Lagged, Run, request},
+    protocol::{
+        Answer, Click, Empty, Hello, HelloResult, Lagged, Run, Screenshot, ScreenshotResult,
+        request,
+    },
     socket::{self, ClientStream},
 };
 
@@ -94,6 +99,38 @@ impl Client {
     /// Requests a run to stop, and returns immediately.
     pub async fn cancel(&mut self, id: RunId) -> Result<()> {
         let Empty {} = in_time(self.request("run.cancel", &Run { id })).await?;
+        Ok(())
+    }
+
+    /// Takes a new screenshot as PNG without starting the environment or the game.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Refused`] if the device is in use or the operation fails.
+    ///
+    /// # Cancel safety
+    ///
+    /// Closing the connection does not cancel an operation that the daemon has accepted.
+    pub async fn screenshot(&mut self, device: DeviceSpec) -> Result<Vec<u8>> {
+        let ScreenshotResult { png } = self
+            .request("device.screenshot", &Screenshot { device })
+            .await?;
+        Ok(BASE64_STANDARD.decode(png).map_err(io::Error::other)?)
+    }
+
+    /// Clicks a pixel of the screenshot. Reconnecting may repeat the click.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`screenshot`](Self::screenshot).
+    ///
+    /// # Cancel safety
+    ///
+    /// Closing the connection does not cancel a click that the daemon has accepted.
+    pub async fn click(&mut self, device: DeviceSpec, x: i32, y: i32) -> Result<()> {
+        let Empty {} = self
+            .request("device.click", &Click { device, x, y })
+            .await?;
         Ok(())
     }
 
@@ -246,6 +283,20 @@ mod tests {
             }
         }
         last.unwrap()
+    }
+
+    #[tokio::test]
+    async fn operations_in_the_daemon() {
+        let server = Server::start();
+        let mut client = connect(server.state_dir.path()).await;
+        let spec = server.program.spec("a");
+        let png = client.screenshot(spec.clone()).await.unwrap();
+        assert_eq!(png, maa_worker::fake::IMAGE);
+        client.click(spec, 640, 360).await.unwrap();
+        assert!(client.runs().await.unwrap().is_empty());
+        assert_eq!(server.program.count_calls("a", "connect"), 1);
+        assert_eq!(server.program.count_calls("a", "click 640 360"), 1);
+        server.stop().await;
     }
 
     #[tokio::test]

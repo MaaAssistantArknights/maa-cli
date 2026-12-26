@@ -9,8 +9,9 @@ mod preview;
 mod summary;
 
 use std::{
-    io::IsTerminal,
+    io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use anyhow::{Context, Result, bail};
@@ -20,7 +21,7 @@ use maa_config::{
     profile::{Installation, Overrides, Profile},
     task::{AccountTasks, EvaluateArgs, TaskFile, sessions},
 };
-use maa_daemon::{Submission, WhenBusy};
+use maa_daemon::{Daemon, Submission, WhenBusy};
 use maa_executor::{
     AutoReconnect, DeviceSpec, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan, mask,
 };
@@ -39,6 +40,7 @@ use crate::{
     activity,
     config::{FromFile, find_config_file, is_v2, read_version},
     context::AppContext,
+    daemon,
     installer::{self, resource::MaaResource},
     worker,
 };
@@ -335,6 +337,57 @@ impl<'a> Runner<'a> {
     fn files(&self) -> Result<Files> {
         Files::find(self.app, self.profile.uses_user_resource())
     }
+}
+
+/// Resolves the device and keeps the installed files locked until submission.
+fn device(app: &AppContext, profile: Option<String>) -> Result<(Files, DeviceSpec)> {
+    let args = CommonArgs {
+        profile,
+        ..CommonArgs::default()
+    };
+    let runner = Runner::new(app, &args)?;
+    let files = runner.files()?;
+    let spec = runner.device_spec(&files)?;
+    Ok((files, spec))
+}
+
+/// Saves a screenshot as PNG.
+pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Result<()> {
+    let (_files, spec) = device(app, profile)?;
+    let png = worker::block_on(async {
+        if let Some(mut client) = daemon::connect(app).await? {
+            daemon::check_version(&client)?;
+            return anyhow::Ok(client.screenshot(spec).await?);
+        }
+        let local = Daemon::new(daemon::executor(app)?, Duration::ZERO);
+        let result = local.screenshot(spec).await;
+        local.shutdown().await;
+        Ok(result?)
+    })??;
+    if file.as_os_str() == "-" {
+        let mut stdout = io::stdout().lock();
+        stdout.write_all(&png)?;
+        stdout.flush()?;
+    } else {
+        maa_atomic_fs::write(file, png)
+            .with_context(|| format!("Failed to save screenshot to {}", file.display()))?;
+    }
+    Ok(())
+}
+
+/// Clicks a pixel of the screenshot.
+pub fn click(app: &AppContext, profile: Option<String>, x: i32, y: i32) -> Result<()> {
+    let (_files, spec) = device(app, profile)?;
+    worker::block_on(async {
+        if let Some(mut client) = daemon::connect(app).await? {
+            daemon::check_version(&client)?;
+            return Ok(client.click(spec, x, y).await?);
+        }
+        let local = Daemon::new(daemon::executor(app)?, Duration::ZERO);
+        let result = local.click(spec, x, y).await;
+        local.shutdown().await;
+        Ok(result?)
+    })?
 }
 
 /// Returns the absolute path of a program, which is searched for in `PATH` if it is only a name.
