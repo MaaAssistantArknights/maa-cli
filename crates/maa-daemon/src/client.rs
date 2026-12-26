@@ -1,0 +1,325 @@
+use std::{io, path::Path, sync::Arc, time::Duration};
+
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::value::RawValue;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf},
+    time::timeout,
+};
+
+use crate::{
+    Notification, PROTOCOL, RunId, RunInfo, Submission,
+    protocol::{Answer, Empty, Hello, HelloResult, Lagged, Run, request},
+    socket::{self, ClientStream},
+};
+
+/// The time that the daemon may take to answer, unless it has to open a device before.
+const ANSWER_LIMIT: Duration = Duration::from_secs(10);
+
+/// An error returned by a [`Client`].
+#[derive(Debug, thiserror::Error)]
+pub enum ClientError {
+    #[error("the connection to the daemon has failed")]
+    Connection(#[from] io::Error),
+    #[error("the daemon belongs to {0}, restart it to use this version")]
+    OtherVersion(String),
+    #[error("{0}")]
+    Refused(String),
+}
+
+type Result<T, E = ClientError> = std::result::Result<T, E>;
+
+/// A connection to the daemon of another process.
+///
+/// All methods return [`ClientError::Connection`] if the connection fails or there is no answer in
+/// time, and [`ClientError::Refused`] if the daemon returns an error. After the former, or if the
+/// future of a method is dropped, the connection must not be used any more.
+pub struct Client {
+    reader: BufReader<ReadHalf<ClientStream>>,
+    writer: WriteHalf<ClientStream>,
+    /// The part of the next message that has been received so far.
+    line: Vec<u8>,
+    last_id: u64,
+    server: String,
+}
+
+impl Client {
+    /// Connects to the daemon that uses this state directory.
+    ///
+    /// `name` is the name and version of this program, for example `maa-cli/0.8.0`. Returns `None`
+    /// if there is no daemon.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there may be a daemon, but it cannot be used. This is
+    /// [`ClientError::OtherVersion`] if it uses another version of the protocol.
+    pub async fn connect(state_dir: &Path, name: &str) -> Result<Option<Self>> {
+        in_time(async {
+            let Some(stream) = socket::connect(state_dir).await? else {
+                return Ok(None);
+            };
+            let (reader, writer) = tokio::io::split(stream);
+            let mut client = Self {
+                reader: BufReader::new(reader),
+                writer,
+                line: Vec::new(),
+                last_id: 0,
+                server: String::new(),
+            };
+            let hello = Hello {
+                protocol: PROTOCOL,
+                client: name.to_owned(),
+            };
+            let HelloResult { protocol, server } = client.request("hello", &hello).await?;
+            if protocol != PROTOCOL {
+                return Err(ClientError::OtherVersion(server));
+            }
+            client.server = server;
+            Ok(Some(client))
+        })
+        .await
+    }
+
+    /// Returns the name and version of the program that the daemon belongs to.
+    pub fn server(&self) -> &str {
+        &self.server
+    }
+
+    /// Returns all runs that have not finished and the last ones that have, in the order of their
+    /// IDs.
+    pub async fn runs(&mut self) -> Result<Vec<RunInfo>> {
+        in_time(self.request("run.list", &Empty {})).await
+    }
+
+    /// Requests a run to stop, and returns immediately.
+    pub async fn cancel(&mut self, id: RunId) -> Result<()> {
+        let Empty {} = in_time(self.request("run.cancel", &Run { id })).await?;
+        Ok(())
+    }
+
+    /// Submits a run and follows it. It is cancelled if the returned value or the future is
+    /// dropped.
+    ///
+    /// The daemon can take a while to answer if the run must not wait for its device, because it
+    /// opens the device before.
+    pub async fn submit(mut self, submission: &Submission) -> Result<RemoteRun> {
+        let info = self.request("run.submit", submission).await?;
+        Ok(RemoteRun::new(self, info))
+    }
+
+    /// Follows a run, which continues when the returned value is dropped.
+    pub async fn subscribe(mut self, id: RunId) -> Result<RemoteRun> {
+        let info = in_time(self.request("run.subscribe", &Run { id })).await?;
+        Ok(RemoteRun::new(self, info))
+    }
+
+    /// Sends a request and waits for the answer.
+    async fn request<T: DeserializeOwned>(
+        &mut self,
+        method: &str,
+        params: &impl Serialize,
+    ) -> Result<T> {
+        self.send(method, params).await?;
+        loop {
+            let answer = self.receive().await?;
+            if answer.id == Some(self.last_id) {
+                if let Some(error) = answer.error {
+                    return Err(ClientError::Refused(error.message));
+                }
+                return Ok(parse(answer.result)?);
+            }
+        }
+    }
+
+    async fn send(&mut self, method: &str, params: &impl Serialize) -> io::Result<()> {
+        self.last_id += 1;
+        let request = request(self.last_id, method, params);
+        self.writer.write_all(request.as_bytes()).await?;
+        self.writer.flush().await
+    }
+
+    /// Receives the next message. Nothing is lost if the future is dropped.
+    async fn receive(&mut self) -> io::Result<Answer> {
+        self.reader.read_until(b'\n', &mut self.line).await?;
+        if self.line.last() != Some(&b'\n') {
+            let message = "the daemon has closed the connection";
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, message));
+        }
+        let message = serde_json::from_slice(&self.line)?;
+        self.line.clear();
+        Ok(message)
+    }
+}
+
+/// A run in the daemon of another process.
+pub struct RemoteRun {
+    /// The state of the run when it was submitted or subscribed to.
+    pub info: Arc<RunInfo>,
+    client: Client,
+    finished: bool,
+}
+
+impl RemoteRun {
+    fn new(client: Client, info: RunInfo) -> Self {
+        Self {
+            finished: info.finished,
+            info: Arc::new(info),
+            client,
+        }
+    }
+
+    /// Receives the next notification.
+    ///
+    /// Returns `None` after the one with the finished run, or right away if the run had already
+    /// finished before.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Connection`] if the connection has ended before the run. The result
+    /// of the run is unknown then.
+    ///
+    /// # Cancel safety
+    ///
+    /// This method is cancel safe. No notification is lost if the future is dropped.
+    pub async fn recv(&mut self) -> Result<Option<Notification>> {
+        while !self.finished {
+            let message = self.client.receive().await?;
+            return Ok(Some(match message.method.as_deref() {
+                Some("run.updated") => {
+                    let info: Arc<RunInfo> = parse(message.params)?;
+                    self.finished = info.finished;
+                    Notification::Updated(info)
+                }
+                Some("run.message") => Notification::Message(parse(message.params)?),
+                Some("run.lagged") => {
+                    let Lagged { count, .. } = parse(message.params)?;
+                    Notification::Lagged(count)
+                }
+                // Either the answer to `cancel`, or something that was added later.
+                _ => continue,
+            }));
+        }
+        Ok(None)
+    }
+
+    /// Requests the run to stop, and returns immediately. The notifications continue until the run
+    /// has ended.
+    pub async fn cancel(&mut self) -> Result<()> {
+        let id = self.info.id;
+        Ok(self.client.send("run.cancel", &Run { id }).await?)
+    }
+}
+
+fn parse<T: DeserializeOwned>(value: Option<Box<RawValue>>) -> io::Result<T> {
+    let json = value.as_ref().map_or("null", |value| value.get());
+    Ok(serde_json::from_str(json)?)
+}
+
+async fn in_time<T>(answer: impl Future<Output = Result<T>>) -> Result<T> {
+    timeout(ANSWER_LIMIT, answer).await.unwrap_or_else(|_| {
+        let message = "the daemon does not answer";
+        Err(io::Error::new(io::ErrorKind::TimedOut, message).into())
+    })
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use maa_executor::{Outcome, Phase};
+
+    use super::*;
+    use crate::{
+        Listener,
+        testing::{Server, outcome},
+    };
+
+    async fn connect(state_dir: &Path) -> Client {
+        let client = Client::connect(state_dir, "test/1.0").await.unwrap();
+        client.unwrap()
+    }
+
+    async fn finish(run: &mut RemoteRun) -> Arc<RunInfo> {
+        let mut last = None;
+        while let Some(notification) = run.recv().await.unwrap() {
+            if let Notification::Updated(info) = notification {
+                last = Some(info);
+            }
+        }
+        last.unwrap()
+    }
+
+    #[tokio::test]
+    async fn run_in_the_daemon() {
+        let server = Server::start();
+        let other_dir = server.program.dir.path();
+        assert!(Client::connect(other_dir, "x").await.unwrap().is_none());
+        let dir = server.state_dir.path();
+        let mut client = connect(dir).await;
+        assert_eq!(client.server(), "server/1.0");
+        assert!(client.runs().await.unwrap().is_empty());
+        let error = client.cancel(1).await.unwrap_err();
+        assert_eq!(error.to_string(), "there is no run 1");
+
+        let mut run = client
+            .submit(&server.program.submission("a", "x"))
+            .await
+            .unwrap();
+        assert_eq!((run.info.id, &*run.info.client), (1, "test/1.0"));
+        let mut messages = 0;
+        let info = loop {
+            match run.recv().await.unwrap().unwrap() {
+                Notification::Updated(info) if info.finished => break info,
+                Notification::Message(_) => messages += 1,
+                _ => {}
+            }
+        };
+        assert!(messages > 0);
+        assert_eq!(info.status.phase, Phase::Finished(Outcome::Succeeded));
+        assert!(run.recv().await.unwrap().is_none());
+
+        let mut client = connect(dir).await;
+        assert_eq!(client.runs().await.unwrap(), [(*info).clone()]);
+        // Nothing happens any more in a run that has finished.
+        let mut run = client.subscribe(1).await.unwrap();
+        assert_eq!(run.info, info);
+        assert!(run.recv().await.unwrap().is_none());
+        server.stop().await;
+    }
+
+    #[tokio::test]
+    async fn only_the_submitter_ends_the_run() {
+        let server = Server::start();
+        let dir = server.state_dir.path();
+        let submission = server.program.submission("a", "long");
+        let mut run = connect(dir).await.submit(&submission).await.unwrap();
+        let mut follower = connect(dir).await.subscribe(1).await.unwrap();
+        run.cancel().await.unwrap();
+        assert_eq!(outcome(&finish(&mut run).await), Outcome::Cancelled);
+        assert_eq!(outcome(&finish(&mut follower).await), Outcome::Cancelled);
+
+        let run = connect(dir).await.submit(&submission).await.unwrap();
+        drop(connect(dir).await.subscribe(2).await.unwrap());
+        let mut follower = connect(dir).await.subscribe(2).await.unwrap();
+        assert!(!follower.info.finished);
+        drop(run);
+        assert_eq!(outcome(&finish(&mut follower).await), Outcome::Cancelled);
+        server.stop().await;
+    }
+
+    #[tokio::test]
+    async fn other_version_of_the_daemon() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut listener = Listener::bind(dir.path()).unwrap();
+        let daemon = async {
+            let mut stream = BufReader::new(listener.accept().await.unwrap());
+            stream.read_line(&mut String::new()).await.unwrap();
+            let answer = r#"{"jsonrpc":"2.0","id":1,"result":{"protocol":2,"server":"new/1.0"}}"#;
+            stream.write_all(answer.as_bytes()).await.unwrap();
+            stream.write_all(b"\n").await.unwrap();
+            stream
+        };
+        let (_stream, client) = tokio::join!(daemon, Client::connect(dir.path(), "test/1.0"));
+        let error = client.err().unwrap();
+        assert!(matches!(&error, ClientError::OtherVersion(server) if server == "new/1.0"));
+    }
+}

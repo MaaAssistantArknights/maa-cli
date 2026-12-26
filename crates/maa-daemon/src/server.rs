@@ -203,7 +203,7 @@ impl Connection {
         let _ = output.send(answer).await;
     }
 
-    fn hello(&mut self, request: &Request) -> Result<HelloResult<'_>, RpcError> {
+    fn hello(&mut self, request: &Request) -> Result<HelloResult, RpcError> {
         let hello: Hello = request.params()?;
         self.client = Some(Client {
             name: hello.client,
@@ -211,7 +211,7 @@ impl Connection {
         });
         Ok(HelloResult {
             protocol: PROTOCOL,
-            server: &self.name,
+            server: self.name.to_string(),
         })
     }
 
@@ -273,46 +273,12 @@ async fn forward(id: RunId, notifications: &mut Notifications, output: &Output) 
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use serde_json::{Value, json};
-    use tempfile::TempDir;
-    use tokio::{
-        io::{Lines, ReadHalf, WriteHalf},
-        sync::oneshot,
-        task::JoinHandle,
-    };
+    use tokio::io::{Lines, ReadHalf, WriteHalf};
 
     use super::*;
-    use crate::{
-        connect,
-        protocol::INVALID_PARAMS,
-        testing::{IDLE_TIMEOUT, Program},
-    };
-
-    /// A daemon that serves clients.
-    struct Server {
-        program: Program,
-        state_dir: TempDir,
-        stop: oneshot::Sender<()>,
-        task: JoinHandle<()>,
-    }
+    use crate::{protocol::INVALID_PARAMS, socket::connect, testing::Server};
 
     impl Server {
-        fn start() -> Self {
-            let program = Program::new();
-            let daemon = Daemon::new(program.other_program(), IDLE_TIMEOUT);
-            let state_dir = tempfile::tempdir().unwrap();
-            let listener = Listener::bind(state_dir.path()).unwrap();
-            let (stop, stopped) = oneshot::channel();
-            let task = tokio::spawn(serve(daemon, listener, "server/1.0", async {
-                let _ = stopped.await;
-            }));
-            Self {
-                program,
-                state_dir,
-                stop,
-                task,
-            }
-        }
-
         async fn connect(&self) -> Client<impl AsyncRead + AsyncWrite + use<>> {
             let stream = connect(self.state_dir.path()).await.unwrap().unwrap();
             let (reader, writer) = tokio::io::split(stream);
@@ -333,11 +299,6 @@ mod tests {
         fn submission(&self, task: &str) -> Value {
             let submission = self.program.submission("a", task);
             serde_json::to_value(submission).unwrap()
-        }
-
-        async fn stop(self) {
-            self.stop.send(()).unwrap();
-            self.task.await.unwrap();
         }
     }
 
@@ -528,7 +489,7 @@ mod tests {
         let mut unknown_field = server.submission("x");
         unknown_field["device"]["unknown"] = json!(true);
         let mut relative_path = server.submission("x");
-        relative_path["device"]["core"]["library"] = json!("library");
+        relative_path["device"]["core"]["library"] = json!("core/library");
         for (method, params, code, data) in [
             ("x", json!({}), METHOD_NOT_FOUND, json!(null)),
             ("run.submit", unknown_field, INVALID_PARAMS, json!(null)),

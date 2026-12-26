@@ -13,15 +13,16 @@ mod cleanup;
 mod command;
 mod config;
 mod context;
+mod daemon;
 mod installer;
 mod legacy;
 mod run;
-mod serve;
 mod tasks;
 mod worker;
 
 use std::time::Duration;
 
+use ::log::Level;
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
 
@@ -41,13 +42,18 @@ fn main() -> Result<()> {
         .nth(1)
         .is_some_and(|arg| arg == worker::WORKER)
     {
-        log::Args::default().init_logger()?;
+        log::Args::default().init_logger(Level::Warn)?;
         return Ok(maa_worker::serve()?);
     }
 
     let cli = Cli::parse();
 
-    cli.log.init_logger()?;
+    let level = match cli.command {
+        // It has no other purpose than to show the progress.
+        Command::Watch { .. } => Level::Info,
+        _ => Level::Warn,
+    };
+    cli.log.init_logger(level)?;
 
     let cx = &AppContext::new(dirs::Dirs::default(), cli.batch);
 
@@ -129,7 +135,10 @@ fn main() -> Result<()> {
         Command::SSSCopilot { params, common } => run::run_preset(cx, params, common)?,
         Command::ParadoxCopilot { params, common } => run::run_preset(cx, params, common)?,
         Command::Reclamation { params, common } => run::run_preset(cx, params, common)?,
-        Command::Serve { idle_timeout } => serve::serve(cx, Duration::from_secs(idle_timeout))?,
+        Command::Serve { idle_timeout } => daemon::serve(cx, Duration::from_secs(idle_timeout))?,
+        Command::Ps => daemon::ps(cx)?,
+        Command::Watch { id } => daemon::watch(cx, id)?,
+        Command::Cancel { ids } => daemon::cancel(cx, ids)?,
         Command::Convert {
             input,
             output,

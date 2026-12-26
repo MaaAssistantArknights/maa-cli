@@ -3,6 +3,7 @@ use std::{num::NonZeroU32, path::PathBuf};
 use clap::{Parser, Subcommand, ValueEnum};
 use clap_complete::{ArgValueCompleter, Shell};
 use maa_config::task::TimeZone;
+use maa_daemon::RunId;
 use maa_types::ClientType;
 
 use crate::{cleanup, config, log, run, tasks::Tasks};
@@ -176,11 +177,12 @@ pub(crate) enum Command {
         #[command(flatten)]
         common: run::CommonArgs,
     },
-    /// Share devices between several commands
+    /// Run a daemon that executes the tasks of all other commands
     ///
-    /// The runs for each device are executed one after the other. Ctrl-C cancels all runs.
-    // Other commands do not use it yet.
-    #[command(hide = true)]
+    /// The runs for each device are executed one after the other, and the device stays connected
+    /// for a while. Without a daemon, every command connects to the device on its own.
+    ///
+    /// This requires profiles of config v2. Ctrl-C cancels all runs.
     Serve {
         /// Close a device that was not used for this time in seconds
         ///
@@ -189,6 +191,20 @@ pub(crate) enum Command {
         /// the meantime. Use 0 to close devices after every run.
         #[arg(long, value_name = "SECONDS", default_value_t = 300)]
         idle_timeout: u64,
+    },
+    /// List the active and most recent runs of `maa serve`
+    Ps,
+    /// Show the progress of a run of `maa serve` until it ends, and then its summary
+    ///
+    /// Ctrl-C only ends this command, and the run goes on.
+    Watch {
+        /// The ID of the run, which can be omitted if only one is active
+        id: Option<RunId>,
+    },
+    /// Cancel runs of `maa serve` without closing the game
+    Cancel {
+        /// The IDs of the runs, which can be omitted if only one is active
+        ids: Vec<RunId>,
     },
     /// Convert file format between TOML, YAML and JSON
     ///

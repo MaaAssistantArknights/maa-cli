@@ -33,7 +33,8 @@ pub struct Submission {
     /// The name to display, for example `run daily`. Every client can see it, so it must not
     /// contain an account.
     pub name: String,
-    /// The device to use. All paths must be absolute, including the one of adb.
+    /// The device to use. All paths must be absolute, including the one of adb. Only the library
+    /// can be a file name that the system searches for.
     pub device: DeviceSpec,
     /// The plan to execute.
     pub plan: RunPlan,
@@ -273,7 +274,9 @@ fn check(spec: &DeviceSpec) -> Result<()> {
     let adb = Path::new(&spec.connection.adb_path);
     // PlayCover does not use adb.
     let adb = Some(adb).filter(|path| !path.as_os_str().is_empty());
-    let mut paths = [core.library.as_path()]
+    // The system searches for the library if it is only a name.
+    let library = Some(&*core.library).filter(|path| path.parent() != Some(Path::new("")));
+    let mut paths = library
         .into_iter()
         .chain(core.resources.iter().chain(&core.locks).map(AsRef::as_ref))
         .chain(adb);
@@ -519,7 +522,7 @@ mod tests {
             &|spec| spec.connection.address.clear(),
             &|spec| spec.environment = Some(Env::Waydroid),
             &|spec| spec.connection.adb_path = "adb".to_owned(),
-            &|spec| spec.core.library = "library".into(),
+            &|spec| spec.core.library = "core/library".into(),
             &|spec| spec.core.resources.push("resources".into()),
         ];
         for change in invalid {

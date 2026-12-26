@@ -71,17 +71,18 @@ impl Args {
         Ok(builder)
     }
 
-    pub fn init_logger(self) -> anyhow::Result<()> {
-        self.into_builder(default_level(), LogPrefix::from_env())?
+    /// Installs the logger. `default_level` applies if there is no `MAA_LOG`.
+    pub fn init_logger(self, default_level: log::Level) -> anyhow::Result<()> {
+        self.into_builder(level_from_env(default_level), LogPrefix::from_env())?
             .init();
         Ok(())
     }
 }
 
-fn default_level() -> log::Level {
+fn level_from_env(default: log::Level) -> log::Level {
     std::env::var_os("MAA_LOG")
         .and_then(|s| s.to_str().and_then(|s| s.parse().ok()))
-        .unwrap_or(log::Level::Warn)
+        .unwrap_or(default)
 }
 
 fn open_log_file(path: &Path) -> std::io::Result<std::fs::File> {
@@ -260,11 +261,11 @@ mod tests {
             // Safety: MAA_LOG is only modified and read in this test
             unsafe {
                 env::remove_var("MAA_LOG");
-                assert_eq!(default_level(), Level::Warn);
+                assert_eq!(level_from_env(Level::Info), Level::Info);
                 env::set_var("MAA_LOG", "Debug");
-                assert_eq!(default_level(), Level::Debug);
+                assert_eq!(level_from_env(Level::Info), Level::Debug);
                 env::set_var("MAA_LOG", "unknown");
-                assert_eq!(default_level(), Level::Warn);
+                assert_eq!(level_from_env(Level::Info), Level::Info);
                 env::remove_var("MAA_LOG");
             }
         }

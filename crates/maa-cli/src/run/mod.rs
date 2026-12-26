@@ -4,7 +4,6 @@ pub(crate) use files::{Files, migrate_legacy_tasks_json};
 pub mod preset;
 
 mod v2;
-
 use std::{
     num::NonZeroU32,
     path::Path,
@@ -16,6 +15,7 @@ use clap::Args;
 use log::warn;
 use maa_config::task::{TimeZone, current_remainder};
 use signal_hook::consts::TERM_SIGNALS;
+pub(crate) use v2::{ActiveRun, Summary};
 
 use crate::{
     config::{find_config_file, is_v2, read_version},

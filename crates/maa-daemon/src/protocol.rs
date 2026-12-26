@@ -27,21 +27,54 @@ impl Request<'_> {
     }
 }
 
-/// The parameters of `hello`.
+/// Encodes a request.
+pub(crate) fn request(id: u64, method: &str, params: &impl Serialize) -> String {
+    #[derive(Serialize)]
+    struct Request<'a, T> {
+        jsonrpc: &'a str,
+        id: u64,
+        method: &'a str,
+        params: T,
+    }
+
+    line(&Request {
+        jsonrpc: "2.0",
+        id,
+        method,
+        params,
+    })
+}
+
+/// A message from the daemon: either the answer to the request with this ID, or a notification.
 #[derive(Deserialize)]
+pub(crate) struct Answer {
+    pub id: Option<u64>,
+    pub result: Option<Box<RawValue>>,
+    pub error: Option<AnswerError>,
+    pub method: Option<String>,
+    pub params: Option<Box<RawValue>>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AnswerError {
+    pub message: String,
+}
+
+/// The parameters of `hello`.
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Hello {
     pub protocol: u32,
     pub client: String,
 }
 
-#[derive(Serialize)]
-pub(crate) struct HelloResult<'a> {
+#[derive(Serialize, Deserialize)]
+pub(crate) struct HelloResult {
     pub protocol: u32,
-    pub server: &'a str,
+    pub server: String,
 }
 
 /// The parameters of all methods for an existing run.
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Run {
     pub id: RunId,
@@ -61,7 +94,7 @@ pub(crate) struct Message<'a> {
 }
 
 /// The parameters of `run.lagged`.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub(crate) struct Lagged {
     pub id: RunId,
     pub count: u64,

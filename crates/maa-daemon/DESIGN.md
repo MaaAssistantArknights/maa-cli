@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-    C["客户端"] <-->|"JSON-RPC"| S["serve"]
+    C["Client"] <-->|"JSON-RPC"| S["serve"]
     S -->|提交| D["Daemon"]
     D -->|"Job"| Q1["Queue：设备 A"]
     D -->|"Job"| Q2["Queue：设备 B"]
@@ -19,6 +19,7 @@ flowchart LR
 
 | 组成 | 内容 |
 | --- | --- |
+| `Client` | 其他进程使用的客户端，连接 Daemon 并收发消息 |
 | `Listener` | 本机的入口，保证每个 `state_dir` 只有一个 Daemon |
 | `serve` | 接受连接，将 JSON-RPC 的请求转换为 `Daemon` 的调用 |
 | `Daemon` | 检查提交的内容，为 `CoreSpec::locks` 加锁，将运行交给所属设备的 `Queue` |
@@ -83,3 +84,11 @@ flowchart LR
 `Listener` 先取得 `daemon.lock` 的独占锁，再创建入口。锁由系统在进程结束时释放，因此取得锁就说明残留的 `daemon.sock` 没有程序监听，可以删除。
 
 Windows 的命名管道不在文件系统中，名称由 `state_dir` 的哈希值得到。每个客户端使用管道的一个实例，`Listener` 总是先创建下一个实例，再处理当前的客户端，因此管道始终存在，客户端可以根据管道不存在判断没有 Daemon。
+
+## 7. 客户端
+
+`Client` 对应一个连接。提交或订阅运行后，它转换为 `RemoteRun`，此后这个连接只用于接收该运行的通知和取消它，因此不需要将收到的消息分发给多个调用者。
+
+除提交运行外，等待结果的时限为 10 秒，避免没有响应的 Daemon 使客户端一直等待。提交使用 `WhenBusy::Fail` 时，Daemon 可能需要先关闭保留的设备，所以没有时限，可以用 Ctrl-C 中断。
+
+没有 Daemon 时，`maa-cli` 在本进程中创建一个空闲时限为 0 的 `Daemon`，并向它提交运行。两种方式使用相同的队列和通知，因此等待设备、日志、汇总和退出码都相同。

@@ -102,6 +102,25 @@ These options work with predefined tasks and `maa run`:
 
 The command exits with a non-zero status if a task or the connection fails, or if you stop it. Therefore, you can combine commands with `&&`.
 
+## Background Service
+
+By default, every command loads MaaCore and connects to the device on its own, and disconnects at the end. While `maa serve` is running, this service executes all other commands:
+
+- **Shared connection**: If the tasks succeed and the game is not closed, the device stays connected for 5 minutes, so the next command does not have to load MaaCore again. Other programs cannot use the device in the meantime. `--idle-timeout <seconds>` changes this time, and `0` disconnects immediately.
+- **One after another**: Several `maa run` on the same device wait for each other, while different devices are independent. All other commands depend on what the game currently shows, so they fail if the device is in use.
+- **View and cancel**: You can view and cancel runs from any terminal.
+
+| Command | Effect |
+| --- | --- |
+| `maa serve` | Start the service. `Ctrl+C` stops all runs and exits |
+| `maa ps` | List the active, waiting and most recent runs |
+| `maa watch [ID]` | Show the progress of a run until it ends, and then its summary. `Ctrl+C` only ends this command, and the run goes on |
+| `maa cancel [ID]...` | Cancel one or more runs without closing the game |
+
+You can omit the ID for `maa watch` and `maa cancel` if there is only one active run.
+
+The service only supports profiles of config v2. Restart `maa serve` after updating maa-cli. Without the service, `maa run` also waits for other commands to finish, but the order is not guaranteed.
+
 ## Summary
 
 At the end of a run, maa-cli prints when each task started and ended, and its result. The summary is grouped by account if there are several:
