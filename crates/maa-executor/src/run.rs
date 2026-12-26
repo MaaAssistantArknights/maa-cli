@@ -11,9 +11,10 @@ use tokio::{
 };
 
 use crate::{
-    AutoReconnect, Event, Finish, Outcome, Phase, RunPlan, RunStatus, SessionPlan, TaskPlan,
-    TaskPosition, TaskState,
+    AutoReconnect, EnvPlan, Event, Outcome, Phase, RunPlan, RunStatus, SessionPlan, StopEnv,
+    TaskPlan, TaskPosition, TaskState,
     control::{Control, Loaded, State},
+    env::MayStart,
     error::{Error, Result, describe},
     mask::mask,
     remaining::{Rest, rest},
@@ -258,12 +259,15 @@ impl Execution {
     async fn sessions(&mut self, plan: &RunPlan) -> Result<(), Stop> {
         self.progress.emit(Event::Phase(Phase::Preparing));
         self.check(plan).await?;
-        if plan.sessions.is_empty() {
+        let Some(first) = plan.sessions.first() else {
+            if plan.environment.start {
+                self.start_env().await?;
+            }
             // Closing the game connects to the device, but only if there is something to close.
             self.prepared = Some(true);
             return Ok(());
-        }
-        self.prepare(plan).await?;
+        };
+        self.prepare(plan, first.login.is_some()).await?;
 
         self.progress.emit(Event::Phase(Phase::Running));
         for (index, session) in plan.sessions.iter().enumerate() {
@@ -294,14 +298,14 @@ impl Execution {
             return Ok(());
         }
 
-        let mut may_log_in = plan.options.auto_reconnect != AutoReconnect::Never;
+        let mut may_log_in = plan.behavior.auto_reconnect != AutoReconnect::Never;
         let mut offline = false;
         for (at, task) in (usize::from(login.is_some())..).map(at).zip(&session.tasks) {
             let mut next = Rest::Task(task.clone());
             while let Rest::Task(task_or_rest) = next {
                 if offline {
                     let login = login.as_ref().filter(|_| may_log_in);
-                    may_log_in = plan.options.auto_reconnect == AutoReconnect::Always;
+                    may_log_in = plan.behavior.auto_reconnect == AutoReconnect::Always;
                     if !self.log_in_again(plan, index, login).await? {
                         return Ok(());
                     }
@@ -365,9 +369,9 @@ impl Execution {
 
     /// Finds mistakes in the plan before the device is touched.
     async fn check(&mut self, plan: &RunPlan) -> Result<(), Stop> {
-        if plan.finish == Finish::StopEnv && !self.control.env.can_stop() {
+        if plan.environment != EnvPlan::default() && !self.control.env.exists() {
             return Err(Stop::Failed(
-                "the environment of this device cannot be stopped".to_owned(),
+                "this device has no environment to start or stop".to_owned(),
             ));
         }
         let client_type = self.control.spec.connection.client_type;
@@ -402,16 +406,34 @@ impl Execution {
         }
     }
 
-    /// Starts the environment if necessary, and connects to the device.
-    async fn prepare(&mut self, plan: &RunPlan) -> Result<(), Stop> {
+    /// Starts the environment without connecting to the device.
+    async fn start_env(&mut self) -> Result<(), Stop> {
         self.prepared = Some(false);
+        let may_start = MayStart {
+            env: true,
+            game: false,
+        };
+        let start = self
+            .control
+            .ensure_running(may_start, &mut self.started_env);
+        until_cancelled(&mut self.cancelled, start).await??;
+        Ok(())
+    }
+
+    /// Starts the environment and the game if necessary and allowed, and connects to the device.
+    async fn prepare(&mut self, plan: &RunPlan, start_game: bool) -> Result<(), Stop> {
+        self.prepared = Some(false);
+        let may_start = MayStart {
+            env: plan.environment.start,
+            game: start_game,
+        };
         let progress = &self.progress;
         let mut on_message = |message| progress.message(None, message);
         let prepare = self
             .control
-            .prepare(plan.start_env, &mut self.started_env, &mut on_message);
+            .prepare(may_start, &mut self.started_env, &mut on_message);
         let loaded = until_cancelled(&mut self.cancelled, prepare).await??;
-        let pause = plan.options.deployment_with_pause;
+        let pause = plan.behavior.deployment_with_pause;
         let set = loaded.worker.set_deployment_with_pause(pause);
         if let Err(error) = until_cancelled(&mut self.cancelled, set).await? {
             loaded.state = State::Broken;
@@ -432,8 +454,9 @@ impl Execution {
         task: &TaskPlan,
     ) -> Result<End, Stop> {
         let core_task = core_task(task)?;
+        let start_game = at.is_some_and(|at| plan.sessions[at.session].login.is_some());
         // If this is cancelled, the task was not started. Afterwards, it has to be stopped.
-        let mut loaded = self.ready(plan).await?;
+        let mut loaded = self.ready(plan, start_game).await?;
         if let Err(error) = loaded.worker.start(&core_task).await {
             if let Some(at) = at {
                 match error {
@@ -513,7 +536,7 @@ impl Execution {
 
     /// Returns a connected worker, and prepares the device again if anything went wrong since the
     /// last time.
-    async fn ready(&mut self, plan: &RunPlan) -> Result<Loaded, Stop> {
+    async fn ready(&mut self, plan: &RunPlan, start_game: bool) -> Result<Loaded, Stop> {
         loop {
             if *self.cancelled.borrow() {
                 return Err(Stop::Cancelled);
@@ -521,7 +544,7 @@ impl Execution {
             if let Some(loaded) = self.control.take_connected() {
                 return Ok(loaded);
             }
-            self.prepare(plan).await?;
+            self.prepare(plan, start_game).await?;
         }
     }
 
@@ -556,18 +579,17 @@ impl Execution {
         }
     }
 
-    /// Closes the game or stops the environment.
+    /// Stops the environment or closes the game.
     async fn finish(&mut self, plan: &RunPlan) -> Result<(), Stop> {
         // Nothing has been touched before the first preparation.
         let Some(prepared) = self.prepared else {
             return Ok(());
         };
         let env = self.control.env.clone();
-        let stop_env = match plan.finish {
-            Finish::KeepRunning => return Ok(()),
-            Finish::CloseGame => false,
-            Finish::StopEnv => true,
-            Finish::StopEnvIfStarted => self.started_env && env.can_stop(),
+        let stop_env = match plan.environment.stop {
+            StopEnv::Never => false,
+            StopEnv::IfStarted => self.started_env,
+            StopEnv::Always => true,
         };
         if stop_env {
             self.progress.emit(Event::Phase(Phase::Finishing));
@@ -579,7 +601,7 @@ impl Execution {
         }
 
         // Without a connection the game cannot be closed, and that error is already known.
-        if !prepared {
+        if !plan.close_game || !prepared {
             return Ok(());
         }
         let running = until_cancelled(&mut self.cancelled, env.is_running()).await?;
@@ -673,12 +695,12 @@ async fn cancellation(cancelled: &mut watch::Receiver<bool>) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_types::MessageKind;
+    use maa_types::{ClientType, MessageKind, TouchMode};
     use serde_json::json;
 
     use super::{TaskState::*, *};
     use crate::testing::{
-        Program, cancel, execute, outcome, plan, states, task, wait_for_task, wait_until,
+        Program, cancel, execute, outcome, plan, spec, states, task, wait_for_task, wait_until,
     };
 
     fn preparations(mut calls: Vec<String>) -> Vec<String> {
@@ -694,8 +716,8 @@ mod tests {
         let program = Program::new();
         let mut device = program.open("good");
         let mut both = plan(&[("login1", &["a", "b"]), ("login2", &["c"])]);
-        both.finish = Finish::CloseGame;
-        both.options.deployment_with_pause = true;
+        both.close_game = true;
+        both.behavior.deployment_with_pause = true;
         let status = execute(&mut device, both).await;
 
         assert_eq!(outcome(&status), Outcome::Succeeded);
@@ -769,7 +791,7 @@ mod tests {
         let program = Program::new();
         let mut device = program.open("bad");
         let mut both = plan(&[("login1", &["a"]), ("login2", &["b"])]);
-        both.finish = Finish::CloseGame;
+        both.close_game = true;
         let status = execute(&mut device, both).await;
         assert_eq!(outcome(&status), Outcome::Failed);
         assert_eq!(states(&status), [[Skipped; 2]; 2]);
@@ -853,7 +875,7 @@ mod tests {
             ("a", "stuck", [Succeeded, Unknown, Skipped]),
         ] {
             let mut both = plan(&[(login, &[running, "b"]), ("login2", &["c"])]);
-            both.finish = Finish::CloseGame;
+            both.close_game = true;
             let (run, mut events) = device.run(both).unwrap();
             wait_for_task(&mut events, 1).await;
             let status = cancel(&run).await;
@@ -925,7 +947,7 @@ mod tests {
         ] {
             let mut device = program.open(address);
             let mut plan = plan(&[]);
-            plan.finish = Finish::CloseGame;
+            plan.close_game = true;
             let status = execute(&mut device, plan).await;
             assert_eq!(outcome(&status), expected);
             let mut calls = program.take_calls(address);
@@ -940,7 +962,7 @@ mod tests {
         let program = Program::new();
         let mut device = program.open("sticky");
         let mut plan = plan(&[("", &["a"])]);
-        plan.finish = Finish::CloseGame;
+        plan.close_game = true;
         let status = execute(&mut device, plan).await;
         assert_eq!(outcome(&status), Outcome::Failed);
         assert_eq!(states(&status), [[Succeeded]]);
@@ -953,7 +975,7 @@ mod tests {
         let program = Program::new();
         let mut device = program.open("good");
         let mut plan = plan(&[("", &["a"])]);
-        plan.finish = Finish::CloseGame;
+        plan.close_game = true;
         let (run, mut events) = device.run(plan).unwrap();
         while let Some(event) = events.recv().await {
             if matches!(event, Event::Phase(Phase::Finishing)) {
@@ -1029,7 +1051,7 @@ mod tests {
         ] {
             let mut device = program.open(address);
             let mut both = plan(&[(login, tasks), ("", &["b"])]);
-            both.options.auto_reconnect = option;
+            both.behavior.auto_reconnect = option;
             let status = execute(&mut device, both).await;
             assert_eq!(states(&status), [expected, &[Succeeded]], "{address}");
             assert_eq!(status.errors, Vec::from_iter(error), "{address}");
@@ -1044,7 +1066,7 @@ mod tests {
         let program = Program::new();
         let mut device = program.open("good");
         let mut plan = plan(&[("login", &["a", "offline", "b"])]);
-        plan.options.auto_reconnect = AutoReconnect::Once;
+        plan.behavior.auto_reconnect = AutoReconnect::Once;
         let limit = ("times".to_owned(), 10.into());
         plan.sessions[0].tasks[1].params.extend([limit]);
         let (run, mut events) = device.run(plan).unwrap();
@@ -1119,7 +1141,7 @@ mod tests {
         ] {
             let mut device = program.open(address);
             let mut plan = plan(&[("login", tasks)]);
-            plan.options.auto_reconnect = AutoReconnect::Once;
+            plan.behavior.auto_reconnect = AutoReconnect::Once;
             let interrupted = &mut plan.sessions[0].tasks[0];
             interrupted.kind = kind;
             interrupted.params.insert("times".to_owned(), times.into());
@@ -1148,7 +1170,7 @@ mod tests {
         ] {
             let mut device = program.open(address);
             let mut plan = plan(&[("login", &["offline+crash", "a"])]);
-            plan.options.auto_reconnect = option;
+            plan.behavior.auto_reconnect = option;
             let status = execute(&mut device, plan).await;
             assert_eq!(states(&status), [[Succeeded, Unknown, state]]);
             assert_eq!(status.errors.len(), errors, "{:?}", status.errors);
@@ -1167,7 +1189,7 @@ mod tests {
         let program = Program::new();
         let mut device = program.open("good");
         let mut plan = plan(&[("login", &["offline", "a"])]);
-        plan.options.auto_reconnect = AutoReconnect::Always;
+        plan.behavior.auto_reconnect = AutoReconnect::Always;
         let (run, mut events) = device.run(plan).unwrap();
         wait_for_task(&mut events, 1).await;
         while !matches!(
@@ -1257,11 +1279,15 @@ mod tests {
 
         const START: &str = "waydroid session start\n";
         const STOP: &str = "waydroid session stop\n";
+        const AUTO: EnvPlan = EnvPlan {
+            start: true,
+            stop: StopEnv::IfStarted,
+        };
 
         fn open(program: &Program, start: &str) -> (Device, FakeWaydroid) {
             let fake = FakeWaydroid::stopped(start);
             let mut spec = spec("");
-            spec.env = Some(Env::Waydroid);
+            spec.environment = Some(Env::Waydroid);
             let env = Environment::Waydroid(fake.waydroid.clone());
             (program.executor.lock(spec, env).unwrap(), fake)
         }
@@ -1271,8 +1297,8 @@ mod tests {
             let program = Program::new();
             let (mut device, fake) = open(&program, START_WAYDROID);
             let mut plan = plan(&[("", &["a"])]);
-            plan.start_env = true;
-            plan.finish = Finish::StopEnvIfStarted;
+            plan.close_game = true;
+            plan.environment = AUTO;
             let status = execute(&mut device, plan.clone()).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
             assert_eq!(fake.calls(), format!("{START}{STOP}"));
@@ -1282,7 +1308,8 @@ mod tests {
 
             // It does not stop a session of the user, but closes the game.
             let mut keep = plan.clone();
-            keep.finish = Finish::KeepRunning;
+            keep.close_game = false;
+            keep.environment.stop = StopEnv::Never;
             execute(&mut device, keep).await;
             program.take_calls("waydroid");
             let status = execute(&mut device, plan.clone()).await;
@@ -1291,7 +1318,7 @@ mod tests {
             let calls = program.take_calls("waydroid");
             assert!(calls.contains(&"append CloseDown".to_owned()));
 
-            plan.finish = Finish::StopEnv;
+            plan.environment.stop = StopEnv::Always;
             let status = execute(&mut device, plan).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
             assert_eq!(fake.calls(), format!("{START}{STOP}{START}{STOP}"));
@@ -1299,30 +1326,36 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn stopped_without_executing_anything() {
+        async fn without_sessions() {
             let program = Program::new();
             let (mut device, fake) = open(&program, START_WAYDROID);
-            let only = |finish| {
-                let mut plan = plan(&[]);
-                plan.finish = finish;
-                plan
-            };
-            // There is nothing to close, so MaaCore is not needed either.
-            for finish in [Finish::CloseGame, Finish::StopEnv] {
-                let status = execute(&mut device, only(finish)).await;
+            let mut close = plan(&[]);
+            close.close_game = true;
+            let mut start = plan(&[]);
+            start.environment.start = true;
+            let mut stop = plan(&[]);
+            stop.environment.stop = StopEnv::Always;
+            for (plan, calls) in [
+                // There is nothing to close or stop yet.
+                (&close, ""),
+                (&stop, ""),
+                (&start, START),
+                (&start, ""),
+                (&stop, STOP),
+            ] {
+                let before = fake.calls();
+                let status = execute(&mut device, plan.clone()).await;
                 assert_eq!(outcome(&status), Outcome::Succeeded);
+                assert_eq!(fake.calls(), format!("{before}{calls}"));
             }
-            assert_eq!(fake.calls(), "");
+            // MaaCore was never needed.
             assert!(program.take_calls("waydroid").is_empty());
 
-            let mut start = plan(&[("", &["a"])]);
-            start.start_env = true;
             execute(&mut device, start).await;
-            program.take_calls("waydroid");
-            let status = execute(&mut device, only(Finish::StopEnv)).await;
+            let status = execute(&mut device, close).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
-            assert_eq!(fake.calls(), format!("{START}{STOP}"));
-            assert!(program.take_calls("waydroid").is_empty());
+            let calls = program.take_calls("waydroid");
+            assert!(calls.contains(&"append CloseDown".to_owned()));
             device.close().await;
         }
 
@@ -1332,8 +1365,7 @@ mod tests {
             let unauthorized = "echo 192.168.240.112:5555 unauthorized > adb";
             let (mut device, fake) = open(&program, &format!("{unauthorized}; {START_WAYDROID}"));
             let mut plan = plan(&[("", &["a"])]);
-            plan.start_env = true;
-            plan.finish = Finish::StopEnvIfStarted;
+            plan.environment = AUTO;
             let status = execute(&mut device, plan).await;
             assert_eq!(outcome(&status), Outcome::Failed);
             assert_eq!(states(&status), [[Skipped]]);
@@ -1363,16 +1395,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn environment_that_cannot_be_stopped() {
+    async fn playcover_game_is_only_started_to_log_in() {
+        let program = Program::new();
+        let mut spec = spec("127.0.0.1:1");
+        spec.connection.touch_mode = TouchMode::MacPlayTools;
+        // It cannot be started, so a mistake does not open the real game.
+        spec.connection.client_type = ClientType::Bilibili;
+        let mut device = program.executor.open(spec).unwrap();
+        for (login, expected) in [
+            ("a", "client Bilibili is not available on the App Store"),
+            ("", "the PlayCover game at 127.0.0.1:1 is not running"),
+        ] {
+            let status = execute(&mut device, plan(&[(login, &["b"])])).await;
+            assert_eq!(status.errors, [expected]);
+        }
+
+        let mut close = plan(&[]);
+        close.close_game = true;
+        let status = execute(&mut device, close).await;
+        assert_eq!(outcome(&status), Outcome::Succeeded);
+        device.close().await;
+    }
+
+    #[tokio::test]
+    async fn device_without_an_environment() {
         let program = Program::new();
         let mut device = program.open("good");
-        let mut plan = plan(&[("", &["a"])]);
-        plan.finish = Finish::StopEnv;
-        let status = execute(&mut device, plan).await;
-        assert_eq!(states(&status), [[Skipped]]);
-        assert_eq!(status.errors, [
-            "the environment of this device cannot be stopped"
-        ]);
+        for (start, stop) in [(true, StopEnv::Never), (false, StopEnv::Always)] {
+            let mut plan = plan(&[("", &["a"])]);
+            plan.environment = EnvPlan { start, stop };
+            let status = execute(&mut device, plan).await;
+            assert_eq!(states(&status), [[Skipped]]);
+            assert_eq!(status.errors, [
+                "this device has no environment to start or stop"
+            ]);
+        }
         assert!(program.take_calls("good").is_empty());
         device.close().await;
     }

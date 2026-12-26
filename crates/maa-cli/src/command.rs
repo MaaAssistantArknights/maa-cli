@@ -126,12 +126,12 @@ pub(crate) enum Command {
     /// Close game client
     #[command(name = "closedown")]
     CloseDown {
-        /// Stop the environment of the game as well, such as the session of Waydroid
-        #[arg(long)]
-        runtime: bool,
         #[command(flatten)]
         common: run::CommonArgs,
     },
+    /// Start or stop the device that the game runs on, which is only supported for Waydroid
+    #[command(subcommand)]
+    Device(DeviceCommand),
     /// Run fight task
     Fight {
         #[command(flatten)]
@@ -272,6 +272,22 @@ pub(crate) enum Command {
 fn parse_answer(answer: &str) -> Result<(String, String), &'static str> {
     let (id, answer) = answer.split_once('=').ok_or("expected `ID=ANSWER`")?;
     Ok((id.to_owned(), answer.to_owned()))
+}
+
+#[derive(Subcommand)]
+pub(crate) enum DeviceCommand {
+    /// Start the device without the game
+    Start {
+        /// Name of the profile, default to `default`
+        #[arg(short, long)]
+        profile: Option<String>,
+    },
+    /// Stop the device, which also ends the game
+    Stop {
+        /// Name of the profile, default to `default`
+        #[arg(short, long)]
+        profile: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]

@@ -6,11 +6,11 @@ mod error;
 
 use std::path::{Path, PathBuf};
 
-use device::{DeviceConfig, Lifecycle};
+use device::DeviceConfig;
 pub use error::Error;
 use log::warn;
 use maa_executor::{
-    AutoReconnect, CoreSpec, DeviceSpec, Env, Finish, OcrDevice, RunOptions, RunPlan, SessionPlan,
+    AutoReconnect, Behavior, CoreSpec, DeviceSpec, Env, OcrDevice, RunPlan, SessionPlan,
 };
 use maa_types::ClientType;
 use serde::Deserialize;
@@ -27,7 +27,7 @@ use crate::{Report, TaskContext, version::Version};
 pub struct Profile {
     context: TaskContext,
     device: DeviceConfig,
-    options: RunOptions,
+    behavior: Behavior,
     ocr: Option<OcrDevice>,
     user_resource: bool,
 }
@@ -70,7 +70,7 @@ impl Profile {
         }
         self.user_resource |= overrides.user_resource;
         if let Some(auto_reconnect) = overrides.auto_reconnect {
-            self.options.auto_reconnect = auto_reconnect;
+            self.behavior.auto_reconnect = auto_reconnect;
         }
         Ok(())
     }
@@ -85,14 +85,9 @@ impl Profile {
         self.user_resource
     }
 
-    /// Returns the environment of the device, or `None` if the user takes care of it.
-    pub fn env(&self) -> Option<Env> {
-        self.device.env()
-    }
-
-    /// Returns the settings of a run.
-    pub fn run_options(&self) -> RunOptions {
-        self.options
+    /// Returns the environment that a run can start and stop, or `None` if there is none.
+    pub fn environment(&self) -> Option<Env> {
+        self.device.environment()
     }
 
     /// Returns the plan to execute the sessions of a task file.
@@ -104,16 +99,11 @@ impl Profile {
         start_game: bool,
         close_game: bool,
     ) -> RunPlan {
-        let finish = match self.device.lifecycle() {
-            _ if !close_game => Finish::KeepRunning,
-            Some(Lifecycle::Auto) => Finish::StopEnvIfStarted,
-            Some(Lifecycle::Keep | Lifecycle::Manual) | None => Finish::CloseGame,
-        };
         RunPlan {
-            start_env: start_game && self.device.lifecycle() != Some(Lifecycle::Manual),
             sessions,
-            finish,
-            options: self.options,
+            close_game,
+            environment: self.device.env_plan(start_game, close_game),
+            behavior: self.behavior,
         }
     }
 
@@ -127,7 +117,6 @@ impl Profile {
     pub fn device_spec(&self, installation: Installation) -> Result<DeviceSpec, Error> {
         let client_type = self.context.client_type;
         let connection = self.device.resolve(client_type, adb::online_device)?;
-        let env = self.env();
 
         let Installation {
             library,
@@ -136,7 +125,8 @@ impl Profile {
         } = installation;
         let client = client_type.to_resource();
         let client = client.map(|name| Path::new("global").join(name));
-        let platform = (env == Some(Env::PlayCover)).then(|| "platform_diff/iOS".into());
+        let platform =
+            matches!(self.device, DeviceConfig::PlayCover(_)).then(|| "platform_diff/iOS".into());
         let mut dirs = resources.clone();
         for path in client.into_iter().chain(platform) {
             let found = maa_dirs::global_path(&resources, path.join("resource"));
@@ -158,7 +148,7 @@ impl Profile {
                 locks,
             },
             connection,
-            env,
+            environment: self.environment(),
         })
     }
 }
@@ -179,7 +169,7 @@ struct RawProfile {
     account: Option<String>,
     device: DeviceConfig,
     #[serde(default)]
-    behavior: Behavior,
+    behavior: RawBehavior,
     #[serde(default)]
     advanced: Advanced,
     /// Websites that collect the drops and recruitments of players.
@@ -191,9 +181,9 @@ struct RawProfile {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Behavior"))]
 #[serde(default, deny_unknown_fields)]
-struct Behavior {
+struct RawBehavior {
     /// How often to log in again after the game went offline.
     #[serde(with = "AutoReconnectDef")]
     auto_reconnect: AutoReconnect,
@@ -201,7 +191,7 @@ struct Behavior {
     deployment_with_pause: bool,
 }
 
-impl Default for Behavior {
+impl Default for RawBehavior {
     fn default() -> Self {
         Self {
             auto_reconnect: AutoReconnect::Once,
@@ -277,7 +267,7 @@ impl TryFrom<RawProfile> for Profile {
                 yituliu: enabled(raw.report.yituliu, "yituliu")?,
             },
             device: raw.device,
-            options: RunOptions {
+            behavior: Behavior {
                 auto_reconnect: raw.behavior.auto_reconnect,
                 deployment_with_pause: raw.behavior.deployment_with_pause,
             },
@@ -298,7 +288,7 @@ impl TryFrom<RawProfile> for Profile {
 mod tests {
     use std::fs;
 
-    use maa_executor::Connection;
+    use maa_executor::{Connection, EnvPlan, StopEnv};
     use maa_types::TouchMode;
     use serde_json::json;
     use tempfile::TempDir;
@@ -398,7 +388,7 @@ mod tests {
             }),
             yituliu: None,
         });
-        assert_eq!(profile.run_options(), RunOptions {
+        assert_eq!(profile.behavior, Behavior {
             auto_reconnect: AutoReconnect::Always,
             deployment_with_pause: true,
         });
@@ -420,7 +410,7 @@ mod tests {
                 touch_mode: TouchMode::MiniTouch,
                 adb_lite: true,
             },
-            env: None,
+            environment: None,
         });
     }
 
@@ -432,14 +422,14 @@ mod tests {
         ]);
         let profile = with_device("{ type = 'PlayCover' }");
         assert_eq!(profile.task_context(), &TaskContext::default());
-        assert_eq!(profile.run_options(), RunOptions {
+        assert_eq!(profile.behavior, Behavior {
             auto_reconnect: AutoReconnect::Once,
             deployment_with_pause: false,
         });
         assert!(!profile.uses_user_resource());
 
         let spec = profile.device_spec(installation).unwrap();
-        assert_eq!(spec.env, Some(Env::PlayCover));
+        assert_eq!(spec.environment, None);
         assert_eq!(spec.core.ocr, None);
         assert_eq!(
             spec.core.resources,
@@ -462,7 +452,7 @@ mod tests {
             })
             .unwrap();
         assert!(profile.uses_user_resource());
-        assert_eq!(profile.run_options().auto_reconnect, AutoReconnect::Never);
+        assert_eq!(profile.behavior.auto_reconnect, AutoReconnect::Never);
         let (_root, installation) = installation(&[]);
         let spec = profile.device_spec(installation).unwrap();
         assert_eq!(spec.connection.address, "custom");
@@ -480,29 +470,35 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_decides_how_to_start_and_finish() {
-        for (device, start_env, finish) in [
-            ("{ type = 'Waydroid' }", true, Finish::StopEnvIfStarted),
+    fn plan_for_the_environment() {
+        let environment = |device, start_game, close_game| {
+            let profile = with_device(device);
+            let plan = profile.run_plan(Vec::new(), start_game, close_game);
+            assert_eq!(plan.close_game, close_game);
+            plan.environment
+        };
+        for (device, start, stop) in [
+            ("{ type = 'Waydroid' }", true, StopEnv::IfStarted),
             (
                 "{ type = 'Waydroid', lifecycle = 'keep' }",
                 true,
-                Finish::CloseGame,
+                StopEnv::Never,
             ),
             (
                 "{ type = 'Waydroid', lifecycle = 'manual' }",
                 false,
-                Finish::CloseGame,
+                StopEnv::Never,
             ),
-            ("{ type = 'ADB' }", true, Finish::CloseGame),
-            ("{ type = 'PlayCover' }", true, Finish::CloseGame),
+            ("{ type = 'ADB' }", false, StopEnv::Never),
+            ("{ type = 'PlayCover' }", false, StopEnv::Never),
         ] {
-            let profile = with_device(device);
-            let plan = profile.run_plan(Vec::new(), true, true);
-            assert_eq!(plan.start_env, start_env, "{device}");
-            assert_eq!(plan.finish, finish, "{device}");
-            let plan = profile.run_plan(Vec::new(), false, false);
-            assert!(!plan.start_env, "{device}");
-            assert_eq!(plan.finish, Finish::KeepRunning, "{device}");
+            assert_eq!(environment(device, true, true), EnvPlan { start, stop });
+            let stop = StopEnv::Never;
+            assert_eq!(environment(device, true, false), EnvPlan { start, stop });
+            for close_game in [true, false] {
+                let plan = environment(device, false, close_game);
+                assert_eq!(plan, EnvPlan::default(), "{device}");
+            }
         }
     }
 

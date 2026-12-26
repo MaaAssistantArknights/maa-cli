@@ -13,8 +13,8 @@ use tempfile::TempDir;
 use tokio::time::sleep;
 
 use crate::{
-    AutoReconnect, Connection, CoreSpec, Device, DeviceSpec, Event, Events, Executor, Finish,
-    Login, Outcome, Phase, Run, RunOptions, RunPlan, RunStatus, SessionPlan, TaskPlan, TaskState,
+    AutoReconnect, Behavior, Connection, CoreSpec, Device, DeviceSpec, EnvPlan, Event, Events,
+    Executor, Login, Outcome, Phase, Run, RunPlan, RunStatus, SessionPlan, TaskPlan, TaskState,
 };
 
 const LONG: Duration = Duration::from_secs(20);
@@ -79,7 +79,7 @@ pub(crate) fn spec(address: &str) -> DeviceSpec {
             touch_mode: TouchMode::MaaTouch,
             adb_lite: false,
         },
-        env: None,
+        environment: None,
     }
 }
 
@@ -109,10 +109,10 @@ pub(crate) fn plan(sessions: &[(&str, &[&str])]) -> RunPlan {
         tasks: tasks.iter().map(|name| task(name)).collect(),
     };
     RunPlan {
-        start_env: false,
         sessions: sessions.iter().map(session).collect(),
-        finish: Finish::KeepRunning,
-        options: RunOptions {
+        close_game: false,
+        environment: EnvPlan::default(),
+        behavior: Behavior {
             auto_reconnect: AutoReconnect::Never,
             deployment_with_pause: false,
         },

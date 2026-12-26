@@ -3,7 +3,7 @@ use std::fmt;
 use maa_config::task::{
     AccountTasks, Answer, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome,
 };
-use maa_executor::{Finish, Login, RunPlan, mask};
+use maa_executor::{Login, RunPlan, StopEnv, mask};
 use maa_types::TaskType;
 use serde_json::{Map, Value};
 
@@ -35,15 +35,16 @@ impl fmt::Display for Preview<'_> {
         if self.accounts.is_some() && self.plan.sessions.is_empty() {
             return writeln!(f, "Nothing to do");
         }
-        let finish = match self.plan.finish {
-            Finish::KeepRunning => return Ok(()),
-            Finish::CloseGame => "Close the game",
-            Finish::StopEnv => "Stop the environment",
-            Finish::StopEnvIfStarted => {
+        if self.plan.environment.stop == StopEnv::IfStarted {
+            writeln!(
+                f,
                 "Stop the environment if this run has started it, otherwise close the game"
-            }
-        };
-        writeln!(f, "{finish}")
+            )
+        } else if self.plan.close_game {
+            writeln!(f, "Close the game")
+        } else {
+            Ok(())
+        }
     }
 }
 

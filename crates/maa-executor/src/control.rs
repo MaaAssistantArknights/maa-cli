@@ -14,7 +14,7 @@ use tokio::time::timeout;
 
 use crate::{
     DeviceSpec,
-    env::Environment,
+    env::{Environment, MayStart},
     error::{Error, Result, describe},
     report::Reporter,
 };
@@ -117,22 +117,33 @@ impl Control {
         Ok(result?)
     }
 
-    /// Makes sure that the environment runs and the connection works.
+    /// Makes sure that MaaCore can connect, and returns the address.
+    ///
+    /// `started_env` is set if this starts the environment, even if something else fails.
+    pub async fn ensure_running(
+        &mut self,
+        may_start: MayStart,
+        started_env: &mut bool,
+    ) -> Result<String> {
+        let mut started = false;
+        let address = self.env.ensure_running(may_start, &mut started).await;
+        *started_env |= started && self.env.exists();
+        if started {
+            self.disconnect();
+        }
+        Ok(address?)
+    }
+
+    /// Makes sure that the connection works.
     ///
     /// `started_env` is set if this starts the environment, even if something else fails.
     pub async fn prepare(
         &mut self,
-        start_env: bool,
+        may_start: MayStart,
         started_env: &mut bool,
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
-        let mut started = false;
-        let address = self.env.ensure_running(start_env, &mut started).await;
-        *started_env |= started;
-        let address = address?;
-        if started {
-            self.disconnect();
-        }
+        let address = self.ensure_running(may_start, started_env).await?;
 
         if let Some(loaded) = self.connected() {
             let screenshot = loaded.worker.screenshot();
@@ -178,7 +189,10 @@ impl Control {
             let retry = self.connected().is_some();
             let loaded = match self.connected() {
                 Some(loaded) => loaded,
-                None => self.prepare(false, &mut false, &mut |_| {}).await?,
+                None => {
+                    let nothing = MayStart::default();
+                    self.prepare(nothing, &mut false, &mut |_| {}).await?
+                }
             };
             match listen(&mut loaded.events, &mut |_| {}, call(&mut loaded.worker)).await {
                 Err(error) if !matches!(error, WorkerError::Rejected(Rejected::OutsideFrame)) => {

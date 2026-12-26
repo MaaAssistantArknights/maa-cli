@@ -109,9 +109,22 @@ pub fn close_game(app: &AppContext, args: CommonArgs) -> Result<()> {
     v2::Runner::new(app, &args)?.close_game()
 }
 
+/// Starts the environment that the game runs in, which requires a profile of config v2.
+pub fn start_device(app: &AppContext, profile: Option<String>) -> Result<()> {
+    v2::Runner::new(app, &CommonArgs {
+        profile,
+        ..CommonArgs::default()
+    })?
+    .start_device()
+}
+
 /// Stops the environment that the game runs in, which requires a profile of config v2.
-pub fn stop_env(app: &AppContext, args: CommonArgs) -> Result<()> {
-    v2::Runner::new(app, &args)?.stop_env()
+pub fn stop_device(app: &AppContext, profile: Option<String>) -> Result<()> {
+    v2::Runner::new(app, &CommonArgs {
+        profile,
+        ..CommonArgs::default()
+    })?
+    .stop_device()
 }
 
 /// Returns the remainder of the current day in a cycle of `divisor` days.

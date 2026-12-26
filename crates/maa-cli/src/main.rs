@@ -115,13 +115,11 @@ fn main() -> Result<()> {
         }
         Command::Run { task, set, common } => run::run_custom(cx, task, &set, common)?,
         Command::StartUp { common } => run::start_game(cx, common)?,
-        Command::CloseDown { runtime, common } => {
-            if runtime {
-                run::stop_env(cx, common)?
-            } else {
-                run::close_game(cx, common)?
-            }
-        }
+        Command::CloseDown { common } => run::close_game(cx, common)?,
+        Command::Device(command) => match command {
+            command::DeviceCommand::Start { profile } => run::start_device(cx, profile)?,
+            command::DeviceCommand::Stop { profile } => run::stop_device(cx, profile)?,
+        },
         Command::Fight { params, common } => run::run_preset(cx, params, common)?,
         Command::Roguelike { params, common } => run::run_preset(cx, params, common)?,
         Command::Copilot { params, common } => run::run_preset(cx, params, common)?,

@@ -22,7 +22,8 @@ use maa_config::{
     task::{AccountTasks, EvaluateArgs, TaskFile, sessions},
 };
 use maa_executor::{
-    AutoReconnect, DeviceSpec, Env, Executor, Finish, Login, RunPlan, SessionPlan, TaskPlan, mask,
+    AutoReconnect, DeviceSpec, EnvPlan, Executor, Login, RunPlan, SessionPlan, StopEnv, TaskPlan,
+    mask,
 };
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
@@ -157,7 +158,9 @@ impl<'a> Runner<'a> {
     /// Closes the game, which is not running if the environment is not running either.
     pub fn close_game(&self) -> Result<()> {
         self.check_overlay(TaskType::CloseDown)?;
-        self.finish(Finish::CloseGame)
+        let plan = self.profile.run_plan(Vec::new(), false, true);
+        // This does not depend on the latest resources, so it also works offline.
+        self.run(&self.files()?, None, plan)
     }
 
     /// Runs the task of a preset command in the game as it is.
@@ -197,21 +200,32 @@ impl<'a> Runner<'a> {
         Ok(())
     }
 
-    /// Stops the environment of the device, which also closes the game.
-    pub fn stop_env(&self) -> Result<()> {
-        if self.profile.env() != Some(Env::Waydroid) {
-            bail!("`--runtime` is only for Waydroid, use `maa closedown` to close the game");
-        }
-        self.finish(Finish::StopEnv)
+    /// Starts the environment of the device without the game.
+    pub fn start_device(&self) -> Result<()> {
+        self.change_environment(EnvPlan {
+            start: true,
+            stop: StopEnv::Never,
+        })
     }
 
-    /// Does nothing but this.
-    fn finish(&self, finish: Finish) -> Result<()> {
+    /// Stops the environment of the device, which also ends the game.
+    pub fn stop_device(&self) -> Result<()> {
+        self.change_environment(EnvPlan {
+            start: false,
+            stop: StopEnv::Always,
+        })
+    }
+
+    fn change_environment(&self, environment: EnvPlan) -> Result<()> {
+        if self.profile.environment().is_none() {
+            bail!(
+                "maa cannot start or stop the device of this profile, only Waydroid is supported"
+            );
+        }
         let plan = RunPlan {
-            finish,
+            environment,
             ..self.profile.run_plan(Vec::new(), false, false)
         };
-        // This does not depend on the latest resources, so it also works offline.
         self.run(&self.files()?, None, plan)
     }
 

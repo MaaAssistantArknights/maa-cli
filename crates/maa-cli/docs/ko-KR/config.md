@@ -147,6 +147,8 @@ lifecycle = "auto"
 | `keep` | 시작 | 게임만 종료 |
 | `manual` | 오류 | 게임만 종료 |
 
+`maa device start`와 `maa device stop`으로 `lifecycle`과 관계없이 Waydroid를 직접 시작하고 중지할 수 있습니다. Waydroid를 중지하면 게임도 종료됩니다.
+
 ### 클라이언트
 
 `client_type`은 게임 클라이언트를 지정하며 기본값은 중국 공식 서버입니다:

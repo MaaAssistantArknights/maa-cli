@@ -7,7 +7,7 @@ Before you execute tasks, [install MaaCore](install.md#install-maacore) and crea
 | Command | Effect |
 | --- | --- |
 | `maa startup` | Start the game and log in, until the main screen is open |
-| `maa closedown` | Close the game. With `--runtime`, also stop Waydroid |
+| `maa closedown` | Close the game |
 | `maa fight [stage]` | Farm a stage, such as `maa fight 1-7`. Without a stage, fight the current or the last one |
 | `maa copilot <job>...` | Follow one or more [copilot jobs](#copilot-jobs) |
 | `maa ssscopilot <job>` | Follow a job for Stationary Security Service |

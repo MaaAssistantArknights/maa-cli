@@ -43,13 +43,13 @@ impl Executor {
     /// - [`Error::Lock`]: The directory of the device could not be created or locked.
     pub fn open(&self, spec: DeviceSpec) -> Result<Device> {
         let address = spec.connection.address.as_str();
-        match (spec.env, address.is_empty()) {
+        match (spec.environment, address.is_empty()) {
             (Some(Env::Waydroid), false) => {
                 return Err(Error::InvalidSpec(
                     "Waydroid chooses the address, so it cannot be set",
                 ));
             }
-            (None | Some(Env::PlayCover), true) => {
+            (None, true) => {
                 return Err(Error::InvalidSpec("the address is missing"));
             }
             _ => {}
@@ -59,7 +59,7 @@ impl Executor {
     }
 
     pub(crate) fn lock(&self, spec: DeviceSpec, env: Environment) -> Result<Device> {
-        let user_dir = device_dir(&self.state_dir, spec.env, &spec.connection.address);
+        let user_dir = device_dir(&self.state_dir, spec.environment, &spec.connection.address);
         let lock = DeviceLock::new(&user_dir)?;
 
         let control = Control {
@@ -216,13 +216,9 @@ mod tests {
     #[test]
     fn invalid_spec() {
         let program = Program::new();
-        for (address, env) in [
-            ("", None),
-            ("", Some(Env::PlayCover)),
-            ("127.0.0.1:5555", Some(Env::Waydroid)),
-        ] {
+        for (address, env) in [("", None), ("127.0.0.1:5555", Some(Env::Waydroid))] {
             let spec = DeviceSpec {
-                env,
+                environment: env,
                 ..spec(address)
             };
             assert!(matches!(

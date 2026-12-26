@@ -1,4 +1,4 @@
-use maa_executor::{Connection, Env};
+use maa_executor::{Connection, Env, EnvPlan, StopEnv};
 use maa_types::{ClientType, TouchMode};
 use serde::Deserialize;
 
@@ -124,19 +124,27 @@ impl DeviceConfig {
         }
     }
 
-    /// Returns `None` if there is no environment apart from the game to start or stop.
-    pub(super) fn lifecycle(&self) -> Option<Lifecycle> {
+    pub(super) fn environment(&self) -> Option<Env> {
         match self {
-            Self::Waydroid(config) => Some(config.lifecycle),
-            _ => None,
+            Self::Adb(_) | Self::MuMuPro(_) | Self::Androws(_) | Self::PlayCover(_) => None,
+            Self::Waydroid(_) => Some(Env::Waydroid),
         }
     }
 
-    pub(super) fn env(&self) -> Option<Env> {
-        match self {
-            Self::Adb(_) | Self::MuMuPro(_) | Self::Androws(_) => None,
-            Self::Waydroid(_) => Some(Env::Waydroid),
-            Self::PlayCover(_) => Some(Env::PlayCover),
+    /// Returns what a run that starts or closes the game does with the environment.
+    pub(super) fn env_plan(&self, start_game: bool, close_game: bool) -> EnvPlan {
+        let lifecycle = match self {
+            Self::Waydroid(config) if start_game => config.lifecycle,
+            // Without starting anything, there is nothing to stop either.
+            _ => return EnvPlan::default(),
+        };
+        EnvPlan {
+            start: lifecycle != Lifecycle::Manual,
+            stop: if lifecycle == Lifecycle::Auto && close_game {
+                StopEnv::IfStarted
+            } else {
+                StopEnv::Never
+            },
         }
     }
 

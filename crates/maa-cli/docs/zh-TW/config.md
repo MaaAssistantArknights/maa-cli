@@ -147,6 +147,8 @@ lifecycle = "auto"
 | `keep` | 啟動 | 只關閉遊戲 |
 | `manual` | 回報錯誤 | 只關閉遊戲 |
 
+`maa device start` 和 `maa device stop` 可以手動啟動和停止 Waydroid，不受 `lifecycle` 影響。停止 Waydroid 時，遊戲隨之關閉。
+
 ### 客戶端
 
 `client_type` 指定遊戲客戶端，預設為官服：

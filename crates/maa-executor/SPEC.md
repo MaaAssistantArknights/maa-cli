@@ -16,7 +16,7 @@ MaaCore 子进程
 | `maa-executor` 的职责 | 上层的职责 |
 | --- | --- |
 | 持有设备锁 | 设备被占用时等待或报错 |
-| 启动和停止 Waydroid、PlayCover | 读取配置，询问用户，选择资源和 MaaCore 版本 |
+| 启动和停止 Waydroid，启动 PlayCover 的游戏 | 读取配置，询问用户，选择资源和 MaaCore 版本 |
 | 启动、更换和关闭 Worker，重新连接设备 | 关闭空闲的设备 |
 | 登录和关闭游戏，安排任务的执行顺序，处理失败 | 决定登录的账号，生成任务参数 |
 | 收集任务的结果和详情 | 显示日志和汇总，决定退出码 |
@@ -36,19 +36,26 @@ MaaCore 子进程
 
 ```rust
 struct DeviceSpec {
-    core: CoreSpec,          // MaaCore 和资源
-    connection: Connection,  // 地址、客户端类型、触控方式等
-    env: Option<Env>,        // None 表示环境由用户管理
+    core: CoreSpec,               // MaaCore 和资源
+    connection: Connection,       // 地址、客户端类型、触控方式等
+    environment: Option<Env>,     // 可以启动和停止的环境，None 表示没有
 }
 
-enum Env { Waydroid, PlayCover }
+enum Env { Waydroid }
 
 struct RunPlan {
-    start_env: bool,              // 环境未运行时，true 表示启动，false 表示报错
     sessions: Vec<SessionPlan>,   // 依次执行
-    finish: Finish,               // 所有会话结束后的操作
-    options: RunOptions,
+    close_game: bool,             // 所有会话结束后是否关闭游戏
+    environment: EnvPlan,
+    behavior: Behavior,
 }
+
+struct EnvPlan {
+    start: bool,                  // 环境未运行时，true 表示启动，false 表示报错
+    stop: StopEnv,                // 所有会话结束后是否停止环境
+}
+
+enum StopEnv { Never, IfStarted, Always }  // IfStarted 表示仅停止由本次运行启动的环境
 
 struct SessionPlan {              // 通常对应一个账号
     name: Option<String>,         // 仅用于显示
@@ -66,24 +73,19 @@ struct TaskPlan {
     params: Map<String, Value>,   // 原样传给 MaaCore，掉线后继续执行时除外
 }
 
-struct RunOptions {
+struct Behavior {
     auto_reconnect: AutoReconnect,  // 游戏掉线后是否重新登录
     deployment_with_pause: bool,    // 部署干员时是否暂停
 }
 
 enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
-
-enum Finish {
-    KeepRunning,
-    CloseGame,
-    StopEnv,                      // 停止环境，游戏随之关闭
-    StopEnvIfStarted,             // 环境由本次运行启动时停止环境，否则关闭游戏
-}
 ```
 
 `CoreSpec` 的定义见 `maa-worker` 的 [SPEC.md](../maa-worker/SPEC.md) 第 3 节，`Connection` 的定义见其 Rustdoc。
 
 Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connection.address` 必须为空。其他情况下不能为空。
+
+`connection.touch_mode` 为 `MacPlayTools` 时，设备是 PlayCover 中的游戏。它没有环境，见第 8 节。
 
 ## 4. 操作
 
@@ -105,12 +107,13 @@ Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connecti
 
 | 方法 | 作用 | 环境未运行时 |
 | --- | --- | --- |
-| `run(plan) -> (Run, Events)` | 执行计划 | 由 `start_env` 决定 |
+| `run(plan) -> (Run, Events)` | 执行计划 | 由 `environment.start` 决定 |
 | `screenshot()` | 获取新的截图 | 报错 |
 | `click(x, y)` | 点击截图上的坐标 | 报错 |
 | `close()` | 取消运行并等待其结束，发送剩余的上报，关闭 MaaCore，释放设备锁 | 正常关闭 |
 
 - `run` 立即返回。参数错误、环境未运行和连接失败等错误记录在运行状态中。
+- PlayCover 的游戏未运行时，`screenshot` 和 `click` 同样报错。
 - 同一时间只能有一次运行。运行期间，除 `close` 以外的方法返回 `Busy`。
 - `screenshot` 和 `click` 优先使用已有的连接，失败时重新连接并重试一次，因此设备可能收到两次点击。首次连接后的失败不重试。
 - `close` 不返回错误。MaaCore 未能正常退出时记录警告，并照常释放设备。
@@ -134,7 +137,7 @@ Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connecti
 
 ```mermaid
 flowchart TB
-    A["检查计划"] -->|有会话| B["准备设备<br/>环境 → 连接"]
+    A["检查计划"] -->|有会话| B["准备设备<br/>环境 → PlayCover 的游戏 → 连接"]
     A -->|没有会话| F
     B --> C["登录"]
     C -->|成功| D["tasks"]
@@ -145,12 +148,12 @@ flowchart TB
     E -->|否| F["收尾"]
 ```
 
-1. **检查计划。** MaaCore 检查所有任务的参数。存在错误时运行失败，不操作设备。`StopEnv` 仅支持 Waydroid，用于其他环境时同样报错。
-2. **准备设备。** 启动环境，连接设备，设置 `deployment_with_pause`。已有的连接确认有效后继续使用。
+1. **检查计划。** MaaCore 检查所有任务的参数。存在错误时运行失败，不操作设备。设备没有环境，而计划要求启动或停止环境时，同样报错。
+2. **准备设备。** 启动环境，连接设备，设置 `deployment_with_pause`。使用 PlayCover 时，会话有 `login` 才启动游戏，否则游戏未运行时报错。已有的连接确认有效后继续使用。
 3. **执行会话。** 每个会话先按 `login` 启动游戏并登录，再依次执行 `tasks`。登录未成功时跳过该会话的 `tasks`。任务未成功时，在执行下一个任务前重新准备设备。
-4. **收尾。** 执行 `finish` 指定的操作。
+4. **收尾。** 按 `environment.stop` 停止环境。没有停止环境，且 `close_game` 为 `true` 时，关闭游戏。
 
-没有会话的计划只检查 `finish` 并收尾，用于单独关闭游戏或停止环境。此时 `start_env` 不起作用，只有实际关闭游戏时才加载 MaaCore 和连接设备。
+没有会话的计划用于单独启动环境、停止环境或关闭游戏。只有实际关闭游戏时才加载 MaaCore 和连接设备。
 
 ### 错误处理
 
@@ -194,8 +197,9 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 ### 收尾
 
 - 运行在准备设备之前失败时，不收尾。
+- 停止环境时，游戏随之关闭，不再单独关闭游戏。
 - 关闭游戏通过 `CloseDown` 任务完成。最近一次准备设备失败时，不关闭游戏。
-- 环境未运行时，没有需要关闭或停止的内容，收尾成功。
+- 环境或 PlayCover 的游戏未运行时，没有需要关闭或停止的内容，收尾成功。
 - 收尾失败时运行失败，已完成任务的结果不变。
 
 ### 取消
@@ -280,8 +284,12 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 
 | 环境 | 视为运行的条件 | 启动 | 停止 |
 | --- | --- | --- | --- |
-| 由用户管理 | 始终视为运行 | 无操作 | 报错 |
 | Waydroid | 存在 session | `waydroid session start` | `waydroid session stop` |
-| PlayCover | PlayTools 的端口可以连接 | 打开游戏 | 报错，应使用 `Finish::CloseGame` 关闭游戏 |
 
-Waydroid 的容器处于冻结状态或仍在启动时，同样视为运行，执行层会等待到启动完成并取得地址。启动的时限为 60 秒，停止的时限为 30 秒。超时或取消不会撤回已经启动的环境，但一次运行中启动环境失败后，仍按 `finish` 收尾。
+其他设备由用户启动和停止，始终视为运行。
+
+Waydroid 的容器处于冻结状态或仍在启动时，同样视为运行，执行层会等待到启动完成并取得地址。启动的时限为 60 秒，停止的时限为 30 秒。超时或取消不会撤回已经启动的环境，但一次运行中启动环境失败后，仍然收尾。
+
+### PlayCover
+
+MaaCore 通过 PlayTools 直接连接 PlayCover 中的游戏，因此游戏必须在连接之前运行。启动游戏是登录的一部分，由执行层打开应用完成。PlayTools 的端口可以连接时，视为游戏正在运行。关闭游戏与其他设备相同。
