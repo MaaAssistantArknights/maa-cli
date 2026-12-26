@@ -20,7 +20,8 @@ macro_rules! object {
     }};
 }
 
-/// Inserts fields in order, evaluating the destination once.
+/// Inserts fields in order into a [`Value`](crate::Value) or a [`Map`](crate::Map), evaluating the
+/// destination once.
 ///
 /// Plain values use [`Into`]. `@if_some` skips `None`, preserving any existing field.
 /// `@try_into` propagates [`TryIntoValue`](crate::TryIntoValue) errors with `?`.
@@ -28,7 +29,7 @@ macro_rules! object {
 ///
 /// # Panics
 ///
-/// Panics if a field is inserted into a non-object.
+/// Panics if a field is inserted into a [`Value`](crate::Value) that is not an object.
 ///
 /// ```
 /// use std::path::Path;
@@ -55,7 +56,9 @@ macro_rules! object {
 #[macro_export]
 macro_rules! insert {
     ($object:expr, $($key:literal => $(@$mode:ident)? $value:expr),* $(,)?) => {{
-        let object: &mut $crate::Value = &mut ($object);
+        #[allow(unused_imports, reason = "a `Map` has its own `insert`")]
+        use $crate::MapOps as _;
+        let object = &mut ($object);
         $(
             $crate::insert!(@field object, $key, $(@$mode)? $value);
         )*
@@ -66,9 +69,9 @@ macro_rules! insert {
         }
     };
     (@field $object:ident, $key:literal, @try_into $value:expr) => {
-        $crate::MapOps::insert($object, $key, $crate::TryIntoValue::try_into_value($value)?);
+        $object.insert($key.to_owned(), $crate::TryIntoValue::try_into_value($value)?);
     };
     (@field $object:ident, $key:literal, $value:expr) => {
-        $crate::MapOps::insert($object, $key, ::core::convert::Into::into($value));
+        $object.insert($key.to_owned(), ::core::convert::Into::into($value));
     };
 }
