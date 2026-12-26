@@ -470,7 +470,7 @@ fn daemon_of_another_version() {
     });
 
     let stderr = sandbox.fail(&["closedown"]);
-    let expected = "The daemon belongs to maa-cli/0.0.0, restart `maa serve`";
+    let expected = "The daemon belongs to maa-cli/0.0.0, run `maa service restart`";
     assert!(stderr.contains(expected), "{stderr}");
     // The runs of the old daemon can still be seen.
     let output = sandbox.maa(&["ps"]);

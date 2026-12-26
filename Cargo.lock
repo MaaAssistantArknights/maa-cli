@@ -2300,6 +2300,7 @@ dependencies = [
  "maa-installer",
  "maa-json-ext",
  "maa-question",
+ "maa-service",
  "maa-snapshot",
  "maa-str-ext",
  "maa-task-params-v1",
@@ -2325,6 +2326,7 @@ dependencies = [
  "toml",
  "ureq",
  "webpki-roots",
+ "windows-sys 0.101.0",
  "winreg",
  "yaml_serde",
  "zip",
@@ -2462,6 +2464,17 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "maa-service"
+version = "0.1.0"
+dependencies = [
+ "maa-atomic-fs",
+ "maa-dirs",
+ "maa-str-ext",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

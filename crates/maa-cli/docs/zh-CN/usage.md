@@ -121,6 +121,22 @@ Close the game
 
 后台服务只支持 v2 的 profile。更新 maa-cli 后，需要重新启动 `maa serve`。没有后台服务时，`maa run` 也会等待其他命令结束，但不保证先后顺序。
 
+### 登录时启动
+
+`maa service` 让系统在登录时启动 `maa serve`，不需要保留终端：
+
+| 命令 | 作用 |
+| --- | --- |
+| `maa service install` | 安装并立即启动服务，同样支持 `--idle-timeout`。再次安装会替换之前的设置 |
+| `maa service uninstall` | 停止并删除服务 |
+| `maa service restart` | 重启服务，更新 maa-cli 后需要执行 |
+| `maa service status` | 显示服务是否已经安装、`maa serve` 是否正在运行 |
+
+- 在 Linux（systemd）和 macOS（launchd）上，服务使用安装时的 `PATH`、代理和 maa-cli 的环境变量，修改后需要重新安装。在 Windows（任务计划程序）上，服务使用系统设置中的环境变量。
+- 在 Linux 上使用 Waydroid 时，需要在图形界面中安装。没有登录时也要运行的话，执行 `loginctl enable-linger`。
+- 在 Windows 上，停止或者重启服务会立即结束正在执行的任务。
+- 日志位于 `maa dir log` 目录中的 `serve.log`，在 Linux 上用 `journalctl --user -u maa-serve` 查看。
+
 ## 任务总结
 
 运行结束后，maa-cli 会输出每个任务的开始时间、结束时间和结果，有多个账号时按账号分组：

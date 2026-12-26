@@ -86,7 +86,10 @@ async fn connect_to_any(app: &AppContext) -> Result<Client> {
 pub fn check_version(client: &Client) -> Result<()> {
     let server = client.server();
     if server != NAME {
-        bail!("The daemon belongs to {server}, restart `maa serve` to use {NAME}");
+        bail!(
+            "The daemon belongs to {server}, \
+             run `maa service restart` or restart `maa serve` to use {NAME}"
+        );
     }
     Ok(())
 }

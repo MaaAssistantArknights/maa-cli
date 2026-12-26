@@ -121,6 +121,22 @@ cron 같은 도구로 예약 실행할 때는 `--batch`를 추가하여 모든 �
 
 이 서비스는 v2 profile만 지원합니다. maa-cli를 업데이트한 후에는 `maa serve`를 다시 시작하세요. 서비스가 없어도 `maa run`은 다른 명령어가 끝날 때까지 기다리지만, 순서는 보장되지 않습니다.
 
+### 로그인 시 자동 시작
+
+`maa service`를 사용하면 로그인할 때 시스템이 `maa serve`를 시작하므로 터미널을 열어 둘 필요가 없습니다:
+
+| 명령어 | 설명 |
+| --- | --- |
+| `maa service install` | 서비스를 설치하고 바로 시작. `--idle-timeout`도 지정 가능. 다시 설치하면 이전 설정을 대체 |
+| `maa service uninstall` | 서비스를 중지하고 제거 |
+| `maa service restart` | 서비스를 다시 시작. maa-cli를 업데이트한 후에 필요 |
+| `maa service status` | 서비스가 설치되어 있는지, `maa serve`가 실행 중인지 표시 |
+
+- Linux(systemd)와 macOS(launchd)에서는 서비스가 설치 시점의 `PATH`, 프록시, maa-cli의 환경 변수를 사용합니다. 변경한 후에는 다시 설치하세요. Windows(작업 스케줄러)에서는 시스템 설정의 환경 변수를 사용합니다.
+- Linux에서 Waydroid를 사용하려면 그래픽 세션에서 설치하세요. 로그인하지 않은 동안에도 실행하려면 `loginctl enable-linger`를 실행하세요.
+- Windows에서는 서비스를 중지하거나 다시 시작하면 실행 중인 작업이 즉시 종료됩니다.
+- 로그는 `maa dir log`가 표시하는 디렉터리의 `serve.log`입니다. Linux에서는 `journalctl --user -u maa-serve`로 확인합니다.
+
 ## 작업 요약
 
 실행이 끝나면 각 작업의 시작 시간, 종료 시간, 결과를 출력합니다. 계정이 여러 개이면 계정별로 묶어서 출력합니다:

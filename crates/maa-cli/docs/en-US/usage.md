@@ -121,6 +121,22 @@ You can omit the ID for `maa watch` and `maa cancel` if there is only one active
 
 The service only supports profiles of config v2. Restart `maa serve` after updating maa-cli. Without the service, `maa run` also waits for other commands to finish, but the order is not guaranteed.
 
+### Start at Login
+
+`maa service` lets the system start `maa serve` when you log in, so no terminal has to stay open:
+
+| Command | Description |
+| --- | --- |
+| `maa service install` | Install the service and start it now. It also accepts `--idle-timeout`. Installing again replaces the previous settings |
+| `maa service uninstall` | Stop the service and remove it |
+| `maa service restart` | Restart the service, which is necessary after updating maa-cli |
+| `maa service status` | Show whether the service is installed and whether `maa serve` is running |
+
+- On Linux (systemd) and macOS (launchd), the service uses `PATH`, the proxies and the variables of maa-cli from when it was installed. Install it again after changing them. On Windows (Task Scheduler), it uses the environment variables from the system settings.
+- On Linux, install the service from a graphical session to use Waydroid. Run `loginctl enable-linger` to keep it running while you are not logged in.
+- On Windows, stopping or restarting the service ends the active runs immediately.
+- The log is `serve.log` in the directory shown by `maa dir log`. On Linux, use `journalctl --user -u maa-serve` instead.
+
 ## Summary
 
 At the end of a run, maa-cli prints when each task started and ended, and its result. The summary is grouped by account if there are several:
