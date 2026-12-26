@@ -8,6 +8,8 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
+jiff = { workspace = true }
+log = { workspace = true }
 maa-atomic-fs = { workspace = true }
 maa-dirs = { workspace = true }
 maa-str-ext = { workspace = true }

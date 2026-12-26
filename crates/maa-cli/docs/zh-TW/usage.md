@@ -75,13 +75,21 @@ Close the game
 
 ### 定時執行
 
-使用 cron 等工具定時執行時，加上 `--batch` 使所有輸入都使用預設值，並將日誌寫入檔案。例如，每天 8:00 和 20:00 執行 `daily`：
+`maa schedule` 讓系統每天依本機時間執行 `maa run <任務> --batch`。新增排程時不會立即執行任務。
 
-```text
-0 8,20 * * * /path/to/maa run daily --batch -v --log-file
-```
+| 指令 | 作用 |
+| --- | --- |
+| `maa schedule add daily --at 04:30 --at 16:30` | 每天 04:30 和 16:30 執行 `daily` |
+| `maa schedule add daily --at 12:00 --name noon -- -p other` | 另加名為 `noon` 的排程，每天 12:00 用 `other` profile 執行 `daily` |
+| `maa schedule list` | 列出排程名稱、時間和指令 |
+| `maa schedule remove noon` | 移除 `noon` |
 
-定時任務的環境變數通常和終端不同。如果因此找不到 `adb` 或者設定檔案，可以在 profile 中將 `adb_path` 設定為完整的路徑，並設定環境變數 `MAA_CONFIG_DIR`。
+排程預設與任務同名，同名時會取代原排程。名稱只能包含英文字母、數字、`-` 和 `_`，中文任務名稱請用 `--name` 指定排程名稱。`--` 後的參數傳給 `maa run`。星期等條件寫在任務檔案中。
+
+- 睡眠期間錯過的任務會在喚醒後補執行一次。關機期間錯過的任務，Linux 和 Windows 會在下次登入後補執行，macOS 不會。
+- 在 macOS 上，取代或移除排程會停止該排程正在執行的指令。
+- 在 Linux 上，使用 Waydroid 時請在圖形工作階段中新增排程。在圖形工作階段外新增的排程預設會在登出後停止，執行 `loginctl enable-linger` 可使其繼續執行。
+- 日誌位於 `maa dir log` 目錄中的 `schedule-<排程名稱>.log`，在 Linux 上用 `journalctl --user -u maa-schedule-<排程名稱>` 查看。
 
 ## 常用選項
 
@@ -152,7 +160,7 @@ maa watch
 | `maa service status` | 顯示服務是否已經安裝、`maa serve` 是否正在執行 |
 
 - 在 Linux（systemd）和 macOS（launchd）上，服務使用安裝時的 `PATH`、代理和 maa-cli 的環境變數，修改後需要重新安裝。在 Windows（工作排程器）上，服務使用系統設定中的環境變數。
-- 在 Linux 上使用 Waydroid 時，需要在圖形介面中安裝。沒有登入時也要執行的話，執行 `loginctl enable-linger`。
+- 在 Linux 上，使用 Waydroid 時請在圖形工作階段中安裝服務。在圖形工作階段外安裝的服務預設會在登出後停止，執行 `loginctl enable-linger` 可使其繼續執行。
 - 在 Windows 上，停止或者重新啟動服務會立即結束正在執行的任務。
 - 日誌位於 `maa dir log` 目錄中的 `serve.log`，在 Linux 上用 `journalctl --user -u maa-serve` 查看。
 

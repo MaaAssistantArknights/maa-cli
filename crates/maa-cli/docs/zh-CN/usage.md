@@ -75,13 +75,21 @@ Close the game
 
 ### 定时运行
 
-使用 cron 等工具定时运行时，加上 `--batch` 使所有输入都使用默认值，并将日志写入文件。例如，每天 8:00 和 20:00 运行 `daily`：
+`maa schedule` 让系统每天按本地时间执行 `maa run <任务> --batch`。添加计划时不会立即执行任务。
 
-```text
-0 8,20 * * * /path/to/maa run daily --batch -v --log-file
-```
+| 命令 | 作用 |
+| --- | --- |
+| `maa schedule add daily --at 04:30 --at 16:30` | 每天 04:30 和 16:30 执行 `daily` |
+| `maa schedule add daily --at 12:00 --name noon -- -p other` | 另加名为 `noon` 的计划，每天 12:00 用 `other` profile 执行 `daily` |
+| `maa schedule list` | 列出计划名称、时间和命令 |
+| `maa schedule remove noon` | 移除 `noon` |
 
-定时任务的环境变量通常和终端不同。如果因此找不到 `adb` 或者配置文件，可以在 profile 中将 `adb_path` 设置为完整的路径，并设置环境变量 `MAA_CONFIG_DIR`。
+计划默认与任务同名，重名时替换原计划。名称只能包含英文字母、数字、`-` 和 `_`，中文任务名请用 `--name` 指定计划名。`--` 后的参数传给 `maa run`。星期等条件写在任务文件中。
+
+- 睡眠期间错过的任务在唤醒后补跑一次。关机期间错过的任务，Linux 和 Windows 会在下次登录后补跑，macOS 不会。
+- 在 macOS 上，替换或移除计划会停止该计划正在执行的命令。
+- 在 Linux 上，使用 Waydroid 时请在图形会话中添加计划。在图形会话外添加的计划默认在退出登录后停止，执行 `loginctl enable-linger` 可使其继续运行。
+- 日志位于 `maa dir log` 目录中的 `schedule-<计划名>.log`，在 Linux 上用 `journalctl --user -u maa-schedule-<计划名>` 查看。
 
 ## 常用选项
 
@@ -152,7 +160,7 @@ maa watch
 | `maa service status` | 显示服务是否已经安装、`maa serve` 是否正在运行 |
 
 - 在 Linux（systemd）和 macOS（launchd）上，服务使用安装时的 `PATH`、代理和 maa-cli 的环境变量，修改后需要重新安装。在 Windows（任务计划程序）上，服务使用系统设置中的环境变量。
-- 在 Linux 上使用 Waydroid 时，需要在图形界面中安装。没有登录时也要运行的话，执行 `loginctl enable-linger`。
+- 在 Linux 上，使用 Waydroid 时请在图形会话中安装服务。在图形会话外安装的服务默认在退出登录后停止，执行 `loginctl enable-linger` 可使其继续运行。
 - 在 Windows 上，停止或者重启服务会立即结束正在执行的任务。
 - 日志位于 `maa dir log` 目录中的 `serve.log`，在 Linux 上用 `journalctl --user -u maa-serve` 查看。
 

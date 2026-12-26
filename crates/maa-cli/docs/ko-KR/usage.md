@@ -75,13 +75,21 @@ Close the game
 
 ### 예약 실행
 
-cron 같은 도구로 예약 실행할 때는 `--batch`를 추가하여 모든 입력에 기본값을 사용하고, 로그를 파일에 기록합니다. 예를 들어 매일 8:00와 20:00에 `daily`를 실행하려면 다음과 같이 설정합니다:
+`maa schedule`은 시스템이 매일 지정한 현지 시각에 `maa run <작업> --batch`를 실행하도록 합니다. 예약을 추가해도 작업이 바로 실행되지는 않습니다.
 
-```text
-0 8,20 * * * /path/to/maa run daily --batch -v --log-file
-```
+| 명령어 | 동작 |
+| --- | --- |
+| `maa schedule add daily --at 04:30 --at 16:30` | 매일 04:30과 16:30에 `daily` 실행 |
+| `maa schedule add daily --at 12:00 --name noon -- -p other` | 별도의 `noon` 예약을 추가하여 매일 12:00에 `other` 프로필로 `daily` 실행 |
+| `maa schedule list` | 예약 이름, 시각, 명령어 표시 |
+| `maa schedule remove noon` | `noon` 삭제 |
 
-예약 작업의 환경 변수는 보통 터미널과 다릅니다. 이 때문에 `adb`나 설정 파일을 찾지 못하면 profile의 `adb_path`에 전체 경로를 입력하고 환경 변수 `MAA_CONFIG_DIR`을 설정하세요.
+예약 이름의 기본값은 작업 이름입니다. 같은 이름으로 추가하면 기존 예약을 대체합니다. 작업 이름에 영문자, 숫자, `-`, `_` 이외의 문자가 있으면 `--name`으로 예약 이름을 지정하세요. `--` 뒤의 인수는 `maa run`에 전달됩니다. 요일 등의 조건은 작업 파일에 작성하세요.
+
+- 절전 중에 놓친 작업은 절전 모드에서 해제된 후 한 번 실행됩니다. 전원이 꺼져 있는 동안 놓친 작업은 Linux와 Windows에서는 다음 로그인 후 실행되고 macOS에서는 건너뜁니다.
+- macOS에서 예약을 대체하거나 삭제하면 해당 예약으로 실행 중인 명령이 중지됩니다.
+- Linux에서 Waydroid를 사용하려면 그래픽 세션에서 예약을 추가하세요. 그래픽 세션 밖에서 추가한 예약은 기본적으로 로그아웃할 때 중지됩니다. 계속 실행하려면 `loginctl enable-linger`를 실행하세요.
+- 로그는 `maa dir log`가 표시하는 디렉터리의 `schedule-<이름>.log`에 저장됩니다. Linux에서는 `journalctl --user -u maa-schedule-<이름>`으로 확인하세요.
 
 ## 공통 옵션
 
@@ -152,7 +160,7 @@ maa watch
 | `maa service status` | 서비스가 설치되어 있는지, `maa serve`가 실행 중인지 표시 |
 
 - Linux(systemd)와 macOS(launchd)에서는 서비스가 설치 시점의 `PATH`, 프록시, maa-cli의 환경 변수를 사용합니다. 변경한 후에는 다시 설치하세요. Windows(작업 스케줄러)에서는 시스템 설정의 환경 변수를 사용합니다.
-- Linux에서 Waydroid를 사용하려면 그래픽 세션에서 설치하세요. 로그인하지 않은 동안에도 실행하려면 `loginctl enable-linger`를 실행하세요.
+- Linux에서 Waydroid를 사용하려면 그래픽 세션에서 서비스를 설치하세요. 그래픽 세션 밖에서 설치한 서비스는 기본적으로 로그아웃할 때 중지됩니다. 계속 실행하려면 `loginctl enable-linger`를 실행하세요.
 - Windows에서는 서비스를 중지하거나 다시 시작하면 실행 중인 작업이 즉시 종료됩니다.
 - 로그는 `maa dir log`가 표시하는 디렉터리의 `serve.log`입니다. Linux에서는 `journalctl --user -u maa-serve`로 확인합니다.
 

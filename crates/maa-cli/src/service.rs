@@ -1,16 +1,23 @@
-//! `maa service`, which lets the service manager of the system run `maa serve`.
+//! Commands run by the system at login or at fixed times.
 
 use std::{
     env, thread,
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
+use clap::Parser;
 use maa_dirs::MAA_CLI_EXE;
 use maa_service::{Definition, Service};
 use maa_str_ext::ToUtf8String;
 
-use crate::{command::ServiceCommand, context::AppContext, daemon, worker};
+use crate::{
+    command::{Cli, ScheduleCommand, ServiceCommand},
+    context::AppContext,
+    daemon,
+    run::task_file,
+    worker,
+};
 
 pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
     let service = Service::new("serve")?;
@@ -24,10 +31,15 @@ pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
     };
     match command {
         ServiceCommand::Install { idle_timeout } => {
+            let mut args = vec!["serve".to_owned()];
+            if let Some(seconds) = idle_timeout {
+                args.push(format!("--idle-timeout={seconds}"));
+            }
+            let definition = definition(cx, "serve", args)?;
             if installed {
                 stop()?;
             }
-            service.install(&definition(cx, idle_timeout)?)?;
+            service.install(&definition)?;
         }
         ServiceCommand::Status => {
             let answer = |yes| if yes { "yes" } else { "no" };
@@ -50,22 +62,75 @@ pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
     wait(30, || running(cx)).context("`maa serve` did not start, run it to see the reason")
 }
 
-fn definition(cx: &AppContext, idle_timeout: Option<u64>) -> Result<Definition> {
-    let program = program()?;
-    let mut args = vec!["serve".to_owned()];
-    if let Some(seconds) = idle_timeout {
-        args.push(format!("--idle-timeout={seconds}"));
+pub fn schedule(cx: &AppContext, command: ScheduleCommand) -> Result<()> {
+    match command {
+        ScheduleCommand::Add {
+            task,
+            name,
+            mut at,
+            args,
+        } => {
+            let name = name.unwrap_or_else(|| task.clone());
+            check_name(&name)?;
+            let definition = scheduled_run(cx, &name, task, args)?;
+            at.sort_unstable();
+            at.dedup();
+            maa_service::schedule(&name, definition, &at)?;
+        }
+        ScheduleCommand::Remove { name } => {
+            check_name(&name)?;
+            maa_service::unschedule(&name)?;
+        }
+        ScheduleCommand::List => {
+            for schedule in maa_service::schedules()? {
+                println!("{schedule}");
+            }
+        }
     }
+    Ok(())
+}
+
+fn check_name(name: &str) -> Result<()> {
+    ensure!(
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+        "Invalid schedule name {name:?}. Use --name with ASCII letters, digits, '-' or '_'"
+    );
+    Ok(())
+}
+
+fn scheduled_run(
+    cx: &AppContext,
+    name: &str,
+    task: String,
+    args: Vec<String>,
+) -> Result<Definition> {
+    let file = task_file(cx, task.as_ref());
+    ensure!(file.is_file(), "Task file not found: {}", file.display());
+    let mut command = vec!["run".to_owned(), task, "--batch".to_owned()];
+    command.extend(args);
+    let definition = definition(cx, &format!("schedule-{name}"), command)?;
+    Cli::try_parse_from(std::iter::once(&definition.program).chain(&definition.args))?;
+    Ok(definition)
+}
+
+fn definition(cx: &AppContext, name: &str, mut args: Vec<String>) -> Result<Definition> {
+    let description = format!("maa {}", args.join(" "));
+    let log = cx
+        .dirs()
+        .log()
+        .join(format!("{name}.log"))
+        .to_utf8_string()?;
     if cfg!(windows) {
-        args.push("--no-console".to_owned());
-    }
-    if !cfg!(target_os = "linux") {
-        let log = cx.dirs().log().join("serve.log").to_utf8_string()?;
-        args.push(format!("--log-file={log}"));
+        args.push(format!("--console-log={log}"));
     }
     Ok(Definition {
-        program,
+        description,
+        program: program()?,
         args,
+        log,
         environment: environment()?,
         stop_seconds: 120,
     })
@@ -75,24 +140,6 @@ fn definition(cx: &AppContext, idle_timeout: Option<u64>) -> Result<Definition> 
 pub fn running(cx: &AppContext) -> Result<bool> {
     let client = maa_daemon::Client::connect(cx.dirs().state(), daemon::NAME);
     Ok(!matches!(worker::block_on(client)?, Ok(None)))
-}
-
-/// Closes the window that the Task Scheduler opens for `maa serve`.
-pub fn close_console() {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::Console::{
-            FreeConsole, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
-        };
-        // SAFETY: These functions have no requirements.
-        unsafe {
-            FreeConsole();
-            // Child processes cannot be started with the closed handles.
-            for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-                SetStdHandle(id, std::ptr::null_mut());
-            }
-        }
-    }
 }
 
 fn wait(seconds: u64, done: impl Fn() -> Result<bool>) -> Result<()> {
@@ -117,7 +164,7 @@ fn program() -> Result<String> {
     Ok(stable.unwrap_or(exe).to_utf8_string()?)
 }
 
-/// Returns the variables to save for `maa serve`.
+/// Returns the variables to save with the command.
 fn environment() -> Result<Vec<(String, String)>> {
     let mut vars = Vec::new();
     if cfg!(windows) {
@@ -147,6 +194,63 @@ fn is_needed(name: &str) -> bool {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schedule_arguments() -> Result<()> {
+        use crate::command::Command;
+        let add = ["maa", "schedule", "add", "日常"];
+        for time in ["24:00", "03:60", "12:00:00", "*:00"] {
+            assert!(Cli::try_parse_from(add.into_iter().chain(["--at", time])).is_err());
+        }
+        assert!(Cli::try_parse_from(add).is_err());
+        let cli = Cli::try_parse_from(add.into_iter().chain([
+            "--at", "04:30", "--at", "16:30", "--name", "a-1_b", "--", "-p", "other",
+        ]))?;
+        let Command::Schedule(ScheduleCommand::Add {
+            task,
+            at,
+            name,
+            args,
+        }) = cli.command
+        else {
+            bail!("expected schedule add");
+        };
+        assert!(check_name(&task).is_err());
+        assert!(check_name("../daily").is_err());
+        check_name(&name.context("missing name")?)?;
+        assert_eq!(at.len(), 2);
+        assert_eq!(args, ["-p", "other"]);
+        Ok(())
+    }
+
+    #[test]
+    fn schedule_checks_the_run_before_registration() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cx = AppContext::for_test_at(tmp.path());
+        let file = cx.dirs().config().join("tasks/日常.yaml");
+        std::fs::create_dir_all(cx.dirs().config().join("tasks"))?;
+        let run = |task: &str, args: &[&str]| {
+            scheduled_run(
+                &cx,
+                "noon",
+                task.into(),
+                args.iter().map(|s| s.to_string()).collect(),
+            )
+        };
+        assert!(run("日常", &[]).is_err());
+        std::fs::write(&file, "version: 2")?;
+        assert!(run("日常", &["-S", "missing-value"]).is_err());
+        assert!(run("日常", &["--bad-option"]).is_err());
+        let def = run("日常", &["-p", "other"])?;
+        assert_eq!(def.description, "maa run 日常 --batch -p other");
+        assert!(
+            def.args
+                .starts_with(&["run", "日常", "--batch", "-p", "other"].map(String::from))
+        );
+        let absolute = file.to_utf8_string()?;
+        assert_eq!(run(&absolute, &[])?.args[1], absolute);
+        Ok(())
+    }
 
     #[test]
     fn needed_variables() {

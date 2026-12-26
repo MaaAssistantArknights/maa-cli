@@ -20,7 +20,7 @@ maa-executor    在一台设备上执行运行和操作
 
 - Daemon 不读取配置，也不处理条件。条件在客户端提交之前判断一次，排队期间不再改变。
 - Daemon 只接受本机当前用户的连接，不提供网络访问。
-- Daemon 不提供定时执行，由 cron、systemd 或 launchd 调用 `maa run` 完成。
+- Daemon 不提供定时执行，由系统按 `maa schedule` 的设置调用 `maa run` 完成。
 - Daemon 在前台运行，由用户或服务管理器启动和停止。客户端不启动 Daemon，接口也不提供停止 Daemon 的方法。
 
 ## 2. 保证
