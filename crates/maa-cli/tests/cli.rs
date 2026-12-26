@@ -232,7 +232,7 @@ fn closedown_succeeds_if_the_game_is_not_running() {
         &format!("version = 2\n{connection}"),
     );
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
-    assert_eq!(sandbox.run(&["closedown"]), "The game is not running\n");
+    assert_eq!(sandbox.run(&["closedown"]), "");
 }
 
 #[test]

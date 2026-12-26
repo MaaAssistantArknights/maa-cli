@@ -23,7 +23,8 @@
 //! | `online` | fails as long as the game is offline |
 //! | `report` | requests a report to the parameter `url` |
 //!
-//! All others succeed. Names joined with `+` do one after the other.
+//! All others succeed. Names joined with `+` do one after the other. A task with an `account_name`
+//! also reports that it has switched to this account.
 //!
 //! What it is asked to do is added to the file `calls` in the user directory, for a task including
 //! the parameter `times`.
@@ -347,6 +348,14 @@ fn run_task(state: &State, messages: &Sender<(MessageKind, Value)>, offline: &Pa
     let send = |kind| messages.send((kind, json!({ "taskid": id }))).unwrap();
 
     send(TaskChainStart);
+    if let Some(account) = params["account_name"].as_str() {
+        let details = json!({
+            "what": "AccountSwitch",
+            "taskid": id,
+            "details": { "account_name": account },
+        });
+        messages.send((SubTaskExtraInfo, details)).unwrap();
+    }
     for step in name.split('+') {
         match step {
             #[cfg(test)]

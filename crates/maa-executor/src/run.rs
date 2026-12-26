@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use jiff::Timestamp;
 use maa_types::{MessageKind, TaskType};
 use maa_worker::{CoreMessage, Error as WorkerError, Rejected, Task};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, value::to_raw_value};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     task::AbortHandle,
@@ -15,6 +15,7 @@ use crate::{
     TaskPosition, TaskState,
     control::{Control, Loaded, State},
     error::{Error, Result, describe},
+    mask::mask,
     remaining::{Rest, rest},
 };
 
@@ -257,6 +258,11 @@ impl Execution {
     async fn sessions(&mut self, plan: &RunPlan) -> Result<(), Stop> {
         self.progress.emit(Event::Phase(Phase::Preparing));
         self.check(plan).await?;
+        if plan.sessions.is_empty() {
+            // Closing the game connects to the device, but only if there is something to close.
+            self.prepared = Some(true);
+            return Ok(());
+        }
         self.prepare(plan).await?;
 
         self.progress.emit(Event::Phase(Phase::Running));
@@ -373,6 +379,9 @@ impl Execution {
             for task in &session.tasks {
                 core_tasks.push(core_task(task)?);
             }
+        }
+        if core_tasks.is_empty() {
+            return Ok(());
         }
         let progress = &self.progress;
         let mut on_message = |message| progress.message(None, message);
@@ -517,14 +526,21 @@ impl Execution {
     }
 
     /// Records a message of MaaCore, or sends the report that it requests.
-    fn message(&self, attempt: &mut Attempt, message: CoreMessage) {
+    fn message(&self, attempt: &mut Attempt, mut message: CoreMessage) {
         let kind = message.kind;
         if kind == MessageKind::ReportRequest {
             // It contains user IDs, so nobody else gets it.
             self.control.reporter.report(&message);
             return;
         }
-        let details: Value = serde_json::from_str(message.details.get()).unwrap_or_default();
+        let mut details: Value = serde_json::from_str(message.details.get()).unwrap_or_default();
+        if details["what"] == "AccountSwitch"
+            && let Value::String(account) = &mut details["details"]["account_name"]
+        {
+            // This is the only message with an account.
+            *account = mask(account);
+            message.details = to_raw_value(&details).unwrap_or_default();
+        }
         // Those without an ID do not belong to a particular task.
         let of_task = details["taskid"].as_i64().is_some_and(|id| id != 0);
         self.progress
@@ -1164,6 +1180,23 @@ mod tests {
         device.close().await;
     }
 
+    #[tokio::test]
+    async fn accounts_are_masked() {
+        let program = Program::new();
+        let mut device = program.open("good");
+        let (_, mut events) = device.run(plan(&[("login", &[])])).unwrap();
+        let mut accounts = Vec::new();
+        while let Some(event) = events.recv().await {
+            if let Event::Message { message, .. } = event {
+                let details: Value = serde_json::from_str(message.details.get()).unwrap();
+                let account = &details["details"]["account_name"];
+                accounts.extend(account.as_str().map(ToOwned::to_owned));
+            }
+        }
+        assert_eq!(accounts, ["l***n"]);
+        device.close().await;
+    }
+
     #[test]
     fn offline_message() {
         let message = |chain: &str, step: &str| {
@@ -1191,8 +1224,9 @@ mod tests {
         let mut report = task("report");
         let url = format!("http://{}", server.server_addr());
         report.params.insert("url".to_owned(), url.into());
-        let options = plan(&[]).options;
-        let (_, mut events) = device.run_task(report, options).unwrap();
+        let mut plan = plan(&[("", &[])]);
+        plan.sessions[0].tasks.push(report);
+        let (_, mut events) = device.run(plan).unwrap();
         while let Some(event) = events.recv().await {
             assert!(!matches!(
                 event,
@@ -1247,18 +1281,48 @@ mod tests {
             assert!(!calls.contains(&"append CloseDown".to_owned()));
 
             // It does not stop a session of the user, but closes the game.
-            device.start_env().await.unwrap();
+            let mut keep = plan.clone();
+            keep.finish = Finish::KeepRunning;
+            execute(&mut device, keep).await;
+            program.take_calls("waydroid");
             let status = execute(&mut device, plan.clone()).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
-            assert!(device.is_env_running().await.unwrap());
+            assert_eq!(fake.calls(), format!("{START}{STOP}{START}"));
             let calls = program.take_calls("waydroid");
-            assert!(calls.contains(&"connect 192.168.240.112:5555".to_owned()));
             assert!(calls.contains(&"append CloseDown".to_owned()));
 
             plan.finish = Finish::StopEnv;
             let status = execute(&mut device, plan).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
             assert_eq!(fake.calls(), format!("{START}{STOP}{START}{STOP}"));
+            device.close().await;
+        }
+
+        #[tokio::test]
+        async fn stopped_without_executing_anything() {
+            let program = Program::new();
+            let (mut device, fake) = open(&program, START_WAYDROID);
+            let only = |finish| {
+                let mut plan = plan(&[]);
+                plan.finish = finish;
+                plan
+            };
+            // There is nothing to close, so MaaCore is not needed either.
+            for finish in [Finish::CloseGame, Finish::StopEnv] {
+                let status = execute(&mut device, only(finish)).await;
+                assert_eq!(outcome(&status), Outcome::Succeeded);
+            }
+            assert_eq!(fake.calls(), "");
+            assert!(program.take_calls("waydroid").is_empty());
+
+            let mut start = plan(&[("", &["a"])]);
+            start.start_env = true;
+            execute(&mut device, start).await;
+            program.take_calls("waydroid");
+            let status = execute(&mut device, only(Finish::StopEnv)).await;
+            assert_eq!(outcome(&status), Outcome::Succeeded);
+            assert_eq!(fake.calls(), format!("{START}{STOP}"));
+            assert!(program.take_calls("waydroid").is_empty());
             device.close().await;
         }
 
@@ -1285,17 +1349,14 @@ mod tests {
         async fn not_started_without_permission() {
             let program = Program::new();
             let (mut device, fake) = open(&program, START_WAYDROID);
-            let (run, _) = device.run_task(task("a"), plan(&[]).options).unwrap();
-            let status = run.wait().await.unwrap();
+            let status = execute(&mut device, plan(&[("", &["a"])])).await;
             assert_eq!(states(&status), [[Skipped]]);
             assert_eq!(status.errors, ["the Waydroid session is not running"]);
 
-            assert!(!device.is_env_running().await.unwrap());
             assert!(matches!(
                 device.screenshot().await,
                 Err(Error::Env(EnvError::NotRunning(_)))
             ));
-            device.stop_env().await.unwrap();
             assert_eq!(fake.calls(), "");
             device.close().await;
         }

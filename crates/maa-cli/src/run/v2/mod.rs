@@ -18,17 +18,15 @@ use follow::Interrupt;
 use jiff::Timestamp;
 use log::warn;
 use maa_config::{
-    mask,
     profile::{Installation, Overrides, Profile},
     task::{AccountTasks, EvaluateArgs, TaskFile, sessions},
 };
 use maa_executor::{
-    AutoReconnect, Device, DeviceSpec, Env, Executor, Finish, Login, RunPlan, SessionPlan, TaskPlan,
+    AutoReconnect, DeviceSpec, Env, Executor, Finish, Login, RunPlan, SessionPlan, TaskPlan, mask,
 };
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
 use maa_types::{ClientType, TaskType};
-use tokio::select;
 
 use super::{
     CommonArgs, Files, migrate_legacy_tasks_json,
@@ -159,22 +157,7 @@ impl<'a> Runner<'a> {
     /// Closes the game, which is not running if the environment is not running either.
     pub fn close_game(&self) -> Result<()> {
         self.check_overlay(TaskType::CloseDown)?;
-        if self.args.dry_run {
-            println!("Close the game");
-            return Ok(());
-        }
-        let plan = RunPlan {
-            finish: Finish::CloseGame,
-            ..self.profile.run_plan(Vec::new(), false, false)
-        };
-        // This does not depend on the latest resources, so it also works offline.
-        self.with_device(&self.files()?, async |device, interrupt| {
-            if !device.is_env_running().await? {
-                println!("The game is not running");
-                return Ok(());
-            }
-            self.execute(device, plan, interrupt).await
-        })
+        self.finish(Finish::CloseGame)
     }
 
     /// Runs the task of a preset command in the game as it is.
@@ -219,16 +202,17 @@ impl<'a> Runner<'a> {
         if self.profile.env() != Some(Env::Waydroid) {
             bail!("`--runtime` is only for Waydroid, use `maa closedown` to close the game");
         }
-        if self.args.dry_run {
-            println!("Stop the environment");
-            return Ok(());
-        }
-        self.with_device(&self.files()?, async |device, interrupt| {
-            select! {
-                result = device.stop_env() => Ok(result?),
-                () = interrupt.wait() => bail!("Interrupted by user!"),
-            }
-        })
+        self.finish(Finish::StopEnv)
+    }
+
+    /// Does nothing but this.
+    fn finish(&self, finish: Finish) -> Result<()> {
+        let plan = RunPlan {
+            finish,
+            ..self.profile.run_plan(Vec::new(), false, false)
+        };
+        // This does not depend on the latest resources, so it also works offline.
+        self.run(&self.files()?, None, plan)
     }
 
     /// Executes a plan, or shows it with `--dry-run`.
@@ -249,34 +233,11 @@ impl<'a> Runner<'a> {
             });
             return Ok(());
         }
-        if plan.sessions.is_empty() {
+        if accounts.is_some() && plan.sessions.is_empty() {
             println!("All tasks are skipped");
             return Ok(());
         }
-        self.with_device(files, async |device, interrupt| {
-            self.execute(device, plan, interrupt).await
-        })
-    }
 
-    async fn execute(
-        &self,
-        device: &mut Device,
-        plan: RunPlan,
-        interrupt: &Interrupt,
-    ) -> Result<()> {
-        let (run, events) = device.run(plan)?;
-        let status = follow::follow(&run, events, interrupt).await;
-        if !self.args.no_summary && !status.sessions.is_empty() {
-            print!("{}", summary::Summary::new(&status));
-        }
-        follow::result(&status)
-    }
-
-    fn with_device(
-        &self,
-        files: &Files,
-        operation: impl AsyncFnOnce(&mut Device, &Interrupt) -> Result<()>,
-    ) -> Result<()> {
         let spec = self.device_spec(files)?;
         let executor = Executor {
             launcher: worker::launcher()?,
@@ -286,10 +247,14 @@ impl<'a> Runner<'a> {
         let interrupt = Interrupt::register()?;
         worker::block_on(async {
             let mut device = executor.open(spec)?;
-            let result = operation(&mut device, &interrupt).await;
+            let (run, events) = device.run(plan)?;
+            let status = follow::follow(&run, events, &interrupt).await;
+            if !self.args.no_summary && !status.sessions.is_empty() {
+                print!("{}", summary::Summary::new(&status));
+            }
             interrupt.exit_on_next_signal();
             device.close().await;
-            result
+            follow::result(&status)
         })?
     }
 
