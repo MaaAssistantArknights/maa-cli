@@ -198,13 +198,13 @@ mod tests {
         fs::read_to_string(resource.root().join("resource").join(file)).ok()
     }
 
-    fn check_updates(options: &str) {
+    async fn check_updates(options: &str) {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
         init(tmp.path());
         let cx = &context(tmp.path(), options);
         assert!(installed(cx).unwrap().is_none());
-        update(cx, false).unwrap();
+        update(cx, false).await.unwrap();
         assert_eq!(read(cx, "a").as_deref(), Some("a1"));
 
         // Other processes keep using the old version.
@@ -212,7 +212,7 @@ mod tests {
         commit(&repo, "resource/a", "a2");
         fs::remove_file(repo.join("resource/dir/b")).unwrap();
         commit(&repo, "resource/c", "c1");
-        update(cx, false).unwrap();
+        update(cx, false).await.unwrap();
         assert_eq!(read(cx, "a").as_deref(), Some("a2"));
         assert_eq!(read(cx, "c").as_deref(), Some("c1"));
         assert_eq!(read(cx, "dir/b"), None);
@@ -222,18 +222,18 @@ mod tests {
         // Commits that do not change the resources keep the version.
         let current = installed(cx).unwrap().unwrap().root().to_owned();
         commit(&repo, "README.md", "readme");
-        update(cx, false).unwrap();
+        update(cx, false).await.unwrap();
         assert_eq!(installed(cx).unwrap().unwrap().root(), current);
 
         // The history may be rewritten.
         git(&repo, &["reset", "--hard", "HEAD~3"]);
-        update(cx, false).unwrap();
+        update(cx, false).await.unwrap();
         assert_eq!(read(cx, "a").as_deref(), Some("a1"));
 
         // The cache may be deleted.
         fs::remove_dir_all(cx.dirs().cache()).unwrap();
         commit(&repo, "resource/a", "a3");
-        update(cx, false).unwrap();
+        update(cx, false).await.unwrap();
         assert_eq!(read(cx, "a").as_deref(), Some("a3"));
 
         // A configured branch replaces the default branch, also if it does not exist.
@@ -241,25 +241,25 @@ mod tests {
         commit(&repo, "resource/a", "other");
         git(&repo, &["switch", "main"]);
         let cx = &context(tmp.path(), &format!("branch = 'other'\n{options}"));
-        update(cx, false).unwrap();
+        update(cx, false).await.unwrap();
         assert_eq!(read(cx, "a").as_deref(), Some("other"));
         let cx = &context(tmp.path(), &format!("branch = 'missing'\n{options}"));
-        assert!(update(cx, false).is_err());
+        assert!(update(cx, false).await.is_err());
         assert_eq!(read(cx, "a").as_deref(), Some("other"));
     }
 
-    #[test]
-    fn updates_with_git() {
-        check_updates("backend = 'git'");
+    #[tokio::test]
+    async fn updates_with_git() {
+        check_updates("backend = 'git'").await;
     }
 
-    #[test]
-    fn updates_with_gix() {
-        check_updates("backend = 'gix'");
+    #[tokio::test]
+    async fn updates_with_gix() {
+        check_updates("backend = 'gix'").await;
     }
 
-    #[test]
-    fn resources_of_older_versions_are_used_until_the_first_update() {
+    #[tokio::test]
+    async fn resources_of_older_versions_are_used_until_the_first_update() {
         let tmp = tempfile::tempdir().unwrap();
         init(tmp.path());
         let cx = &context(tmp.path(), "");
@@ -267,13 +267,13 @@ mod tests {
         fs::create_dir_all(&legacy).unwrap();
         fs::write(legacy.join("a"), "legacy").unwrap();
         assert_eq!(read(cx, "a").as_deref(), Some("legacy"));
-        update(cx, false).unwrap();
+        update(cx, false).await.unwrap();
         assert_eq!(read(cx, "a").as_deref(), Some("a1"));
         assert_eq!(fs::read(legacy.join("a")).unwrap(), b"legacy");
     }
 
-    #[test]
-    fn failures_can_be_downgraded_to_warnings() {
+    #[tokio::test]
+    async fn failures_can_be_downgraded_to_warnings() {
         let tmp = tempfile::tempdir().unwrap();
         fs::create_dir_all(tmp.path().join("config")).unwrap();
         for (warn, succeeds) in [(false, false), (true, true)] {
@@ -281,12 +281,12 @@ mod tests {
                 tmp.path(),
                 &format!("[resource]\nauto_update = true\nwarn_on_update_failure = {warn}"),
             );
-            assert_eq!(update(&cx, true).is_ok(), succeeds);
+            assert_eq!(update(&cx, true).await.is_ok(), succeeds);
         }
     }
 
-    #[test]
-    fn links_are_rejected() {
+    #[tokio::test]
+    async fn links_are_rejected() {
         let tmp = tempfile::tempdir().unwrap();
         init(tmp.path());
         let repo = tmp.path().join("repo");
@@ -295,7 +295,7 @@ mod tests {
         let entry = format!("120000,{id},resource/link");
         git(&repo, &["update-index", "--add", "--cacheinfo", &entry]);
         git(&repo, &["commit", "-m", "link"]);
-        let error = update(&context(tmp.path(), ""), false).unwrap_err();
+        let error = update(&context(tmp.path(), ""), false).await.unwrap_err();
         assert!(
             format!("{error:#}").contains("not supported: link"),
             "{error:#}"

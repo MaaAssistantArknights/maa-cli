@@ -152,7 +152,7 @@ fn executor(dir: &TempDir) -> Executor {
     Executor {
         launcher: fake::launcher("testing::worker_process"),
         state_dir: dir.path().to_owned(),
-        agent: ureq::Agent::new_with_defaults(),
+        agent: reqwest::Client::new(),
     }
 }
 

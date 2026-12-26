@@ -18,6 +18,7 @@ clap_mangen = { workspace = true }
 color-print = { workspace = true }
 dunce = { workspace = true }
 env_logger = { workspace = true, features = ["auto-color"] }
+futures-util = { workspace = true }
 gix = { workspace = true }
 indicatif = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
@@ -39,7 +40,7 @@ maa-types = { workspace = true, features = ["clap", "serde"] }
 maa-version = { workspace = true, features = ["clap"], optional = true }
 maa-worker = { workspace = true }
 prettytable = { workspace = true }
-rayon = { workspace = true }
+reqwest = { workspace = true, features = ["blocking", "gzip", "json", "rustls", "socks"] }
 rpassword = { workspace = true }
 self-replace = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
@@ -50,16 +51,11 @@ signal-hook = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "signal", "time"] }
 toml = { workspace = true }
-ureq = { workspace = true, features = ["json"] }
 yaml_serde = { workspace = true }
 zip = { workspace = true }
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
-ureq = { workspace = true, features = ["platform-verifier"] }
-
 [target.'cfg(target_os = "android")'.dependencies]
 rustls = { workspace = true }
-ureq = { workspace = true, features = ["rustls-webpki-roots"] }
 webpki-roots = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
@@ -73,6 +69,7 @@ regex = { workspace = true }
 serde_test = { workspace = true }
 tar = { workspace = true }
 tiny_http = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 [features]
 default = ["cli_installer", "core_installer"]

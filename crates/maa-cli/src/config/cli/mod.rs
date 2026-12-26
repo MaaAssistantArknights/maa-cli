@@ -17,7 +17,8 @@ pub struct CLIConfig {
     /// GitHub proxy prefix for accelerating downloads.
     ///
     /// When set, GitHub release download URLs (`github.com/*/releases/download/*`)
-    /// will be transparently rewritten through this proxy via ureq middleware.
+    /// will be transparently rewritten through this proxy.
+    #[cfg(feature = "__installer")]
     github_proxy: Option<String>,
     /// MaaCore configuration
     #[cfg(feature = "core_installer")]
@@ -37,11 +38,12 @@ impl CLIConfig {
     ///
     /// Returns the configured value, if non-empty.
     /// Trailing slashes are stripped.
-    pub fn github_proxy(&self) -> Option<String> {
+    #[cfg(feature = "__installer")]
+    pub fn github_proxy(&self) -> Option<&str> {
         self.github_proxy
             .as_deref()
+            .map(normalize_url)
             .filter(|s| !s.is_empty())
-            .map(|s| s.trim_end_matches('/').to_string())
     }
 
     #[cfg(feature = "core_installer")]
@@ -184,6 +186,7 @@ mod tests {
                 .unwrap();
 
         let expect = CLIConfig {
+            #[cfg(feature = "__installer")]
             github_proxy: None,
             #[cfg(feature = "core_installer")]
             core: maa_core::tests::example_config(),
@@ -270,6 +273,7 @@ mod tests {
         assert_eq!(normalize_url("https://foo.bar/"), "https://foo.bar");
     }
 
+    #[cfg(feature = "__installer")]
     mod github_proxy {
         use super::*;
 
@@ -280,10 +284,7 @@ mod tests {
                 github_proxy: Some("https://config.example/".to_string()),
                 ..Default::default()
             };
-            assert_eq!(
-                config.github_proxy(),
-                Some("https://config.example".to_string())
-            );
+            assert_eq!(config.github_proxy(), Some("https://config.example"));
         }
 
         #[test]
@@ -292,10 +293,7 @@ mod tests {
                 github_proxy: Some("https://config.example".to_string()),
                 ..Default::default()
             };
-            assert_eq!(
-                config.github_proxy(),
-                Some("https://config.example".to_string())
-            );
+            assert_eq!(config.github_proxy(), Some("https://config.example"));
         }
 
         #[test]

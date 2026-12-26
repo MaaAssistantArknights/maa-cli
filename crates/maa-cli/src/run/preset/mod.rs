@@ -14,7 +14,7 @@ pub trait Preset {
     const KIND: TaskType;
 
     /// Converts the arguments to parameters, except for those that the profile sets.
-    fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>>;
+    async fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>>;
 }
 
 /// Everything besides its arguments that a command can depend on.
@@ -39,9 +39,9 @@ pub use reclamation::ReclamationParams;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn params(preset: impl Preset) -> Result<Value> {
-    let params = preset.into_params(&PresetContext {
+    let params = crate::worker::block_on(preset.into_params(&PresetContext {
         app: &AppContext::for_test_at(std::path::Path::new("test")),
         resources: &[],
-    })?;
+    }))??;
     Ok(params.into())
 }

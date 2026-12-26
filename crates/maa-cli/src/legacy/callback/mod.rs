@@ -17,13 +17,13 @@ fn json_pretty(value: &impl serde::Serialize) -> String {
 }
 
 pub struct MaaCallback {
-    http: ureq::Agent,
+    http: reqwest::blocking::Client,
     auto_reconnect: bool,
     offline_stop_requested: Arc<AtomicBool>,
 }
 
 impl MaaCallback {
-    pub fn new(http: ureq::Agent, auto_reconnect: bool) -> (Self, Arc<AtomicBool>) {
+    pub fn new(http: reqwest::blocking::Client, auto_reconnect: bool) -> (Self, Arc<AtomicBool>) {
         let offline_stop_requested = Arc::new(AtomicBool::new(false));
         let cb = Self {
             http,
@@ -572,7 +572,10 @@ impl MaaCallback {
 
         info!("{subtask}: {url}");
 
-        let mut request = self.http.post(url).content_type("application/json");
+        let mut request = self
+            .http
+            .post(url)
+            .header("Content-Type", "application/json");
 
         for (key, value) in headers {
             if let Some(value_str) = value.as_str() {
@@ -580,7 +583,7 @@ impl MaaCallback {
             }
         }
 
-        match request.send(body) {
+        match request.body(body.to_owned()).send() {
             Ok(response) => {
                 let status = response.status();
                 if status.is_success() {
@@ -589,7 +592,10 @@ impl MaaCallback {
                     warn!("Failed to {subtask}: HTTP {status}");
                 }
             }
-            Err(e) => warn!("Failed to {subtask}: {e}"),
+            Err(e) => warn!(
+                "Failed to {subtask}: {:#}",
+                anyhow::Error::new(e.without_url())
+            ),
         }
 
         Some(())
@@ -635,14 +641,14 @@ mod tests {
 
     #[test]
     fn offline_confirm_stops_when_auto_reconnect_disabled() {
-        let (cb, offline_stop) = MaaCallback::new(ureq::Agent::new_with_defaults(), false);
+        let (cb, offline_stop) = MaaCallback::new(reqwest::blocking::Client::new(), false);
         cb.on_message(MessageKind::SubTaskStart, Some(offline_confirm_msg()));
         assert!(offline_stop.load(std::sync::atomic::Ordering::Relaxed));
     }
 
     #[test]
     fn offline_confirm_does_not_stop_when_auto_reconnect_enabled() {
-        let (cb, offline_stop) = MaaCallback::new(ureq::Agent::new_with_defaults(), true);
+        let (cb, offline_stop) = MaaCallback::new(reqwest::blocking::Client::new(), true);
         cb.on_message(MessageKind::SubTaskStart, Some(offline_confirm_msg()));
         assert!(!offline_stop.load(std::sync::atomic::Ordering::Relaxed));
     }

@@ -59,16 +59,7 @@ fn http_options(repository: &gix::Repository, url: &str) -> Result<Option<Box<dy
         .context("Invalid HTTP options")?;
     http.backend = Some(Arc::new(Mutex::new(http::reqwest::Options {
         configure_client: Some(Box::new(|builder| {
-            let roots =
-                rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            let tls = rustls::ClientConfig::builder_with_provider(
-                rustls::crypto::aws_lc_rs::default_provider().into(),
-            )
-            .with_safe_default_protocol_versions()
-            .or_error()?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-            Ok(builder.tls_backend_preconfigured(tls))
+            Ok(builder.tls_backend_preconfigured(crate::state::android_tls().or_error()?))
         })),
         ..Default::default()
     })));

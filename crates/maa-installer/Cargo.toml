@@ -13,15 +13,16 @@ flate2 = { workspace = true, optional = true }
 indicatif = { workspace = true }
 log = { workspace = true }
 maa-atomic-fs = { workspace = true }
+reqwest = { workspace = true }
 semver = { workspace = true }
 tar = { workspace = true, optional = true }
 thiserror = { workspace = true }
-ureq = { workspace = true }
 zip = { workspace = true, optional = true }
 
 [dev-dependencies]
 sha2 = { workspace = true }
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }
 
 [features]
 default = ["digest", "gz", "tar", "zip"]

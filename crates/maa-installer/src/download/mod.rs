@@ -14,6 +14,15 @@ use crate::{
     verify::Verifier,
 };
 
+fn display_url(url: &str) -> &str {
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    if url.contains('@') {
+        "remote file"
+    } else {
+        url
+    }
+}
+
 pub struct DownloadOptions<'a, I: Iterator<Item = Cow<'a, str>>> {
     url: Cow<'a, str>,
     display_url: Option<Cow<'a, str>>,
@@ -48,8 +57,8 @@ impl<'a, I: Iterator<Item = Cow<'a, str>>> DownloadOptions<'a, I> {
 /// If no mirrors are provided or the speed test is skipped, it will download from the default URL.
 ///
 /// Progress bar is optional.
-pub fn download<'a, V: Verifier>(
-    agent: &ureq::Agent,
+pub async fn download<'a, V: Verifier>(
+    agent: &reqwest::Client,
     opts: DownloadOptions<'a, impl Iterator<Item = Cow<'a, str>>>,
     dest: &Path,
     style: &InstallerStyle,
@@ -73,13 +82,16 @@ pub fn download<'a, V: Verifier>(
             ui.add(choose_mirror_ui.clone());
 
             let max_time = Duration::from_secs(t);
-            let url = fastest_mirror(agent, url, max_time, opts, choose_mirror_ui.clone());
+            let url = fastest_mirror(agent, url, max_time, opts, choose_mirror_ui.clone()).await;
             choose_mirror_ui.finish_and_clear();
             url
         }
     };
 
-    let display_url = opts.display_url.as_deref().unwrap_or(chosen_url.as_ref());
+    let display_url = opts
+        .display_url
+        .as_deref()
+        .unwrap_or_else(|| display_url(&chosen_url));
     download_main_ui.set_message(format!("Downloading: {display_url}"));
 
     let download_progress_ui = style.init_bar();
@@ -90,7 +102,8 @@ pub fn download<'a, V: Verifier>(
         dest,
         download_progress_ui.clone(),
         verifier,
-    )?;
+    )
+    .await?;
     download_progress_ui.finish_and_clear();
     download_main_ui.finish_with_message("Download complete");
 

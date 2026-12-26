@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 use serde::Deserialize;
 
 use crate::config::cli::normalize_url;
@@ -54,9 +53,9 @@ impl Config {
         }
     }
 
-    pub fn resource_files(&self, root: &Path) -> impl IndexedParallelIterator<Item = PathBuf> {
+    pub fn resource_files(&self, root: &Path) -> impl Iterator<Item = PathBuf> {
         let resource_dir = root.to_path_buf();
-        Self::RESOURCE_TARGETS.par_iter().map(move |target| {
+        Self::RESOURCE_TARGETS.iter().map(move |target| {
             resource_dir
                 .clone()
                 .join_iter(target.iter())
@@ -70,9 +69,9 @@ impl Config {
             .0
     }
 
-    pub fn resource_urls(&self) -> impl IndexedParallelIterator<Item = String> {
+    pub fn resource_urls(&self) -> impl Iterator<Item = String> {
         let resource_url = format!("{}/resource", self.api_url());
-        Self::RESOURCE_TARGETS.par_iter().map(move |target| {
+        Self::RESOURCE_TARGETS.iter().map(move |target| {
             Url(resource_url.clone())
                 .join_iter(target.iter())
                 .join_iter(["tasks.json"])

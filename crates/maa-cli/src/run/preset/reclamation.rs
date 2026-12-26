@@ -69,7 +69,7 @@ pub struct ReclamationParams {
 impl super::Preset for ReclamationParams {
     const KIND: TaskType = TaskType::Reclamation;
 
-    fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
+    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
         let mut params = Map::new();
         insert!(params, "theme" => self.theme.to_str(), "mode" => self.mode);
 

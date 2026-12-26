@@ -11,6 +11,13 @@ use std::path::PathBuf;
 
 use maa_dirs::Dirs;
 
+pub async fn update_resources(cx: &crate::context::AppContext) -> anyhow::Result<()> {
+    hot_update::update(cx, false).await?;
+    resource::update(cx, false).await?;
+    print_cleanup_hint(cx.dirs());
+    Ok(())
+}
+
 /// Returns the directories installed by 0.7 that a newer installation has replaced.
 pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
     let core = core_files::store(dirs).current().ok().flatten();
@@ -32,7 +39,7 @@ pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
 }
 
 /// Tells the user how to delete the [`replaced_dirs`].
-pub fn print_cleanup_hint(dirs: &Dirs) {
+fn print_cleanup_hint(dirs: &Dirs) {
     if !replaced_dirs(dirs).is_empty() {
         println!(
             "Some files installed by maa-cli 0.7 are no longer used, run `maa cleanup` to delete them"

@@ -20,7 +20,7 @@ pub(crate) use v2::{ActiveRun, Summary, click, screencap};
 use crate::{
     config::{find_config_file, is_v2, read_version},
     context::AppContext,
-    legacy,
+    legacy, worker,
 };
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -102,35 +102,39 @@ pub(crate) fn interrupt_flag() -> Result<Arc<AtomicBool>> {
 
 /// Runs a single task, which requires a profile of config v2.
 pub fn run_preset(app: &AppContext, preset: impl preset::Preset, args: CommonArgs) -> Result<()> {
-    v2::Runner::new(app, &args)?.run_preset(preset)
+    worker::block_on(v2::Runner::new(app, &args)?.run_preset(preset))?
 }
 
 /// Starts the game and logs in, which requires a profile of config v2.
 pub fn start_game(app: &AppContext, args: CommonArgs) -> Result<()> {
-    v2::Runner::new(app, &args)?.start_game()
+    worker::block_on(v2::Runner::new(app, &args)?.start_game())?
 }
 
 /// Closes the game, which requires a profile of config v2.
 pub fn close_game(app: &AppContext, args: CommonArgs) -> Result<()> {
-    v2::Runner::new(app, &args)?.close_game()
+    worker::block_on(v2::Runner::new(app, &args)?.close_game())?
 }
 
 /// Starts the environment that the game runs in, which requires a profile of config v2.
 pub fn start_device(app: &AppContext, profile: Option<String>) -> Result<()> {
-    v2::Runner::new(app, &CommonArgs {
-        profile,
-        ..CommonArgs::default()
-    })?
-    .start_device()
+    worker::block_on(
+        v2::Runner::new(app, &CommonArgs {
+            profile,
+            ..CommonArgs::default()
+        })?
+        .start_device(),
+    )?
 }
 
 /// Stops the environment that the game runs in, which requires a profile of config v2.
 pub fn stop_device(app: &AppContext, profile: Option<String>) -> Result<()> {
-    v2::Runner::new(app, &CommonArgs {
-        profile,
-        ..CommonArgs::default()
-    })?
-    .stop_device()
+    worker::block_on(
+        v2::Runner::new(app, &CommonArgs {
+            profile,
+            ..CommonArgs::default()
+        })?
+        .stop_device(),
+    )?
 }
 
 /// Returns the remainder of the current day in a cycle of `divisor` days.
@@ -190,7 +194,7 @@ pub fn run_custom(
     let version = file.exists().then(|| read_version(&file)).transpose()?;
     if version.as_ref().map_or(runner.is_some(), is_v2) {
         let runner = runner.map_or_else(|| v2::Runner::new(app, &args), Ok)?;
-        return runner.run_file(&file, answers);
+        return worker::block_on(runner.run_file(&file, answers))?;
     }
     if runner.is_some() {
         bail!(

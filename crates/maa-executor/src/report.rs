@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, convert::Infallible, thread, time::Duration};
+use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 
 use maa_worker::CoreMessage;
 use serde::Deserialize;
@@ -8,7 +8,7 @@ use tokio::{
 };
 
 /// The time limit of a request. Without it, a connection that is lost silently would keep its
-/// thread forever.
+/// task alive forever.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A sender of reports to the statistics sites, Penguin Statistics and Yituliu.
@@ -16,7 +16,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// MaaCore prepares the reports, but leaves it to its user to send them. Each one is sent once. A
 /// failure is only logged, without the headers and the body, which contain the user IDs.
 pub(crate) struct Reporter {
-    agent: ureq::Agent,
+    agent: reqwest::Client,
     /// The channel that closes once all reports are done. Every pending report holds a clone of
     /// it.
     pending: Sender<Infallible>,
@@ -32,7 +32,7 @@ struct ReportRequest {
 }
 
 impl Reporter {
-    pub fn new(agent: ureq::Agent) -> Self {
+    pub fn new(agent: reqwest::Client) -> Self {
         let (pending, all_done) = mpsc::channel(1);
         Self {
             agent,
@@ -50,15 +50,10 @@ impl Reporter {
         };
         let agent = self.agent.clone();
         let pending = self.pending.clone();
-        let thread = thread::Builder::new()
-            .name("report".to_owned())
-            .spawn(move || {
-                request.send(&agent);
-                drop(pending);
-            });
-        if let Err(error) = thread {
-            log::warn!("Failed to start a thread for a report: {error}");
-        }
+        tokio::spawn(async move {
+            request.send(&agent).await;
+            drop(pending);
+        });
     }
 
     /// Waits until all reports are sent or have failed, but not longer than `limit`.
@@ -73,7 +68,7 @@ impl Reporter {
 }
 
 impl ReportRequest {
-    fn send(&self, agent: &ureq::Agent) {
+    async fn send(self, agent: &reqwest::Client) {
         let Self {
             subtask,
             url,
@@ -84,19 +79,24 @@ impl ReportRequest {
 
         let mut request = agent
             .post(url)
-            .config()
-            .timeout_global(Some(REQUEST_TIMEOUT))
-            .build()
-            .content_type("application/json");
+            .timeout(REQUEST_TIMEOUT)
+            .header("Content-Type", "application/json");
         for (name, value) in headers {
             request = request.header(name, value);
         }
-        match request.send(body) {
+        match request.body(body).send().await {
             Ok(response) if response.status().is_success() => {
                 log::info!("Successfully {subtask}");
             }
             Ok(response) => log::warn!("Failed to {subtask}: HTTP {}", response.status()),
-            Err(error) => log::warn!("Failed to {subtask}: {error}"),
+            Err(error) => {
+                let error = error.without_url();
+                let mut cause: &dyn std::error::Error = &error;
+                while let Some(source) = cause.source() {
+                    cause = source;
+                }
+                log::warn!("Failed to {subtask}: {cause}");
+            }
         }
     }
 }
@@ -141,10 +141,9 @@ mod tests {
         static INIT: Once = Once::new();
         INIT.call_once(|| {
             log::set_logger(&Logger).unwrap();
-            // At trace level the HTTP client logs everything it sends. maa-cli never enables that.
             log::set_max_level(log::LevelFilter::Debug);
         });
-        Reporter::new(ureq::Agent::new_with_defaults())
+        Reporter::new(reqwest::Client::new())
     }
 
     fn logs_containing(text: &str) -> Vec<String> {
@@ -183,6 +182,17 @@ mod tests {
         }))
     }
 
+    async fn receive(server: &Server) -> Request {
+        let start = Instant::now();
+        loop {
+            if let Some(request) = server.try_recv().unwrap() {
+                return request;
+            }
+            assert!(start.elapsed() < LONG);
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+
     fn respond(request: Request, status: u16) {
         let response = Response::from_string("").with_status_code(status);
         request.respond(response).unwrap();
@@ -194,7 +204,7 @@ mod tests {
         let reporter = reporter();
         reporter.report(&request("ReportUnchanged", &url));
 
-        let mut received = server.recv().unwrap();
+        let mut received = receive(&server).await;
         assert_eq!(received.method(), &tiny_http::Method::Post);
         assert_eq!(received.url(), "/report");
         for (name, value) in [
@@ -228,7 +238,7 @@ mod tests {
         reporter.report(&request("ReportSlowly", &url));
         // Not blocked by the first one, which is not answered yet
         reporter.report(&request("ReportSlowly", &url));
-        let requests = [server.recv().unwrap(), server.recv().unwrap()];
+        let requests = [receive(&server).await, receive(&server).await];
 
         let finish = tokio::spawn(reporter.finish(LONG));
         tokio::time::sleep(SHORT).await;
@@ -245,18 +255,18 @@ mod tests {
         let (server, url) = server();
         let reporter = reporter();
         reporter.report(&request("ReportTooLate", &url));
-        let received = server.recv().unwrap();
+        let received = receive(&server).await;
 
         let start = Instant::now();
         reporter.finish(SHORT).await;
         assert!(start.elapsed() < LONG);
         assert_eq!(logs_containing("still not sent after").len(), 1);
 
-        // As long as the process lives, the report can still succeed.
+        // As long as the runtime lives, the report can still succeed.
         respond(received, 200);
         while logs_containing("Successfully ReportTooLate").is_empty() {
             assert!(start.elapsed() < LONG);
-            thread::sleep(Duration::from_millis(10));
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
 
@@ -265,16 +275,18 @@ mod tests {
         let reporter = reporter();
         let (server, url) = server();
         reporter.report(&request("ReportRejected", &url));
-        respond(server.recv().unwrap(), 500);
+        respond(receive(&server).await, 500);
         let unused = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
         let url = format!("http://{}/report", unused.unwrap());
         reporter.report(&request("ReportToNobody", &url));
         reporter.finish(LONG).await;
 
         assert_eq!(logs_containing("Failed to ReportRejected"), [
-            "Failed to ReportRejected: http status: 500"
+            "Failed to ReportRejected: HTTP 500 Internal Server Error"
         ]);
-        assert_eq!(logs_containing("Failed to ReportToNobody").len(), 1);
+        let failures = logs_containing("Failed to ReportToNobody");
+        assert_eq!(failures.len(), 1);
+        assert!(failures[0].contains("os error"), "{failures:?}");
     }
 
     #[tokio::test]

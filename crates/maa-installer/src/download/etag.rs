@@ -10,7 +10,7 @@
 
 use std::{fs, io, path::Path, time};
 
-use ureq::http::StatusCode;
+use reqwest::StatusCode;
 
 use crate::error::{Error, ErrorKind, Result, WithDesc};
 
@@ -23,8 +23,8 @@ fn set_modified(path: &Path, modified: time::SystemTime) -> io::Result<()> {
     file.set_modified(modified)
 }
 
-pub fn download_with_etag(
-    agent: &ureq::Agent,
+pub async fn download_with_etag(
+    agent: &reqwest::Client,
     url: &str,
     dest: &Path,
     check_interval: Option<time::Duration>,
@@ -49,22 +49,18 @@ pub fn download_with_etag(
 
     let mut request = agent.get(url);
     if let Some(etag) = etag {
-        request = request.header("If-None-Match", &etag);
+        request = request.header(reqwest::header::IF_NONE_MATCH, etag);
     }
-    let response = request.call()?;
+    let response = request.send().await?.error_for_status()?;
 
     match response.status() {
         StatusCode::OK => {
             log::trace!("Downloaded file {}", dest.display());
-            // Split the response so the ETag can borrow the headers while the
-            // body is consumed first; the ETag is only written after the body.
-            let (parts, body) = response.into_parts();
-            let etag = parts.headers.get("ETag").and_then(|v| v.to_str().ok());
-
-            maa_atomic_fs::write_with(dest, |file| io::copy(&mut body.into_reader(), file))
+            let etag = response.headers().get("ETag").cloned();
+            maa_atomic_fs::write(dest, response.bytes().await?)
                 .then_with_desc(|| format!("Failed to update file at {}", dest.display()))?;
 
-            if let Some(etag) = etag {
+            if let Some(etag) = etag.as_ref().and_then(|v| v.to_str().ok()) {
                 log::trace!("Updated ETag {}", etag_file.display());
                 maa_atomic_fs::write(&etag_file, etag).then_with_desc(|| {
                     format!("Failed to update ETag at {}", etag_file.display())
@@ -125,13 +121,8 @@ mod tests {
             }
         }
 
-        fn download(&self, url: &str, check_interval: Option<time::Duration>) -> Result<()> {
-            download_with_etag(
-                &ureq::Agent::new_with_defaults(),
-                url,
-                &self.dest,
-                check_interval,
-            )
+        async fn download(&self, url: &str, check_interval: Option<time::Duration>) -> Result<()> {
+            download_with_etag(&reqwest::Client::new(), url, &self.dest, check_interval).await
         }
 
         fn body(&self) -> String {
@@ -176,20 +167,39 @@ mod tests {
         (format!("http://{address}/manifest"), handle)
     }
 
-    #[test]
-    fn successful_download_replaces_body_and_etag() {
+    #[tokio::test]
+    async fn successful_download_replaces_body_and_etag() {
         let cache = Cache::new("old manifest", "\"old\"");
         let (url, server) = serve_once(ok_response("new manifest", Some("\"new\"")));
 
-        cache.download(&url, None).unwrap();
+        cache.download(&url, None).await.unwrap();
         server.join().unwrap();
 
         assert_eq!(cache.body(), "new manifest");
         assert_eq!(cache.etag(), "\"new\"");
     }
 
-    #[test]
-    fn interrupted_download_keeps_body_and_etag() {
+    #[tokio::test]
+    async fn failed_requests_keep_the_cache_and_hide_signed_urls() {
+        let cache = Cache::new("old manifest", "\"old\"");
+        for status in [302, 403, 500] {
+            let (url, server) = serve_once(
+                format!("HTTP/1.1 {status} SECRET\r\nContent-Length: 0\r\n\r\n").into_bytes(),
+            );
+            let error = cache
+                .download(&format!("{url}?token=SECRET"), None)
+                .await
+                .unwrap_err();
+            server.join().unwrap();
+            assert_eq!(error.kind(), ErrorKind::Network);
+            assert!(!format!("{error:?}").contains("SECRET"));
+            assert_eq!(cache.body(), "old manifest");
+            assert_eq!(cache.etag(), "\"old\"");
+        }
+    }
+
+    #[tokio::test]
+    async fn interrupted_download_keeps_body_and_etag() {
         let cache = Cache::new("old manifest", "\"old\"");
         // The header promises 20 bytes but the connection closes after 7.
         let (url, server) = serve_once(
@@ -197,7 +207,7 @@ mod tests {
                 .to_vec(),
         );
 
-        let result = cache.download(&url, None);
+        let result = cache.download(&url, None).await;
         server.join().unwrap();
 
         assert!(result.is_err());
@@ -205,40 +215,40 @@ mod tests {
         assert_eq!(cache.etag(), "\"old\"");
     }
 
-    #[test]
-    fn body_is_committed_before_etag() {
+    #[tokio::test]
+    async fn body_is_committed_before_etag() {
         let cache = Cache::new("old manifest", "\"old\"");
         // A directory at the ETag path makes only the ETag write fail.
         fs::remove_file(&cache.etag_file).unwrap();
         fs::create_dir(&cache.etag_file).unwrap();
         let (url, server) = serve_once(ok_response("new manifest", Some("\"new\"")));
 
-        let result = cache.download(&url, None);
+        let result = cache.download(&url, None).await;
         server.join().unwrap();
 
         assert!(result.is_err());
         assert_eq!(cache.body(), "new manifest");
     }
 
-    #[test]
-    fn response_without_etag_removes_stale_etag() {
+    #[tokio::test]
+    async fn response_without_etag_removes_stale_etag() {
         let cache = Cache::new("old manifest", "\"old\"");
         let (url, server) = serve_once(ok_response("new manifest", None));
 
-        cache.download(&url, None).unwrap();
+        cache.download(&url, None).await.unwrap();
         server.join().unwrap();
 
         assert_eq!(cache.body(), "new manifest");
         assert!(!cache.etag_file.exists());
     }
 
-    #[test]
-    fn request_sends_cached_etag() {
+    #[tokio::test]
+    async fn request_sends_cached_etag() {
         let cache = Cache::new("cached manifest", "\"current\"");
         let (url, server) =
             serve_once(b"HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n".to_vec());
 
-        cache.download(&url, None).unwrap();
+        cache.download(&url, None).await.unwrap();
         let request = String::from_utf8(server.join().unwrap()).unwrap();
 
         assert!(
@@ -248,15 +258,15 @@ mod tests {
         );
     }
 
-    #[test]
-    fn not_modified_keeps_cache_and_refreshes_check_time() {
+    #[tokio::test]
+    async fn not_modified_keeps_cache_and_refreshes_check_time() {
         let cache = Cache::new("cached manifest", "\"current\"");
         // The ETag mtime records the last check; start from a known old time.
         set_modified(&cache.etag_file, time::SystemTime::UNIX_EPOCH).unwrap();
         let (url, server) =
             serve_once(b"HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n".to_vec());
 
-        cache.download(&url, None).unwrap();
+        cache.download(&url, None).await.unwrap();
         server.join().unwrap();
 
         assert_eq!(cache.body(), "cached manifest");
@@ -265,8 +275,8 @@ mod tests {
         assert!(checked > time::SystemTime::UNIX_EPOCH);
     }
 
-    #[test]
-    fn recent_check_skips_request() {
+    #[tokio::test]
+    async fn recent_check_skips_request() {
         // The ETag file was just written, so the last check is within the interval.
         let cache = Cache::new("cached manifest", "\"current\"");
 
@@ -276,6 +286,7 @@ mod tests {
                 "not a valid URL",
                 Some(time::Duration::from_secs(24 * 60 * 60)),
             )
+            .await
             .unwrap();
 
         assert_eq!(cache.body(), "cached manifest");

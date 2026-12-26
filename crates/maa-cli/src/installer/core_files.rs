@@ -61,9 +61,11 @@ impl CoreFiles {
     /// Returns the version of the library, for example `v6.0.0`.
     ///
     /// The library is loaded in another process for this.
-    pub fn version(&self) -> Result<String> {
+    pub async fn version(&self) -> Result<String> {
         let launcher = worker::launcher()?;
-        worker::block_on(launcher.core_version(&self.library_file()))?
+        launcher
+            .core_version(&self.library_file())
+            .await
             .context("Failed to get the version of MaaCore")
     }
 

@@ -50,7 +50,7 @@ pub struct FightParams {
 impl super::Preset for FightParams {
     const KIND: TaskType = TaskType::Fight;
 
-    fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
+    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
         if self.expiring_medicine.is_some() {
             log::warn!("--expiring-medicine is deprecated; use --medicine-expire-days instead");
         }

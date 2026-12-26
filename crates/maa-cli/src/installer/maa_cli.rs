@@ -81,7 +81,7 @@ impl Asset for AssetWithBaseUrl<'_> {
     }
 }
 
-pub fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
+pub async fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
     let config = cx.config()?.cli_config().with_args(args);
 
     // Check if binary component should be installed
@@ -97,7 +97,7 @@ pub fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
     let tmp_exe = tmp_dir.path().join(MAA_CLI_EXE);
 
     let installer = maa_installer::installer::Installer::new(
-        cx.http()?.clone(),
+        cx.http()?,
         config.api_url(),
         |file| {
             use maa_installer::error::{Error, ErrorKind};
@@ -119,6 +119,7 @@ pub fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
             }
         },
     )
+    .with_github_proxy(cx.config()?.github_proxy())
     .with_current_version(&CLI_VERSION)
     .with_allow_downgrade(force);
 
@@ -127,13 +128,14 @@ pub fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
             cx.dirs().cache().ensure()?,
             &format!("cli-manifest-{}.json", config.channel()),
         )
+        .await
         .context("Failed to install maa-cli")?;
     if let Some(version) = version {
         check_binary(&tmp_exe)?;
         // Perform self-replacement
         self_replace::self_replace(&tmp_exe).context("Failed to replace maa-cli binary")?;
         println!("Installed maa-cli v{version}");
-        if crate::service::running(cx).unwrap_or(false) {
+        if crate::service::running(cx).await {
             println!("Run `maa service restart` or restart `maa serve` to use it in the daemon");
         }
     }
