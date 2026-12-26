@@ -177,6 +177,11 @@ fn default_true() -> bool {
 }
 
 impl TaskFile {
+    /// Returns whether to start the game before the tasks of each session.
+    pub fn start_game(&self) -> bool {
+        self.start_game
+    }
+
     /// Returns whether to close the game after the last session.
     pub fn close_game(&self) -> bool {
         self.close_game
@@ -199,16 +204,11 @@ impl TryFrom<RawTaskFile> for TaskFile {
         if tasks.is_none() && sessions.is_none() {
             return Err("either `tasks` or `sessions` is required".to_owned());
         }
-        let task = |raw: RawTask| match raw.kind {
-            TaskType::StartUp if start_game => {
-                Err("set `start_game: false` to use your own StartUp task".to_owned())
-            }
-            TaskType::CloseDown if close_game => {
-                Err("set `close_game: false` to use your own CloseDown task".to_owned())
-            }
-            _ => Task::try_from(raw),
-        };
-        let tasks = tasks.map(|list| convert("tasks", list, task)).transpose()?;
+        if sessions.is_some() && !start_game {
+            return Err("`sessions` need `start_game: true` to switch accounts".to_owned());
+        }
+        let tasks = tasks.map(|list| convert("tasks", list, Task::try_from));
+        let tasks = tasks.transpose()?;
         let session = |raw: RawSession| {
             let RawSession {
                 account,
@@ -218,7 +218,8 @@ impl TryFrom<RawTaskFile> for TaskFile {
             if account.is_empty() {
                 return Err("`account` cannot be empty".to_owned());
             }
-            let own = own.map(|list| convert("tasks", list, task)).transpose()?;
+            let own = own.map(|list| convert("tasks", list, Task::try_from));
+            let own = own.transpose()?;
             let Some(executed) = own.as_ref().or(tasks.as_ref()) else {
                 return Err("`tasks` is required without a top-level `tasks`".to_owned());
             };
@@ -270,6 +271,15 @@ impl TryFrom<RawTask> for Task {
 
     fn try_from(raw: RawTask) -> Result<Self, String> {
         let kind = raw.kind;
+        match kind {
+            TaskType::StartUp => {
+                return Err("StartUp is not supported, use `start_game` instead".to_owned());
+            }
+            TaskType::CloseDown => {
+                return Err("CloseDown is not supported, use `close_game` instead".to_owned());
+            }
+            _ => {}
+        }
         let params = ParamsTemplate::default()
             .with_layer(&params_layer(raw.params, raw.inputs)?)
             .map_err(|error| error.to_string())?;
@@ -324,12 +334,7 @@ fn params_layer(
 ) -> Result<ParamsLayer, String> {
     let is_used = |name: &&str| params.contains_key(*name) || inputs.contains_key(*name);
     if let Some(name) = PROFILE_PARAMS.into_iter().find(is_used) {
-        return Err(match name {
-            "account_name" => {
-                "`account_name` is set by `account` of the session or the profile".to_owned()
-            }
-            _ => format!("`{name}` is set by the profile"),
-        });
+        return Err(format!("`{name}` is set by the profile"));
     }
     ParamsLayer::new(params, inputs).map_err(|error| error.to_string())
 }
@@ -366,10 +371,9 @@ mod tests {
         let yaml: TaskFile = yaml_serde::from_str(
             r#"
 version: 2
-start_game: false
-close_game: true
+start_game: true
+close_game: false
 tasks:
-  - type: StartUp
   - type: Fight
     name: daily
     if: { time_from: "16:00" }
@@ -386,18 +390,15 @@ sessions:
   - account: "0123"
   - account: "5678"
     set: { stage: CE-6 }
-    tasks: [{ type: StartUp }, { type: Fight, inputs: { stage: { id: stage, default: x } } }]
+    tasks: [{ type: Fight, inputs: { stage: { id: stage, default: x } } }]
 "#,
         )
         .unwrap();
         let toml: TaskFile = toml::from_str(
             r#"
 version = 2
-start_game = false
-close_game = true
-
-[[tasks]]
-type = "StartUp"
+start_game = true
+close_game = false
 
 [[tasks]]
 type = "Fight"
@@ -419,15 +420,12 @@ account = "0123"
 [[sessions]]
 account = "5678"
 set = { stage = "CE-6" }
-tasks = [
-  { type = "StartUp" },
-  { type = "Fight", inputs = { stage = { id = "stage", default = "x" } } },
-]
+tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } }]
 "#,
         )
         .unwrap();
         assert_eq!(toml, yaml);
-        let inputs = toml.tasks[1].params.inputs();
+        let inputs = toml.tasks[0].params.inputs();
         assert!(inputs.map(|(name, _)| name).eq(["stage", "medicine"]));
     }
 
@@ -441,7 +439,7 @@ tasks = [
             let yaml = format!("{{ version: 2, {options}tasks: [{{ type: Mall }}] }}");
             let file: TaskFile = yaml_serde::from_str(&yaml).unwrap();
             assert_eq!(
-                (file.start_game, file.close_game()),
+                (file.start_game(), file.close_game()),
                 (start_game, close_game),
                 "{yaml}"
             );
@@ -464,11 +462,16 @@ tasks = [
             ),
             (
                 "{ version: 2, tasks: [{ type: Mall }, { type: StartUp }] }",
-                "`tasks[1]`: set `start_game: false` to use your own StartUp task",
+                "`tasks[1]`: StartUp is not supported, use `start_game` instead",
             ),
             (
-                "{ version: 2, tasks: [{ type: CloseDown }] }",
-                "`tasks[0]`: set `close_game: false` to use your own CloseDown task",
+                "{ version: 2, close_game: false, tasks: [{ type: CloseDown }] }",
+                "`tasks[0]`: CloseDown is not supported, use `close_game` instead",
+            ),
+            (
+                "{ version: 2, start_game: false, tasks: [{ type: Mall }], \
+                 sessions: [{ account: a }] }",
+                "`sessions` need `start_game: true` to switch accounts",
             ),
         ] {
             assert_error(yaml, expected);
@@ -490,7 +493,7 @@ tasks = [
             ),
             (
                 "[{ account: a, tasks: [{ type: StartUp }] }]",
-                "`sessions[0]`: `tasks[0]`: set `start_game: false`",
+                "`sessions[0]`: `tasks[0]`: StartUp is not supported",
             ),
             (
                 "[{ account: a, set: { x: 1 }, tasks: [{ type: Mall }] }]",
@@ -545,8 +548,8 @@ tasks = [
                 "`penguin_id` is set by the profile",
             ),
             (
-                "overrides: [{ if: { weekdays: [Mon] }, params: { account_name: x } }]",
-                "`account_name` is set by `account` of the session or the profile",
+                "overrides: [{ if: { weekdays: [Mon] }, params: { client_type: txwy } }]",
+                "`client_type` is set by the profile",
             ),
         ] {
             assert_error(

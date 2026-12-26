@@ -125,7 +125,7 @@ address = "127.0.0.1:1717" # the default
 screencap_mode = "Default" # how to take screenshots: "Default", "BGR" or "SCK"
 ```
 
-`SCK` uses ScreenCaptureKit of macOS. Custom tasks and `maa startup` open the game automatically.
+`SCK` uses ScreenCaptureKit of macOS. `maa startup` and custom tasks that [start the game](tasks.md#start-and-close-the-game) open it automatically. Other tasks require it to be open.
 
 #### Waydroid
 
@@ -139,7 +139,7 @@ type = "Waydroid"
 lifecycle = "auto"
 ```
 
-Custom tasks and `maa startup` can start Waydroid automatically. `lifecycle` decides whether to start and stop it:
+`maa startup` and custom tasks that [start the game](tasks.md#start-and-close-the-game) can start Waydroid automatically. Other tasks require it to be running. `lifecycle` decides whether to start and stop it:
 
 | `lifecycle` | If Waydroid is not running | If the task file closes the game |
 | --- | --- | --- |
@@ -227,7 +227,7 @@ user_resource = false
 | `advanced.inference_engine` | `"cpu"` | The device for text recognition: `"cpu"`, or a GPU such as `"webgpu:0"`, where the number is the index of the GPU. On Windows, the index alone, such as `"0"`, uses DirectML |
 | `advanced.user_resource` | `false` | Whether to load [custom resources](#custom-resources) |
 
-A run can only log in again if it has logged in before. Predefined tasks except `maa startup`, and custom tasks with `start_game: false` and without a `StartUp` task, never do so.
+A run can only log in again if it has logged in before. Predefined tasks except `maa startup`, and custom tasks with `start_game: false`, never do so.
 
 ### Custom Resources
 

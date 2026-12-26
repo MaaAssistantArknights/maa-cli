@@ -90,11 +90,6 @@ impl Profile {
         self.connection.env()
     }
 
-    /// Returns whether to start the environment if it is not running.
-    pub fn starts_env(&self) -> bool {
-        self.connection.lifecycle() != Some(Lifecycle::Manual)
-    }
-
     /// Returns the settings of a run.
     pub fn run_options(&self) -> RunOptions {
         self.options
@@ -102,8 +97,13 @@ impl Profile {
 
     /// Returns the plan to execute the sessions of a task file.
     ///
-    /// `close_game` is the setting of the task file.
-    pub fn run_plan(&self, sessions: Vec<SessionPlan>, close_game: bool) -> RunPlan {
+    /// `start_game` and `close_game` are the settings of the task file.
+    pub fn run_plan(
+        &self,
+        sessions: Vec<SessionPlan>,
+        start_game: bool,
+        close_game: bool,
+    ) -> RunPlan {
         let finish = match self.connection.lifecycle() {
             _ if !close_game => Finish::KeepRunning,
             Some(Lifecycle::Auto) => Finish::StopEnvIfStarted,
@@ -111,7 +111,7 @@ impl Profile {
             Some(Lifecycle::Keep | Lifecycle::Manual) | None => Finish::CloseGame,
         };
         RunPlan {
-            start_env: self.starts_env(),
+            start_env: start_game && self.connection.lifecycle() != Some(Lifecycle::Manual),
             sessions,
             finish,
             options: self.options,
@@ -503,10 +503,11 @@ mod tests {
             ("{ type = 'PlayCover' }", true, Finish::CloseGame),
         ] {
             let profile = with_connection(connection);
-            let plan = profile.run_plan(Vec::new(), true);
+            let plan = profile.run_plan(Vec::new(), true, true);
             assert_eq!(plan.start_env, start_env, "{connection}");
             assert_eq!(plan.finish, finish, "{connection}");
-            let plan = profile.run_plan(Vec::new(), false);
+            let plan = profile.run_plan(Vec::new(), false, false);
+            assert!(!plan.start_env, "{connection}");
             assert_eq!(plan.finish, Finish::KeepRunning, "{connection}");
         }
     }

@@ -125,7 +125,7 @@ address = "127.0.0.1:1717" # デフォルト値
 screencap_mode = "Default" # スクリーンショットの方法。"Default"、"BGR"、"SCK" のいずれか
 ```
 
-`SCK` は macOS の ScreenCaptureKit を使用します。カスタムタスクと `maa startup` の実行時には、ゲームを自動で開きます。
+`SCK` は macOS の ScreenCaptureKit を使用します。`maa startup` と、[ゲームを起動する](tasks.md#ゲームの起動と終了)カスタムタスクは、ゲームを自動で開きます。その他のタスクでは、ゲームを先に開いておく必要があります。
 
 #### Waydroid
 
@@ -139,7 +139,7 @@ type = "Waydroid"
 lifecycle = "auto"
 ```
 
-カスタムタスクと `maa startup` の実行時には、Waydroid を自動で起動できます。`lifecycle` で起動と停止の方法を指定します：
+`maa startup` と、[ゲームを起動する](tasks.md#ゲームの起動と終了)カスタムタスクは、Waydroid を自動で起動できます。その他のタスクでは、Waydroid を先に起動しておく必要があります。`lifecycle` で起動と停止の方法を指定します：
 
 | `lifecycle` | Waydroid が動作していない場合 | タスクファイルがゲームを終了する場合 |
 | --- | --- | --- |
@@ -227,7 +227,7 @@ user_resource = false
 | `advanced.inference_engine` | `"cpu"` | 文字認識に使うデバイス。`"cpu"`、または `"webgpu:0"` のような GPU。数字は GPU の番号。Windows では `"0"` のように番号だけを指定することもでき、その場合は DirectML を使用する |
 | `advanced.user_resource` | `false` | [カスタムリソース](#カスタムリソース)を読み込むかどうか |
 
-切断後に再ログインできるのは、今回の実行でゲームにログインした場合だけです。そのため、`maa startup` 以外の定義済みタスクと、`start_game: false` で `StartUp` のないカスタムタスクは再ログインしません。
+切断後に再ログインできるのは、今回の実行でゲームにログインした場合だけです。そのため、`maa startup` 以外の定義済みタスクと、`start_game: false` のカスタムタスクは再ログインしません。
 
 ### カスタムリソース
 

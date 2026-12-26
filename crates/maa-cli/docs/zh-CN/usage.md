@@ -64,7 +64,7 @@ maa run daily -S stage=1-7 # 提前回答 id 为 stage 的输入
 
 ```text
 Account 1**4
-- StartUp: {"start_game_enabled":true,"client_type":"Official","account_name":"1**4"}
+- StartUp
 - Fight: {"stage":"CE-6","client_type":"Official","server":"CN"}
   overrides[0] applies
 - Mall: skipped, condition not met: time_from: "16:00:00"

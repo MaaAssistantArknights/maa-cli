@@ -437,7 +437,7 @@ fn migrate_wpf_creates_tasks_of_config_v2() {
     assert_eq!(
         sandbox.run(&["run", "daily", "--dry-run"]),
         r#"Account m**n
-- StartUp: {"start_game_enabled":true,"client_type":"Official","account_name":"m**n"}
+- StartUp
 - Fight: {"series":0,"stage":"CE-6","client_type":"Official","server":"CN"}
 "#
     );
@@ -508,20 +508,19 @@ fn preview_task_file_of_v2() {
     sandbox.write("tasks/daily.toml", TASKS_V2);
 
     let report = r#""client_type":"Official","server":"CN","report_to_penguin":true,"penguin_id":"1******8""#;
-    let login = r#"{"start_game_enabled":true,"client_type":"Official","account_name""#;
     let skipped = r#"skipped, condition not met: date_until: "2020-01-01T00:00:00""#;
     assert_eq!(
         sandbox.run(&["run", "daily", "--dry-run", "-S", "medicine=1"]),
         format!(
             r#"Account 1**4
-- StartUp: {login}:"1**4"}}
+- StartUp
 - Fight: {{"series":1,"times":2,"stage":"1-7","medicine":1,{report}}}
   overrides[0] applies
   stage comes from its input
   medicine comes from `--set`
 - Mall (shop): {skipped}
 Account 5**8
-- StartUp: {login}:"5**8"}}
+- StartUp
 - Fight: {{"series":1,"times":2,"stage":"CE-6","medicine":1,{report}}}
   overrides[0] applies
   stage comes from `set` of the session
@@ -559,7 +558,6 @@ fn preview_warns_about_the_current_account_and_unused_answers() {
         "tasks/daily.yaml",
         r"{ version: 2, start_game: false, tasks: [
             { type: Mall },
-            { type: StartUp },
             { type: Award, inputs: { mail: { id: mail, type: bool }, enable: { id: award, default: true } } },
         ] }",
     );
@@ -576,8 +574,6 @@ fn preview_warns_about_the_current_account_and_unused_answers() {
         String::from_utf8(output.stdout).unwrap(),
         "Account (current)\n\
          - Mall: {}\n\
-         Account 1**4\n\
-         - StartUp: {\"client_type\":\"Official\",\"account_name\":\"1**4\"}\n\
          - Award: skipped, disabled\n  \
            enable comes from `--set`\n\
          Close the game\n"
@@ -648,12 +644,9 @@ fn preset_commands() {
 
     assert_eq!(
         sandbox.run(&["startup", "--dry-run"]),
-        "Account 1**4\n- StartUp: {\"start_game_enabled\":true,\"client_type\":\"Official\",\"account_name\":\"1**4\"}\n"
+        "Account 1**4\n- StartUp\n"
     );
-    assert_eq!(
-        sandbox.run(&["closedown", "--dry-run"]),
-        "Account (current)\n- CloseDown: {\"client_type\":\"Official\"}\n"
-    );
+    assert_eq!(sandbox.run(&["closedown", "--dry-run"]), "Close the game\n");
     sandbox.write(
         "profiles/waydroid.toml",
         "version = 2\nconnection.type = 'Waydroid'",
@@ -780,6 +773,7 @@ connect*) echo connected ;;
 *version.release) echo 11 ;;
 *'wm size'*) printf '1920\n1080\n' ;;
 *gzip*) gzip -1 < screen ;;
+*force-stop*) echo "$*" > closed ;;
 esac
 "#;
     let dir = sandbox.root.path().display();
@@ -809,6 +803,13 @@ esac
     assert!(stderr.contains("Some error occurred"), "{stderr}");
     assert!(summary.contains("[Fight] "), "{summary}");
     assert!(summary.contains(" Error\n"), "{summary}");
+    assert!(!sandbox.dir("closed").exists());
+
+    let output = command(&["closedown"]).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let closed = fs::read_to_string(sandbox.dir("closed")).unwrap();
+    assert!(closed.contains("com.hypergryph.arknights"), "{closed}");
 
     let log = sandbox.dir("log");
     let mut child = command(&["run", "daily", "-v"])

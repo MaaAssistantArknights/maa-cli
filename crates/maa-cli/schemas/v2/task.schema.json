@@ -69,8 +69,6 @@
       "properties": {
         "type": {
           "enum": [
-            "StartUp",
-            "CloseDown",
             "Fight",
             "Recruit",
             "Infrast",
@@ -107,7 +105,6 @@
           "type": "object",
           "properties": {
             "client_type": false,
-            "account_name": false,
             "server": false,
             "report_to_penguin": false,
             "penguin_id": false,
@@ -130,7 +127,6 @@
           "type": "object",
           "properties": {
             "client_type": false,
-            "account_name": false,
             "server": false,
             "report_to_penguin": false,
             "penguin_id": false,
@@ -177,74 +173,6 @@
         "type"
       ],
       "allOf": [
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "StartUp"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "properties": {
-              "params": {
-                "$ref": "#/definitions/StartUpParams"
-              },
-              "inputs": {
-                "$ref": "#/definitions/StartUpInputs"
-              },
-              "overrides": {
-                "items": {
-                  "properties": {
-                    "params": {
-                      "$ref": "#/definitions/StartUpParams"
-                    },
-                    "inputs": {
-                      "$ref": "#/definitions/StartUpChangedInputs"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "CloseDown"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "properties": {
-              "params": {
-                "$ref": "#/definitions/CloseDownParams"
-              },
-              "inputs": {
-                "$ref": "#/definitions/CloseDownInputs"
-              },
-              "overrides": {
-                "items": {
-                  "properties": {
-                    "params": {
-                      "$ref": "#/definitions/CloseDownParams"
-                    },
-                    "inputs": {
-                      "$ref": "#/definitions/CloseDownChangedInputs"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
         {
           "if": {
             "properties": {
@@ -1085,23 +1013,6 @@
       },
       "description": "When to execute a task or apply an override."
     },
-    "StartUpParams": {
-      "properties": {
-        "enable": {
-          "type": "boolean"
-        },
-        "start_game_enabled": {
-          "type": "boolean"
-        }
-      }
-    },
-    "CloseDownParams": {
-      "properties": {
-        "enable": {
-          "type": "boolean"
-        }
-      }
-    },
     "FightParams": {
       "properties": {
         "enable": {
@@ -1719,23 +1630,6 @@
           ]
         }
       ]
-    },
-    "StartUpInputs": {
-      "properties": {
-        "enable": {
-          "$ref": "#/definitions/BoolInputs"
-        },
-        "start_game_enabled": {
-          "$ref": "#/definitions/BoolInputs"
-        }
-      }
-    },
-    "CloseDownInputs": {
-      "properties": {
-        "enable": {
-          "$ref": "#/definitions/BoolInputs"
-        }
-      }
     },
     "Choice": {
       "anyOf": [
@@ -2537,7 +2431,6 @@
           "type": "object",
           "properties": {
             "client_type": false,
-            "account_name": false,
             "server": false,
             "report_to_penguin": false,
             "penguin_id": false,
@@ -2558,7 +2451,6 @@
           "type": "object",
           "properties": {
             "client_type": false,
-            "account_name": false,
             "server": false,
             "report_to_penguin": false,
             "penguin_id": false,
@@ -2618,23 +2510,6 @@
         "type": {
           "description": "Can be omitted if `default` or `options` tells the type",
           "const": "bool"
-        }
-      }
-    },
-    "StartUpChangedInputs": {
-      "properties": {
-        "enable": {
-          "$ref": "#/definitions/BoolChangedInputs"
-        },
-        "start_game_enabled": {
-          "$ref": "#/definitions/BoolChangedInputs"
-        }
-      }
-    },
-    "CloseDownChangedInputs": {
-      "properties": {
-        "enable": {
-          "$ref": "#/definitions/BoolChangedInputs"
         }
       }
     },

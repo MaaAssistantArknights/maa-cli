@@ -89,7 +89,10 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .extend(task.as_object().unwrap().clone());
-        let config = json!({"TaskQueue": [start_up], "Gui": {"RuntimeSettings": runtime}});
+        let config = json!({
+            "TaskQueue": [start_up, {"$type": "AwardTask"}],
+            "Gui": {"RuntimeSettings": runtime},
+        });
         let (config, summary) = migrate(serde_json::from_value(config).unwrap(), None).unwrap();
         let skipped = summary.skipped_fields.into_iter().map(|field| field.field);
         (serde_json::to_value(config).unwrap(), skipped.collect())
@@ -111,7 +114,7 @@ mod tests {
                 json!({"ClientType": name, "StartGame": true}),
             );
             let task = json!({"type": "StartUp", "params": {"start_game_enabled": true}});
-            assert_eq!(config["tasks"], json!([task]));
+            assert_eq!(config["tasks"][0], task);
             assert_eq!(
                 config.get("client_type"),
                 client.map(Value::from).as_ref(),

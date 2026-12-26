@@ -2,7 +2,7 @@ use jiff::Timestamp;
 use maa_types::{MessageKind, TaskType};
 use maa_worker::CoreMessage;
 
-use crate::{RunPlan, SessionPlan, TaskDetail, TaskPlan};
+use crate::{RunPlan, SessionPlan, TaskDetail};
 
 /// The progress of a run, which is also its result once it has finished.
 ///
@@ -23,7 +23,7 @@ pub struct RunStatus {
 pub struct SessionStatus {
     /// The name from the plan.
     pub name: Option<String>,
-    /// The status of each task, starting with the setup if there is one.
+    /// The status of each task, starting with the login if there is one.
     pub tasks: Vec<TaskStatus>,
 }
 
@@ -118,7 +118,7 @@ impl TaskState {
 pub struct TaskPosition {
     /// The index of the session.
     pub session: usize,
-    /// The index of the task in the session. The setup is the first task if there is one.
+    /// The index of the task in the session. The login is the first task if there is one.
     pub task: usize,
 }
 
@@ -179,23 +179,26 @@ impl RunStatus {
 
 impl SessionStatus {
     fn new(plan: &SessionPlan) -> Self {
-        let tasks = plan.setup.iter().chain(&plan.tasks);
+        let login = plan.login.iter();
+        let login = login.map(|_| TaskStatus::new(None, TaskType::StartUp));
+        let tasks = plan.tasks.iter();
+        let tasks = tasks.map(|task| TaskStatus::new(task.name.clone(), task.kind));
         Self {
             name: plan.name.clone(),
-            tasks: tasks.map(TaskStatus::new).collect(),
+            tasks: login.chain(tasks).collect(),
         }
     }
 }
 
 impl TaskStatus {
-    fn new(plan: &TaskPlan) -> Self {
+    fn new(name: Option<String>, kind: TaskType) -> Self {
         Self {
-            name: plan.name.clone(),
-            kind: plan.kind,
+            name,
+            kind,
             state: TaskState::Pending,
             started_at: None,
             ended_at: None,
-            detail: TaskDetail::new(plan.kind),
+            detail: TaskDetail::new(kind),
         }
     }
 
@@ -215,7 +218,7 @@ mod tests {
     use serde_json::{Map, json, value::to_raw_value};
 
     use super::*;
-    use crate::{AutoReconnect, Finish, RunOptions};
+    use crate::{AutoReconnect, Finish, Login, RunOptions, TaskPlan};
 
     fn task(kind: TaskType) -> TaskPlan {
         TaskPlan {
@@ -225,17 +228,17 @@ mod tests {
         }
     }
 
-    /// Two accounts, of which only the first one has a setup.
+    /// Two sessions, of which only the first one logs in.
     fn status() -> RunStatus {
-        let session = |name: &str, setup, tasks: &[TaskType]| SessionPlan {
+        let session = |name: &str, login, tasks: &[TaskType]| SessionPlan {
             name: Some(name.to_owned()),
-            setup,
+            login,
             tasks: tasks.iter().copied().map(task).collect(),
         };
         RunStatus::new(&RunPlan {
             start_env: true,
             sessions: vec![
-                session("a", Some(task(TaskType::StartUp)), &[
+                session("a", Some(Login { account: None }), &[
                     TaskType::Fight,
                     TaskType::Mall,
                 ]),
@@ -270,11 +273,7 @@ mod tests {
             })
             .collect();
         assert_eq!(names, [
-            (Some("a"), vec![
-                Some("my StartUp"),
-                Some("my Fight"),
-                Some("my Mall")
-            ]),
+            (Some("a"), vec![None, Some("my Fight"), Some("my Mall")]),
             (Some("b"), vec![Some("my Fight")]),
         ]);
         let mut tasks = status.sessions.iter().flat_map(|session| &session.tasks);

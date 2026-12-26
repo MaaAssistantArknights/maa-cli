@@ -114,12 +114,12 @@ fn main() -> Result<()> {
             }
         }
         Command::Run { task, set, common } => run::run_custom(cx, task, &set, common)?,
-        Command::StartUp { common } => run::run_preset(cx, run::preset::StartUp, common)?,
+        Command::StartUp { common } => run::start_game(cx, common)?,
         Command::CloseDown { runtime, common } => {
             if runtime {
                 run::stop_env(cx, common)?
             } else {
-                run::run_preset(cx, run::preset::CloseDown, common)?
+                run::close_game(cx, common)?
             }
         }
         Command::Fight { params, common } => run::run_preset(cx, params, common)?,

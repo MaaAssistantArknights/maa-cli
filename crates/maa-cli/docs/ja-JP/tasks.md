@@ -24,7 +24,7 @@ tasks:
 
 `tasks` のタスクは順番に実行されます。種類とパラメータは [MAA の統合ドキュメント][task-types]を参照してください。
 
-- クライアント、アカウント、レポートは [profile](config.md#profile) で決まるため、`params` には記述できません。対象のパラメータは `client_type`、`account_name`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu`、`yituliu_id` です。
+- クライアントとレポートは [profile](config.md#profile) で決まるため、`params` には記述できません。対象のパラメータは `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu`、`yituliu_id` です。
 - パラメータの値の型が正しくない場合はエラーになります。未知のパラメータ名は警告だけで、そのまま MaaCore に渡します。
 - パラメータ `enable` を `false` にすると、タスクを一時的にスキップできます。
 - パラメータ `filename` には相対パスを使用できます。基地計画は `$MAA_CONFIG_DIR/infrast`、保全駐在の作業は `$MAA_CONFIG_DIR/ssscopilot` からの相対パスです。ほかのタスクも同様で、ディレクトリ名はタスクの種類を小文字にしたものです。これらのファイルは JSON 形式である必要があります。
@@ -35,7 +35,7 @@ tasks:
 
 終了後もゲームを残すには、`close_game` を `false` にします。現在のゲームをそのまま操作するには、`start_game` を `false` にします。この場合も、デフォルトでは終了後にゲームを終了します。
 
-別のタイミングでゲームを起動または終了するには、対応するオプションを `false` にし、`tasks` に `StartUp` または `CloseDown` を追加します。最初の `StartUp` より前のタスクは現在のゲームをそのまま操作し、現在ログインしているアカウントを使用します。
+`tasks` に `StartUp` と `CloseDown` は使用できません。ゲームの起動または終了だけを行う場合は、`maa startup` と `maa closedown` を使用します。
 
 ## 条件
 
@@ -198,7 +198,7 @@ sessions:
 - `account` の書き方は [profile](config.md#アカウント) と同じです。`sessions` を使用する場合、profile の `account` は無効になります。
 - `-S` はすべてのアカウントに適用され、`set` より優先されます。回答のない入力は、アカウントごとに求めます。
 - ログインに失敗したアカウントのタスクはスキップし、次のアカウントに進みます。実行するタスクのないアカウントにはログインしません。
-- `start_game` が `false` の場合、各アカウントの最初のタスクは `StartUp` である必要があります。
+- アカウントの切り替えにはログインが必要なため、`sessions` は `start_game: false` と同時に使用できません。
 - グローバル版と日本版はアカウントの切り替えに対応していません。中国版の公式と Bilibili のようにクライアントが異なる場合は、別々の profile を使って個別に実行してください。
 
 ## 例

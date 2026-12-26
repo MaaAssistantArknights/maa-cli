@@ -24,7 +24,7 @@ tasks:
 
 `tasks` 中的任務依次執行，類型和參數參見 [MAA 整合文件][task-types]。
 
-- 客戶端、帳號和上報由 [profile](config.md#profile) 決定，不能寫在 `params` 中。對應的參數是 `client_type`、`account_name`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。
+- 客戶端和上報由 [profile](config.md#profile) 決定，不能寫在 `params` 中。對應的參數是 `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。
 - 參數值的類型錯誤時會回報錯誤。參數名未知時只會警告，仍然會傳給 MaaCore。
 - 將參數 `enable` 設定為 `false` 可以暫時跳過一個任務。
 - 參數 `filename` 可以使用相對路徑。基建計劃相對於 `$MAA_CONFIG_DIR/infrast`，保全派駐的作業相對於 `$MAA_CONFIG_DIR/ssscopilot`，其他任務同理，目錄名是任務類型的小寫形式。這些檔案必須是 JSON 格式。
@@ -35,7 +35,7 @@ tasks:
 
 需要在結束後保留遊戲時，將 `close_game` 設為 `false`。需要直接操作目前的遊戲時，將 `start_game` 設為 `false`，這時同樣預設在結束後關閉遊戲。
 
-需要在其他時機啟動或者關閉遊戲時，將對應的選項設為 `false`，並在 `tasks` 中加入 `StartUp` 或者 `CloseDown`。在第一個 `StartUp` 之前的任務會直接操作目前的遊戲，使用遊戲目前登入的帳號。
+`tasks` 中不能使用 `StartUp` 和 `CloseDown`。只需要啟動或者關閉遊戲時，使用 `maa startup` 和 `maa closedown`。
 
 ## 條件
 
@@ -198,7 +198,7 @@ sessions:
 - `account` 的寫法與 [profile](config.md#帳號) 相同。使用 `sessions` 時，profile 中的 `account` 不會生效。
 - `-S` 對所有帳號生效，優先於 `set`。沒有回答的輸入會對每個帳號分別提示。
 - 某個帳號登入失敗時，會跳過它的任務，繼續下一個帳號。某個帳號沒有需要執行的任務時，不會登入。
-- `start_game` 為 `false` 時，每個帳號的第一個任務必須是 `StartUp`。
+- 切換帳號需要登入，因此 `sessions` 不能與 `start_game: false` 一起使用。
 - 國際服和日服不支援切換帳號。官服和 B 服等不同的客戶端，需要使用不同的 profile 分別執行。
 
 ## 範例

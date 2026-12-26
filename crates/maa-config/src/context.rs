@@ -22,9 +22,8 @@ pub struct Report {
 }
 
 /// The parameters that [`TaskContext::fill`] sets. They cannot be written in a task file.
-pub const PROFILE_PARAMS: [&str; 7] = [
+pub const PROFILE_PARAMS: [&str; 6] = [
     "client_type",
-    "account_name",
     "server",
     "report_to_penguin",
     "penguin_id",
@@ -42,14 +41,8 @@ impl TaskContext {
             params.insert(name.to_owned(), value);
         };
 
-        if matches!(
-            kind,
-            TaskType::StartUp | TaskType::CloseDown | TaskType::Fight
-        ) {
+        if kind == TaskType::Fight {
             set("client_type", self.client_type.to_str().into());
-        }
-        if let (TaskType::StartUp, Some(account)) = (kind, &self.account) {
-            set("account_name", account.as_str().into());
         }
         if let (TaskType::Fight | TaskType::Recruit, Some(server)) =
             (kind, self.client_type.server_report())
@@ -112,11 +105,6 @@ mod tests {
         let context = context(ClientType::YoStarKR);
         for (task_type, expected) in [
             (
-                TaskType::StartUp,
-                json!({ "client_type": "YoStarKR", "account_name": "1234" }),
-            ),
-            (TaskType::CloseDown, json!({ "client_type": "YoStarKR" })),
-            (
                 TaskType::Fight,
                 json!({
                     "client_type": "YoStarKR",
@@ -146,10 +134,6 @@ mod tests {
     fn disabled_settings_are_omitted() {
         let context = TaskContext::default();
         assert_eq!(
-            filled(&context, TaskType::StartUp),
-            json!({ "client_type": "Official" })
-        );
-        assert_eq!(
             filled(&context, TaskType::Fight),
             json!({ "client_type": "Official", "server": "CN" })
         );
@@ -171,7 +155,6 @@ mod tests {
         let mut context_with_ids = context.clone();
         context_with_ids.yituliu = context.penguin.clone();
         let mut params = Map::new();
-        context_with_ids.fill(TaskType::StartUp, &mut params);
         context_with_ids.fill(TaskType::Fight, &mut params);
         let mut filled: Vec<_> = params.keys().map(String::as_str).collect();
         let mut reserved = PROFILE_PARAMS.to_vec();

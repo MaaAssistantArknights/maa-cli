@@ -1,4 +1,4 @@
-use maa_types::TaskType;
+use maa_types::{ClientType, TaskType};
 use serde_json::{Map, Value};
 
 use crate::TaskPosition;
@@ -20,12 +20,12 @@ pub struct RunPlan {
 }
 
 impl RunPlan {
-    /// Returns all tasks in order, including the setups.
-    pub(crate) fn tasks(&self) -> impl Iterator<Item = (TaskPosition, &TaskPlan)> {
+    /// Returns the positions of all tasks in order, including the logins.
+    pub(crate) fn positions(&self) -> impl Iterator<Item = TaskPosition> {
         let sessions = self.sessions.iter().enumerate();
-        sessions.flat_map(|(session, tasks)| {
-            let tasks = tasks.setup.iter().chain(&tasks.tasks).enumerate();
-            tasks.map(move |(task, plan)| (TaskPosition { session, task }, plan))
+        sessions.flat_map(|(session, plan)| {
+            let count = usize::from(plan.login.is_some()) + plan.tasks.len();
+            (0..count).map(move |task| TaskPosition { session, task })
         })
     }
 }
@@ -35,11 +35,35 @@ impl RunPlan {
 pub struct SessionPlan {
     /// The name to display.
     pub name: Option<String>,
-    /// The task that logs in to the game, usually a `StartUp`. If it does not succeed, the other
-    /// tasks are skipped.
-    pub setup: Option<TaskPlan>,
+    /// The login before the tasks, which also starts the game. If it does not succeed, the tasks
+    /// are skipped. If it is `None`, the tasks are executed in the game as it is.
+    pub login: Option<Login>,
     /// The tasks to execute in this order. A failed task does not prevent the next one.
     pub tasks: Vec<TaskPlan>,
+}
+
+/// The login at the beginning of a session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Login {
+    /// The account to switch to, or `None` to stay with the current one.
+    pub account: Option<String>,
+}
+
+impl Login {
+    /// Returns the task that starts the game of this client and logs in.
+    pub(crate) fn task(&self, client_type: ClientType) -> TaskPlan {
+        let mut params = Map::new();
+        params.insert("start_game_enabled".to_owned(), true.into());
+        params.insert("client_type".to_owned(), client_type.to_str().into());
+        if let Some(account) = &self.account {
+            params.insert("account_name".to_owned(), account.as_str().into());
+        }
+        TaskPlan {
+            name: None,
+            kind: TaskType::StartUp,
+            params,
+        }
+    }
 }
 
 /// A task and its parameters.
@@ -65,7 +89,7 @@ pub struct RunOptions {
 
 /// The reaction to the game going offline.
 ///
-/// Logging in again executes the setup of the session, and then continues with the interrupted
+/// Logging in again repeats the login of the session, and then continues with the interrupted
 /// task. The reason for going offline is unknown: if someone else has logged in to the same
 /// account, logging in again ends their session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

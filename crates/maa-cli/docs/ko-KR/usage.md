@@ -64,7 +64,7 @@ maa run daily -S stage=1-7 # id가 stage인 입력에 미리 답하기
 
 ```text
 Account 1**4
-- StartUp: {"start_game_enabled":true,"client_type":"Official","account_name":"1**4"}
+- StartUp
 - Fight: {"stage":"CE-6","client_type":"Official","server":"CN"}
   overrides[0] applies
 - Mall: skipped, condition not met: time_from: "16:00:00"

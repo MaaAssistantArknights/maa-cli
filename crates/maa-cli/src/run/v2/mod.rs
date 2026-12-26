@@ -22,7 +22,7 @@ use maa_config::{
     profile::{Installation, Overrides, Profile},
     task::{AccountTasks, EvaluateArgs, EvaluatedTask, TaskFile, TaskOutcome, sessions},
 };
-use maa_executor::{AutoReconnect, Device, DeviceSpec, Env, Executor, RunPlan};
+use maa_executor::{AutoReconnect, Device, DeviceSpec, Env, Executor, Finish, Login, RunPlan};
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
 use maa_types::{ClientType, TaskType};
@@ -134,31 +134,53 @@ impl<'a> Runner<'a> {
                 );
             }
         }
+        let sessions = sessions(&accounts);
         let plan = self
             .profile
-            .run_plan(sessions(&accounts), file.close_game());
+            .run_plan(sessions, file.start_game(), file.close_game());
         self.run(&self.files()?, &accounts, plan)
     }
 
-    /// Runs the task of a preset command.
-    ///
-    /// Only `maa startup` starts the environment, and nothing is closed afterwards. `maa closedown`
-    /// does nothing if the environment is not running, because the game is not running either.
+    /// Starts the game and logs in, after starting the environment if necessary.
+    pub fn start_game(&self) -> Result<()> {
+        self.check_overlay(TaskType::StartUp)?;
+        self.update_resources()?;
+        let account = self.profile.task_context().account.clone();
+        let accounts = [AccountTasks {
+            account: account.as_deref().map(mask),
+            login: Some(Login { account }),
+            tasks: Vec::new(),
+        }];
+        let plan = self.profile.run_plan(sessions(&accounts), true, false);
+        self.run(&self.files()?, &accounts, plan)
+    }
+
+    /// Closes the game, which is not running if the environment is not running either.
+    pub fn close_game(&self) -> Result<()> {
+        self.check_overlay(TaskType::CloseDown)?;
+        if self.args.dry_run {
+            println!("Close the game");
+            return Ok(());
+        }
+        let plan = RunPlan {
+            finish: Finish::CloseGame,
+            ..self.profile.run_plan(Vec::new(), false, false)
+        };
+        // This does not depend on the latest resources, so it also works offline.
+        self.with_device(&self.files()?, async |device, interrupt| {
+            if !device.is_env_running().await? {
+                println!("The game is not running");
+                return Ok(());
+            }
+            self.execute(device, plan, interrupt).await
+        })
+    }
+
+    /// Runs the task of a preset command in the game as it is.
     pub fn run_preset(&self, preset: impl Preset) -> Result<()> {
         let kind = preset.to_task_type();
-        let overlays = self.app.dirs().config().join("overlays");
-        if let Some(overlay) = find_config_file(overlays.join(kind.to_str().to_lowercase())) {
-            // It may contain a limit, for example on the use of potions.
-            bail!(
-                "{} has no effect any more, please remove it",
-                overlay.display()
-            );
-        }
-
-        // Closing the game does not depend on the latest resources, so it also works offline.
-        if kind != TaskType::CloseDown {
-            self.update_resources()?;
-        }
+        self.check_overlay(kind)?;
+        self.update_resources()?;
         let files = self.files()?;
         let cx = PresetContext {
             app: self.app,
@@ -167,11 +189,10 @@ impl<'a> Runner<'a> {
         let Value::Object(mut params) = preset.into_parameters(&cx)? else {
             bail!("The parameters of a task must be an object");
         };
-        let context = self.profile.task_context();
-        context.fill(kind, &mut params);
-        let account = context.account.as_deref().map(mask);
+        self.profile.task_context().fill(kind, &mut params);
         let accounts = [AccountTasks {
-            account: account.filter(|_| kind == TaskType::StartUp),
+            account: None,
+            login: None,
             tasks: vec![EvaluatedTask {
                 name: None,
                 kind,
@@ -182,9 +203,21 @@ impl<'a> Runner<'a> {
                 },
             }],
         }];
-        let mut plan = self.profile.run_plan(sessions(&accounts), false);
-        plan.start_env &= kind == TaskType::StartUp;
+        let plan = self.profile.run_plan(sessions(&accounts), false, false);
         self.run(&files, &accounts, plan)
+    }
+
+    /// Returns an error if there are parameters for the command that would be ignored, because they
+    /// may contain a limit, for example on the use of potions.
+    fn check_overlay(&self, kind: TaskType) -> Result<()> {
+        let overlays = self.app.dirs().config().join("overlays");
+        if let Some(overlay) = find_config_file(overlays.join(kind.to_str().to_lowercase())) {
+            bail!(
+                "{} has no effect any more, please remove it",
+                overlay.display()
+            );
+        }
+        Ok(())
     }
 
     /// Stops the environment of the device, which also closes the game.
@@ -205,13 +238,8 @@ impl<'a> Runner<'a> {
     }
 
     fn run(&self, files: &Files, accounts: &[AccountTasks], plan: RunPlan) -> Result<()> {
-        let without_login = plan
-            .sessions
-            .iter()
-            .filter(|session| session.setup.is_none());
-        let mut tasks = without_login.flat_map(|session| &session.tasks);
         if self.profile.task_context().account.is_some()
-            && tasks.any(|task| task.kind != TaskType::CloseDown)
+            && plan.sessions.iter().any(|session| session.login.is_none())
         {
             warn!("Using the current account of the game, which may not be the one of the profile");
         }
@@ -227,24 +255,23 @@ impl<'a> Runner<'a> {
             println!("All tasks are skipped");
             return Ok(());
         }
-
-        let only_closes = !plan.start_env
-            && plan.sessions.iter().all(|session| {
-                let mut tasks = session.tasks.iter();
-                session.setup.is_none() && tasks.all(|task| task.kind == TaskType::CloseDown)
-            });
         self.with_device(files, async |device, interrupt| {
-            if only_closes && !device.is_env_running().await? {
-                println!("The game is not running");
-                return Ok(());
-            }
-            let (run, events) = device.run(plan)?;
-            let status = follow::follow(&run, events, interrupt).await;
-            if !self.args.no_summary {
-                print!("{}", summary::Summary::new(&status));
-            }
-            follow::result(&status)
+            self.execute(device, plan, interrupt).await
         })
+    }
+
+    async fn execute(
+        &self,
+        device: &mut Device,
+        plan: RunPlan,
+        interrupt: &Interrupt,
+    ) -> Result<()> {
+        let (run, events) = device.run(plan)?;
+        let status = follow::follow(&run, events, interrupt).await;
+        if !self.args.no_summary && !status.sessions.is_empty() {
+            print!("{}", summary::Summary::new(&status));
+        }
+        follow::result(&status)
     }
 
     fn with_device(

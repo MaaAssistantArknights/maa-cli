@@ -8,7 +8,7 @@
 //! afterwards, `blind` has no screenshots, and instead of taking one, `resized` disconnects and
 //! `vanish` crashes. With `sticky`, a `CloseDown` fails.
 //!
-//! Tasks do what their parameter `name` says:
+//! Tasks do what their parameter `name` or `account_name` says:
 //!
 //! | Name | Effect |
 //! | --- | --- |
@@ -214,9 +214,10 @@ impl Core for FakeCore {
         let mut params: Value = serde_json::from_str(task.params.get()).unwrap();
         if params["name"].is_null() {
             let sticky = *self.address.lock().unwrap() == "sticky";
-            params["name"] = match task.kind {
-                TaskType::CloseDown if sticky => "fail",
-                kind => kind.to_str(),
+            params["name"] = match (task.kind, params["account_name"].as_str()) {
+                (_, Some(account)) => account,
+                (TaskType::CloseDown, _) if sticky => "fail",
+                (kind, _) => kind.to_str(),
             }
             .into();
         }

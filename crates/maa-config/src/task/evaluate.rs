@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fmt, path::Path};
 
 use jiff::{Timestamp, tz};
-use maa_executor::{SessionPlan, TaskPlan};
+use maa_executor::{Login, SessionPlan, TaskPlan};
 use maa_question::Resolver;
 use maa_str_ext::ToUtf8String;
 use maa_task_params::{ParamsTemplate, ParseError};
@@ -34,10 +34,11 @@ pub struct EvaluateArgs<'a> {
 /// The tasks of an account in a run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccountTasks {
-    /// The masked account of the session or the login, or `None` for the one that is logged in.
+    /// The masked account, or `None` for the one that is logged in.
     pub account: Option<String>,
-    /// The tasks in the order of the file, including skipped ones, after the login if `start_game`
-    /// is set and there is anything else to do.
+    /// The login before the tasks, or `None` if `start_game` is not set or all tasks are skipped.
+    pub login: Option<Login>,
+    /// The tasks in the order of the file, including skipped ones.
     pub tasks: Vec<EvaluatedTask>,
 }
 
@@ -66,6 +67,20 @@ pub struct EvaluatedTask {
     pub kind: TaskType,
     /// Whether and how the task is executed.
     pub outcome: TaskOutcome,
+}
+
+impl EvaluatedTask {
+    /// Returns the task to execute, or `None` if it is skipped.
+    fn plan(&self) -> Option<TaskPlan> {
+        let TaskOutcome::Planned { params, .. } = &self.outcome else {
+            return None;
+        };
+        Some(TaskPlan {
+            name: self.name.clone(),
+            kind: self.kind,
+            params: params.clone(),
+        })
+    }
 }
 
 /// Whether and how a task is executed.
@@ -122,8 +137,6 @@ pub enum EvaluateError {
     AccountNotSupported(ClientType),
     #[error("no input has the id `{0}`")]
     UnknownAnswer(String),
-    #[error("{0}: a session must begin with a StartUp task if `start_game` is false")]
-    MissingStartUp(TaskLocation),
     #[error("{task}: `overrides[{index}]` does not fit the overrides applied before it")]
     Override {
         task: TaskLocation,
@@ -166,9 +179,6 @@ impl fmt::Display for TaskLocation {
 impl TaskFile {
     /// Decides all conditions and gets all inputs, separately for each account.
     ///
-    /// Without `sessions`, the tasks before the login are separate because they run with the
-    /// current account.
-    ///
     /// Inputs without an answer in `args` or in the file are left to the resolver, whose own
     /// presets are replaced.
     ///
@@ -201,22 +211,14 @@ impl TaskFile {
             start_game: self.start_game,
         };
         if self.sessions.is_empty() {
-            let AccountTasks { account, mut tasks } =
-                evaluation.account(None, args.context, &BTreeMap::new(), &self.tasks, resolver)?;
-            let is_login = |task: &EvaluatedTask| {
-                task.kind == TaskType::StartUp
-                    && matches!(task.outcome, TaskOutcome::Planned { .. })
+            let context = TaskContext {
+                // Without a login, the tasks use the account that is logged in.
+                account: args.context.account.clone().filter(|_| self.start_game),
+                ..args.context.clone()
             };
-            let login = tasks
-                .iter()
-                .position(is_login)
-                .filter(|_| account.is_some());
-            let after = tasks.split_off(login.unwrap_or(tasks.len()));
-            return Ok([(None, tasks), (account, after)]
-                .into_iter()
-                .filter(|(_, tasks)| !tasks.is_empty())
-                .map(|(account, tasks)| AccountTasks { account, tasks })
-                .collect());
+            let set = BTreeMap::new();
+            let account = evaluation.account(None, &context, &set, &self.tasks, resolver)?;
+            return Ok(vec![account]);
         }
         if !args.context.client_type.can_switch_account() {
             return Err(EvaluateError::AccountNotSupported(args.context.client_type));
@@ -238,40 +240,19 @@ impl TaskFile {
 
 /// Returns the sessions of a [`RunPlan`](maa_executor::RunPlan), which are empty if all tasks are
 /// skipped.
-///
-/// Each StartUp task begins a session, because the tasks after it depend on its login.
 pub fn sessions(accounts: &[AccountTasks]) -> Vec<SessionPlan> {
-    let mut sessions = Vec::new();
-    for account in accounts {
-        let mut current: Option<SessionPlan> = None;
-        for task in &account.tasks {
-            let TaskOutcome::Planned { params, .. } = &task.outcome else {
-                continue;
-            };
-            let plan = TaskPlan {
-                name: task.name.clone(),
-                kind: task.kind,
-                params: params.clone(),
-            };
-            if task.kind == TaskType::StartUp {
-                sessions.extend(current.replace(SessionPlan {
-                    name: account.account.clone(),
-                    setup: Some(plan),
-                    tasks: Vec::new(),
-                }));
-            } else {
-                // Without a login, the tasks may run with another account.
-                let session = current.get_or_insert(SessionPlan {
-                    name: None,
-                    setup: None,
-                    tasks: Vec::new(),
-                });
-                session.tasks.push(plan);
-            }
-        }
-        sessions.extend(current);
-    }
+    let sessions = accounts.iter().map(|account| SessionPlan {
+        name: account.account.clone(),
+        login: account.login.clone(),
+        tasks: account
+            .tasks
+            .iter()
+            .filter_map(EvaluatedTask::plan)
+            .collect(),
+    });
     sessions
+        .filter(|session| session.login.is_some() || !session.tasks.is_empty())
+        .collect()
 }
 
 struct Evaluation<'a> {
@@ -300,26 +281,21 @@ impl Evaluation<'_> {
         );
 
         let mut evaluated = Vec::new();
-        let mut is_empty = true;
         for (index, task) in tasks.iter().enumerate() {
             let location = TaskLocation { session, index };
-            let outcome = self.task(location, context, set, task, resolver)?;
-            if is_empty && matches!(outcome, TaskOutcome::Planned { .. }) {
-                is_empty = false;
-                if self.start_game {
-                    evaluated.insert(0, login(context));
-                } else if session.is_some() && task.kind != TaskType::StartUp {
-                    return Err(EvaluateError::MissingStartUp(location));
-                }
-            }
             evaluated.push(EvaluatedTask {
                 name: task.name.clone(),
                 kind: task.kind,
-                outcome,
+                outcome: self.task(location, context, set, task, resolver)?,
             });
         }
+        let is_planned = |task: &EvaluatedTask| matches!(task.outcome, TaskOutcome::Planned { .. });
+        let logs_in = self.start_game && evaluated.iter().any(is_planned);
         Ok(AccountTasks {
             account,
+            login: logs_in.then(|| Login {
+                account: context.account.clone(),
+            }),
             tasks: evaluated,
         })
     }
@@ -418,22 +394,6 @@ impl Evaluation<'_> {
     }
 }
 
-/// Returns the login that `start_game` adds.
-fn login(context: &TaskContext) -> EvaluatedTask {
-    let mut params = Map::new();
-    params.insert("start_game_enabled".to_owned(), true.into());
-    context.fill(TaskType::StartUp, &mut params);
-    EvaluatedTask {
-        name: None,
-        kind: TaskType::StartUp,
-        outcome: TaskOutcome::Planned {
-            params,
-            overrides: Vec::new(),
-            answers: Vec::new(),
-        },
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
@@ -519,10 +479,13 @@ sessions:
         tz::offset(8).to_timestamp(datetime).unwrap()
     }
 
-    fn session(name: Option<&str>, setup: Option<TaskPlan>, tasks: Vec<TaskPlan>) -> SessionPlan {
+    /// Returns a session that logs in to an account, which is masked in its name.
+    fn session(name: &str, account: &str, tasks: Vec<TaskPlan>) -> SessionPlan {
         SessionPlan {
-            name: name.map(str::to_owned),
-            setup,
+            name: Some(name.to_owned()),
+            login: Some(Login {
+                account: Some(account.to_owned()),
+            }),
             tasks,
         }
     }
@@ -536,17 +499,6 @@ sessions:
             kind,
             params,
         }
-    }
-
-    fn start_up(account: &str) -> TaskPlan {
-        task(
-            TaskType::StartUp,
-            json!({
-                "start_game_enabled": true,
-                "client_type": "Official",
-                "account_name": account,
-            }),
-        )
     }
 
     fn fight(stage: &str, medicine: i32) -> TaskPlan {
@@ -593,15 +545,9 @@ sessions:
     #[test]
     fn accounts_share_tasks_but_not_answers() {
         assert_eq!(sessions(&Run::new(DAILY).batch()), [
-            session(Some("1**4"), Some(start_up("1234")), vec![
-                fight("1-7", 0),
-                mall()
-            ]),
-            session(Some("5**8"), Some(start_up("5678")), vec![
-                fight("CE-6", 3),
-                mall()
-            ]),
-            session(Some("9**2"), Some(start_up("9012")), vec![recruit()]),
+            session("1**4", "1234", vec![fight("1-7", 0), mall()]),
+            session("5**8", "5678", vec![fight("CE-6", 3), mall()]),
+            session("9**2", "9012", vec![recruit()]),
         ]);
 
         let run = Run {
@@ -610,15 +556,14 @@ sessions:
         };
         let accounts = run.batch();
         assert_eq!(sessions(&accounts), [
-            session(Some("1**4"), Some(start_up("1234")), vec![fight("1-7", 0)]),
-            session(Some("5**8"), Some(start_up("5678")), vec![fight("1-7", 3)]),
-            session(Some("9**2"), Some(start_up("9012")), vec![recruit()]),
+            session("1**4", "1234", vec![fight("1-7", 0)]),
+            session("5**8", "5678", vec![fight("1-7", 3)]),
+            session("9**2", "9012", vec![recruit()]),
         ]);
 
-        let [login, fight, mall] = &accounts[1].tasks[..] else {
-            panic!("the login is added to the two tasks");
+        let [fight, mall] = &accounts[1].tasks[..] else {
+            panic!("there are two tasks");
         };
-        assert_eq!(login.kind, TaskType::StartUp);
         let TaskOutcome::Planned { answers, .. } = &fight.outcome else {
             panic!("the first task is not skipped");
         };
@@ -790,8 +735,9 @@ tasks:
 sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
 "#;
         let accounts = Run::new(yaml).batch();
+        assert_eq!(accounts[0].login, None);
         let [mall, fight] = &accounts[0].tasks[..] else {
-            panic!("there is no login");
+            panic!("there are two tasks");
         };
         assert!(matches!(
             mall.outcome,
@@ -801,11 +747,10 @@ sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
             fight.outcome,
             TaskOutcome::Skipped(SkipReason::Disabled(None))
         );
-        assert_eq!(sessions(&accounts), [session(
-            Some("a*t"),
-            Some(start_up("alt")),
-            vec![task(TaskType::Award, json!({}))]
-        )]);
+        assert_eq!(sessions(&accounts), [session("a*t", "alt", vec![task(
+            TaskType::Award,
+            json!({})
+        )])]);
     }
 
     #[test]
@@ -840,71 +785,24 @@ tasks:
 
     #[test]
     fn default_account() {
-        let yaml = "{ version: 2, tasks: [{ type: Award }] }";
-        let award = task(TaskType::Award, json!({}));
-        assert_eq!(sessions(&Run::new(yaml).account("1234").batch()), [
-            session(Some("1**4"), Some(start_up("1234")), vec![award.clone()])
-        ]);
-        let login = json!({ "start_game_enabled": true, "client_type": "Official" });
-        assert_eq!(sessions(&Run::new(yaml).batch()), [session(
-            None,
-            Some(task(TaskType::StartUp, login)),
-            vec![award]
-        )]);
-    }
-
-    #[test]
-    fn own_login_begins_a_session() {
-        let yaml = r#"
-version: 2
-start_game: false
-close_game: false
-tasks:
-  - type: Award
-  - type: StartUp
-    params: { start_game_enabled: true }
-  - type: CloseDown
-  - type: StartUp
-"#;
-        let award = task(TaskType::Award, json!({}));
-        let close = task(TaskType::CloseDown, json!({ "client_type": "Official" }));
-        let mut silent = start_up("1234");
-        silent.params.remove("start_game_enabled");
-        let accounts = Run::new(yaml).account("1234").batch();
-        let lists = accounts
-            .iter()
-            .map(|account| (account.account.as_deref(), account.tasks.len()));
-        assert!(lists.eq([(None, 1), (Some("1**4"), 3)]));
-        assert_eq!(sessions(&accounts), [
-            session(None, None, vec![award]),
-            session(Some("1**4"), Some(start_up("1234")), vec![close]),
-            session(Some("1**4"), Some(silent), vec![]),
-        ]);
-    }
-
-    #[test]
-    fn default_account_is_not_used_without_a_login() {
-        let yaml = "{ version: 2, start_game: false, tasks: [{ type: Award }] }";
-        assert_eq!(Run::new(yaml).account("1234").batch()[0].account, None);
-    }
-
-    #[test]
-    fn sessions_without_automatic_login_begin_with_their_own() {
-        let yaml = |tasks| {
-            format!(
-                "{{ version: 2, start_game: false, tasks: {tasks}, sessions: [{{ account: a }}] }}"
-            )
+        let yaml = |start_game| {
+            format!("{{ version: 2, start_game: {start_game}, tasks: [{{ type: Award }}] }}")
         };
-        let skipped_login = "[{ type: StartUp, if: { weekdays: [Mon] } }, { type: Mall }]";
-        assert_eq!(
-            Run::new(&yaml(skipped_login)).error(),
-            "`tasks[1]` of `sessions[0]`: a session must begin with a StartUp task if \
-             `start_game` is false"
-        );
-        let nothing_to_do = "[{ type: Mall, if: { weekdays: [Mon] } }]";
-        assert_eq!(sessions(&Run::new(&yaml(nothing_to_do)).batch()), []);
-        let own_login = "[{ type: StartUp }, { type: Mall }]";
-        assert_eq!(sessions(&Run::new(&yaml(own_login)).batch()).len(), 1);
+        let award = task(TaskType::Award, json!({}));
+        let expected = session("1**4", "1234", vec![award.clone()]);
+        let run = Run::new(&yaml(true));
+        assert_eq!(sessions(&run.account("1234").batch()), [expected]);
+
+        let mut current = SessionPlan {
+            name: None,
+            login: Some(Login { account: None }),
+            tasks: vec![award],
+        };
+        assert_eq!(sessions(&Run::new(&yaml(true)).batch()), [current.clone()]);
+        // Without a login, it may be another account.
+        current.login = None;
+        let run = Run::new(&yaml(false));
+        assert_eq!(sessions(&run.account("1234").batch()), [current]);
     }
 
     #[test]

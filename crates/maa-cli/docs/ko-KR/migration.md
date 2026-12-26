@@ -58,7 +58,7 @@
 | --- | --- |
 | 작업의 `variants`가 매개변수를 결정하고, 일치하는 항목이 없으면 작업을 건너뜀 | [`overrides`](tasks.md#조건에-따른-매개변수-변경)가 매개변수를 변경하고 [`if`](tasks.md#조건)가 실행 여부를 결정 |
 | `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }`. 기본적으로 게임 시간을 사용 |
-| `StartUp`과 `CloseDown` 작업, 또는 `startup`과 `closedown` | [`start_game`과 `close_game`](tasks.md#게임-시작과-종료). 기본적으로 게임을 시작하고 종료 |
+| `StartUp`과 `CloseDown` 작업, 또는 `startup`과 `closedown` | [`start_game`과 `close_game`](tasks.md#게임-시작과-종료). 기본적으로 모든 작업 전에 게임을 시작하고 후에 종료 |
 | 입력할 매개변수를 `params`에 작성 | [`inputs`](tasks.md#실행-중-입력)에 작성 |
 | `StartUp`의 `account_name` | profile의 [`account`](config.md#계정) 또는 작업 파일의 [`sessions`](tasks.md#여러-계정) |
 | `[connection]`의 `preset` | [`connection.type`](config.md#기기). 기본 터치 모드가 `MiniTouch`에서 `MaaTouch`로 변경 |
