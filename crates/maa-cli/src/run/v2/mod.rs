@@ -306,7 +306,7 @@ impl<'a> Runner<'a> {
         if self.args.dry_run {
             return Ok(());
         }
-        installer::hot_update::update(self.app)?;
+        installer::hot_update::update(self.app, true)?;
         installer::resource::update(self.app, true)
     }
 

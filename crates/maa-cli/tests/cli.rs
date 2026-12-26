@@ -146,6 +146,28 @@ fn hot_update() -> std::io::Result<()> {
 }
 
 #[test]
+fn failed_updates_do_not_prevent_runs() {
+    let sandbox = Sandbox::new();
+    sandbox.write("cli.toml", "hot_update.api_url = 'http://127.0.0.1:1'");
+    let stderr = sandbox.fail(&["hot-update"]);
+    assert!(!stderr.contains("the existing ones are used"), "{stderr}");
+
+    let device = "device = { type = 'PlayCover' }";
+    sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
+    sandbox.write(
+        "tasks/daily.toml",
+        "version = 2\ntasks = [{ type = 'Mall' }]",
+    );
+    let stderr = sandbox.fail(&["run", "daily"]);
+    assert!(stderr.contains("the existing ones are used"), "{stderr}");
+    // It goes on until it needs MaaCore, which is not installed.
+    assert!(
+        stderr.contains("resources of MaaCore are missing"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn cleanup() {
     let sandbox = Sandbox::new();
     let cli_cache = sandbox.dir("cache").join("foo.zip");
