@@ -37,7 +37,7 @@ pub struct RunInfo {
     pub client: String,
     /// The time when the run was submitted.
     pub submitted_at: Timestamp,
-    /// The reason why the run has not started, or `None` if it has started or ended.
+    /// The reason why the run has not started, unless it only waits for a screenshot or a click.
     pub waiting: Option<Waiting>,
     /// The status of the tasks.
     pub status: RunStatus,
@@ -196,14 +196,20 @@ impl Runs {
         Ok((handle, info, notifications))
     }
 
-    /// Reserves a device for a run that has to start immediately.
-    pub fn reserve(&mut self, device: &str) -> Result<()> {
+    /// Returns an error if there is already a run on a device.
+    pub fn check_idle(&self, device: &str) -> Result<()> {
         if self.closed {
             return Err(Error::ShuttingDown);
         }
         if self.is_busy(device) {
             return Err(Error::Busy);
         }
+        Ok(())
+    }
+
+    /// Reserves a device for a run that has to start immediately.
+    pub fn reserve(&mut self, device: &str) -> Result<()> {
+        self.check_idle(device)?;
         self.reserved.insert(device.to_owned());
         Ok(())
     }
