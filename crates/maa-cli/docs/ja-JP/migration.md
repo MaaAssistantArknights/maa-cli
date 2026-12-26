@@ -58,7 +58,7 @@
 | --- | --- |
 | タスクの `variants` がパラメータを決め、一致するものがなければタスクをスキップする | [`overrides`](tasks.md#条件によるパラメータの変更) がパラメータを変更し、[`if`](tasks.md#条件) が実行するかどうかを決める |
 | `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }`。デフォルトでゲーム時間を使用する |
-| `StartUp` と `CloseDown` タスク、または `startup` と `closedown` | [`start_game` と `close_game`](tasks.md#ゲームの起動と終了)。デフォルトでゲームを起動し、終了する |
+| `StartUp` と `CloseDown` タスク、または `startup` と `closedown` | [`start_game` と `close_game`](tasks.md#ゲームの起動と終了)。デフォルトですべてのタスクの前にゲームを起動し、後に終了する |
 | 入力が必要なパラメータを `params` に記述する | [`inputs`](tasks.md#実行時の入力) に記述する |
 | `StartUp` の `account_name` | profile の [`account`](config.md#アカウント)、またはタスクファイルの [`sessions`](tasks.md#複数のアカウント) |
 | `[connection]` の `preset` | [`connection.type`](config.md#デバイス)。デフォルトのタッチモードは `MiniTouch` から `MaaTouch` に変更 |

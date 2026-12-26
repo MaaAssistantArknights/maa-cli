@@ -46,7 +46,13 @@ pub fn default_touch_mode() -> &'static str {
 }
 
 pub fn task_type(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "enum": TaskType::VARIANTS })
+    json_schema!({ "enum": task_types().collect::<Vec<_>>() })
+}
+
+/// Returns the types of tasks that a task file can contain.
+fn task_types() -> impl Iterator<Item = TaskType> {
+    let is_supported = |kind: &TaskType| !matches!(kind, TaskType::StartUp | TaskType::CloseDown);
+    TaskType::VARIANTS.into_iter().filter(is_supported)
 }
 
 pub fn weekdays(_: &mut SchemaGenerator) -> Schema {
@@ -136,7 +142,7 @@ pub fn changed_inputs(generator: &mut SchemaGenerator) -> Schema {
 
 /// Restricts the parameters of a task and its overrides to those of its type.
 pub fn params_by_task_type(schema: &mut Schema) {
-    let types = TaskType::VARIANTS.map(|kind| {
+    let types = task_types().map(|kind| {
         let of_kind = |block: Block| json!({ "$ref": format!("#/definitions/{kind}{block:?}") });
         let changes = json!({
             "params": of_kind(Block::Params),
@@ -153,7 +159,7 @@ pub fn params_by_task_type(schema: &mut Schema) {
             },
         })
     });
-    schema.insert("allOf".to_owned(), types.to_vec().into());
+    schema.insert("allOf".to_owned(), types.collect::<Vec<_>>().into());
 }
 
 impl Block {
@@ -161,7 +167,7 @@ impl Block {
     ///
     /// This also defines the schemas that [`params_by_task_type`] refers to.
     fn schema(self, generator: &mut SchemaGenerator) -> Schema {
-        for kind in TaskType::VARIANTS {
+        for kind in task_types() {
             let properties: Map<_, _> = known(kind)
                 .map(|(name, kind)| (name.to_owned(), self.param(Some(kind), generator)))
                 .collect();
@@ -392,10 +398,9 @@ fn valid_task_files() {
         "\
 $schema: ./task.schema.json
 version: 2
-start_game: false
-close_game: true
+start_game: true
+close_game: false
 tasks:
-  - type: StartUp
   - name: daily
     type: Fight
     if: { weekdays: [Mon, Tuesday] }
@@ -457,6 +462,8 @@ fn invalid_task_files() {
         "version: 2\ntasks: [{ type: Mall }]\nunknown: 1",
         "version: 2\ntasks: [{}]",
         "version: 2\ntasks: [{ type: Unknown }]",
+        "version: 2\ntasks: [{ type: StartUp }]",
+        "version: 2\ntasks: [{ type: CloseDown }]",
     ];
     assert_accepted::<TaskFile>(files, false, false);
 
@@ -511,7 +518,6 @@ fn invalid_task_files() {
 #[test]
 fn task_files_that_only_the_parser_rejects() {
     let files = [
-        "{ type: StartUp }",
         "{ type: Mall, if: { divisor: 2, remainder: 2 } }",
         "{ type: Mall, if: { time_from: '25:00' } }",
         "{ type: Mall, inputs: { a: { options: [1], default_index: 2 } } }",
@@ -520,14 +526,18 @@ fn task_files_that_only_the_parser_rejects() {
     ]
     .map(|task| format!("version: 2\ntasks: [{task}]"));
     assert_accepted::<TaskFile>(files, true, false);
+
+    let no_login = "version: 2\nstart_game: false\ntasks: [{ type: Mall }]";
+    assert_accepted::<TaskFile>([no_login], true, true);
+    let sessions = format!("{no_login}\nsessions: [{{ account: a }}]");
+    assert_accepted::<TaskFile>([sessions], true, false);
 }
 
 #[test]
 fn types_of_parameters() {
     let validator = Validator::new::<TaskFile>();
-    for (task, name, kind) in TaskType::VARIANTS
-        .into_iter()
-        .flat_map(|task| known(task).map(move |(name, kind)| (task, name, kind)))
+    for (task, name, kind) in
+        task_types().flat_map(|task| known(task).map(move |(name, kind)| (task, name, kind)))
     {
         let (valid, invalid) = match kind {
             Kind::Bool => (json!(true), json!(1)),
@@ -552,12 +562,7 @@ fn types_of_parameters() {
             item["if"] = json!({ "on_side_story": true });
             for mut fields in [block, json!({ "overrides": [item] })] {
                 fields["type"] = json!(task);
-                let file = json!({
-                    "version": 2,
-                    "start_game": false,
-                    "close_game": false,
-                    "tasks": [fields],
-                });
+                let file = json!({ "version": 2, "tasks": [fields] });
                 assert_eq!(validator.accepts(&file), is_valid, "{file}");
                 let error = TaskFile::deserialize(&file).err();
                 assert_eq!(error.is_none(), is_valid, "{error:?}: {file}");

@@ -125,7 +125,7 @@ impl Device {
             start_env: false,
             sessions: vec![SessionPlan {
                 name: None,
-                setup: None,
+                login: None,
                 tasks: vec![task],
             }],
             finish: Finish::KeepRunning,

@@ -5,6 +5,7 @@ use maa_config::{
     task::{AccountTasks, Answer, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome},
 };
 use maa_executor::{Finish, RunPlan};
+use maa_types::TaskType;
 use serde_json::{Map, Value};
 
 /// What a run would do, for `--dry-run`.
@@ -15,8 +16,16 @@ pub struct Preview<'a> {
 
 impl fmt::Display for Preview<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for AccountTasks { account, tasks } in self.accounts {
+        for AccountTasks {
+            account,
+            login,
+            tasks,
+        } in self.accounts
+        {
             writeln!(f, "Account {}", account.as_deref().unwrap_or("(current)"))?;
+            if login.is_some() {
+                writeln!(f, "- {}", TaskType::StartUp)?;
+            }
             for task in tasks {
                 write_task(f, task)?;
             }
@@ -74,10 +83,10 @@ fn write_answer(f: &mut fmt::Formatter, answer: &Answer) -> fmt::Result {
     writeln!(f, "  {} comes from {source}", answer.param)
 }
 
-/// Hides most of the account and the report IDs.
+/// Hides most of the report IDs.
 fn masked(params: &Map<String, Value>) -> Map<String, Value> {
     let mut params = params.clone();
-    for name in ["account_name", "penguin_id", "yituliu_id"] {
+    for name in ["penguin_id", "yituliu_id"] {
         if let Some(Value::String(secret)) = params.get_mut(name) {
             *secret = mask(secret);
         }

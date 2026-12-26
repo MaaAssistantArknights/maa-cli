@@ -100,32 +100,41 @@ pub(in super::super) fn convert(value: Value, notes: &mut Vec<String>) -> Result
     }
     if !tasks.is_empty() {
         // Later, the indices in the errors would not match those of the original.
+        let values = tasks.iter().map(|task| match task.kind {
+            // These are replaced below.
+            TaskType::StartUp | TaskType::CloseDown => object!("type" => "Award"),
+            _ => task.to_value(),
+        });
         TaskFile::deserialize(&object!(
             "version" => 2,
-            "start_game" => false,
-            "close_game" => false,
-            "tasks" => to_values(&tasks),
+            "tasks" => values.collect::<Vec<_>>(),
         ))?;
     }
 
     apply_option(TaskType::StartUp, file.startup, &mut tasks)?;
     apply_option(TaskType::CloseDown, file.closedown, &mut tasks)?;
     ensure!(!tasks.is_empty(), "there are no tasks");
-    let closes = |task: &Task| task.kind == TaskType::CloseDown && task.is_on() != Some(false);
-    let stopped_env = file.closedown != Some(false) && tasks.iter().any(closes);
+    tasks.retain(|task| !task.never_starts_or_closes());
     let mut sessions = split(tasks)?;
-    let close_game = file.closedown != Some(false) && take_close_down(&mut sessions);
-    let start_game = take_start_up(&mut sessions);
-    if stopped_env {
-        let effect = if close_game {
-            "Set `connection.lifecycle` of the profile to `managed` to always do this. The default \
-             `auto` only stops it if it was not running before"
-        } else {
-            "Now it keeps running, because `close_game` is false"
-        };
-        notes.push(format!(
-            "Waydroid, if you use it, was stopped after a run with a CloseDown task. {effect}"
-        ));
+    let close_game = take_close_down(&mut sessions)?;
+    let start_game = take_start_up(&mut sessions, notes)?;
+    ensure!(
+        sessions.iter().all(|session| !session.tasks.is_empty()),
+        "there is nothing to do besides starting or closing the game. Use `maa startup` or `maa \
+         closedown` instead"
+    );
+    if close_game {
+        notes.push(
+            if file.closedown == Some(false) {
+                "Waydroid, if you use it, was not stopped after closing the game. Set \
+                 `connection.lifecycle` of the profile to `keep` if you want this"
+            } else {
+                "Waydroid, if you use it, was stopped after a run with a CloseDown task. Set \
+                 `connection.lifecycle` of the profile to `managed` to always do this. The default \
+                 `auto` only stops it if it was not running before"
+            }
+            .to_owned(),
+        );
     }
 
     let mut converted = object!(
@@ -325,39 +334,53 @@ fn split(tasks: Vec<Task>) -> Result<Vec<Session>> {
     Ok(sessions)
 }
 
-/// Removes the StartUp tasks if `start_game` does the same.
-fn take_start_up(sessions: &mut [Session]) -> bool {
-    let is_first = |session: &Session| session.tasks.len() > 1 && session.tasks[0].is_default();
-    let can_take = count(sessions, TaskType::StartUp) == sessions.len()
-        && sessions.iter().all(is_first)
-        && sessions
-            .iter()
-            .all(|session| session.tasks[0].kind == TaskType::StartUp);
-    if can_take {
-        for session in sessions {
-            session.tasks.remove(0);
+/// Removes the StartUp tasks and returns the value of `start_game` that replaces them.
+fn take_start_up(sessions: &mut [Session], notes: &mut Vec<String>) -> Result<bool> {
+    let is_plain = |task: &Task| task.is_plain(TaskType::StartUp);
+    let start_game = sessions
+        .iter()
+        .all(|session| session.tasks.first().is_some_and(is_plain));
+    let mut always_started = true;
+    if start_game {
+        for session in &mut *sessions {
+            always_started &= session.tasks.remove(0).is_on() == Some(true);
         }
     }
-    can_take
-}
-
-/// Removes the CloseDown task if `close_game` does the same.
-fn take_close_down(sessions: &mut [Session]) -> bool {
-    let is_only = count(sessions, TaskType::CloseDown) == 1;
-    let Some(Session { tasks, .. }) = sessions.last_mut() else {
-        return false;
-    };
-    let is_last = |task: &Task| task.kind == TaskType::CloseDown && task.is_default();
-    let can_take = is_only && tasks.len() > 1 && tasks.last().is_some_and(is_last);
-    if can_take {
-        tasks.pop();
+    ensure!(
+        !contains(sessions, TaskType::StartUp),
+        "config v2 has no StartUp task. `start_game` starts the game and logs in before all other \
+         tasks. Move the StartUp task to the beginning, without conditions and questions"
+    );
+    if !always_started {
+        notes.push(
+            "`start_game_enabled` of a StartUp task was not `true`, or depended on an answer. Now \
+             the game is always started if it is not running"
+                .to_owned(),
+        );
     }
-    can_take
+    Ok(start_game)
 }
 
-fn count(sessions: &[Session], kind: TaskType) -> usize {
-    let tasks = sessions.iter().flat_map(|session| &session.tasks);
-    tasks.filter(|task| task.kind == kind).count()
+/// Removes the CloseDown tasks and returns the value of `close_game` that replaces them.
+///
+/// Closing the game before switching to the next account is not necessary.
+fn take_close_down(sessions: &mut [Session]) -> Result<bool> {
+    let is_plain = |task: &mut Task| task.is_plain(TaskType::CloseDown);
+    let mut close_game = false;
+    for session in &mut *sessions {
+        close_game = session.tasks.pop_if(is_plain).is_some();
+    }
+    ensure!(
+        !contains(sessions, TaskType::CloseDown),
+        "config v2 has no CloseDown task. `close_game` closes the game after all other tasks. Move \
+         the CloseDown task to the end, without conditions and questions"
+    );
+    Ok(close_game)
+}
+
+fn contains(sessions: &[Session], kind: TaskType) -> bool {
+    let mut tasks = sessions.iter().flat_map(|session| &session.tasks);
+    tasks.any(|task| task.kind == kind)
 }
 
 fn to_values(tasks: &[Task]) -> Vec<Value> {
@@ -465,6 +488,7 @@ impl Task {
         for name in PROFILE_PARAMS {
             self.remove(name);
         }
+        self.remove("account_name");
         Ok(())
     }
 
@@ -502,12 +526,22 @@ impl Task {
         }
     }
 
-    /// Returns whether the task does nothing else than starting or closing the game.
-    fn is_default(&self) -> bool {
+    /// Returns whether this is a disabled StartUp or CloseDown task.
+    fn never_starts_or_closes(&self) -> bool {
+        matches!(self.kind, TaskType::StartUp | TaskType::CloseDown)
+            && self
+                .fixed("enable")
+                .is_ok_and(|enable| enable == Some(&false.into()))
+    }
+
+    /// Returns whether the task does nothing else than starting or closing the game, regardless of
+    /// conditions and answers.
+    fn is_plain(&self, kind: TaskType) -> bool {
         let is_switch = |name: &String| self.switches().iter().any(|(switch, _)| switch == name);
-        self.condition.is_none()
+        self.kind == kind
+            && self.condition.is_none()
             && self.overrides.is_empty()
-            && self.is_on() == Some(true)
+            && self.fixed("enable").is_ok()
             && self.params.keys().all(is_switch)
     }
 
@@ -887,6 +921,7 @@ mod tests {
         Report, TaskContext,
         task::{EvaluateArgs, TaskOutcome},
     };
+    use maa_executor::Login;
     use maa_question::Resolver;
     use serde_json::json;
 
@@ -932,18 +967,25 @@ mod tests {
             config_dir: maa_dirs::config(),
         };
         let accounts = file.evaluate(&args, &mut Resolver::batch()).unwrap();
-        let tasks = accounts.into_iter().flat_map(|account| account.tasks);
-        let mut tasks: Vec<_> = tasks
-            .filter_map(|task| match task.outcome {
-                TaskOutcome::Planned { mut params, .. } => {
+        let client = context.client_type.to_str();
+        let mut tasks = Vec::new();
+        for account in accounts {
+            if let Some(Login { account }) = account.login {
+                let params = object!(
+                    "start_game_enabled" => true,
+                    "client_type" => client,
+                    "account_name" => @if_some account,
+                );
+                tasks.push((TaskType::StartUp, params));
+            }
+            for task in account.tasks {
+                if let TaskOutcome::Planned { mut params, .. } = task.outcome {
                     params.remove("enable");
-                    Some((task.kind, params.into()))
+                    tasks.push((task.kind, params.into()));
                 }
-                TaskOutcome::Skipped(_) => None,
-            })
-            .collect();
+            }
+        }
         if file.close_game() {
-            let client = context.client_type.to_str();
             tasks.push((TaskType::CloseDown, object!("client_type" => client)));
         }
         tasks
@@ -997,74 +1039,23 @@ tasks:
             assert_migrates(yaml, expected.clone());
         }
 
-        for (yaml, start_game, close_game, tasks) in [
-            // Nothing else would be left.
-            (
-                "{ startup: true, closedown: true, tasks: [] }",
-                false,
-                true,
-                json!([{"type": "StartUp", "params": {"start_game_enabled": true}}]),
-            ),
-            (
-                "tasks: [{ type: Award }]",
-                false,
-                false,
-                json!([{"type": "Award"}]),
-            ),
-            // It only waits for the home screen.
-            (
-                "tasks: [{ type: StartUp }, { type: Award }]",
-                false,
-                false,
-                json!([{"type": "StartUp"}, {"type": "Award"}]),
-            ),
-            // The environment is not closed.
+        for (yaml, start_game, close_game) in [
+            ("tasks: [{ type: Award }]", false, false),
             (
                 "{ closedown: false, tasks: [{ type: Award }, { type: CloseDown }] }",
                 false,
-                false,
-                json!([{"type": "Award"}, {"type": "CloseDown"}]),
+                true,
             ),
-            (
-                "tasks: [{ type: CloseDown }, { type: Award }]",
-                false,
-                false,
-                json!([{"type": "CloseDown"}, {"type": "Award"}]),
-            ),
+            // They are never executed.
             (
                 "
 tasks:
-  - { type: Award }
-  - { type: CloseDown, variants: [{ condition: { type: DayMod, divisor: 1 } }] }
-",
-                false,
-                false,
-                json!([
-                    {"type": "Award"},
-                    {"type": "CloseDown", "if": {"divisor": 1, "timezone": "Local"}},
-                ]),
-            ),
-            (
-                "
-tasks:
-  - type: StartUp
-    params: { start_game_enabled: { default: true, description: start the game } }
+  - { type: CloseDown, params: { enable: false } }
   - type: Award
+  - { type: StartUp, params: { enable: false, start_game_enabled: true } }
 ",
                 false,
                 false,
-                json!([
-                    {
-                        "type": "StartUp",
-                        "inputs": {
-                            "start_game_enabled": {
-                                "description": "start the game",
-                                "default": true,
-                            },
-                        },
-                    },
-                    {"type": "Award"},
-                ]),
             ),
         ] {
             assert_migrates(
@@ -1073,9 +1064,17 @@ tasks:
                     "version": 2,
                     "start_game": start_game,
                     "close_game": close_game,
-                    "tasks": tasks,
+                    "tasks": [{"type": "Award"}],
                 }),
             );
+        }
+
+        for params in ["{}", "{ start_game_enabled: { default: true } }"] {
+            let yaml = format!("tasks: [{{ type: StartUp, params: {params} }}, {{ type: Award }}]");
+            let (converted, notes) = migrate(&yaml).unwrap();
+            assert_eq!(converted["start_game"], true);
+            assert_eq!(converted["tasks"], json!([{"type": "Award"}]));
+            assert!(notes[1].contains("is always started"), "{notes:?}");
         }
     }
 
@@ -1100,8 +1099,8 @@ tasks:
                 "sessions": [{"account": "1234"}, {"account": "5678"}],
             }),
         );
-        // The game is closed for each account.
-        assert_migrates(
+        // The game is not closed before switching to the next account.
+        let (converted, _) = migrate(
             "
 tasks:
   - { type: StartUp, params: { start_game_enabled: true, account_name: '1234' } }
@@ -1111,50 +1110,19 @@ tasks:
   - type: Mall
   - type: CloseDown
 ",
+        )
+        .unwrap();
+        assert_eq!(
+            converted,
             json!({
                 "version": 2,
                 "start_game": true,
-                "close_game": false,
+                "close_game": true,
                 "sessions": [
-                    {"account": "1234", "tasks": [{"type": "Award"}, {"type": "CloseDown"}]},
-                    {"account": "5678", "tasks": [{"type": "Mall"}, {"type": "CloseDown"}]},
+                    {"account": "1234", "tasks": [{"type": "Award"}]},
+                    {"account": "5678", "tasks": [{"type": "Mall"}]},
                 ],
-            }),
-        );
-        assert_migrates(
-            "tasks: [{ type: StartUp, params: { start_game_enabled: true, account_name: '1' } }]",
-            json!({
-                "version": 2,
-                "start_game": false,
-                "close_game": false,
-                "tasks": [{"type": "StartUp", "params": {"start_game_enabled": true}}],
-                "sessions": [{"account": "1"}],
-            }),
-        );
-        // The game has to be running already.
-        assert_migrates(
-            "
-tasks:
-  - { type: StartUp, params: { start_game_enabled: false, account_name: '1' } }
-  - type: Award
-  - { type: StartUp, params: { account_name: '2' } }
-  - type: Mall
-",
-            json!({
-                "version": 2,
-                "start_game": false,
-                "close_game": false,
-                "sessions": [
-                    {
-                        "account": "1",
-                        "tasks": [
-                            {"type": "StartUp", "params": {"start_game_enabled": false}},
-                            {"type": "Award"},
-                        ],
-                    },
-                    {"account": "2", "tasks": [{"type": "StartUp"}, {"type": "Mall"}]},
-                ],
-            }),
+            })
         );
     }
 
@@ -1413,8 +1381,9 @@ tasks:
             second("{ type: CloseDown, params: { enable: false } }, { type: Award }"),
             ""
         );
-        let note = second("{ type: CloseDown }, { type: Award }");
-        assert!(note.ends_with("because `close_game` is false"), "{note}");
+        let (_, notes) =
+            migrate("{ closedown: false, tasks: [{ type: Award }, { type: CloseDown }] }").unwrap();
+        assert!(notes[1].contains("to `keep`"), "{notes:?}");
         for (params, expected) in [
             (
                 "report_to_penguin: true",
@@ -1495,7 +1464,7 @@ tasks:
             ),
             (
                 format!(
-                    "{{ client_type: YoStarEN, tasks: [{}] }}",
+                    "{{ client_type: YoStarEN, tasks: [{}, {{ type: Award }}] }}",
                     start_up("account_name: '1'")
                 ),
                 "`YoStarEN` does not support switching accounts",
@@ -1518,6 +1487,30 @@ tasks:
                 "has to be executed regardless of conditions and answers",
             ),
             ("tasks: []".to_owned(), "there are no tasks"),
+            (
+                "{ startup: true, closedown: true, tasks: [] }".to_owned(),
+                "there is nothing to do besides starting or closing the game",
+            ),
+            (
+                format!("tasks: [{{ type: StartUp, {conditional} }}, {{ type: Award }}]"),
+                "config v2 has no StartUp task",
+            ),
+            (
+                "tasks: [{ type: Award }, { type: StartUp }]".to_owned(),
+                "config v2 has no StartUp task",
+            ),
+            (
+                "tasks: [{ type: StartUp, params: { enable: { default: true } } }]".to_owned(),
+                "config v2 has no StartUp task",
+            ),
+            (
+                format!("tasks: [{{ type: Award }}, {{ type: CloseDown, {conditional} }}]"),
+                "config v2 has no CloseDown task",
+            ),
+            (
+                "tasks: [{ type: CloseDown }, { type: Award }]".to_owned(),
+                "config v2 has no CloseDown task",
+            ),
             (
                 format!(
                     "tasks: [{{ type: Fight, params: {{ client_type: txwy }}, {conditional} }}]"

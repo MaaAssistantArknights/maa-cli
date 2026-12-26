@@ -125,7 +125,7 @@ address = "127.0.0.1:1717" # 기본값
 screencap_mode = "Default" # 스크린샷 방식. "Default", "BGR", "SCK" 중 하나
 ```
 
-`SCK`는 macOS의 ScreenCaptureKit을 사용합니다. 사용자 정의 작업과 `maa startup`을 실행하면 게임을 자동으로 엽니다.
+`SCK`는 macOS의 ScreenCaptureKit을 사용합니다. `maa startup`과 [게임을 시작하는](tasks.md#게임-시작과-종료) 사용자 정의 작업은 게임을 자동으로 엽니다. 다른 작업은 게임이 이미 열려 있어야 합니다.
 
 #### Waydroid
 
@@ -139,7 +139,7 @@ type = "Waydroid"
 lifecycle = "auto"
 ```
 
-사용자 정의 작업과 `maa startup`을 실행하면 Waydroid를 자동으로 시작할 수 있습니다. `lifecycle`은 시작하고 중지할지를 지정합니다:
+`maa startup`과 [게임을 시작하는](tasks.md#게임-시작과-종료) 사용자 정의 작업은 Waydroid를 자동으로 시작할 수 있습니다. 다른 작업은 Waydroid가 이미 실행 중이어야 합니다. `lifecycle`은 시작하고 중지할지를 지정합니다:
 
 | `lifecycle` | Waydroid가 실행 중이 아닐 때 | 작업 파일이 게임을 종료할 때 |
 | --- | --- | --- |
@@ -227,7 +227,7 @@ user_resource = false
 | `advanced.inference_engine` | `"cpu"` | 문자 인식에 사용할 장치. `"cpu"` 또는 `"webgpu:0"` 같은 GPU이며, 숫자는 GPU의 번호. Windows에서는 `"0"`처럼 번호만 쓸 수도 있으며, 이때 DirectML을 사용 |
 | `advanced.user_resource` | `false` | [사용자 정의 리소스](#사용자-정의-리소스)를 불러올지 여부 |
 
-이번 실행에서 게임에 로그인한 경우에만 연결이 끊어진 후 다시 로그인할 수 있습니다. 따라서 `maa startup`을 제외한 사전 정의 작업과, `start_game: false`이고 `StartUp`이 없는 사용자 정의 작업은 다시 로그인하지 않습니다.
+이번 실행에서 게임에 로그인한 경우에만 연결이 끊어진 후 다시 로그인할 수 있습니다. 따라서 `maa startup`을 제외한 사전 정의 작업과 `start_game: false`인 사용자 정의 작업은 다시 로그인하지 않습니다.
 
 ### 사용자 정의 리소스
 

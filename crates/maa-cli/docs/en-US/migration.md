@@ -58,7 +58,7 @@ If a task file does something that v2 cannot do, such as asking for the client, 
 | --- | --- |
 | `variants` decide the parameters, and a task without a matching one is skipped | [`overrides`](tasks.md#change-parameters-by-condition) change the parameters, and [`if`](tasks.md#conditions) decides whether to execute the task |
 | `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }`, with the game time by default |
-| `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | [`start_game` and `close_game`](tasks.md#start-and-close-the-game), the game is started and closed by default |
+| `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | [`start_game` and `close_game`](tasks.md#start-and-close-the-game), by default the game is started before all tasks and closed after them |
 | Parameters to ask for are in `params` | They are in [`inputs`](tasks.md#inputs) |
 | `account_name` of `StartUp` | [`account`](config.md#account) of the profile, or [`sessions`](tasks.md#several-accounts) of the task file |
 | `preset` in `[connection]` | [`connection.type`](config.md#devices), and the default touch mode is `MaaTouch` instead of `MiniTouch` |

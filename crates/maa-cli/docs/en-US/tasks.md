@@ -24,7 +24,7 @@ tasks:
 
 The `tasks` are executed one after another. See the [MAA integration documentation][task-types] for their types and parameters.
 
-- The [profile](config.md#profile) decides the client, the account and the reports, so they cannot be in `params`. This concerns `client_type`, `account_name`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu` and `yituliu_id`.
+- The [profile](config.md#profile) decides the client and the reports, so they cannot be in `params`. This concerns `client_type`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu` and `yituliu_id`.
 - A value of the wrong type is an error. An unknown parameter only causes a warning and is still passed to MaaCore.
 - Set the parameter `enable` to `false` to skip a task for now.
 - The parameter `filename` can be a relative path. Infrastructure plans are relative to `$MAA_CONFIG_DIR/infrast`, and jobs for Stationary Security Service to `$MAA_CONFIG_DIR/ssscopilot`. The same applies to other tasks, the name of the directory is the type of the task in lower case. These files must be in JSON format.
@@ -35,7 +35,7 @@ By default, the game starts and logs in to the account of the profile before the
 
 To keep the game running afterwards, set `close_game` to `false`. To use the game as it is, set `start_game` to `false`. The game is then still closed by default.
 
-To start or close the game at another time, set the option to `false` and add `StartUp` or `CloseDown` to the `tasks`. Tasks before the first `StartUp` use the game as it is, with its current account.
+`StartUp` and `CloseDown` cannot be in `tasks`. To only start or close the game, use `maa startup` and `maa closedown`.
 
 ## Conditions
 
@@ -198,7 +198,7 @@ sessions:
 - `account` works like the one of a [profile](config.md#account). With `sessions`, the `account` of the profile has no effect.
 - `-S` applies to all accounts and takes precedence over `set`. Any other input is asked for each account.
 - If an account fails to log in, its tasks are skipped and the next account continues. An account without tasks to execute does not log in.
-- If `start_game` is `false`, the first task of each account must be `StartUp`.
+- Switching accounts needs a login, so `sessions` cannot be used with `start_game: false`.
 - `YoStarEN` and `YoStarJP` do not support switching accounts. Different clients, such as `Official` and `Bilibili`, need separate profiles and runs.
 
 ## Examples

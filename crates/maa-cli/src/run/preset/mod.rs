@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use maa_json_ext::{Value, object};
+use maa_json_ext::Value;
 use maa_types::TaskType;
 
 use crate::context::AppContext;
@@ -21,30 +21,6 @@ pub struct PresetContext<'a> {
     pub app: &'a AppContext,
     /// The `resource` directories.
     pub resources: &'a [PathBuf],
-}
-
-pub struct StartUp;
-
-impl Preset for StartUp {
-    fn to_task_type(&self) -> TaskType {
-        TaskType::StartUp
-    }
-
-    fn into_parameters(self, _: &PresetContext<'_>) -> Result<Value> {
-        Ok(object!("start_game_enabled" => true))
-    }
-}
-
-pub struct CloseDown;
-
-impl Preset for CloseDown {
-    fn to_task_type(&self) -> TaskType {
-        TaskType::CloseDown
-    }
-
-    fn into_parameters(self, _: &PresetContext<'_>) -> Result<Value> {
-        Ok(object!())
-    }
 }
 
 mod fight;

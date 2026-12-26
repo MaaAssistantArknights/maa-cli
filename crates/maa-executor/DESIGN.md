@@ -25,7 +25,7 @@ flowchart LR
 以登录后刷理智为例：
 
 ```text
-检查计划    MaaCore 检查 StartUp 和 Fight 的参数
+检查计划    由 login 生成 StartUp，MaaCore 检查 StartUp 和 Fight 的参数
 准备设备    启动环境 → 启动 Worker → 连接
 StartUp     start → 消息 → Finished
 Fight       start → 消息 → Finished

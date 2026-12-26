@@ -26,8 +26,7 @@ pub(crate) fn known(kind: TaskType) -> impl Iterator<Item = (&'static str, Kind)
     use Kind::*;
 
     let params: &[_] = match kind {
-        TaskType::StartUp => &[("start_game_enabled", Bool)],
-        TaskType::CloseDown | TaskType::Depot | TaskType::OperBox => &[],
+        TaskType::StartUp | TaskType::CloseDown | TaskType::Depot | TaskType::OperBox => &[],
         TaskType::Fight => &[
             ("stage", String),
             ("medicine", Int),

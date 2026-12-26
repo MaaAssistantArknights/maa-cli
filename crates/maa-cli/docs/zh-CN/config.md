@@ -125,7 +125,7 @@ address = "127.0.0.1:1717" # 默认值
 screencap_mode = "Default" # 截图方式，可选值为 "Default"、"BGR" 和 "SCK"
 ```
 
-`SCK` 使用 macOS 的 ScreenCaptureKit 截图。运行自定义任务和 `maa startup` 时会自动打开游戏。
+`SCK` 使用 macOS 的 ScreenCaptureKit 截图。`maa startup` 和[启动游戏](tasks.md#启动和关闭游戏)的自定义任务会自动打开游戏，其他任务要求游戏已经打开。
 
 #### Waydroid
 
@@ -139,7 +139,7 @@ type = "Waydroid"
 lifecycle = "auto"
 ```
 
-运行自定义任务和 `maa startup` 时可以自动启动 Waydroid，`lifecycle` 指定是否启动和停止它：
+`maa startup` 和[启动游戏](tasks.md#启动和关闭游戏)的自定义任务可以自动启动 Waydroid，其他任务要求它已经运行。`lifecycle` 指定是否启动和停止它：
 
 | `lifecycle` | Waydroid 没有运行时 | 任务文件关闭游戏时 |
 | --- | --- | --- |
@@ -227,7 +227,7 @@ user_resource = false
 | `advanced.inference_engine` | `"cpu"` | 用于文字识别的设备：`"cpu"` 或者 GPU，例如 `"webgpu:0"`，数字是 GPU 的序号。在 Windows 上可以只写序号，例如 `"0"`，此时使用 DirectML |
 | `advanced.user_resource` | `false` | 是否加载[自定义资源](#自定义资源) |
 
-只有本次运行登录过游戏时，掉线后才能重新登录。因此，除 `maa startup` 外的预定义任务以及 `start_game: false` 且没有 `StartUp` 的自定义任务不会重新登录。
+只有本次运行登录过游戏时，掉线后才能重新登录。因此，除 `maa startup` 外的预定义任务以及 `start_game: false` 的自定义任务不会重新登录。
 
 ### 自定义资源
 

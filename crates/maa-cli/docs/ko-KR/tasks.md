@@ -24,7 +24,7 @@ tasks:
 
 `tasks`의 작업은 차례대로 실행됩니다. 종류와 매개변수는 [MAA 통합 문서][task-types]를 참고하세요.
 
-- 클라이언트, 계정, 보고는 [profile](config.md#profile)에서 결정하므로 `params`에 쓸 수 없습니다. 해당하는 매개변수는 `client_type`, `account_name`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, `yituliu_id`입니다.
+- 클라이언트와 보고는 [profile](config.md#profile)에서 결정하므로 `params`에 쓸 수 없습니다. 해당하는 매개변수는 `client_type`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, `yituliu_id`입니다.
 - 매개변수 값의 타입이 잘못되면 오류가 발생합니다. 알 수 없는 매개변수 이름은 경고만 표시하고 그대로 MaaCore에 전달합니다.
 - 매개변수 `enable`을 `false`로 설정하면 작업을 일시적으로 건너뛸 수 있습니다.
 - 매개변수 `filename`에는 상대 경로를 사용할 수 있습니다. 기반시설 계획은 `$MAA_CONFIG_DIR/infrast`, 보안 파견의 자동지휘 파일은 `$MAA_CONFIG_DIR/ssscopilot`을 기준으로 합니다. 다른 작업도 마찬가지이며, 디렉터리 이름은 작업 종류를 소문자로 쓴 것입니다. 이 파일들은 JSON 형식이어야 합니다.
@@ -35,7 +35,7 @@ tasks:
 
 끝난 후에도 게임을 유지하려면 `close_game`을 `false`로 설정합니다. 현재 게임을 그대로 조작하려면 `start_game`을 `false`로 설정합니다. 이때도 기본적으로 끝난 후 게임을 종료합니다.
 
-다른 시점에 게임을 시작하거나 종료하려면 해당 옵션을 `false`로 설정하고 `tasks`에 `StartUp` 또는 `CloseDown`을 추가합니다. 첫 `StartUp` 이전의 작업은 현재 게임을 그대로 조작하며, 게임에 현재 로그인된 계정을 사용합니다.
+`tasks`에는 `StartUp`과 `CloseDown`을 사용할 수 없습니다. 게임을 시작하거나 종료하기만 하려면 `maa startup`과 `maa closedown`을 사용합니다.
 
 ## 조건
 
@@ -198,7 +198,7 @@ sessions:
 - `account`의 작성 방법은 [profile](config.md#계정)과 같습니다. `sessions`를 사용하면 profile의 `account`는 적용되지 않습니다.
 - `-S`는 모든 계정에 적용되며 `set`보다 우선합니다. 답하지 않은 입력은 계정마다 따로 요청합니다.
 - 로그인에 실패한 계정의 작업은 건너뛰고 다음 계정으로 넘어갑니다. 실행할 작업이 없는 계정에는 로그인하지 않습니다.
-- `start_game`이 `false`이면 각 계정의 첫 작업은 `StartUp`이어야 합니다.
+- 계정을 전환하려면 로그인이 필요하므로 `sessions`는 `start_game: false`와 함께 사용할 수 없습니다.
 - 글로벌 서버와 일본 서버는 계정 전환을 지원하지 않습니다. 중국 공식 서버와 중국 Bilibili 서버처럼 클라이언트가 다르면 서로 다른 profile로 따로 실행해야 합니다.
 
 ## 예시

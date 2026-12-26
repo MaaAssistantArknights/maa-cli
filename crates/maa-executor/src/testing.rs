@@ -14,7 +14,7 @@ use tokio::time::sleep;
 
 use crate::{
     AutoReconnect, Connection, CoreSpec, Device, DeviceSpec, Event, Events, Executor, Finish,
-    Outcome, Phase, Run, RunOptions, RunPlan, RunStatus, SessionPlan, TaskPlan, TaskState,
+    Login, Outcome, Phase, Run, RunOptions, RunPlan, RunStatus, SessionPlan, TaskPlan, TaskState,
 };
 
 const LONG: Duration = Duration::from_secs(20);
@@ -97,12 +97,15 @@ pub(crate) fn task(name: &str) -> TaskPlan {
     }
 }
 
-/// Creates a plan with these sessions, each of which consists of a setup and the other tasks. The
-/// setup is left out if it is empty.
+/// Creates a plan with these sessions, each of which consists of an account to log in to and the
+/// tasks. Without an account, the session does not log in. The account tells the fake what to do,
+/// like the names of the tasks.
 pub(crate) fn plan(sessions: &[(&str, &[&str])]) -> RunPlan {
-    let session = |(setup, tasks): &(&str, &[&str])| SessionPlan {
+    let session = |(login, tasks): &(&str, &[&str])| SessionPlan {
         name: None,
-        setup: (!setup.is_empty()).then(|| task(setup)),
+        login: (!login.is_empty()).then(|| Login {
+            account: Some((*login).to_owned()),
+        }),
         tasks: tasks.iter().map(|name| task(name)).collect(),
     };
     RunPlan {

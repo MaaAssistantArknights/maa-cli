@@ -99,6 +99,16 @@ pub fn run_preset(app: &AppContext, preset: impl preset::Preset, args: CommonArg
     v2::Runner::new(app, &args)?.run_preset(preset)
 }
 
+/// Starts the game and logs in, which requires a profile of config v2.
+pub fn start_game(app: &AppContext, args: CommonArgs) -> Result<()> {
+    v2::Runner::new(app, &args)?.start_game()
+}
+
+/// Closes the game, which requires a profile of config v2.
+pub fn close_game(app: &AppContext, args: CommonArgs) -> Result<()> {
+    v2::Runner::new(app, &args)?.close_game()
+}
+
 /// Stops the environment that the game runs in, which requires a profile of config v2.
 pub fn stop_env(app: &AppContext, args: CommonArgs) -> Result<()> {
     v2::Runner::new(app, &args)?.stop_env()

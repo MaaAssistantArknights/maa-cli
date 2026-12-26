@@ -161,7 +161,7 @@ impl Progress {
     /// Sets the state of a task unless it has already ended.
     ///
     /// The first final state is kept: MaaCore reports a task as stopped even if it has just
-    /// completed, and a setup may be executed again.
+    /// completed, and a login may be repeated.
     fn task(&self, at: TaskPosition, state: TaskState) {
         if !self.state(at).is_final() {
             let time = Timestamp::now();
@@ -241,7 +241,7 @@ impl Execution {
         };
 
         let mut succeeded = self.progress.status.borrow().errors.is_empty();
-        for (at, _) in plan.tasks() {
+        for at in plan.positions() {
             self.progress.give_up(at);
             succeeded &= self.progress.state(at) == TaskState::Succeeded;
         }
@@ -262,7 +262,7 @@ impl Execution {
         self.progress.emit(Event::Phase(Phase::Running));
         for (index, session) in plan.sessions.iter().enumerate() {
             self.session(plan, index, session).await?;
-            for (at, _) in plan.tasks().filter(|(at, _)| at.session == index) {
+            for at in plan.positions().filter(|at| at.session == index) {
                 self.progress.give_up(at);
             }
         }
@@ -280,22 +280,23 @@ impl Execution {
             session: index,
             task,
         };
-        let setup = session.setup.as_ref();
-        if let Some(setup) = setup
-            && self.task(plan, Some(at(0)), setup).await? != End::Succeeded
+        let client_type = self.control.spec.connection.client_type;
+        let login = session.login.as_ref().map(|login| login.task(client_type));
+        if let Some(login) = &login
+            && self.task(plan, Some(at(0)), login).await? != End::Succeeded
         {
             return Ok(());
         }
 
         let mut may_log_in = plan.options.auto_reconnect != AutoReconnect::Never;
         let mut offline = false;
-        for (at, task) in (usize::from(setup.is_some())..).map(at).zip(&session.tasks) {
+        for (at, task) in (usize::from(login.is_some())..).map(at).zip(&session.tasks) {
             let mut next = Rest::Task(task.clone());
             while let Rest::Task(task_or_rest) = next {
                 if offline {
-                    let setup = setup.filter(|_| may_log_in);
+                    let login = login.as_ref().filter(|_| may_log_in);
                     may_log_in = plan.options.auto_reconnect == AutoReconnect::Always;
-                    if !self.log_in_again(plan, index, setup).await? {
+                    if !self.log_in_again(plan, index, login).await? {
                         return Ok(());
                     }
                 }
@@ -309,21 +310,21 @@ impl Execution {
         Ok(())
     }
 
-    /// Executes the setup again after the game has gone offline.
+    /// Repeats the login after the game has gone offline.
     ///
     /// Returns whether the remaining tasks of the session can be executed.
     async fn log_in_again(
         &mut self,
         plan: &RunPlan,
         session: usize,
-        setup: Option<&TaskPlan>,
+        login: Option<&TaskPlan>,
     ) -> Result<bool, Stop> {
-        let Some(setup) = setup else {
+        let Some(login) = login else {
             self.progress.error("the game went offline");
             return Ok(false);
         };
         let at = TaskPosition { session, task: 0 };
-        let succeeded = self.task(plan, Some(at), setup).await? == End::Succeeded;
+        let succeeded = self.task(plan, Some(at), login).await? == End::Succeeded;
         if !succeeded {
             self.progress
                 .error("the game went offline, and logging in again failed");
@@ -363,15 +364,24 @@ impl Execution {
                 "the environment of this device cannot be stopped".to_owned(),
             ));
         }
-        let tasks: Vec<_> = plan.tasks().collect();
-        let core_tasks = tasks.iter().map(|(_, task)| core_task(task));
-        let core_tasks = core_tasks.collect::<Result<Vec<_>, _>>()?;
+        let client_type = self.control.spec.connection.client_type;
+        let mut core_tasks = Vec::new();
+        for session in &plan.sessions {
+            if let Some(login) = &session.login {
+                core_tasks.push(core_task(&login.task(client_type))?);
+            }
+            for task in &session.tasks {
+                core_tasks.push(core_task(task)?);
+            }
+        }
         let progress = &self.progress;
         let mut on_message = |message| progress.message(None, message);
         let check = self.control.check(&core_tasks, &mut on_message);
         match until_cancelled(&mut self.cancelled, check).await? {
             Err(Error::Worker(WorkerError::Rejected(Rejected::InvalidTask { index }))) => {
-                let (at, task) = tasks[index];
+                let at = plan.positions().collect::<Vec<_>>()[index];
+                let status = self.progress.status.borrow();
+                let task = &status.sessions[at.session].tasks[at.task];
                 let name = task.name.as_deref().unwrap_or(task.kind.to_str());
                 Err(Stop::Failed(format!(
                     "MaaCore did not accept the parameters of task {} ({name}) in session {}",
@@ -821,12 +831,12 @@ mod tests {
     async fn cancel_tasks() {
         let program = Program::new();
         let mut device = program.open("good");
-        for (setup, running, expected) in [
+        for (login, running, expected) in [
             ("a", "long", [Succeeded, Stopped, Skipped]),
             // It has to be killed.
             ("a", "stuck", [Succeeded, Unknown, Skipped]),
         ] {
-            let mut both = plan(&[(setup, &[running, "b"]), ("login2", &["c"])]);
+            let mut both = plan(&[(login, &[running, "b"]), ("login2", &["c"])]);
             both.finish = Finish::CloseGame;
             let (run, mut events) = device.run(both).unwrap();
             wait_for_task(&mut events, 1).await;
@@ -889,6 +899,26 @@ mod tests {
         device.close().await;
     }
 
+    /// The game can also be closed without executing anything before.
+    #[tokio::test]
+    async fn close_the_game_only() {
+        let program = Program::new();
+        for (address, task, expected) in [
+            ("good", "append CloseDown", Outcome::Succeeded),
+            ("sticky", "append fail", Outcome::Failed),
+        ] {
+            let mut device = program.open(address);
+            let mut plan = plan(&[]);
+            plan.finish = Finish::CloseGame;
+            let status = execute(&mut device, plan).await;
+            assert_eq!(outcome(&status), expected);
+            let mut calls = program.take_calls(address);
+            calls.retain(|call| call.starts_with("append"));
+            assert_eq!(calls, [task]);
+            device.close().await;
+        }
+    }
+
     #[tokio::test]
     async fn game_that_cannot_be_closed() {
         let program = Program::new();
@@ -923,7 +953,7 @@ mod tests {
         use AutoReconnect::{Always, Never, Once};
 
         let program = Program::new();
-        for (address, option, setup, tasks, expected, error) in [
+        for (address, option, login, tasks, expected, error) in [
             (
                 "never",
                 Never,
@@ -965,7 +995,7 @@ mod tests {
                 Some("the game went offline, and logging in again failed"),
             ),
             (
-                "without_setup",
+                "without_login",
                 Always,
                 "",
                 &["offline", "a"],
@@ -973,7 +1003,7 @@ mod tests {
                 Some("the game went offline"),
             ),
             (
-                "during_setup",
+                "during_login",
                 Always,
                 "offline",
                 &["a"],
@@ -982,7 +1012,7 @@ mod tests {
             ),
         ] {
             let mut device = program.open(address);
-            let mut both = plan(&[(setup, tasks), ("", &["b"])]);
+            let mut both = plan(&[(login, tasks), ("", &["b"])]);
             both.options.auto_reconnect = option;
             let status = execute(&mut device, both).await;
             assert_eq!(states(&status), [expected, &[Succeeded]], "{address}");
