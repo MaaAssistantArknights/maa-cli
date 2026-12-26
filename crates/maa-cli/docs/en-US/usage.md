@@ -122,7 +122,7 @@ Both commands require a v2 profile (`-p <name>`, default `default`). They never 
 
 ## Background Service
 
-By default, every command loads MaaCore and connects to the device on its own, and disconnects at the end. While `maa serve` is running, this service executes all other commands:
+By default, every command loads MaaCore and connects to the device on its own, and disconnects at the end. While the daemon is running, it executes tasks for other commands:
 
 - **Shared connection**: If the tasks succeed and the game is not closed, the device stays connected for 5 minutes, so the next command does not have to load MaaCore again. Other programs cannot use the device in the meantime. `--idle-timeout <seconds>` changes this time, and `0` disconnects immediately.
 - **One after another**: Several `maa run` on the same device wait for each other, while different devices are independent. All other commands depend on what the game currently shows, so they fail if the device is in use.
@@ -130,7 +130,7 @@ By default, every command loads MaaCore and connects to the device on its own, a
 
 | Command | Effect |
 | --- | --- |
-| `maa serve` | Start the service. `Ctrl+C` stops all runs and exits |
+| `maa daemon serve` | Run the daemon in the foreground. `Ctrl+C` stops all runs and exits |
 | `maa ps` | List the active, waiting and most recent runs |
 | `maa watch [ID]` | Show the progress of a run until it ends, and then its summary. `Ctrl+C` only ends this command, and the run goes on |
 | `maa cancel [ID]...` | Cancel one or more runs without closing the game |
@@ -144,25 +144,28 @@ maa run daily -d
 maa watch
 ```
 
-The exit status of the command then only tells whether the run was submitted. Stopping `maa serve` also cancels the runs in the background.
+The exit status of the command then only tells whether the run was submitted. Stopping the daemon also cancels the runs in the background.
 
-The service only supports profiles of config v2. Restart `maa serve` after updating maa-cli. Without the service, `maa run` also waits for other commands to finish, but the order is not guaranteed.
+The daemon only supports v2 profiles. Restart it after updating maa-cli. Without the daemon, `maa run` also waits for other commands to finish, but the order is not guaranteed.
 
 ### Start at Login
 
-`maa service` lets the system start `maa serve` when you log in, so no terminal has to stay open:
+Install the daemon as a service to start it at login without keeping a terminal open.
 
 | Command | Description |
 | --- | --- |
-| `maa service install` | Install the service and start it now. It also accepts `--idle-timeout`. Installing again replaces the previous settings |
-| `maa service uninstall` | Stop the service and remove it |
-| `maa service restart` | Restart the service, which is necessary after updating maa-cli |
-| `maa service status` | Show whether the service is installed and whether `maa serve` is running |
+| `maa daemon install` | Install the service and start it now. It also accepts `--idle-timeout`. Installing again replaces the previous settings |
+| `maa daemon uninstall` | Stop the service and remove it |
+| `maa daemon start` | Start the installed service. If a daemon is already running, do nothing |
+| `maa daemon stop` | Stop the service until the next login or `maa daemon start` |
+| `maa daemon restart` | Restart the service, which is necessary after updating maa-cli |
+| `maa daemon status` | Show whether the service is installed and whether the daemon is running |
 
+- If you started the daemon in a terminal, stop it there with `Ctrl+C` before stopping, restarting or uninstalling the service.
 - On Linux (systemd) and macOS (launchd), the service uses `PATH`, the proxies and the variables of maa-cli from when it was installed. Install it again after changing them. On Windows (Task Scheduler), it uses the environment variables from the system settings.
 - On Linux, install the service from a graphical session to use Waydroid. A service installed outside a graphical session stops at logout by default. Run `loginctl enable-linger` to keep it running.
 - On Windows, stopping or restarting the service ends the active runs immediately.
-- The log is `serve.log` in the directory shown by `maa dir log`. On Linux, use `journalctl --user -u maa-serve` instead.
+- The log is `daemon.log` in the directory shown by `maa dir log`. On Linux, use `journalctl --user -u maa-daemon` instead.
 
 ## Summary
 

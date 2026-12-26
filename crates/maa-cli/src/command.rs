@@ -192,37 +192,22 @@ pub(crate) enum Command {
         #[command(flatten)]
         common: run::CommonArgs,
     },
-    /// Run a daemon that executes the tasks of all other commands
-    ///
-    /// The runs for each device are executed one after the other, and the device stays connected
-    /// for a while. Without a daemon, every command connects to the device on its own.
-    ///
-    /// This requires profiles of config v2. Ctrl-C cancels all runs.
-    Serve {
-        /// Close a device that was not used for this time in seconds
-        ///
-        /// Until then, the device stays connected if the last run has left the game open, so that
-        /// the next command does not have to load MaaCore again. Other programs cannot use it in
-        /// the meantime. Use 0 to close devices after every run.
-        #[arg(long, value_name = "SECONDS", default_value_t = 300)]
-        idle_timeout: u64,
-    },
-    /// Manage `maa serve` as a service for the current user
+    /// Run the daemon in the foreground or manage it as a service for the current user
     #[command(subcommand)]
-    Service(ServiceCommand),
+    Daemon(DaemonCommand),
     /// Run tasks every day at fixed local times
     #[command(subcommand)]
     Schedule(ScheduleCommand),
-    /// List the active and most recent runs of `maa serve`
+    /// List the active and most recent runs of the daemon
     Ps,
-    /// Show the progress of a run of `maa serve` until it ends, and then its summary
+    /// Show the progress of a run of the daemon until it ends, and then its summary
     ///
     /// Ctrl-C only ends this command, and the run goes on.
     Watch {
         /// The ID of the run, which can be omitted if only one is active
         id: Option<RunId>,
     },
-    /// Cancel runs of `maa serve` without closing the game
+    /// Cancel runs of the daemon without closing the game
     Cancel {
         /// The IDs of the runs, which can be omitted if only one is active
         ids: Vec<RunId>,
@@ -352,15 +337,40 @@ fn parse_time(value: &str) -> Result<jiff::civil::Time, jiff::Error> {
 }
 
 #[derive(Subcommand)]
+pub(crate) enum DaemonCommand {
+    /// Run the daemon in the foreground
+    ///
+    /// The runs for each device are executed one after the other, and the device stays connected
+    /// for a while. Without a daemon, every command connects to the device on its own.
+    ///
+    /// This requires profiles of config v2. Ctrl-C cancels all runs.
+    Serve {
+        /// Close a device that was not used for this time in seconds
+        ///
+        /// Until then, the device stays connected if the last run has left the game open, so that
+        /// the next command does not have to load MaaCore again. Other programs cannot use it in
+        /// the meantime. Use 0 to close devices after every run.
+        #[arg(long, value_name = "SECONDS", default_value_t = 300)]
+        idle_timeout: u64,
+    },
+    #[command(flatten)]
+    Service(ServiceCommand),
+}
+
+#[derive(Subcommand)]
 pub(crate) enum ServiceCommand {
     /// Start the service now and at login, replacing any previous installation
     Install {
-        /// Close idle devices after this many seconds, as in `maa serve`
+        /// Close idle devices after this many seconds, as in `maa daemon serve`
         #[arg(long, value_name = "SECONDS")]
         idle_timeout: Option<u64>,
     },
     /// Stop the service and remove it
     Uninstall,
+    /// Start the installed service unless a daemon is already running
+    Start,
+    /// Stop the service until the next login or `maa daemon start`
+    Stop,
     /// Restart the installed service
     Restart,
     /// Show whether the service is installed and the daemon is running

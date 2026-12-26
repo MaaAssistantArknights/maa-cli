@@ -317,7 +317,7 @@ esac
     }
 }
 
-/// Starts `maa serve` and waits until it accepts clients.
+/// Starts the daemon and waits until it accepts clients.
 #[cfg(unix)]
 fn start_daemon(mut command: Command) -> Child {
     use std::io::{BufRead, BufReader};
@@ -338,9 +338,33 @@ fn kill(signal: &str, process: &Child) {
     assert!(status.unwrap().success());
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn daemon_without_service() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    // launchd and systemd look for definitions outside the maa directories.
+    let run = |command| {
+        sandbox
+            .command(&["daemon", command])
+            .env("HOME", sandbox.dir("home"))
+            .env("XDG_CONFIG_HOME", sandbox.dir("xdg"))
+            .output()
+    };
+    let status = run("status")?;
+    assert!(status.status.success());
+    assert_eq!(status.stdout, b"Installed: no\nRunning: no\n");
+    for command in ["start", "stop", "restart", "uninstall"] {
+        let output = run(command)?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{command}");
+        assert!(stderr.contains("maa daemon install"), "{stderr}");
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
-fn serve() {
+fn daemon_serve() {
     let sandbox = Sandbox::new();
     // Nothing listens on this port, so there is nothing to close.
     let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
@@ -348,11 +372,14 @@ fn serve() {
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     for args in ["ps", "watch", "cancel"] {
         let stderr = sandbox.fail(&[args]);
-        assert!(stderr.contains("start it with `maa serve`"), "{stderr}");
+        assert!(
+            stderr.contains("start it with `maa daemon serve`"),
+            "{stderr}"
+        );
     }
 
-    let mut daemon = start_daemon(sandbox.command(&["serve", "--idle-timeout", "0"]));
-    let stderr = sandbox.fail(&["serve"]);
+    let mut daemon = start_daemon(sandbox.command(&["daemon", "serve", "--idle-timeout", "0"]));
+    let stderr = sandbox.fail(&["daemon", "serve"]);
     assert!(stderr.contains("another daemon is running"), "{stderr}");
     assert!(!sandbox.run(&["ps"]).contains("closedown"));
 
@@ -452,10 +479,10 @@ fn device_of_another_program() {
     interrupt(run, &log);
     let detached = ["run", "daily", "-d"];
     let stderr = sandbox.fail(&detached);
-    let expected = "requires a running `maa serve`";
+    let expected = "requires a running daemon";
     assert!(stderr.contains(expected), "{stderr}");
 
-    let mut daemon = start_daemon(sandbox.command(&["serve"]));
+    let mut daemon = start_daemon(sandbox.command(&["daemon", "serve"]));
     let mut first = start(&["run", "daily"], &log);
     wait_for_log(&log, "Waiting for another program", &mut first);
     let watch_log = sandbox.dir("watch_log");
@@ -524,7 +551,7 @@ fn daemon_of_another_version() {
     });
 
     let stderr = sandbox.fail(&["closedown"]);
-    let expected = "The daemon belongs to maa-cli/0.0.0, run `maa service restart`";
+    let expected = "The daemon belongs to maa-cli/0.0.0, run `maa daemon restart`";
     assert!(stderr.contains(expected), "{stderr}");
     // The runs of the old daemon can still be seen.
     let output = sandbox.maa(&["ps"]);
@@ -1146,7 +1173,7 @@ esac
     fs::write(sandbox.dir("screen.png"), "previous").unwrap();
     // The second time, the commands use the daemon and another command stops the run.
     for with_daemon in [false, true] {
-        let mut daemon = with_daemon.then(|| start_daemon(command(&["serve"])));
+        let mut daemon = with_daemon.then(|| start_daemon(command(&["daemon", "serve"])));
         let file = if with_daemon { "screen.png" } else { "-" };
         let output = command(&["screencap", file]).output().unwrap();
         assert!(output.status.success(), "{output:?}");

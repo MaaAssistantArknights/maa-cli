@@ -122,7 +122,7 @@ Close the game
 
 ## 后台服务
 
-默认情况下，每个命令单独加载 MaaCore 并连接设备，结束后断开。运行 `maa serve` 后，其他命令都由这个后台服务执行：
+默认情况下，每个命令单独加载 MaaCore 并连接设备，结束后断开。启动后台服务后，其他命令的任务都由它执行：
 
 - **共用连接**：任务成功后，如果没有关闭游戏，设备会保持连接 5 分钟，因此下一个命令不需要重新加载 MaaCore。在此期间，其他程序不能使用这台设备。`--idle-timeout <秒>` 可以修改这个时间，`0` 表示不保持连接。
 - **依次执行**：同一台设备上的 `maa run` 按顺序排队，不同的设备互不影响。其他命令依赖当前的游戏画面，因此设备正在使用时会直接报错。
@@ -130,7 +130,7 @@ Close the game
 
 | 命令 | 作用 |
 | --- | --- |
-| `maa serve` | 启动后台服务，按下 `Ctrl+C` 会停止所有任务并退出 |
+| `maa daemon serve` | 在当前终端启动后台服务，按下 `Ctrl+C` 会停止所有任务并退出 |
 | `maa ps` | 列出正在执行、排队和最近结束的任务 |
 | `maa watch [编号]` | 显示任务的进度直到它结束，然后输出任务总结。按下 `Ctrl+C` 只会停止显示，不影响任务 |
 | `maa cancel [编号]...` | 取消一个或者多个任务，但不关闭游戏 |
@@ -144,25 +144,28 @@ maa run daily -d
 maa watch
 ```
 
-此时命令的退出状态只表示任务是否提交成功。停止 `maa serve` 会取消后台的任务。
+此时命令的退出状态只表示任务是否提交成功。停止后台服务会取消后台的任务。
 
-后台服务只支持 v2 的 profile。更新 maa-cli 后，需要重新启动 `maa serve`。没有后台服务时，`maa run` 也会等待其他命令结束，但不保证先后顺序。
+后台服务只支持 v2 的 profile。更新 maa-cli 后需要重启后台服务。没有后台服务时，`maa run` 也会等待其他命令结束，但不保证先后顺序。
 
 ### 登录时启动
 
-`maa service` 让系统在登录时启动 `maa serve`，不需要保留终端：
+将后台服务安装为系统服务后，系统会在登录时自动启动它，不需要保留终端。
 
 | 命令 | 作用 |
 | --- | --- |
-| `maa service install` | 安装并立即启动服务，同样支持 `--idle-timeout`。再次安装会替换之前的设置 |
-| `maa service uninstall` | 停止并删除服务 |
-| `maa service restart` | 重启服务，更新 maa-cli 后需要执行 |
-| `maa service status` | 显示服务是否已经安装、`maa serve` 是否正在运行 |
+| `maa daemon install` | 安装并立即启动服务，同样支持 `--idle-timeout`。再次安装会替换之前的设置 |
+| `maa daemon uninstall` | 停止并删除服务 |
+| `maa daemon start` | 启动已安装的服务。后台服务已在运行时不做任何操作 |
+| `maa daemon stop` | 停止服务，直到下次登录或执行 `maa daemon start` |
+| `maa daemon restart` | 重启服务，更新 maa-cli 后需要执行 |
+| `maa daemon status` | 显示服务是否已经安装、后台服务是否正在运行 |
 
+- 如果在终端中启动了后台服务，请先在该终端按 `Ctrl+C` 退出，再停止、重启或卸载系统服务。
 - 在 Linux（systemd）和 macOS（launchd）上，服务使用安装时的 `PATH`、代理和 maa-cli 的环境变量，修改后需要重新安装。在 Windows（任务计划程序）上，服务使用系统设置中的环境变量。
 - 在 Linux 上，使用 Waydroid 时请在图形会话中安装服务。在图形会话外安装的服务默认在退出登录后停止，执行 `loginctl enable-linger` 可使其继续运行。
 - 在 Windows 上，停止或者重启服务会立即结束正在执行的任务。
-- 日志位于 `maa dir log` 目录中的 `serve.log`，在 Linux 上用 `journalctl --user -u maa-serve` 查看。
+- 日志位于 `maa dir log` 目录中的 `daemon.log`，在 Linux 上用 `journalctl --user -u maa-daemon` 查看。
 
 ## 任务总结
 

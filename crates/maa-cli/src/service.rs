@@ -20,27 +20,29 @@ use crate::{
 };
 
 pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
-    let service = Service::new("serve")?;
+    let service = Service::new("daemon")?;
     let installed = service.installed()?;
     let running = || worker::block_on(running(cx));
     let stop = || -> Result<()> {
         service.stop().context("Failed to stop the service")?;
-        if cfg!(windows) {
-            wait(10, || Ok(!running()?)).context("Failed to stop the service")?;
-        }
-        Ok(())
+        wait(10, || Ok(!running()?)).context(
+            "The daemon is still running. If you started it in a terminal, stop it there with Ctrl-C",
+        )
     };
     match command {
         ServiceCommand::Install { idle_timeout } => {
-            let mut args = vec!["serve".to_owned()];
+            let mut args = vec!["daemon".to_owned(), "serve".to_owned()];
             if let Some(seconds) = idle_timeout {
                 args.push(format!("--idle-timeout={seconds}"));
             }
-            let definition = definition(cx, "serve", args)?;
+            let definition = definition(cx, "daemon", args)?;
             if installed {
                 stop()?;
             }
             service.install(&definition)?;
+            if running()? {
+                bail!("A daemon is already running. Stop it and run `maa daemon start`");
+            }
         }
         ServiceCommand::Status => {
             let answer = |yes| if yes { "yes" } else { "no" };
@@ -48,19 +50,22 @@ pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
             println!("Running: {}", answer(running()?));
             return Ok(());
         }
-        _ if !installed => bail!("The service is not installed"),
+        _ if !installed => bail!("The service is not installed. Run `maa daemon install` first"),
         ServiceCommand::Uninstall => {
             stop()?;
             return Ok(service.uninstall()?);
         }
+        ServiceCommand::Start => {
+            if running()? {
+                return Ok(());
+            }
+        }
+        ServiceCommand::Stop => return stop(),
         ServiceCommand::Restart => stop()?,
     }
 
-    if running()? {
-        bail!("`maa serve` is already running, stop it and run `maa service restart`");
-    }
     service.start()?;
-    wait(30, running).context("`maa serve` did not start, run it to see the reason")
+    wait(30, running).context("The daemon did not start. Run `maa daemon serve` to see why")
 }
 
 pub fn schedule(cx: &AppContext, command: ScheduleCommand) -> Result<()> {
