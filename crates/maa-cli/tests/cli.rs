@@ -10,6 +10,8 @@ use std::{
 };
 #[cfg(unix)]
 use std::{
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
     process::Child,
     thread,
     time::{Duration, Instant},
@@ -320,8 +322,6 @@ esac
 /// Starts the daemon and waits until it accepts clients.
 #[cfg(unix)]
 fn start_daemon(mut command: Command) -> Child {
-    use std::io::{BufRead, BufReader};
-
     let mut daemon = command.stdout(Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     let mut output = BufReader::new(daemon.stdout.take().unwrap());
@@ -434,15 +434,16 @@ fn device_of_another_program() {
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
     let task = "version = 2\ntasks = [{ type = 'Mall' }]";
     sandbox.write("tasks/daily.toml", task);
-    // The updates before a run come from this server. Files with an ETag are not downloaded again,
-    // for which the server may have no thread left while another run keeps its connections open.
-    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-    let api_url = format!("http://{}", server.server_addr());
+    // The updates before a run come from this server. Files with an ETag are not downloaded again.
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let api_url = format!("http://{}", server.local_addr().unwrap());
     thread::spawn(move || {
-        for request in server.incoming_requests() {
-            let etag = tiny_http::Header::from_bytes("ETag", "1").unwrap();
-            let response = tiny_http::Response::from_string("{}").with_header(etag);
-            let _ = request.respond(response);
+        for connection in server.incoming() {
+            let mut connection = connection.unwrap();
+            let request = BufReader::new(&connection).lines().map_while(Result::ok);
+            request.take_while(|line| !line.is_empty()).for_each(drop);
+            let headers = "ETag: 1\r\nContent-Length: 2\r\nConnection: close";
+            let _ = write!(connection, "HTTP/1.1 200 OK\r\n{headers}\r\n\r\n{{}}");
         }
     });
     let config = format!("resource.auto_update = false\nhot_update.api_url = '{api_url}'");
@@ -518,10 +519,7 @@ fn device_of_another_program() {
 #[cfg(unix)]
 #[test]
 fn daemon_of_another_version() {
-    use std::{
-        io::{BufRead, BufReader, Write},
-        os::unix::net::UnixListener,
-    };
+    use std::os::unix::net::UnixListener;
 
     use serde_json::json;
 
