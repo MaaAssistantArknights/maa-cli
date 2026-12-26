@@ -87,7 +87,6 @@ cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git
 
 - `cli_installer`: `maa self update` 명령어
 - `core_installer`: `maa install`과 `maa update` 명령어
-- `gix`: 내장 Git 구현. `git`을 설치하지 않아도 리소스를 업데이트할 수 있습니다
 
 ## MaaCore 설치
 

@@ -103,7 +103,6 @@ fn default_mirror_check_interval() -> u64 {
 pub enum GitBackend {
     #[default]
     Git,
-    #[cfg(feature = "gix")]
     #[serde(alias = "libgit2")]
     Gix,
 }
@@ -315,7 +314,6 @@ pub mod tests {
     }
 
     #[test]
-    #[cfg(feature = "gix")]
     fn libgit2_selects_gix() {
         let old: Config = toml::from_str("backend = 'libgit2'\n[remote]\nbranch = 'main'").unwrap();
         let new: Config =
@@ -335,7 +333,6 @@ pub mod tests {
                     name: "GitBackend",
                     variant: match self {
                         GitBackend::Git => "git",
-                        #[cfg(feature = "gix")]
                         GitBackend::Gix => "gix",
                     },
                 }
@@ -346,7 +343,6 @@ pub mod tests {
         fn backend() {
             assert_de_tokens(&GitBackend::Git, &[GitBackend::Git.to_token()]);
 
-            #[cfg(feature = "gix")]
             assert_de_tokens(&GitBackend::Gix, &[GitBackend::Gix.to_token()]);
         }
 
