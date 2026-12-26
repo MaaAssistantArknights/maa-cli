@@ -172,6 +172,42 @@ jobs:
       - name: Test
         run: cargo x test --clippy --install-core
 
+  service:
+    name: Test the service (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # Only on GitHub-hosted runners, because this changes the services of the user.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - macos-latest
+          - windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Cache
+        uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --locked --package maa-cli
+      - name: Install, restart and uninstall
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            sudo loginctl enable-linger "$USER"
+            export XDG_RUNTIME_DIR="/run/user/$UID"
+          fi
+          export PATH="$PWD/target/debug:$PATH"
+          maa service install --idle-timeout 60
+          maa ps
+          maa service install
+          maa ps
+          maa service restart
+          maa ps
+          maa service uninstall
+          if maa ps; then exit 1; fi
+
   build-read-only-home:
     name: Build and Test (read-only home)
     needs: [changes, build]
@@ -323,6 +359,7 @@ jobs:
       - build
       - build-android
       - build-windows
+      - service
       - build-read-only-home
       - build-tier2
       - build-no-default-features
@@ -341,6 +378,7 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           BUILD_ANDROID_RESULT: ${{ needs.build-android.result }}
           BUILD_WINDOWS_RESULT: ${{ needs.build-windows.result }}
+          SERVICE_RESULT: ${{ needs.service.result }}
           BUILD_READ_ONLY_HOME_RESULT: ${{ needs.build-read-only-home.result }}
           BUILD_TIER2_RESULT: ${{ needs.build-tier2.result }}
           BUILD_FEATURES_RESULT: ${{ needs.build-no-default-features.result }}
@@ -365,6 +403,7 @@ jobs:
             "$BUILD_RESULT" \
             "$BUILD_ANDROID_RESULT" \
             "$BUILD_WINDOWS_RESULT" \
+            "$SERVICE_RESULT" \
             "$BUILD_READ_ONLY_HOME_RESULT" \
             "$BUILD_TIER2_RESULT" \
             "$BUILD_FEATURES_RESULT" \

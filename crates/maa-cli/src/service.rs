@@ -1,376 +1,419 @@
-//! Installs `maa serve` for the current user.
+//! `maa service`, which lets the service manager of the system run `maa serve`.
 
 use std::{
     env, fs,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Output},
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use maa_dirs::{MAA_CLI_EXE, expand_tilde};
 use maa_str_ext::ToUtf8String;
 
-use crate::{
-    command::ServiceCommand::{self, Install, Status, Uninstall},
-    context::AppContext,
-    daemon, worker,
-};
+use crate::{command::ServiceCommand, context::AppContext, daemon, worker};
 
 const LABEL: &str = "com.loong.maa.serve";
 const UNIT: &str = "maa.service";
 
+/// The time that a daemon needs to stop its runs.
+const STOP_SECONDS: u64 = 120;
+
+/// The service of the current user in the service manager of the system.
 enum Service {
-    Launchd(PathBuf),
-    Systemd(PathBuf),
-    Task(String),
+    Launchd { domain: String, plist: PathBuf },
+    Systemd { unit: PathBuf },
+    TaskScheduler { sid: String, name: String },
+}
+
+pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
+    let service = Service::current()?;
+    let installed = service.installed()?;
+    match command {
+        ServiceCommand::Install { idle_timeout } => {
+            if installed {
+                service.stop(cx)?;
+            }
+            service.define(cx, idle_timeout)?;
+            service.start(cx)?;
+        }
+        ServiceCommand::Status => {
+            let answer = |yes| if yes { "yes" } else { "no" };
+            println!("Installed: {}", answer(installed));
+            println!("Running: {}", answer(running(cx)?));
+        }
+        _ if !installed => bail!("The service is not installed"),
+        ServiceCommand::Uninstall => {
+            service.stop(cx)?;
+            service.remove()?;
+        }
+        ServiceCommand::Restart => {
+            service.stop(cx)?;
+            service.start(cx)?;
+        }
+    }
+    Ok(())
+}
+
+/// Returns whether there is a daemon, which does not have to belong to the service.
+pub fn running(cx: &AppContext) -> Result<bool> {
+    let client = maa_daemon::Client::connect(cx.dirs().state(), daemon::NAME);
+    Ok(!matches!(worker::block_on(client)?, Ok(None)))
 }
 
 impl Service {
-    fn current(os: &str) -> Result<Self> {
-        Ok(match os {
-            "macos" => Self::Launchd(
-                expand_tilde(Path::new("~/Library/LaunchAgents")).join(format!("{LABEL}.plist")),
-            ),
+    fn current() -> Result<Self> {
+        Ok(match env::consts::OS {
+            "macos" => {
+                let dir = expand_tilde(Path::new("~/Library/LaunchAgents"));
+                Self::Launchd {
+                    domain: format!("gui/{}", checked("id", &["-u"])?),
+                    plist: dir.join(format!("{LABEL}.plist")),
+                }
+            }
             "linux" => {
-                let config = env::var_os("XDG_CONFIG_HOME")
-                    .map(PathBuf::from)
-                    .filter(|p| p.is_absolute())
-                    .unwrap_or_else(|| expand_tilde(Path::new("~/.config")).into_owned());
-                Self::Systemd(config.join("systemd/user").join(UNIT))
+                let config = env::var_os("XDG_CONFIG_HOME").unwrap_or("~/.config".into());
+                Self::Systemd {
+                    unit: expand_tilde(Path::new(&config)).join(format!("systemd/user/{UNIT}")),
+                }
             }
             "windows" => {
-                // The account name can be in a local code page. The SID is ASCII.
+                // "HOST\user","S-1-5-21-…"
                 let user = checked("whoami", &["/user", "/fo", "csv", "/nh"])?;
-                let (_, sid) = user
-                    .rsplit_once(',')
-                    .context("Missing SID in whoami output")?;
-                let sid = sid.trim_matches('"');
-                ensure!(sid.starts_with("S-"), "Invalid SID in whoami output");
-                Self::Task(sid.to_owned())
+                let sid = user.rsplit(',').next().unwrap_or_default();
+                let sid = sid.trim_matches('"').to_owned();
+                // All users share the names of tasks.
+                let name = format!("maa-serve-{sid}");
+                Self::TaskScheduler { sid, name }
             }
-            _ => bail!("User services are not supported on {os}"),
+            os => bail!("Services are not supported on {os}"),
         })
     }
 
     fn installed(&self) -> Result<bool> {
+        Ok(match self {
+            Self::Launchd { plist: path, .. } | Self::Systemd { unit: path } => {
+                path.try_exists()?
+            }
+            Self::TaskScheduler { name, .. } => output("schtasks", &["/Query", "/TN", name])?
+                .status
+                .success(),
+        })
+    }
+
+    /// Creates or replaces the definition of the service without starting it.
+    fn define(&self, cx: &AppContext, idle_timeout: Option<u64>) -> Result<()> {
+        let mut command = vec![program()?, "serve".to_owned()];
+        if let Some(seconds) = idle_timeout {
+            command.push(format!("--idle-timeout={seconds}"));
+        }
+        if !matches!(self, Self::Systemd { .. }) {
+            let log = cx.dirs().log().join("serve.log").to_utf8_string()?;
+            command.push(format!("--log-file={log}"));
+        }
+
         match self {
-            Self::Launchd(path) | Self::Systemd(path) => Ok(path.try_exists()?),
-            Self::Task(sid) => {
-                let tasks = checked("schtasks", &["/Query", "/FO", "CSV", "/NH"])?;
-                let name = format!(r#""\maa-{sid}","#);
-                Ok(tasks.lines().any(|line| line.starts_with(&name)))
+            Self::Launchd { plist, .. } => write(plist, &agent(&command, &environment()?))?,
+            Self::Systemd { unit } => {
+                let session = "graphical-session.target";
+                let state = ["--user", "show", "--property=ActiveState", session];
+                let graphical = checked("systemctl", &state)? == "ActiveState=active";
+                let target = if graphical { session } else { "default.target" };
+                write(unit, &unit_file(&command, &environment()?, target))?;
+                // Unlike `enable`, this removes the link of the previous target.
+                checked("systemctl", &["--user", "reenable", UNIT])?;
+            }
+            Self::TaskScheduler { sid, name } => {
+                let dir = tempfile::tempdir()?;
+                let path = dir.path().join("task.xml");
+                fs::write(&path, task(&command, sid))?;
+                let path = path.to_utf8_string()?;
+                checked("schtasks", &["/Create", "/TN", name, "/XML", &path, "/F"])?;
             }
         }
+        Ok(())
     }
 
-    fn manage(&self, cx: &AppContext, command: ServiceCommand) -> Result<()> {
-        let installed = self.installed()?;
-        match command {
-            Status => {
-                if matches!(self, Self::Systemd(_)) {
-                    checked("systemctl", &["--user", "show", "--property=Version"])?;
-                }
-                let running = running(cx)?;
-                println!("Service installed: {installed}\nDaemon running: {running}");
-                return Ok(());
+    /// Removes the definition of the stopped service.
+    fn remove(&self) -> Result<()> {
+        match self {
+            Self::Launchd { plist, .. } => fs::remove_file(plist)?,
+            Self::Systemd { unit } => {
+                checked("systemctl", &["--user", "disable", UNIT])?;
+                fs::remove_file(unit)?;
+                checked("systemctl", &["--user", "daemon-reload"])?;
             }
-            Install { .. } => {}
-            _ => ensure!(installed, "The service is not installed"),
+            Self::TaskScheduler { name, .. } => {
+                checked("schtasks", &["/Delete", "/TN", name, "/F"])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts the service and waits until the daemon can be used.
+    fn start(&self, cx: &AppContext) -> Result<()> {
+        if running(cx)? {
+            bail!("`maa serve` is already running, stop it and run `maa service restart`");
         }
         match self {
-            Self::Launchd(path) => launchd(path, command, cx),
-            Self::Systemd(path) => systemd(path, command),
-            Self::Task(sid) => scheduler(sid, command, installed, cx),
+            Self::Launchd { domain, plist } => {
+                checked("launchctl", &[
+                    "bootstrap",
+                    domain,
+                    &plist.as_path().to_utf8_string()?,
+                ])?;
+            }
+            Self::Systemd { .. } => {
+                checked("systemctl", &["--user", "start", UNIT])?;
+            }
+            Self::TaskScheduler { name, .. } => {
+                checked("schtasks", &["/Run", "/TN", name])?;
+            }
         }
+        wait(30, || running(cx)).context("`maa serve` did not start, run it to see the reason")
+    }
+
+    /// Stops the service and waits until the daemon has ended.
+    fn stop(&self, cx: &AppContext) -> Result<()> {
+        match self {
+            Self::Launchd { domain, .. } => {
+                let service = format!("{domain}/{LABEL}");
+                // This can return before the daemon has ended, and fails if it is not loaded.
+                output("launchctl", &["bootout", &service])?;
+                wait(STOP_SECONDS + 10, || {
+                    Ok(!output("launchctl", &["print", &service])?.status.success())
+                })
+            }
+            Self::Systemd { .. } => checked("systemctl", &["--user", "stop", UNIT]).map(|_| ()),
+            Self::TaskScheduler { name, .. } => {
+                checked("schtasks", &["/End", "/TN", name])?;
+                wait(10, || Ok(!running(cx)?))
+            }
+        }
+        .context("Failed to stop the service")
     }
 }
 
-pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
-    Service::current(env::consts::OS)?.manage(cx, command)
-}
-
-fn running(cx: &AppContext) -> Result<bool> {
-    match worker::block_on(maa_daemon::Client::connect(cx.dirs().state(), daemon::NAME))? {
-        Ok(client) => Ok(client.is_some()),
-        Err(maa_daemon::ClientError::OtherVersion(_)) => Ok(true),
-        Err(error) => Err(error.into()),
+fn wait(seconds: u64, done: impl Fn() -> Result<bool>) -> Result<()> {
+    let start = Instant::now();
+    while !done()? {
+        if start.elapsed() > Duration::from_secs(seconds) {
+            bail!("Timed out after {seconds} seconds");
+        }
+        thread::sleep(Duration::from_millis(100));
     }
-}
-
-#[cfg(feature = "cli_installer")]
-pub fn restart_hint(cx: &AppContext) -> Option<&'static str> {
-    if !running(cx).ok()? {
-        return None;
-    }
-    let installed = Service::current(env::consts::OS).and_then(|s| s.installed());
-    Some(if installed.unwrap_or(false) {
-        "Restart the daemon with `maa service restart` to use the new version."
-    } else {
-        "Restart `maa serve` to use the new version."
-    })
+    Ok(())
 }
 
 fn output(tool: &str, args: &[&str]) -> Result<Output> {
-    Command::new(tool)
-        .args(args)
-        .output()
-        .with_context(|| format!("Failed to run {tool}"))
+    let output = Command::new(tool).args(args).output();
+    output.with_context(|| format!("Failed to run {tool}"))
 }
 
+/// Returns what a successful command prints.
 fn checked(tool: &str, args: &[&str]) -> Result<String> {
-    let result = output(tool, args)?;
-    if !result.status.success() {
-        let status = result.status;
-        let error = String::from_utf8_lossy(&result.stderr);
-        bail!("{tool} {args:?} failed ({status}): {error}");
+    let output = output(tool, args)?;
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr);
+        bail!("{tool} {} failed: {}", args.join(" "), error.trim());
     }
-    Ok(String::from_utf8_lossy(&result.stdout).trim().to_owned())
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+/// Returns the path of this program that stays the same when a package manager updates it.
 fn program() -> Result<String> {
     let exe = env::current_exe()?;
     let target = dunce::canonicalize(&exe)?;
     let path = env::var_os("PATH").unwrap_or_default();
-    for dir in env::split_paths(&path).filter(|p| p.is_absolute()) {
-        let candidate = dir.join(MAA_CLI_EXE);
-        if dunce::canonicalize(&candidate).is_ok_and(|p| p == target) {
-            return Ok(candidate.to_utf8_string()?);
-        }
-    }
-    Ok(exe.to_utf8_string()?)
+    let stable = env::split_paths(&path)
+        .map(|dir| dir.join(MAA_CLI_EXE))
+        .find(|path| path.is_absolute() && dunce::canonicalize(path).is_ok_and(|p| p == target));
+    Ok(stable.unwrap_or(exe).to_utf8_string()?)
 }
 
+/// Returns the variables that `maa serve` reads.
 fn environment() -> Result<Vec<(String, String)>> {
     let mut vars = Vec::new();
-    for (key, value) in env::vars_os() {
-        let Some(name) = key.to_str() else { continue };
-        let proxy = matches!(
-            name.to_ascii_uppercase().as_str(),
-            "HTTP_PROXY" | "HTTPS_PROXY" | "ALL_PROXY" | "NO_PROXY"
-        );
-        let maa = name.starts_with("MAA_") && name.ends_with("_DIR");
-        let xdg = matches!(
-            name,
-            "XDG_CONFIG_HOME" | "XDG_DATA_HOME" | "XDG_CACHE_HOME" | "XDG_STATE_HOME"
-        );
-        if name == "PATH" || maa || xdg || proxy {
-            let value = value
-                .to_utf8_string()
-                .with_context(|| format!("Invalid UTF-8 in {name}"))?;
-            vars.push((name.to_owned(), value));
-        }
+    for (name, value) in env::vars_os() {
+        let Some(name) = name.to_str().filter(|name| is_needed(name)) else {
+            continue;
+        };
+        let value = value
+            .to_utf8_string()
+            .with_context(|| format!("Invalid {name}"))?;
+        vars.push((name.to_owned(), value));
     }
     Ok(vars)
 }
 
-fn write(path: &Path, definition: String) -> Result<()> {
-    fs::create_dir_all(path.parent().context("Missing service directory")?)?;
+fn is_needed(name: &str) -> bool {
+    let proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+    name == "PATH"
+        || name.starts_with("MAA_")
+        || (name.starts_with("XDG_") && name.ends_with("_HOME"))
+        || proxies.contains(&name.to_ascii_uppercase().as_str())
+}
+
+fn write(path: &Path, definition: &str) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     maa_atomic_fs::write_with(path, |file| {
-        // Proxy URLs can include credentials.
+        // The URL of a proxy can contain a password.
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        }
+        file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         file.write_all(definition.as_bytes())
-    })?;
-    Ok(())
+    })
+    .with_context(|| format!("Failed to write {}", path.display()))
 }
 
-fn systemd(path: &Path, command: ServiceCommand) -> Result<()> {
-    if let Install { idle_timeout } = command {
-        let args = ["--user", "is-active", "graphical-session.target"];
-        let active = output("systemctl", &args).context("Linux services require systemd --user")?;
-        let graphical = match active.status.code() {
-            Some(0) => true,
-            Some(3 | 4) => false,
-            _ => bail!(
-                "Cannot reach systemd --user: {}",
-                String::from_utf8_lossy(&active.stderr)
-            ),
-        };
-        let definition = unit(&program()?, idle_timeout, &environment()?, graphical);
-        write(path, definition)?;
-        // Remove the old target's link if the installation changed sessions.
-        checked("systemctl", &["--user", "reenable", UNIT])?;
-    }
-    if matches!(command, Uninstall) {
-        checked("systemctl", &["--user", "stop", UNIT])?;
-        checked("systemctl", &["--user", "disable", UNIT])?;
-        fs::remove_file(path)?;
-        checked("systemctl", &["--user", "daemon-reload"])?;
-    } else {
-        checked("systemctl", &["--user", "restart", UNIT])?;
-    }
-    Ok(())
-}
-
-fn launchd(path: &Path, command: ServiceCommand, cx: &AppContext) -> Result<()> {
-    let domain = format!("gui/{}", checked("id", &["-u"])?);
-    let service = format!("{domain}/{LABEL}");
-    let loaded = || -> Result<bool> {
-        let result = output("launchctl", &["print", &service])?;
-        match result.status.code() {
-            Some(0) => Ok(true),
-            Some(113) => Ok(false), // Could not find service
-            _ => bail!(
-                "Cannot query {service}: {}",
-                String::from_utf8_lossy(&result.stderr)
-            ),
-        }
+fn unit_file(command: &[String], environment: &[(String, String)], target: &str) -> String {
+    let quote = |value: &str| {
+        let value = value.replace('\\', r"\\").replace('"', "\\\"");
+        format!("\"{}\"", value.replace('%', "%%"))
     };
-    let was_loaded = loaded()?;
-    if let Install { idle_timeout } = command {
-        let log = cx.dirs().log().join("serve.log").to_utf8_string()?;
-        let definition = plist(&program()?, idle_timeout, &environment()?, &log)?;
-        write(path, definition)?;
-    }
-    if was_loaded {
-        checked("launchctl", &["bootout", &service])?;
-        // bootout can return while the old job is still stopping.
-        let start = std::time::Instant::now();
-        while loaded()? {
-            ensure!(
-                start.elapsed() < Duration::from_secs(125),
-                "Timed out stopping {service}"
-            );
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-    if matches!(command, Uninstall) {
-        fs::remove_file(path)?;
-    } else {
-        let path = path.to_utf8_string()?;
-        checked("launchctl", &["bootstrap", &domain, &path])?;
-    }
-    Ok(())
+    let command: Vec<_> = command.iter().map(|arg| quote(arg)).collect();
+    let command = command.join(" ");
+    let environment: String = environment
+        .iter()
+        .map(|(name, value)| format!("Environment={}\n", quote(&format!("{name}={value}"))))
+        .collect();
+    format!(
+        "[Unit]
+Description=maa-cli
+PartOf={target}
+After={target}
+
+[Service]
+ExecStart={command}
+{environment}KillMode=mixed
+TimeoutStopSec={STOP_SECONDS}
+
+[Install]
+WantedBy={target}
+"
+    )
 }
 
-fn scheduler(sid: &str, command: ServiceCommand, installed: bool, cx: &AppContext) -> Result<()> {
-    let name = format!("maa-{sid}");
-    if installed {
-        checked("schtasks", &["/End", "/TN", &name])?;
-    }
-    if let Install { idle_timeout } = command {
-        let log = cx.dirs().log().join("serve.log").to_utf8_string()?;
-        let xml = task(&program()?, idle_timeout, sid, &log);
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("maa.xml");
-        maa_atomic_fs::write(&path, xml)?;
-        let path = path.to_utf8_string()?;
-        checked("schtasks", &["/Create", "/TN", &name, "/XML", &path, "/F"])?;
-        eprintln!("Task Scheduler uses the login environment, ignoring shell variables.");
-    }
-    if matches!(command, Uninstall) {
-        checked("schtasks", &["/Delete", "/TN", &name, "/F"])?;
-    } else {
-        checked("schtasks", &["/Run", "/TN", &name])?;
-    }
-    Ok(())
-}
-
-fn timeout(seconds: Option<u64>) -> String {
-    seconds
-        .map(|n| format!(" --idle-timeout {n}"))
-        .unwrap_or_default()
-}
-
-fn unit(exe: &str, seconds: Option<u64>, vars: &[(String, String)], graphical: bool) -> String {
-    fn escape(value: &str) -> String {
-        value
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('%', "%%")
-            .replace('\n', "\\n")
-            .replace('\r', "\\r")
-    }
-    let target = if graphical {
-        "graphical-session.target"
-    } else {
-        "default.target"
-    };
-    // The ':' prefix disables substitution of $ in the executable path.
-    let exe = escape(exe);
-    let args = timeout(seconds);
-    let mut unit = format!(
-        "[Unit]\nPartOf={target}\n\n[Service]\nExecStart=\":{exe}\" serve{args}\nKillMode=mixed\nTimeoutStopSec=120\n"
-    );
-    for (key, value) in vars {
-        let assignment = escape(&format!("{key}={value}"));
-        unit.push_str(&format!("Environment=\"{assignment}\"\n"));
-    }
-    unit.push_str(&format!("\n[Install]\nWantedBy={target}\n"));
-    unit
-}
-
-fn xml(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('\r', "&#13;")
-}
-
-fn plist(exe: &str, seconds: Option<u64>, vars: &[(String, String)], log: &str) -> Result<String> {
-    let exe = xml(exe);
-    let log = xml(log);
-    let mut args = String::new();
-    if let Some(n) = seconds {
-        args = format!("<string>--idle-timeout</string><string>{n}</string>");
-    }
-    let mut env = String::new();
-    for (key, value) in vars {
-        let (key, value) = (xml(key), xml(value));
-        env.push_str(&format!("<key>{key}</key><string>{value}</string>\n"));
-    }
-    let plist = format!(
+fn agent(command: &[String], environment: &[(String, String)]) -> String {
+    let command: String = command
+        .iter()
+        .map(|arg| format!("<string>{}</string>\n", escape(arg)))
+        .collect();
+    let environment: String = environment
+        .iter()
+        .map(|(name, value)| format!("<key>{name}</key><string>{}</string>\n", escape(value)))
+        .collect();
+    // Other process types limit the CPU usage.
+    format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
 <key>Label</key><string>{LABEL}</string>
-<key>ProgramArguments</key><array>
-<string>{exe}</string><string>serve</string>{args}<string>--log-file={log}</string>
-</array>
-<key>EnvironmentVariables</key><dict>
-{env}</dict>
+<key>ProgramArguments</key>
+<array>
+{command}</array>
+<key>EnvironmentVariables</key>
+<dict>
+{environment}</dict>
 <key>RunAtLoad</key><true/>
-<key>ExitTimeOut</key><integer>120</integer>
-</dict></plist>
+<key>ProcessType</key><string>Interactive</string>
+<key>ExitTimeOut</key><integer>{STOP_SECONDS}</integer>
+</dict>
+</plist>
 "#
-    );
-    ensure!(
-        !plist.contains(['\u{fffe}', '\u{ffff}'])
-            && !plist.contains(|c: char| c < ' ' && c != '\n' && c != '\t'),
-        "A path or environment variable contains a character forbidden in XML"
-    );
-    Ok(plist)
+    )
 }
 
-fn task(exe: &str, seconds: Option<u64>, sid: &str, log: &str) -> String {
-    let (exe, log, args) = (xml(exe), xml(log), timeout(seconds));
+fn task(command: &[String], sid: &str) -> String {
+    let program = escape(&command[0]);
+    let arguments: Vec<_> = command[1..]
+        .iter()
+        .map(|arg| format!("\"{arg}\""))
+        .collect();
+    let arguments = escape(&arguments.join(" "));
+    // By default, a task has a low priority, does not start on battery and ends after three days.
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-<Triggers><LogonTrigger>
-<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><UserId>{sid}</UserId>
-</LogonTrigger></Triggers>
-<Principals><Principal id="User">
-<UserId>{sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>
-</Principal></Principals>
+<Triggers>
+<LogonTrigger><UserId>{sid}</UserId></LogonTrigger>
+</Triggers>
+<Principals>
+<Principal id="User"><UserId>{sid}</UserId><LogonType>InteractiveToken</LogonType></Principal>
+</Principals>
 <Settings>
+<Priority>4</Priority>
 <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
 <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
 <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
 </Settings>
-<Actions Context="User"><Exec>
-<Command>{exe}</Command><Arguments>serve{args} "--log-file={log}"</Arguments>
-</Exec></Actions>
+<Actions Context="User">
+<Exec><Command>{program}</Command><Arguments>{arguments}</Arguments></Exec>
+</Actions>
 </Task>
 "#
     )
 }
 
+/// Escapes text in XML.
+fn escape(text: &str) -> String {
+    let text = text.replace('&', "&amp;");
+    text.replace('<', "&lt;").replace('>', "&gt;")
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-mod tests;
+mod tests {
+    use super::*;
+
+    fn command() -> [String; 3] {
+        ["/a & b/100%/maa", "serve", "--idle-timeout=0"].map(String::from)
+    }
+
+    fn environment() -> [(String, String); 1] {
+        [("PATH".to_owned(), r#"/a & b:\"100%""#.to_owned())]
+    }
+
+    #[test]
+    fn systemd_unit() {
+        let unit = unit_file(&command(), &environment(), "default.target");
+        assert!(unit.contains(r#"ExecStart="/a & b/100%%/maa" "serve" "--idle-timeout=0""#));
+        assert!(unit.contains(r#"Environment="PATH=/a & b:\\\"100%%\"""#));
+        assert!(unit.ends_with("WantedBy=default.target\n"));
+    }
+
+    #[test]
+    fn launch_agent() {
+        let agent = agent(&command(), &environment());
+        assert!(agent.contains("<string>/a &amp; b/100%/maa</string>\n<string>serve</string>"));
+        assert!(agent.contains(r#"<key>PATH</key><string>/a &amp; b:\"100%"</string>"#));
+    }
+
+    #[test]
+    fn scheduled_task() {
+        let task = task(&command(), "S-1-5-21");
+        assert!(task.contains("<Command>/a &amp; b/100%/maa</Command>"));
+        assert!(task.contains(r#"<Arguments>"serve" "--idle-timeout=0"</Arguments>"#));
+        assert_eq!(task.matches("<UserId>S-1-5-21</UserId>").count(), 2);
+    }
+
+    #[test]
+    fn needed_variables() {
+        for name in [
+            "PATH",
+            "MAA_CONFIG_DIR",
+            "XDG_STATE_HOME",
+            "https_proxy",
+            "NO_PROXY",
+        ] {
+            assert!(is_needed(name), "{name}");
+        }
+        for name in ["HOME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"] {
+            assert!(!is_needed(name), "{name}");
+        }
+    }
+}

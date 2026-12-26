@@ -1,0 +1,59 @@
+name: Temporary service test
+on:
+  push:
+    branches: ["feat/service"]
+defaults:
+  run:
+    shell: bash
+permissions:
+  contents: read
+jobs:
+  service:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --package maa-cli
+      - name: Test
+        run: |
+          set -x
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            sudo loginctl enable-linger "$USER"
+            export XDG_RUNTIME_DIR="/run/user/$UID"
+          fi
+          export PATH="$PWD/target/debug:$PATH"
+          export MAA_LOG=debug
+          time maa service install --idle-timeout 60
+          maa ps
+          maa service status
+          case "$RUNNER_OS" in
+            Linux)
+              systemctl --user status maa.service --no-pager
+              systemctl --user cat maa.service
+              systemd-analyze --user verify maa.service
+              ls -l ~/.config/systemd/user ;;
+            macOS)
+              launchctl print "gui/$UID/com.loong.maa.serve"
+              ls -l ~/Library/LaunchAgents; plutil -lint ~/Library/LaunchAgents/*maa* ;;
+            Windows)
+              powershell -Command 'Get-Process maa | Format-List Id,SessionId,PriorityClass,MainWindowHandle,MainWindowTitle,Path; Get-Process | Where-Object MainWindowHandle -ne 0 | Format-Table Id,Name,MainWindowTitle; Get-CimInstance Win32_Process | Where-Object Name -in maa.exe,conhost.exe,OpenConsole.exe,WindowsTerminal.exe | Format-List ProcessId,ParentProcessId,CommandLine; Get-ScheduledTask -TaskName "maa*" | Format-List *; whoami' ;;
+          esac
+          time maa service install
+          maa ps
+          time maa service restart
+          maa ps
+          cat "$(maa dir log)/serve.log" || true
+          time maa service uninstall
+          if maa ps; then exit 1; fi
+          maa service status
+          if maa service restart; then exit 1; fi
+          maa serve & sleep 3
+          if maa service install; then exit 1; fi
+          kill %1 || true; wait || true
+          sleep 1
+          time maa service restart
+          maa service uninstall
