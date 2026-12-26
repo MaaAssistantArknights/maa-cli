@@ -31,7 +31,6 @@ type = "MuMuPro"
 
 ```yaml
 version: 2
-close_game: true
 tasks:
   - type: Fight
     params: { stage: "1-7" }
@@ -142,7 +141,7 @@ lifecycle = "auto"
 
 사용자 정의 작업과 `maa startup`을 실행하면 Waydroid를 자동으로 시작할 수 있습니다. `lifecycle`은 시작하고 중지할지를 지정합니다:
 
-| `lifecycle` | Waydroid가 실행 중이 아닐 때 | 작업 파일에 `close_game: true`가 있을 때 |
+| `lifecycle` | Waydroid가 실행 중이 아닐 때 | 작업 파일이 게임을 종료할 때 |
 | --- | --- | --- |
 | `auto`(기본값) | 시작 | 이번 실행에서 시작했으면 Waydroid를 중지하고, 그렇지 않으면 게임만 종료 |
 | `managed` | 시작 | Waydroid를 중지 |

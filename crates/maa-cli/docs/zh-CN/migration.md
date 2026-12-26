@@ -58,7 +58,7 @@
 | --- | --- |
 | 任务的 `variants` 决定参数，都不匹配时跳过任务 | [`overrides`](tasks.md#根据条件修改参数) 修改参数，[`if`](tasks.md#条件) 决定是否执行 |
 | `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }`，默认使用游戏时间 |
-| `StartUp` 和 `CloseDown` 任务，或者 `startup` 和 `closedown` | [`start_game` 和 `close_game`](tasks.md#启动和关闭游戏)，默认启动游戏 |
+| `StartUp` 和 `CloseDown` 任务，或者 `startup` 和 `closedown` | [`start_game` 和 `close_game`](tasks.md#启动和关闭游戏)，默认启动和关闭游戏 |
 | 需要输入的参数写在 `params` 中 | 写在 [`inputs`](tasks.md#运行时输入参数) 中 |
 | `StartUp` 的 `account_name` | profile 中的 [`account`](config.md#账号) 或者任务文件中的 [`sessions`](tasks.md#多个账号) |
 | `[connection]` 中的 `preset` | [`connection.type`](config.md#设备)，默认触控模式从 `MiniTouch` 改为 `MaaTouch` |

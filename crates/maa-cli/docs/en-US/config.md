@@ -31,7 +31,6 @@ type = "MuMuPro"
 
 ```yaml
 version: 2
-close_game: true
 tasks:
   - type: Fight
     params: { stage: "1-7" }
@@ -142,7 +141,7 @@ lifecycle = "auto"
 
 Custom tasks and `maa startup` can start Waydroid automatically. `lifecycle` decides whether to start and stop it:
 
-| `lifecycle` | If Waydroid is not running | If the task file contains `close_game: true` |
+| `lifecycle` | If Waydroid is not running | If the task file closes the game |
 | --- | --- | --- |
 | `auto` (default) | Start it | Stop Waydroid if this run has started it, otherwise only close the game |
 | `managed` | Start it | Stop Waydroid |

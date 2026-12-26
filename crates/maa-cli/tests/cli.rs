@@ -458,7 +458,6 @@ id = "12345678"
 
 const TASKS_V2: &str = r#"
 version = 2
-close_game = true
 
 [[tasks]]
 type = "Fight"
@@ -580,7 +579,8 @@ fn preview_warns_about_the_current_account_and_unused_answers() {
          Account 1**4\n\
          - StartUp: {\"client_type\":\"Official\",\"account_name\":\"1**4\"}\n\
          - Award: skipped, disabled\n  \
-           enable comes from `--set`\n"
+           enable comes from `--set`\n\
+         Close the game\n"
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("current account of the game"), "{stderr}");

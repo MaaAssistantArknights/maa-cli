@@ -6,8 +6,8 @@ A custom task is a file in the directory `$MAA_CONFIG_DIR/tasks`, where `$MAA_CO
 
 ```yaml
 version: 2
-start_game: true  # start the game and log in before the tasks, true by default
-close_game: false # close the game after all tasks, false by default
+start_game: true # start the game and log in before the tasks, true by default
+close_game: true # close the game after all tasks, true by default
 
 tasks:
   - type: Fight    # type of the task
@@ -31,9 +31,11 @@ The `tasks` are executed one after another. See the [MAA integration documentati
 
 ## Start and Close the Game
 
-`start_game` is `true` by default. Before the first task, the game starts and logs in to the account of the profile. If there is nothing to execute on this day, the game does not start. If `close_game` is `true`, the game is closed after all tasks.
+By default, the game starts and logs in to the account of the profile before the first task, and it is closed after all tasks. It is also closed if a task fails, but not if the run is interrupted with Ctrl-C. If there is nothing to execute on this day, the game is neither started nor closed.
 
-To start or close the game at another time, disable the option and add `StartUp` or `CloseDown` to the `tasks`. Tasks before the first `StartUp` use the game as it is, with its current account.
+To keep the game running afterwards, set `close_game` to `false`. To use the game as it is, set `start_game` to `false`. The game is then still closed by default.
+
+To start or close the game at another time, set the option to `false` and add `StartUp` or `CloseDown` to the `tasks`. Tasks before the first `StartUp` use the game as it is, with its current account.
 
 ## Conditions
 
@@ -175,7 +177,6 @@ tasks:
 
 ```yaml
 version: 2
-close_game: true
 
 tasks:
   - type: Fight
@@ -208,7 +209,6 @@ Choose the stage at the start, or fight the current event automatically. Buy fro
 
 ```yaml
 version: 2
-close_game: true
 
 tasks:
   - type: Infrast

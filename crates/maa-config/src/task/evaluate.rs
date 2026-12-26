@@ -858,6 +858,7 @@ tasks:
         let yaml = r#"
 version: 2
 start_game: false
+close_game: false
 tasks:
   - type: Award
   - type: StartUp

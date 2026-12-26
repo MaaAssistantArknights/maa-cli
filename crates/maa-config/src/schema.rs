@@ -552,7 +552,12 @@ fn types_of_parameters() {
             item["if"] = json!({ "on_side_story": true });
             for mut fields in [block, json!({ "overrides": [item] })] {
                 fields["type"] = json!(task);
-                let file = json!({ "version": 2, "start_game": false, "tasks": [fields] });
+                let file = json!({
+                    "version": 2,
+                    "start_game": false,
+                    "close_game": false,
+                    "tasks": [fields],
+                });
                 assert_eq!(validator.accepts(&file), is_valid, "{file}");
                 let error = TaskFile::deserialize(&file).err();
                 assert_eq!(error.is_none(), is_valid, "{error:?}: {file}");
