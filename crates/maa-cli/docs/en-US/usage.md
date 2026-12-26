@@ -95,6 +95,7 @@ These options work with predefined tasks and `maa run`:
 | `--batch` | Use the defaults instead of asking for inputs |
 | `--no-auto-reconnect` | Do not log in again after the connection is lost |
 | `--no-summary` | Do not print the summary |
+| `-d`, `--detach` | Run in the background, which requires the [background service](#background-service) |
 
 ## Stop a Run
 
@@ -118,6 +119,15 @@ By default, every command loads MaaCore and connects to the device on its own, a
 | `maa cancel [ID]...` | Cancel one or more runs without closing the game |
 
 You can omit the ID for `maa watch` and `maa cancel` if there is only one active run.
+
+By default, a command waits until the run ends, and closing the terminal cancels the run. With `-d`, the command exits as soon as the run is submitted, and the run continues in the background:
+
+```bash
+maa run daily -d
+maa watch
+```
+
+The exit status of the command then only tells whether the run was submitted. Stopping `maa serve` also cancels the runs in the background.
 
 The service only supports profiles of config v2. Restart `maa serve` after updating maa-cli. Without the service, `maa run` also waits for other commands to finish, but the order is not guaranteed.
 

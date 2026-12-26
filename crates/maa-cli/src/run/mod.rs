@@ -78,6 +78,12 @@ pub struct CommonArgs {
     /// disable this behavior for this run.
     #[arg(long, verbatim_doc_comment)]
     pub no_auto_reconnect: bool,
+    /// Exit immediately and let `maa serve` execute the tasks in the background
+    ///
+    /// This requires a running `maa serve`. The exit status only tells whether the tasks were
+    /// submitted. Use `maa watch` to see their progress and results.
+    #[arg(short, long, conflicts_with = "dry_run")]
+    pub detach: bool,
 }
 
 /// Returns a flag that is set by Ctrl-C and termination signals.
@@ -193,6 +199,9 @@ pub fn run_custom(
     }
     if !answers.is_empty() {
         bail!("`--set` requires config v2");
+    }
+    if args.detach {
+        bail!("`--detach` requires config v2");
     }
     if version == Some(None) {
         warn!(
