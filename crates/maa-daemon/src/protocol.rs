@@ -1,5 +1,6 @@
 //! The messages between clients and the daemon, which are JSON-RPC 2.0 with one message per line.
 
+use maa_executor::DeviceSpec;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, value::RawValue};
 
@@ -78,6 +79,25 @@ pub(crate) struct HelloResult {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Run {
     pub id: RunId,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Screenshot {
+    pub device: DeviceSpec,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct ScreenshotResult {
+    pub png: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Click {
+    pub device: DeviceSpec,
+    pub x: i32,
+    pub y: i32,
 }
 
 /// The parameters or the result of a method that has none.
