@@ -1,11 +1,11 @@
 use anyhow::Result;
-use log::info;
+use log::{info, warn};
 use maa_dirs::Ensure;
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 
 use crate::context::AppContext;
 
-pub fn update(cx: &AppContext) -> Result<()> {
+pub fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
     let config = cx.config()?.hot_update_config();
 
     info!("Updating hot update files...");
@@ -17,7 +17,13 @@ pub fn update(cx: &AppContext) -> Result<()> {
             .zip(config.resource_urls()),
     );
 
-    download_with_etag(cx.http()?, downloads, config.check_interval())?;
+    let result = download_with_etag(cx.http()?, downloads, config.check_interval());
+    // Most tasks do not need these files, and those of the last update are usually good enough.
+    if is_auto && let Err(error) = &result {
+        warn!("Failed to update hot update files, the existing ones are used: {error:#}");
+        return Ok(());
+    }
+    result?;
 
     info!("Hot update completed successfully");
 

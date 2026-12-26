@@ -113,7 +113,7 @@ A change of the source, `url` or `branch` takes effect with the next update.
 
 ## Events
 
-Every run updates the events and a few urgent changes of resources, regardless of `resource.auto_update`. `[hot_update]` decides how to download them:
+Every run updates the events and a few urgent changes of resources, regardless of `resource.auto_update`. If this fails, the run only shows a warning and uses the existing files. `[hot_update]` decides how to download them:
 
 | Field | Default | Description |
 | --- | --- | --- |

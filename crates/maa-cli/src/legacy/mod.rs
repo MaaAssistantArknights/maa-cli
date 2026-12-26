@@ -78,7 +78,7 @@ fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     }
 
     // Auto update hot update resource
-    installer::hot_update::update(app)?;
+    installer::hot_update::update(app, true)?;
     installer::resource::update(app, true)?;
 
     let mut cx = RunContext::new(app, asst_config)?;

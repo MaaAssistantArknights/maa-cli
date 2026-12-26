@@ -55,14 +55,14 @@ fn main() -> Result<()> {
         #[cfg(feature = "core_installer")]
         Command::Install { force, common } => {
             installer::maa_core::install(cx, force, &common)?;
-            installer::hot_update::update(cx)?;
+            installer::hot_update::update(cx, false)?;
             installer::resource::update(cx, false)?;
             installer::print_cleanup_hint(cx.dirs());
         }
         #[cfg(feature = "core_installer")]
         Command::Update { common } => {
             installer::maa_core::update(cx, &common)?;
-            installer::hot_update::update(cx)?;
+            installer::hot_update::update(cx, false)?;
             installer::resource::update(cx, false)?;
             installer::print_cleanup_hint(cx.dirs());
         }
@@ -73,7 +73,7 @@ fn main() -> Result<()> {
             }
         },
         Command::HotUpdate => {
-            installer::hot_update::update(cx)?;
+            installer::hot_update::update(cx, false)?;
             installer::resource::update(cx, false)?;
             installer::print_cleanup_hint(cx.dirs());
         }
