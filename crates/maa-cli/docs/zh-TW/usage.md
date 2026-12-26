@@ -168,6 +168,6 @@ maa self update # 更新 maa-cli 自身
 | `maa convert <輸入> [輸出]` | 在 TOML、YAML 和 JSON 之間轉換設定檔案的格式 |
 | `maa import <檔案或 URL>` | 將檔案匯入設定目錄，檔案的類型透過 `-t` 指定，預設為任務檔案 |
 | `maa migrate` | [遷移舊的設定](migration.md) |
-| `maa cleanup` | 刪除快取、日誌和除錯檔案，正在使用的裝置除外。會先列出這些檔案，直接按 Enter 即確認刪除 |
+| `maa cleanup` | 刪除快取、日誌、除錯檔案和 0.7 留下的不再使用的檔案，正在使用的裝置除外。會先列出這些檔案，直接按 Enter 即確認刪除 |
 
 其他選項可以透過 `maa help <命令>` 查看。

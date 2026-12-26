@@ -17,7 +17,7 @@
 | `maa remainder`가 기본적으로 로컬 시간 대신 v2 profile의 게임 시간을 사용 | 로컬 시간이 필요하면 `--timezone=Local`을 추가 |
 | Cargo feature `git2`가 `gix`로 바뀌고 `vendored-openssl`과 `vendored-libgit2`가 제거됨 | 소스 코드에서 빌드할 때 `--features`를 수정 |
 
-0.7에서 설치한 MaaCore와 리소스는 다음 업데이트까지 계속 사용할 수 있습니다. 업데이트한 후에는 데이터 디렉터리(`maa dir data`)의 `MaaResource`와 `MirrorChyan`을 더 이상 사용하지 않으므로 직접 삭제할 수 있습니다.
+0.7에서 설치한 MaaCore와 리소스는 다음 업데이트까지 계속 사용할 수 있습니다. 업데이트는 새 디렉터리에 설치되고 0.7의 파일은 변경하지 않으므로 0.7로 되돌아갈 수도 있습니다. 더 이상 필요하지 않으면 `maa cleanup`을 실행하여 이 파일들을 삭제합니다.
 
 ## v1 설정 마이그레이션
 

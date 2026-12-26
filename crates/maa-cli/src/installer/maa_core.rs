@@ -2,13 +2,10 @@
 
 use std::{
     env::consts::{ARCH, DLL_PREFIX, DLL_SUFFIX, OS},
-    fs,
-    io::ErrorKind,
     path::{self, Path, PathBuf},
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use log::warn;
 use maa_dirs::{Dirs, Ensure};
 use maa_installer::{
     installer::Installer,
@@ -232,20 +229,6 @@ fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Resul
     }
     writer.publish(staging, version.clone())?;
     println!("Installed MaaCore v{version}");
-
-    // The files installed before 0.8 are not used any more. A component that is not selected may
-    // be managed by the user.
-    for (selected, dir) in [
-        (components.library, dirs.library()),
-        (components.resource, dirs.resource()),
-    ] {
-        if selected
-            && let Err(e) = fs::remove_dir_all(dir)
-            && e.kind() != ErrorKind::NotFound
-        {
-            warn!("Failed to remove {}: {e}", dir.display());
-        }
-    }
     Ok(())
 }
 
@@ -540,6 +523,7 @@ mod tests {
     mod install {
         use std::{
             collections::BTreeSet,
+            fs,
             io::{Cursor, Write},
             sync::{Arc, Mutex},
             thread,
@@ -636,6 +620,11 @@ mod tests {
 
             fn core(&self) -> CoreFiles {
                 CoreFiles::find(AppContext::for_test_at(self.root.path()).dirs()).unwrap()
+            }
+
+            fn clean_old_install(&self) {
+                let cx = AppContext::for_test_at(self.root.path());
+                cleanup(&cx, &[CleanupTarget::OldInstall]).unwrap();
             }
 
             fn count_versions(&self) -> usize {
@@ -737,7 +726,7 @@ mod tests {
         }
 
         #[test]
-        fn files_of_older_versions_are_replaced() {
+        fn files_of_older_versions_are_kept_until_the_cleanup() {
             let fixture = Fixture::new();
             let data = fixture.root.path().join("data");
             fs::create_dir_all(data.join("lib")).unwrap();
@@ -750,7 +739,11 @@ mod tests {
             assert!(fixture.install(false, &ALL).is_err());
             fixture.install(true, &ALL).unwrap();
             assert_eq!(read(&fixture.core()), ["lib 1", "tasks 1"]);
+            assert_eq!(fs::read_to_string(data.join(TASKS)).unwrap(), "tasks 0");
+
+            fixture.clean_old_install();
             assert!(!data.join("lib").exists() && !data.join("resource").exists());
+            assert_eq!(read(&fixture.core()), ["lib 1", "tasks 1"]);
         }
 
         #[test]
@@ -763,6 +756,7 @@ mod tests {
                 |version| fixture.release(version, &[(MAA_CORE_LIB, version), (TASKS, version)]);
             release("1.0.0");
             fixture.install(false, &NO_RESOURCE).unwrap();
+            fixture.clean_old_install();
             assert_eq!(read(&fixture.core()), ["1.0.0", "own"]);
             release("1.1.0");
             fixture.update(&ALL).unwrap();

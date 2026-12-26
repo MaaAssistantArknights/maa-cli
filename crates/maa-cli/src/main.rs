@@ -54,12 +54,14 @@ fn main() -> Result<()> {
             installer::maa_core::install(cx, force, &common)?;
             installer::hot_update::update(cx)?;
             installer::resource::update(cx, false)?;
+            installer::print_cleanup_hint(cx.dirs());
         }
         #[cfg(feature = "core_installer")]
         Command::Update { common } => {
             installer::maa_core::update(cx, &common)?;
             installer::hot_update::update(cx)?;
             installer::resource::update(cx, false)?;
+            installer::print_cleanup_hint(cx.dirs());
         }
         #[cfg(feature = "cli_installer")]
         Command::SelfC(self_c) => match self_c {
@@ -70,6 +72,7 @@ fn main() -> Result<()> {
         Command::HotUpdate => {
             installer::hot_update::update(cx)?;
             installer::resource::update(cx, false)?;
+            installer::print_cleanup_hint(cx.dirs());
         }
         Command::Dir { dir } => match dir {
             Dir::Data => println!("{}", dirs::data().display()),

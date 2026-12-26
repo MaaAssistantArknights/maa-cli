@@ -227,10 +227,10 @@ pub(crate) enum Command {
         #[arg(short, long, conflicts_with = "timezone")]
         profile: Option<String>,
     },
-    /// Clearing the caches of maa-cli and maa core
+    /// Delete caches, logs and the files installed by maa-cli 0.7 that are no longer used
     Cleanup {
-        /// Specify the path for deletion
-        #[arg(default_values = ["cli-cache", "core-cache", "debug"])]
+        /// What to delete
+        #[arg(default_values = ["cli-cache", "core-cache", "debug", "old-install"])]
         targets: Vec<cleanup::CleanupTarget>,
     },
     /// List all available tasks
@@ -835,7 +835,7 @@ mod test {
         use cleanup::CleanupTarget::*;
         assert_matches!(
             parse_from(["maa", "cleanup"]).command,
-            Command::Cleanup { targets } if targets == vec![CliCache, CoreCache, Debug]
+            Command::Cleanup { targets } if targets == vec![CliCache, CoreCache, Debug, OldInstall]
         );
 
         assert_matches!(

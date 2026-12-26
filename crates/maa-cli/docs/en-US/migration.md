@@ -17,7 +17,7 @@
 | `maa remainder` uses the game time of a profile of v2 by default instead of the local time | Add `--timezone=Local` for the local time |
 | The Cargo feature `git2` is now `gix`, `vendored-openssl` and `vendored-libgit2` are removed | Change `--features` if you build from source |
 
-MaaCore and the resources installed by 0.7 keep working until the next update. After that, `MaaResource` and `MirrorChyan` in the data directory (`maa dir data`) are no longer used and can be deleted.
+MaaCore and the resources installed by 0.7 keep working until the next update. Updates are installed to new directories and do not change the files of 0.7, so it is still possible to go back to 0.7. Run `maa cleanup` to delete these files when they are no longer needed.
 
 ## Migrate Config v1
 

@@ -168,6 +168,6 @@ maa self update # maa-cli 자체 업데이트
 | `maa convert <입력> [출력]` | 설정 파일의 형식을 TOML, YAML, JSON 사이에서 변환 |
 | `maa import <파일 또는 URL>` | 파일을 설정 디렉터리로 가져오기. 종류는 `-t`로 지정하며 기본값은 작업 파일 |
 | `maa migrate` | [이전 설정 마이그레이션](migration.md) |
-| `maa cleanup` | 캐시, 로그, 디버그 파일을 삭제. 사용 중인 기기의 파일은 제외. 먼저 파일 목록을 표시하고, Enter를 누르면 삭제 |
+| `maa cleanup` | 캐시, 로그, 디버그 파일과 0.7이 남긴 사용하지 않는 파일을 삭제. 사용 중인 기기의 파일은 제외. 먼저 파일 목록을 표시하고, Enter를 누르면 삭제 |
 
 다른 옵션은 `maa help <명령어>`로 확인할 수 있습니다.
