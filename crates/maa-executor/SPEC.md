@@ -270,7 +270,7 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 
 ### 设备锁
 
-设备锁是 `device.lock` 上的独占锁，从 `open` 持有到 `close`，程序退出时由系统释放。`device.lock` 不能删除，否则后来的程序会锁住另一个新建的文件，设备锁随之失效。
+设备锁是 `device.lock` 上的独占锁，从 `open` 持有到 `close`，程序退出时由系统释放。不经过 `Executor` 而控制设备或修改设备目录时，先通过 `DeviceLock::new(device_dir(..))` 获取同一个锁，例如执行 v1 配置和 `maa cleanup`。`device.lock` 不能删除，否则后来的程序会锁住另一个新建的文件，设备锁随之失效。
 
 ### 环境
 

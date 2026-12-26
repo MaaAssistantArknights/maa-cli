@@ -103,6 +103,19 @@ impl ParamsTemplate {
             .map(|(name, input)| (name.as_str(), input))
     }
 
+    /// Asks for a single input before the others.
+    ///
+    /// The answer becomes one of the [`params`](Self::params), so that it is not asked for again.
+    /// Does nothing if the parameter is not an input.
+    pub fn resolve_input(&mut self, name: &str, resolver: &mut Resolver<'_>) -> Result<(), Error> {
+        if let Some(input) = self.inputs.get(name) {
+            let answer = input.resolve(resolver)?;
+            self.inputs.shift_remove(name);
+            self.params.insert(name.to_owned(), answer);
+        }
+        Ok(())
+    }
+
     /// Asks for the inputs in order and returns all parameters.
     ///
     /// Each call evaluates the template independently using the supplied resolver.

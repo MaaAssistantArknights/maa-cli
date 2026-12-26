@@ -6,6 +6,7 @@ pub mod preset;
 mod v2;
 
 use std::{
+    num::NonZeroU32,
     path::Path,
     sync::{Arc, atomic::AtomicBool},
 };
@@ -13,6 +14,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use log::warn;
+use maa_config::task::{TimeZone, current_remainder};
 use signal_hook::consts::TERM_SIGNALS;
 
 use crate::{
@@ -26,22 +28,15 @@ use crate::{
 pub struct CommonArgs {
     /// ADB serial number of device or MaaTools address set in PlayCover
     ///
-    /// By default, MaaCore connects to game with ADB,
-    /// and this parameter is the serial number of the device
-    /// (default to `emulator-5554` if not specified here and not set in config file).
-    /// And if you want to use PlayCover,
-    /// you need to set the connection type to PlayCover in the config file
-    /// and then you can specify the address of MaaTools here.
+    /// This takes precedence over the address in the profile,
+    /// which also decides whether to connect with ADB or to PlayCover.
     #[arg(short, long, verbatim_doc_comment)]
     pub addr: Option<String>,
-    /// Profile (asst config file) name
+    /// Profile name, default to `default`
     ///
-    /// A profile is a config file that contains the configuration passed to MaaCore.
-    /// By default, we will try to load the config file `$MAA_CONFIG_DIR/profiles/default.toml`.
-    /// If the file does not exist, we will try to load the config file `$MAA_CONFIG_DIR/asst.toml`
-    /// for backward compatibility, which is the old config file name.
-    /// If you want to use another config file, you can specify the profile name here.
-    /// The config file should be placed in the directory `$MAA_CONFIG_DIR/profiles/`.
+    /// A profile is a file in the directory `$MAA_CONFIG_DIR/profiles/`,
+    /// which describes the device and the game client.
+    /// Its name is the name of the file without the extension.
     #[arg(short, long, verbatim_doc_comment)]
     pub profile: Option<String>,
     /// Load resources from the config directory
@@ -51,8 +46,7 @@ pub struct CommonArgs {
     /// you can use this option to load resources from the `resource` directory,
     /// which is a subdirectory of the config directory.
     ///
-    /// This option can also be enabled by setting the value of the key `user_resource` to true
-    /// in the asst configure file `$MAA_CONFIG_DIR/asst.toml`.
+    /// This option can also be enabled by `user_resource` in the profile.
     ///
     /// Note:
     /// CLI will load resources shipped with MaaCore firstly,
@@ -66,7 +60,7 @@ pub struct CommonArgs {
     /// Parse the your config but do not connect to the game
     ///
     /// This option is useful when you want to check your config file.
-    /// It will parse your config file and set the log level to debug.
+    /// It will parse your config file and print the tasks with their parameters.
     /// If there are some errors in your config file,
     /// it will print the error message and exit.
     #[arg(long, verbatim_doc_comment)]
@@ -108,6 +102,40 @@ pub fn run_preset(app: &AppContext, preset: impl preset::Preset, args: CommonArg
 /// Stops the environment that the game runs in, which requires a profile of config v2.
 pub fn stop_env(app: &AppContext, args: CommonArgs) -> Result<()> {
     v2::Runner::new(app, &args)?.stop_env()
+}
+
+/// Returns the remainder of the current day in a cycle of `divisor` days.
+///
+/// Without a time zone, it is the game time for the client of the profile. If there is no default
+/// profile of config v2, it is the local time, which is the default of config v1.
+pub fn remainder(
+    app: &AppContext,
+    divisor: NonZeroU32,
+    timezone: Option<TimeZone>,
+    profile: Option<String>,
+) -> Result<u32> {
+    let args = CommonArgs {
+        profile,
+        ..CommonArgs::default()
+    };
+    let runner = if timezone.is_some() {
+        None
+    } else if args.profile.is_some() {
+        Some(v2::Runner::new(app, &args)?)
+    } else {
+        v2::Runner::find(app, &args)?
+    };
+    let default = if runner.is_some() {
+        TimeZone::Game
+    } else {
+        TimeZone::Local
+    };
+    let client_type = runner.map(|runner| runner.client_type());
+    Ok(current_remainder(
+        divisor,
+        timezone.unwrap_or(default),
+        client_type.unwrap_or_default(),
+    ))
 }
 
 /// Runs a task file, which must have the same version as the profile.

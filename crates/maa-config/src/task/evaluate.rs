@@ -42,13 +42,17 @@ pub struct AccountTasks {
 }
 
 impl AccountTasks {
-    /// Returns whether a task is executed with the answer to the input that has this id.
+    /// Returns whether the answer to the input that has this id decides if a task is executed, or
+    /// is a parameter of a task that is executed.
     pub fn uses_answer(&self, id: &str) -> bool {
         self.tasks.iter().any(|task| match &task.outcome {
             TaskOutcome::Planned { answers, .. } => answers
                 .iter()
                 .any(|answer| answer.id.as_deref() == Some(id)),
-            TaskOutcome::Skipped(_) => false,
+            TaskOutcome::Skipped(SkipReason::Disabled(answer)) => answer
+                .as_ref()
+                .is_some_and(|answer| answer.id.as_deref() == Some(id)),
+            TaskOutcome::Skipped(SkipReason::Condition(_)) => false,
         })
     }
 }
@@ -85,8 +89,8 @@ pub enum TaskOutcome {
 pub enum SkipReason {
     /// The condition of the task is not met.
     Condition(Condition),
-    /// The parameter `enable` is `false`.
-    Disabled,
+    /// The parameter `enable` is `false`, which is the given answer if it comes from an input.
+    Disabled(Option<Answer>),
 }
 
 /// Where the value of a parameter comes from.
@@ -336,14 +340,8 @@ impl Evaluation<'_> {
             )));
         }
 
-        let is_disabled =
-            |params: &Map<String, Value>| params.get("enable") == Some(&Value::Bool(false));
-
-        let (template, overrides) = self.apply_overrides(location, task)?;
-        if is_disabled(template.params()) {
-            return Ok(TaskOutcome::Skipped(SkipReason::Disabled));
-        }
-        let answers = template
+        let (mut template, overrides) = self.apply_overrides(location, task)?;
+        let mut answers = template
             .inputs()
             .map(|(name, input)| Answer {
                 param: name.to_owned(),
@@ -354,16 +352,20 @@ impl Evaluation<'_> {
                     _ => AnswerSource::Resolver,
                 },
             })
-            .collect();
-        let mut params = template
-            .resolve(resolver)
-            .map_err(|source| EvaluateError::Input {
-                task: location,
-                source,
-            })?;
-        if is_disabled(&params) {
-            return Ok(TaskOutcome::Skipped(SkipReason::Disabled));
+            .collect::<Vec<_>>();
+        let input_error = |source| EvaluateError::Input {
+            task: location,
+            source,
+        };
+        // The other inputs do not matter if the task is not executed.
+        template
+            .resolve_input("enable", resolver)
+            .map_err(input_error)?;
+        if template.params().get("enable") == Some(&Value::Bool(false)) {
+            answers.retain(|answer| answer.param == "enable");
+            return Ok(TaskOutcome::Skipped(SkipReason::Disabled(answers.pop())));
         }
+        let mut params = template.resolve(resolver).map_err(input_error)?;
         if let Some(Value::String(filename)) = params.get_mut("filename") {
             // An absolute path replaces the directory.
             let dir = self.args.config_dir.join(task.kind.to_str().to_lowercase());
@@ -795,12 +797,45 @@ sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
             mall.outcome,
             TaskOutcome::Skipped(SkipReason::Condition(_))
         ));
-        assert_eq!(fight.outcome, TaskOutcome::Skipped(SkipReason::Disabled));
+        assert_eq!(
+            fight.outcome,
+            TaskOutcome::Skipped(SkipReason::Disabled(None))
+        );
         assert_eq!(sessions(&accounts), [session(
             Some("a*t"),
             Some(start_up("alt")),
             vec![task(TaskType::Award, json!({}))]
         )]);
+    }
+
+    #[test]
+    fn disabled_task_asks_for_nothing_else() {
+        let yaml = r#"
+version: 2
+tasks:
+  - type: Fight
+    inputs: { stage: { id: stage, type: string }, enable: { id: use, default: true } }
+"#;
+        let run = Run::new(yaml).answer("use", "false").answer("stage", "1-7");
+        let accounts = run.batch();
+        let TaskOutcome::Skipped(SkipReason::Disabled(Some(answer))) =
+            &accounts[0].tasks[0].outcome
+        else {
+            panic!("the task is disabled by an answer");
+        };
+        assert_eq!(answer.source, AnswerSource::CommandLine);
+        assert!(accounts[0].uses_answer("use"));
+        assert!(!accounts[0].uses_answer("stage"));
+
+        let mut output = Vec::new();
+        let accounts = Run::new(yaml)
+            .with(&mut Resolver::io(&mut "\nCE-6\n".as_bytes(), &mut output))
+            .unwrap();
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.find("enable") < output.find("stage"), "{output}");
+        let params = &sessions(&accounts)[0].tasks[0].params;
+        assert_eq!(params["enable"], json!(true));
+        assert_eq!(params["stage"], json!("CE-6"));
     }
 
     #[test]

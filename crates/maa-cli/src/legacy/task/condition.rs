@@ -259,7 +259,7 @@ fn time_in_range(time: Time, start: Time, end: Time) -> bool {
     }
 }
 
-pub fn remainder_of_day_mod(tz: TimeOffset, divisor: u32) -> u32 {
+fn remainder_of_day_mod(tz: TimeOffset, divisor: u32) -> u32 {
     days_from_ce(tz.naive_now().date()) % divisor
 }
 

@@ -14,6 +14,7 @@
 | `maa migrate wpf` は v2 のタスクファイルを生成する | v2 の profile と組み合わせて使用する |
 | SSH でリソースを更新するには `ssh` のインストールが必要で、`passphrase` は読み込まれない | ssh-agent を使用するか、ターミナルでパスフレーズを入力する |
 | MaaCore とリソースのインストール先は、更新のたびに変わる | スクリプトでは `maa dir library`、`maa dir resource`、`maa dir hot-update` で取得する |
+| `maa remainder` はデフォルトで、ローカル時間ではなく v2 の profile のゲーム時間を使用する | ローカル時間を使用する場合は `--timezone=Local` を付ける |
 | Cargo の feature `git2` は `gix` に変わり、`vendored-openssl` と `vendored-libgit2` は削除された | ソースコードからビルドする場合は `--features` を変更する |
 
 0.7 でインストールした MaaCore とリソースは、次回の更新まで引き続き使用できます。更新後、データディレクトリ（`maa dir data`）の `MaaResource` と `MirrorChyan` は使用されなくなるため、手動で削除できます。

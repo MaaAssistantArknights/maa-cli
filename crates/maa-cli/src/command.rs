@@ -1,7 +1,8 @@
-use std::path::PathBuf;
+use std::{num::NonZeroU32, path::PathBuf};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use clap_complete::{ArgValueCompleter, Shell};
+use maa_config::task::TimeZone;
 use maa_types::ClientType;
 
 use crate::{cleanup, config, log, run, tasks::Tasks};
@@ -212,14 +213,19 @@ pub(crate) enum Command {
     },
     /// Get the remainder of given divisor and current date
     ///
-    /// This command is used to calculate the value of remainder.
-    /// Which is may helpful to fill remainder in task condition.
+    /// This is the `remainder` of a condition with this `divisor` that is met today.
     Remainder {
         /// The value of divisor
-        divisor: u32,
-        /// Time zone of the date
-        #[arg(long)]
-        timezone: Option<i8>,
+        divisor: NonZeroU32,
+        /// Time zone of the date, `Local` or a UTC offset in hours
+        ///
+        /// By default, this is the game time for the client of the profile, where the day changes
+        /// at 04:00. Without a profile of config v2, it is `Local`.
+        #[arg(long, allow_negative_numbers = true)]
+        timezone: Option<TimeZone>,
+        /// Name of the profile whose client decides the game time
+        #[arg(short, long, conflicts_with = "timezone")]
+        profile: Option<String>,
     },
     /// Clearing the caches of maa-cli and maa core
     Cleanup {
@@ -377,7 +383,7 @@ pub(crate) enum Dir {
     Resource,
     /// Directory of the installed MaaResource, which changes with every update
     HotUpdate,
-    /// Directory of MaaCore's log
+    /// Directory of maa-cli's log
     Log,
 }
 
@@ -804,17 +810,23 @@ mod test {
         assert_matches!(
             parse_from(["maa", "remainder", "3"]).command,
             Command::Remainder {
-                divisor: 3,
+                divisor,
                 timezone: None,
+                profile: None,
+            } if divisor.get() == 3
+        );
+
+        assert_matches!(
+            parse_from(["maa", "remainder", "3", "--timezone", "-11"]).command,
+            Command::Remainder {
+                timezone: Some(TimeZone::Utc(-11)),
+                ..
             }
         );
 
         assert_matches!(
-            parse_from(["maa", "remainder", "3", "--timezone", "8"]).command,
-            Command::Remainder {
-                divisor: 3,
-                timezone: Some(8),
-            }
+            parse_from(["maa", "remainder", "3", "-p", "global"]).command,
+            Command::Remainder { profile: Some(profile), .. } if profile == "global"
         );
     }
 

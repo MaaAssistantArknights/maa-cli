@@ -73,7 +73,7 @@ tasks:
 
 `divisor`는 주기의 일수이고, `remainder`는 그중 하루를 0부터 세어 지정하며 기본값은 0입니다. 예를 들어 `{ divisor: 3, remainder: 1 }`은 3일에 한 번 만족합니다.
 
-오늘의 나머지는 `maa remainder <divisor> --timezone=<시간대>`로 계산할 수 있습니다. 게임 시간을 사용할 때 시간대는 중국 공식 서버, 중국 Bilibili 서버, 중국어 번체 서버가 `4`, 일본 서버와 한국 서버가 `5`, 글로벌 서버가 `-11`입니다.
+오늘의 나머지는 `maa remainder <divisor>`로 계산할 수 있습니다. 기본적으로 `default` profile의 게임 시간을 사용하며, `-p <profile>`로 다른 profile을 지정할 수 있습니다. 조건에 `timezone`을 설정했다면 `--timezone=<시간대>`를 추가합니다.
 
 ## 조건에 따른 매개변수 변경
 
@@ -105,7 +105,7 @@ tasks:
       - if: { weekdays: [Tue, Thu, Sat] }
         params: { stage: CE-6 }
       - if: { weekdays: [Sat, Sun] }
-        params: { medicine: 1000, medicine_expire_days: 1 }
+        params: { medicine_expire_days: 1 }
 ```
 
 `drops` 같은 객체는 단계별로 병합합니다. 배열을 포함한 다른 타입의 값은 교체합니다.

@@ -2,7 +2,7 @@ mod condition;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-pub use condition::{Condition, TimeOffset, remainder_of_day_mod};
+pub use condition::{Condition, TimeOffset};
 use maa_json_ext::{MapOps, Value, insert, object};
 use maa_str_ext::ToUtf8String;
 use maa_task_params_v1::value::MAAValueTemplate;

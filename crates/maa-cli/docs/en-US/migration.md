@@ -14,6 +14,7 @@
 | `maa migrate wpf` creates task files of v2 | Use them with a profile of v2 |
 | Updating the resources over SSH needs an installed `ssh`, and `passphrase` is not read any more | Use ssh-agent, or enter the passphrase in the terminal |
 | The installation directories of MaaCore and the resources change with every update | Get them in scripts with `maa dir library`, `maa dir resource` and `maa dir hot-update` |
+| `maa remainder` uses the game time of a profile of v2 by default instead of the local time | Add `--timezone=Local` for the local time |
 | The Cargo feature `git2` is now `gix`, `vendored-openssl` and `vendored-libgit2` are removed | Change `--features` if you build from source |
 
 MaaCore and the resources installed by 0.7 keep working until the next update. After that, `MaaResource` and `MirrorChyan` in the data directory (`maa dir data`) are no longer used and can be deleted.

@@ -66,17 +66,26 @@ pub(crate) type OnMessage<'a> = &'a mut (dyn FnMut(CoreMessage) + Send);
 type Call<'a, T> = Pin<Box<dyn Future<Output = maa_worker::Result<T>> + Send + 'a>>;
 
 /// The lock of a device, which proves that nobody else controls it.
-pub(crate) struct DeviceLock(File);
+///
+/// [`Executor::open`](crate::Executor::open) takes it for its [`Device`](crate::Device). Anything
+/// else that controls a device or changes its directory has to take it as well. Dropping it unlocks
+/// the device.
+pub struct DeviceLock(File);
 
 impl DeviceLock {
-    /// Locks the device with this directory, which is created if necessary.
-    pub fn new(user_dir: &Path) -> Result<Self> {
-        fs::create_dir_all(user_dir).map_err(Error::Lock)?;
+    /// Locks the device with this [directory](crate::device_dir), which is created if necessary.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::InUse`]: Another program has locked the device.
+    /// - [`Error::Lock`]: The directory could not be created or locked.
+    pub fn new(device_dir: &Path) -> Result<Self> {
+        fs::create_dir_all(device_dir).map_err(Error::Lock)?;
         let file = File::options()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(user_dir.join("device.lock"))
+            .open(device_dir.join("device.lock"))
             .map_err(Error::Lock)?;
         file.try_lock().map_err(|error| match error {
             TryLockError::WouldBlock => Error::InUse,

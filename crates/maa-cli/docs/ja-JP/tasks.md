@@ -73,7 +73,7 @@ tasks:
 
 `divisor` は周期の日数で、`remainder` はそのうちの 1 日を 0 から数えて指定します。デフォルトは 0 です。例えば `{ divisor: 3, remainder: 1 }` は 3 日に 1 回満たされます。
 
-当日の余りは `maa remainder <divisor> --timezone=<タイムゾーン>` で計算できます。ゲーム時間を使用する場合、タイムゾーンは中国版（公式、Bilibili）と繁体字版が `4`、日本版と韓国版が `5`、グローバル版が `-11` です。
+当日の余りは `maa remainder <divisor>` で計算できます。デフォルトでは `default` profile のゲーム時間を使用し、`-p <profile>` で別の profile を指定できます。条件に `timezone` を設定した場合は、`--timezone=<タイムゾーン>` を付けます。
 
 ## 条件によるパラメータの変更
 
@@ -105,7 +105,7 @@ tasks:
       - if: { weekdays: [Tue, Thu, Sat] }
         params: { stage: CE-6 }
       - if: { weekdays: [Sat, Sun] }
-        params: { medicine: 1000, medicine_expire_days: 1 }
+        params: { medicine_expire_days: 1 }
 ```
 
 `drops` のようなオブジェクトは再帰的にマージします。配列を含むほかの型の値は置き換えます。

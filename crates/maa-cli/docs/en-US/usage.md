@@ -161,13 +161,13 @@ maa self update # update maa-cli itself
 | --- | --- |
 | `maa list` | List all custom tasks |
 | `maa activity [client]` | Show the current events and stages, of the official Chinese server by default |
-| `maa remainder <cycle>` | Print the remainder of the current day in a [custom cycle](tasks.md#custom-cycles) |
+| `maa remainder <cycle>` | Print the remainder of the current day in a [custom cycle](tasks.md#custom-cycles), in the game time by default |
 | `maa dir <directory>` | Print the path of a directory, such as `maa dir config` for the configuration |
 | `maa version` | Print the versions of maa-cli and MaaCore |
 | `maa init` | Create a profile |
 | `maa convert <input> [output]` | Convert a configuration file between TOML, YAML and JSON |
 | `maa import <file or URL>` | Copy a file into the configuration directory. `-t` sets its type, a task file by default |
 | `maa migrate` | [Migrate old configuration](migration.md) |
-| `maa cleanup` | Delete caches, logs and debug files. It lists them first, and pressing Enter confirms the deletion |
+| `maa cleanup` | Delete caches, logs and debug files, except those of devices in use. It lists them first, and pressing Enter confirms the deletion |
 
 `maa help <command>` prints the other options.
