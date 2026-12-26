@@ -215,6 +215,23 @@ impl Service {
         Ok(())
     }
 
+    /// Returns whether Task Scheduler has finished running the previous instance.
+    ///
+    /// Task Scheduler ignores a start request while an instance is still running.
+    ///
+    /// # Errors
+    ///
+    /// Fails if PowerShell cannot query the task.
+    #[cfg(windows)]
+    pub fn ready(&self) -> Result<bool> {
+        let name = self.name.replace('\'', "''");
+        let query = format!(
+            r"(Get-ScheduledTask -TaskPath '\' -TaskName '{name}' -ErrorAction Stop).State -eq 'Ready'"
+        );
+        let args = ["-NoProfile", "-NonInteractive", "-Command", &query];
+        Ok(checked("powershell", &args)? == "True")
+    }
+
     /// Asks the service manager to start the program without waiting for it to be ready.
     pub fn start(&self) -> Result<()> {
         match &self.manager {
@@ -481,13 +498,15 @@ fn unit_file(definition: &Definition, target: &str, trigger: Trigger) -> String 
     let seconds = definition.stop_seconds;
     let description = definition.description.replace('%', "%%");
     // Only the service can wait for the session. Timers must precede timers.target.
-    let (session, install) = match trigger {
+    let (session, restart, install) = match trigger {
         Trigger::Login => (
             format!("PartOf={target}\n"),
+            "Restart=on-success\n",
             format!("\n[Install]\nWantedBy={target}\n"),
         ),
-        Trigger::Daily(_) => (String::new(), String::new()),
+        Trigger::Daily(_) => (String::new(), "", String::new()),
     };
+    // What the program has started and left running, such as Waydroid, does not end with it.
     format!(
         "[Unit]
 Description={description}
@@ -495,7 +514,7 @@ Description={description}
 
 [Service]
 ExecStart={command}
-{environment}KillMode=mixed
+{environment}{restart}KillMode=process
 TimeoutStopSec={seconds}
 {install}"
     )
@@ -503,7 +522,9 @@ TimeoutStopSec={seconds}
 
 fn agent(definition: &Definition, label: &str, trigger: Trigger) -> String {
     let trigger = match trigger {
-        Trigger::Login => "<key>RunAtLoad</key><true/>".to_owned(),
+        Trigger::Login => "<key>RunAtLoad</key><true/>\n\
+            <key>KeepAlive</key><dict><key>SuccessfulExit</key><true/></dict>"
+            .to_owned(),
         Trigger::Daily(times) => {
             let intervals: String = times.iter().map(|time| {
                 let (hour, minute) = (time.hour(), time.minute());
@@ -646,6 +667,8 @@ mod tests {
         let unit = unit_file(&definition(), "default.target", Trigger::Login);
         assert!(unit.contains(r#"ExecStart="/a & b/100%%/maa" "run" "a b""#));
         assert!(unit.contains(r#"Environment="PATH=/a & b:\\\"100%%\"""#));
+        assert!(unit.contains("Restart=on-success\n"));
+        assert!(unit.contains("KillMode=process\n"));
         assert!(unit.contains("TimeoutStopSec=120\n"));
         assert!(unit.ends_with("WantedBy=default.target\n"));
     }
@@ -657,6 +680,9 @@ mod tests {
         assert!(plist.contains("<key>Label</key><string>com.loong.maa.test</string>"));
         assert!(plist.contains("<string>/a &amp; b/100%/maa</string>\n<string>run</string>"));
         assert!(plist.contains(r#"<key>PATH</key><string>/a &amp; b:\"100%"</string>"#));
+        assert!(
+            plist.contains("<key>KeepAlive</key><dict><key>SuccessfulExit</key><true/></dict>")
+        );
         assert!(plist.contains("<key>ExitTimeOut</key><integer>60</integer>"));
         assert!(plist.contains("<key>StandardOutPath</key><string>/a &amp; b/run.log</string>"));
         assert!(plist.contains("<key>StandardErrorPath</key><string>/a &amp; b/run.log</string>"));
@@ -694,6 +720,7 @@ mod tests {
         def.args.push("$HOME".into());
         let times = [time(4, 30, 0, 0), time(16, 30, 0, 0)];
         let unit = unit_file(&def, "graphical-session.target", Trigger::Daily(&times));
+        assert!(!unit.contains("Restart="));
         assert!(!unit.contains("[Install]"));
         assert!(unit.contains("After=graphical-session.target"));
         assert!(unit.contains(r#""$$HOME""#));
@@ -712,6 +739,7 @@ mod tests {
         let def = definition();
         let times = [time(4, 30, 0, 0), time(16, 30, 0, 0)];
         let plist = agent(&def, "com.loong.maa.schedule-test", Trigger::Daily(&times));
+        assert!(!plist.contains("KeepAlive"));
         assert!(!plist.contains("RunAtLoad"));
         assert!(plist.contains("<key>StartCalendarInterval</key>"));
         assert_eq!(plist.matches("<key>Hour</key>").count(), 2);

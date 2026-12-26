@@ -146,7 +146,7 @@ maa watch
 
 The exit status of the command then only tells whether the run was submitted. Stopping the daemon also cancels the runs in the background.
 
-The daemon only supports v2 profiles. Restart it after updating maa-cli. Without the daemon, `maa run` also waits for other commands to finish, but the order is not guaranteed.
+The daemon only supports v2 profiles. After an update, the next task or device command automatically restarts the service if it is idle. Restart a daemon running in a terminal manually. Without the daemon, `maa run` also waits for other commands to finish, but the order is not guaranteed.
 
 ### Start at Login
 
@@ -158,7 +158,7 @@ Install the daemon as a service to start it at login without keeping a terminal 
 | `maa daemon uninstall` | Stop the service and remove it |
 | `maa daemon start` | Start the installed service. If a daemon is already running, do nothing |
 | `maa daemon stop` | Stop the service until the next login or `maa daemon start` |
-| `maa daemon restart` | Restart the service, which is necessary after updating maa-cli |
+| `maa daemon restart` | Restart the service |
 | `maa daemon status` | Show whether the service is installed and whether the daemon is running |
 
 - If you started the daemon in a terminal, stop it there with `Ctrl+C` before stopping, restarting or uninstalling the service.

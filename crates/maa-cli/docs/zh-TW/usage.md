@@ -146,7 +146,7 @@ maa watch
 
 此時命令的退出狀態只表示任務是否提交成功。停止背景服務會取消背景的任務。
 
-背景服務只支援 v2 的 profile。更新 maa-cli 後需要重新啟動背景服務。沒有背景服務時，`maa run` 也會等待其他命令結束，但不保證先後順序。
+背景服務只支援 v2 的 profile。更新 maa-cli 後，下次執行任務或操作裝置時，閒置的系統服務會自動重新啟動。在終端機中啟動的背景服務需要手動重新啟動。沒有背景服務時，`maa run` 也會等待其他命令結束，但不保證先後順序。
 
 ### 登入時啟動
 
@@ -158,7 +158,7 @@ maa watch
 | `maa daemon uninstall` | 停止並刪除服務 |
 | `maa daemon start` | 啟動已安裝的服務。背景服務已在執行時不做任何操作 |
 | `maa daemon stop` | 停止服務，直到下次登入或執行 `maa daemon start` |
-| `maa daemon restart` | 重新啟動服務，更新 maa-cli 後需要執行 |
+| `maa daemon restart` | 重新啟動服務 |
 | `maa daemon status` | 顯示服務是否已經安裝、背景服務是否正在執行 |
 
 - 如果在終端機中啟動了背景服務，請先在該終端機按 `Ctrl+C` 結束，再停止、重新啟動或移除系統服務。

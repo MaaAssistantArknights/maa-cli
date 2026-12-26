@@ -362,9 +362,12 @@ fn device(app: &AppContext, profile: Option<String>) -> Result<(Files, DeviceSpe
 pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Result<()> {
     let (_files, spec) = device(app, profile)?;
     let png = worker::block_on(async {
-        if let Some(mut client) = daemon::connect(app).await? {
-            daemon::check_version(&client)?;
-            return anyhow::Ok(client.screenshot(spec).await?);
+        if let Some(png) = daemon::execute(app, async |mut client| {
+            client.screenshot(spec.clone()).await
+        })
+        .await?
+        {
+            return anyhow::Ok(png);
         }
         let local = Daemon::new(daemon::executor(app)?, Duration::ZERO);
         let result = local.screenshot(spec).await;
@@ -386,9 +389,12 @@ pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Resu
 pub fn click(app: &AppContext, profile: Option<String>, x: i32, y: i32) -> Result<()> {
     let (_files, spec) = device(app, profile)?;
     worker::block_on(async {
-        if let Some(mut client) = daemon::connect(app).await? {
-            daemon::check_version(&client)?;
-            return Ok(client.click(spec, x, y).await?);
+        if let Some(()) = daemon::execute(app, async |mut client| {
+            client.click(spec.clone(), x, y).await
+        })
+        .await?
+        {
+            return Ok(());
         }
         let local = Daemon::new(daemon::executor(app)?, Duration::ZERO);
         let result = local.click(spec, x, y).await;

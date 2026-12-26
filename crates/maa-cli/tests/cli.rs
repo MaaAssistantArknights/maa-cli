@@ -37,7 +37,11 @@ impl Sandbox {
     /// The environment is inherited rather than cleared, so `LLVM_PROFILE_FILE` reaches the child
     /// and coverage of the binary is still collected.
     fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_maa"));
+        self.command_at(Path::new(env!("CARGO_BIN_EXE_maa")), args)
+    }
+
+    fn command_at(&self, program: &Path, args: &[&str]) -> Command {
+        let mut cmd = Command::new(program);
         cmd.args(args)
             .env("MAA_CONFIG_DIR", self.dir("config"))
             .env("MAA_DATA_DIR", self.dir("data"))
@@ -529,33 +533,103 @@ fn daemon_of_another_version() {
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     fs::create_dir_all(sandbox.dir("state")).unwrap();
     let listener = UnixListener::bind(sandbox.dir("state/daemon.sock")).unwrap();
-    thread::spawn(move || {
-        for client in listener.incoming() {
-            let mut client = client.unwrap();
-            let requests = BufReader::new(client.try_clone().unwrap()).lines();
-            for request in requests.map_while(Result::ok) {
-                let request: serde_json::Value = serde_json::from_str(&request).unwrap();
-                let result = match request["method"].as_str().unwrap() {
-                    "hello" => {
-                        json!({ "protocol": maa_daemon::PROTOCOL, "server": "maa-cli/0.0.0" })
-                    }
-                    "run.list" => json!([]),
-                    method => panic!("unexpected request {method}"),
-                };
-                let answer = json!({ "jsonrpc": "2.0", "id": request["id"], "result": result });
+    let server = thread::spawn(move || {
+        let refused = json!({"error":{"message":"still busy", "data":"restart_refused"}});
+        let submitted = json!({"error":{"message":"submission reached the old daemon"}});
+        let restarting = json!({"error":{"message":"try later", "data":"restarting"}});
+        let ok = json!({"result": {}});
+        for (protocol, replies) in [
+            (1, vec![
+                ("daemon.restart", refused.clone()),
+                ("run.submit", submitted),
+            ]),
+            (1, vec![("run.list", json!({"result": []}))]),
+            (2, vec![("daemon.restart", refused)]),
+            (2, vec![("daemon.restart", ok.clone())]),
+            (1, vec![("device.click", restarting)]),
+            (1, vec![("device.click", ok)]),
+        ] {
+            let (mut client, _) = listener.accept().unwrap();
+            let mut requests = BufReader::new(client.try_clone().unwrap()).lines();
+            let hello = json!({"result":{"protocol":protocol, "server":"maa-cli/0.0.0"}});
+            for (method, mut answer) in std::iter::once(("hello", hello)).chain(replies) {
+                let line = requests.next().unwrap().unwrap();
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(request["method"], method);
+                answer["jsonrpc"] = json!("2.0");
+                answer["id"] = request["id"].clone();
                 writeln!(client, "{answer}").unwrap();
             }
         }
     });
-
     let stderr = sandbox.fail(&["closedown"]);
-    let expected = "The daemon belongs to maa-cli/0.0.0, run `maa daemon restart`";
-    assert!(stderr.contains(expected), "{stderr}");
-    // The runs of the old daemon can still be seen.
+    assert!(
+        stderr.contains("still uses maa-cli/0.0.0 (still busy)"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("maa daemon restart"), "{stderr}");
+    assert!(
+        stderr.contains("submission reached the old daemon"),
+        "{stderr}"
+    );
     let output = sandbox.maa(&["ps"]);
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{stderr}");
-    assert!(stderr.contains(expected), "{stderr}");
+    assert!(stderr.contains("belongs to maa-cli/0.0.0"), "{stderr}");
+    let stderr = sandbox.fail(&["closedown"]);
+    assert!(
+        stderr.contains("restart it to use this version"),
+        "{stderr}"
+    );
+    let output = sandbox.maa(&["click", "640", "360"]);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(stderr.matches("Restarting the daemon").count(), 1);
+    server.join().unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn daemon_program_replaced() -> std::io::Result<()> {
+    use std::os::unix::fs::symlink;
+
+    for managed in [false, true] {
+        let sandbox = Sandbox::new();
+        let link = sandbox.dir("maa");
+        symlink(env!("CARGO_BIN_EXE_maa"), &link)?;
+        symlink(std::env::current_exe()?, sandbox.dir("new"))?;
+        let mut command = sandbox.command_at(&link, &["daemon", "serve"]);
+        command.env("PATH", sandbox.root.path());
+        if managed {
+            command.arg("--managed");
+        }
+        let mut daemon = start_daemon(command);
+        let state = sandbox.dir("state");
+        let mut client = maa_daemon::Client::connect(&state, "maa-cli/0.0.0")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(client.restart().await.is_err());
+        fs::rename(sandbox.dir("new"), link).unwrap();
+        let result = client.restart().await;
+        if managed {
+            result.unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while daemon.try_wait().unwrap().is_none() {
+                if Instant::now() >= deadline {
+                    daemon.kill().unwrap();
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        } else {
+            assert!(result.unwrap_err().to_string().contains("--managed"));
+            sandbox.run(&["ps"]);
+            kill("-TERM", &daemon);
+        }
+        assert!(daemon.wait()?.success());
+    }
+    Ok(())
 }
 
 /// Waits until the process has logged this text.

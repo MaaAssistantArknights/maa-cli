@@ -4,7 +4,12 @@
 # This installs and removes services, so do not run it on your own computer.
 set -euo pipefail
 
-export PATH="$PWD/target/debug:$PATH"
+exe=maa
+if [[ "$RUNNER_OS" == "Windows" ]]; then exe=maa.exe; fi
+# The program is replaced while the service uses it.
+bin=$(mktemp -d)
+cp "target/debug/$exe" "$bin/$exe"
+export PATH="$bin:$PATH"
 if [[ "$RUNNER_OS" == "Linux" ]]; then
   sudo loginctl enable-linger "$USER"
   export XDG_RUNTIME_DIR="/run/user/$UID"
@@ -22,25 +27,25 @@ maa daemon start
 maa ps
 maa daemon start
 maa ps
-if [[ "$RUNNER_OS" == "macOS" ]]; then
-  # The agent stays loaded when the daemon exits on its own.
-  launchctl kill SIGTERM "gui/$UID/com.loong.maa.daemon"
-  deadline=$((SECONDS + 30))
-  while maa ps; do
-    if (( SECONDS >= deadline )); then exit 1; fi
-    sleep 1
-  done
-  maa daemon start
-  maa ps
-fi
 maa daemon restart
 maa ps
+
+# The next run restarts the daemon of another version. Closing a game that is not running needs
+# neither MaaCore nor a device.
+config=$(maa dir config)
+mkdir -p "$config/profiles" "$config/tasks" "$bin/data/resource"
+echo "{ version: 2, device: { type: PlayCover, address: '127.0.0.1:1' } }" > "$config/profiles/game.yaml"
+MAA_VERSION=0.0.0-test cargo build --locked --package maa-cli
+mv "$bin/$exe" "$bin/old-$exe"
+cp "target/debug/$exe" "$bin/$exe"
+maa ps 2>&1 | grep -F 'The daemon belongs to maa-cli/'
+MAA_DATA_DIR="$bin/data" maa closedown -p game
+"$bin/old-$exe" ps 2>&1 | grep -F 'The daemon belongs to maa-cli/0.0.0-test,'
+maa ps | grep -F closedown
 maa daemon uninstall
 if maa ps; then exit 1; fi
 
 # Without a task to execute, neither MaaCore nor a device is needed.
-config=$(maa dir config)
-mkdir -p "$config/profiles" "$config/tasks"
 echo '{ version: 2, device: { type: ADB } }' > "$config/profiles/default.yaml"
 echo '{ version: 2, tasks: [{ type: Mall, params: { enable: false } }] }' > "$config/tasks/daily.yaml"
 

@@ -13,6 +13,7 @@ use crate::TaskPosition;
 ///
 /// A plan without sessions can start or stop the environment, or close the game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RunPlan {
     /// The sessions to execute in this order. A failed session does not prevent the next one.
     pub sessions: Vec<SessionPlan>,

@@ -82,6 +82,11 @@ impl Launcher {
         }
     }
 
+    /// Returns the program used to start workers, without resolving symbolic links.
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
     /// Starts a worker process and loads MaaCore in it.
     ///
     /// This does not access the device. MaaCore writes its logs and caches to `user_dir`, which no
