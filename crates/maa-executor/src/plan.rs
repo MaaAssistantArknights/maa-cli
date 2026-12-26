@@ -6,9 +6,13 @@ use crate::TaskPosition;
 /// The sessions to execute on a device, and what to do before and after them.
 ///
 /// All values are final: nothing is read from the configuration or asked during a run.
+///
+/// Without any sessions, only the [`finish`](Self::finish) is executed. It succeeds if there is
+/// nothing to close or stop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunPlan {
-    /// Whether to start the environment if it is not running. If `false`, the run fails instead.
+    /// Whether to start the environment if it is not running. If `false`, the sessions fail
+    /// instead.
     pub start_env: bool,
     /// The sessions to execute in this order. A failed session does not prevent the next one.
     pub sessions: Vec<SessionPlan>,

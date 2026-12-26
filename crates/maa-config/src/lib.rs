@@ -18,4 +18,4 @@ mod schema;
 pub mod task;
 mod version;
 
-pub use context::{PROFILE_PARAMS, Report, TaskContext, mask};
+pub use context::{PROFILE_PARAMS, Report, TaskContext};

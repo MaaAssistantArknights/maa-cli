@@ -7,7 +7,7 @@ use maa_worker::{Frame, Launcher};
 use tokio::sync::oneshot::error::TryRecvError;
 
 use crate::{
-    DeviceSpec, Env, Events, Finish, Run, RunOptions, RunPlan, SessionPlan, TaskPlan,
+    DeviceSpec, Env, Events, Run, RunPlan,
     control::{Control, DeviceLock},
     env::Environment,
     error::{Error, Result},
@@ -62,10 +62,9 @@ impl Executor {
         let user_dir = device_dir(&self.state_dir, spec.env, &spec.connection.address);
         let lock = DeviceLock::new(&user_dir)?;
 
-        let env = Arc::new(env);
         let control = Control {
             spec,
-            env: env.clone(),
+            env: Arc::new(env),
             launcher: self.launcher.clone(),
             user_dir,
             reporter: Reporter::new(self.agent.clone()),
@@ -73,7 +72,6 @@ impl Executor {
             _lock: lock,
         };
         Ok(Device {
-            env,
             control: Some(Box::new(control)),
             run: None,
         })
@@ -82,10 +80,9 @@ impl Executor {
 
 /// A device that no other program can control.
 ///
-/// During a run, all methods except [`is_env_running`](Self::is_env_running) and
-/// [`close`](Self::close) return [`Error::Busy`]. [`screenshot`](Self::screenshot),
-/// [`click`](Self::click) and single tasks never start the environment, but fail if it is not
-/// running.
+/// During a run, all methods except [`close`](Self::close) return [`Error::Busy`].
+/// [`screenshot`](Self::screenshot) and [`click`](Self::click) never start the environment, but
+/// fail if it is not running.
 ///
 /// Call [`close`](Self::close) at the end. Dropping the `Device` interrupts a run, kills the worker
 /// and may lose the last reports.
@@ -98,7 +95,6 @@ impl Executor {
 /// afterwards. The exception is [`close`](Self::close): dropping its future is like dropping the
 /// `Device`.
 pub struct Device {
-    env: Arc<Environment>,
     /// The means to control the device, or `None` during a run.
     control: Option<Box<Control>>,
     run: Option<Running>,
@@ -116,23 +112,6 @@ impl Device {
         Ok((run, events))
     }
 
-    /// Starts to execute a single task, and returns immediately.
-    ///
-    /// Unlike [`run`](Self::run), this neither starts the environment nor closes anything
-    /// afterwards.
-    pub fn run_task(&mut self, task: TaskPlan, options: RunOptions) -> Result<(Run, Events)> {
-        self.run(RunPlan {
-            start_env: false,
-            sessions: vec![SessionPlan {
-                name: None,
-                login: None,
-                tasks: vec![task],
-            }],
-            finish: Finish::KeepRunning,
-            options,
-        })
-    }
-
     /// Takes a new screenshot.
     pub async fn screenshot(&mut self) -> Result<Frame> {
         let control = self.idle()?;
@@ -146,33 +125,6 @@ impl Device {
     pub async fn click(&mut self, x: i32, y: i32) -> Result<()> {
         let control = self.idle()?;
         control.call(|worker| Box::pin(worker.click(x, y))).await
-    }
-
-    /// Starts the environment unless it is running, and waits until it has finished starting.
-    pub async fn start_env(&mut self) -> Result<()> {
-        let control = self.idle()?;
-        let mut started = false;
-        let result = control.env.ensure_running(true, &mut started).await;
-        if started {
-            control.disconnect();
-        }
-        result?;
-        Ok(())
-    }
-
-    /// Stops the environment if it is running. Only [`Env::Waydroid`] supports this.
-    pub async fn stop_env(&mut self) -> Result<()> {
-        let control = self.idle()?;
-        control.disconnect();
-        control.env.stop().await?;
-        Ok(())
-    }
-
-    /// Returns whether the environment is running, even if MaaCore cannot connect to it yet.
-    ///
-    /// This is always true if the user takes care of the environment.
-    pub async fn is_env_running(&self) -> Result<bool> {
-        Ok(self.env.is_running().await?)
     }
 
     /// Closes the device.
@@ -388,9 +340,6 @@ mod tests {
         assert!(matches!(device.run(plan(&[])), Err(Error::Busy)));
         assert!(matches!(device.screenshot().await, Err(Error::Busy)));
         assert!(matches!(device.click(0, 0).await, Err(Error::Busy)));
-        assert!(matches!(device.start_env().await, Err(Error::Busy)));
-        assert!(matches!(device.stop_env().await, Err(Error::Busy)));
-        assert!(device.is_env_running().await.unwrap());
 
         // It goes on even if nobody is interested, until it is cancelled by this.
         drop(events);

@@ -17,6 +17,7 @@ mod detail;
 mod device;
 mod env;
 mod error;
+mod mask;
 mod plan;
 mod remaining;
 mod report;
@@ -39,6 +40,7 @@ pub use maa_worker::{
     Connection, CoreMessage, CoreSpec, Error as WorkerError, Frame, Launcher, Lost, OcrDevice,
     Rejected,
 };
+pub use mask::mask;
 pub use plan::{AutoReconnect, Finish, Login, RunOptions, RunPlan, SessionPlan, TaskPlan};
 pub use run::{Events, Run};
 pub use spec::{DeviceSpec, Env};

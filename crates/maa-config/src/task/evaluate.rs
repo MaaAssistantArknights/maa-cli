@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fmt, path::Path};
 
 use jiff::{Timestamp, tz};
-use maa_executor::{Login, SessionPlan, TaskPlan};
+use maa_executor::{Login, SessionPlan, TaskPlan, mask};
 use maa_question::Resolver;
 use maa_str_ext::ToUtf8String;
 use maa_task_params::{ParamsTemplate, ParseError};
@@ -9,7 +9,7 @@ use maa_types::{ClientType, TaskType};
 use serde_json::{Map, Value};
 
 use super::{Condition, OverrideStrategy, Task, TaskFile, condition::Clock, input_ids};
-use crate::{TaskContext, mask};
+use crate::TaskContext;
 
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 

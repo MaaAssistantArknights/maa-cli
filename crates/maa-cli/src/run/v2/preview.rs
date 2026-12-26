@@ -1,10 +1,9 @@
 use std::fmt;
 
-use maa_config::{
-    mask,
-    task::{AccountTasks, Answer, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome},
+use maa_config::task::{
+    AccountTasks, Answer, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome,
 };
-use maa_executor::{Finish, Login, RunPlan};
+use maa_executor::{Finish, Login, RunPlan, mask};
 use maa_types::TaskType;
 use serde_json::{Map, Value};
 
@@ -33,7 +32,7 @@ impl fmt::Display for Preview<'_> {
                 }
             }
         }
-        if self.plan.sessions.is_empty() {
+        if self.accounts.is_some() && self.plan.sessions.is_empty() {
             return writeln!(f, "Nothing to do");
         }
         let finish = match self.plan.finish {
