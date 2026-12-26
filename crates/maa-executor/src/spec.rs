@@ -12,9 +12,12 @@ pub struct DeviceSpec {
     ///
     /// The address must be empty for [`Env::Waydroid`], which only has one while it is running. It
     /// must not be empty otherwise.
+    ///
+    /// With [`TouchMode::MacPlayTools`](maa_types::TouchMode::MacPlayTools), the device is a game
+    /// of PlayCover, which is started as an app before the login.
     pub connection: Connection,
-    /// The environment to start and stop, or `None` if the user takes care of it.
-    pub env: Option<Env>,
+    /// The environment that a run can start and stop, or `None` if there is none.
+    pub environment: Option<Env>,
 }
 
 /// An environment that the game runs in.
@@ -22,8 +25,4 @@ pub struct DeviceSpec {
 pub enum Env {
     /// A Waydroid session, which only exists on Linux.
     Waydroid,
-    /// The game as an app of PlayCover.
-    ///
-    /// It can be started, but not stopped like an environment. Close the game instead.
-    PlayCover,
 }

@@ -232,6 +232,58 @@ fn closedown_succeeds_if_the_game_is_not_running() {
     assert_eq!(sandbox.run(&["closedown"]), "");
 }
 
+/// Uses a program that pretends to be both waydroid and adb.
+#[cfg(unix)]
+#[test]
+fn device_start_and_stop() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = Sandbox::new();
+    let bin = sandbox.dir("bin");
+    let script = r#"case "$*" in
+status)
+    if test -f session; then
+        printf 'Session:\tRUNNING\nContainer:\tRUNNING\nIP address:\t192.168.240.112\n'
+    else
+        printf 'Session:\tSTOPPED\n'
+    fi ;;
+'prop get sys.boot_completed') echo 1 ;;
+'session start') touch session ;;
+'session stop') rm session ;;
+devices) echo List of devices attached ;;
+*) exit 2 ;;
+esac
+"#;
+    let dir = sandbox.root.path().display();
+    let program = bin.join("waydroid");
+    touch(&program);
+    fs::write(&program, format!("#!/bin/sh\ncd '{dir}'\n{script}")).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let device = format!("device = {{ type = 'Waydroid', adb_path = {program:?} }}");
+    sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
+    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let run = |command| {
+        let mut command = sandbox.command(&["device", command]);
+        command.env("PATH", &path).output().unwrap()
+    };
+    let session = sandbox.dir("session");
+    if cfg!(target_os = "linux") {
+        // The second one has nothing to do.
+        for (command, running) in [("start", true), ("stop", false)] {
+            for _ in 0..2 {
+                let output = run(command);
+                assert!(output.status.success(), "{output:?}");
+                assert_eq!(session.exists(), running);
+            }
+        }
+    } else {
+        let stderr = String::from_utf8(run("start").stderr).unwrap();
+        assert!(stderr.contains("only available on Linux"), "{stderr}");
+    }
+}
+
 #[test]
 fn init_preserves_existing_profile_on_eof() -> std::io::Result<()> {
     let sandbox = Sandbox::new();
@@ -644,16 +696,11 @@ fn preset_commands() {
         "Account 1**4\n- StartUp\n"
     );
     assert_eq!(sandbox.run(&["closedown", "--dry-run"]), "Close the game\n");
-    sandbox.write(
-        "profiles/waydroid.toml",
-        "version = 2\ndevice.type = 'Waydroid'",
-    );
-    assert_eq!(
-        sandbox.run(&["closedown", "--runtime", "--dry-run", "-p", "waydroid"]),
-        "Stop the environment\n"
-    );
-    let stderr = sandbox.fail(&["closedown", "--runtime", "--dry-run"]);
-    assert!(stderr.contains("only for Waydroid"), "{stderr}");
+    // Only an environment can be started and stopped apart from the game.
+    for command in ["start", "stop"] {
+        let stderr = sandbox.fail(&["device", command]);
+        assert!(stderr.contains("only Waydroid is supported"), "{stderr}");
+    }
 
     // The profile decides these.
     for args in [
@@ -687,7 +734,7 @@ fn commands_check_the_version_of_config() {
     assert_error(&["run", "daily"], "There is no profile `default` in ");
     sandbox.write("profiles/old.toml", "version = 1\n[connection]");
     assert_error(&["run", "daily", "-p", "old"], "old.toml uses config v1");
-    for command in [&["fight"][..], &["closedown", "--runtime"]] {
+    for command in [&["fight"][..], &["device", "stop"]] {
         let expected = "old.toml uses config v1, but config v2 is required";
         assert_error(&[command, &["-p", "old"]].concat(), expected);
     }

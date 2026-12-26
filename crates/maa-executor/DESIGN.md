@@ -26,7 +26,7 @@ flowchart LR
 
 ```text
 检查计划    由 login 生成 StartUp，MaaCore 检查 StartUp 和 Fight 的参数
-准备设备    启动环境 → 启动 Worker → 连接
+准备设备    启动环境或 PlayCover 的游戏 → 启动 Worker → 连接
 StartUp     start → 消息 → Finished
 Fight       start → 消息 → Finished
 收尾        CloseDown

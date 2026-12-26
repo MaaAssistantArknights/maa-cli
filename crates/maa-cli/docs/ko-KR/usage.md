@@ -7,7 +7,7 @@
 | 명령어 | 동작 |
 | --- | --- |
 | `maa startup` | 게임을 시작하고 로그인하여 메인 화면까지 진입 |
-| `maa closedown` | 게임을 종료. Waydroid에서는 `--runtime`을 추가하면 Waydroid도 함께 중지 |
+| `maa closedown` | 게임을 종료 |
 | `maa fight [스테이지]` | 스테이지를 반복. 예: `maa fight 1-7`. 생략하면 현재 또는 마지막 스테이지를 반복 |
 | `maa copilot <파일>...` | [자동지휘 파일](#자동지휘-파일)에 따라 전투. 여러 파일을 차례대로 실행 가능 |
 | `maa ssscopilot <파일>` | 자동지휘 파일에 따라 보안 파견을 실행 |

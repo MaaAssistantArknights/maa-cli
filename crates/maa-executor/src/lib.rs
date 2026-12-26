@@ -41,7 +41,7 @@ pub use maa_worker::{
     Rejected,
 };
 pub use mask::mask;
-pub use plan::{AutoReconnect, Finish, Login, RunOptions, RunPlan, SessionPlan, TaskPlan};
+pub use plan::{AutoReconnect, Behavior, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan};
 pub use run::{Events, Run};
 pub use spec::{DeviceSpec, Env};
 pub use status::{

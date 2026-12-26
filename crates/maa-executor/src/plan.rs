@@ -7,20 +7,20 @@ use crate::TaskPosition;
 ///
 /// All values are final: nothing is read from the configuration or asked during a run.
 ///
-/// Without any sessions, only the [`finish`](Self::finish) is executed. It succeeds if there is
-/// nothing to close or stop.
+/// At the end, the environment is stopped or the game is closed, even if some sessions failed. This
+/// is skipped if the run is cancelled, and succeeds if there is nothing to stop or close.
+///
+/// A plan without sessions can start or stop the environment, or close the game.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunPlan {
-    /// Whether to start the environment if it is not running. If `false`, the sessions fail
-    /// instead.
-    pub start_env: bool,
     /// The sessions to execute in this order. A failed session does not prevent the next one.
     pub sessions: Vec<SessionPlan>,
-    /// The action after the last session, even if some of them failed. It is skipped if the run is
-    /// cancelled.
-    pub finish: Finish,
+    /// Whether to close the game at the end, unless the environment is stopped.
+    pub close_game: bool,
+    /// What to do with the environment.
+    pub environment: EnvPlan,
     /// The settings of the run.
-    pub options: RunOptions,
+    pub behavior: Behavior,
 }
 
 impl RunPlan {
@@ -84,7 +84,7 @@ pub struct TaskPlan {
 
 /// The settings of a run, which can change without preparing the device again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RunOptions {
+pub struct Behavior {
     /// The reaction to the game going offline.
     pub auto_reconnect: AutoReconnect,
     /// Whether to pause the battle while deploying operators.
@@ -106,15 +106,25 @@ pub enum AutoReconnect {
     Always,
 }
 
-/// The action at the end of a run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Finish {
-    /// The game and the environment are left as they are.
-    KeepRunning,
-    /// The game is closed, but the environment keeps running.
-    CloseGame,
-    /// The environment is stopped, which also ends the game.
-    StopEnv,
-    /// The environment is stopped if this run has started it. Otherwise, only the game is closed.
-    StopEnvIfStarted,
+/// What to do with the environment of the device, for example a Waydroid session.
+///
+/// Anything but the default requires a device with an [environment](crate::DeviceSpec::environment).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EnvPlan {
+    /// Whether to start it if it is not running. If `false`, the sessions fail instead.
+    pub start: bool,
+    /// Whether to stop it at the end, which also ends the game.
+    pub stop: StopEnv,
+}
+
+/// Whether to stop the environment at the end of a run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StopEnv {
+    /// It keeps running.
+    #[default]
+    Never,
+    /// It is stopped if this run has started it.
+    IfStarted,
+    /// It is stopped, no matter who has started it.
+    Always,
 }

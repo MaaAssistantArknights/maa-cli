@@ -130,7 +130,7 @@ pub(in super::super) fn convert(value: Value, notes: &mut Vec<String>) -> Result
                  `device.lifecycle` of the profile to `keep` if you want this"
             } else {
                 "Waydroid, if you use it, was stopped after a run with a CloseDown task. Now it is \
-                 only stopped if it was not running before. Run `maa closedown --runtime` afterwards \
+                 only stopped if it was not running before. Run `maa device stop` afterwards \
                  to always stop it"
             }
             .to_owned(),
@@ -1367,7 +1367,7 @@ tasks:
              tasks. Enable it if you want to report all of them. Copy `penguin_id` of the old file \
              to its `id`",
             "Waydroid, if you use it, was stopped after a run with a CloseDown task. Now it is \
-             only stopped if it was not running before. Run `maa closedown --runtime` afterwards \
+             only stopped if it was not running before. Run `maa device stop` afterwards \
              to always stop it",
         ]);
 

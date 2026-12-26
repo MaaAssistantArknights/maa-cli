@@ -147,6 +147,8 @@ lifecycle = "auto"
 | `keep` | Start it | Only close the game |
 | `manual` | Fail | Only close the game |
 
+`maa device start` and `maa device stop` start and stop Waydroid manually, no matter what `lifecycle` is. Stopping Waydroid also ends the game.
+
 ### Client
 
 `client_type` is the game client, the official Chinese one by default:

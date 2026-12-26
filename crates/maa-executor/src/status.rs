@@ -218,7 +218,7 @@ mod tests {
     use serde_json::{Map, json, value::to_raw_value};
 
     use super::*;
-    use crate::{AutoReconnect, Finish, Login, RunOptions, TaskPlan};
+    use crate::{AutoReconnect, Behavior, EnvPlan, Login, TaskPlan};
 
     fn task(kind: TaskType) -> TaskPlan {
         TaskPlan {
@@ -236,7 +236,6 @@ mod tests {
             tasks: tasks.iter().copied().map(task).collect(),
         };
         RunStatus::new(&RunPlan {
-            start_env: true,
             sessions: vec![
                 session("a", Some(Login { account: None }), &[
                     TaskType::Fight,
@@ -244,8 +243,9 @@ mod tests {
                 ]),
                 session("b", None, &[TaskType::Fight]),
             ],
-            finish: Finish::KeepRunning,
-            options: RunOptions {
+            close_game: false,
+            environment: EnvPlan::default(),
+            behavior: Behavior {
                 auto_reconnect: AutoReconnect::Never,
                 deployment_with_pause: false,
             },

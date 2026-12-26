@@ -7,7 +7,7 @@
 | 命令 | 作用 |
 | --- | --- |
 | `maa startup` | 啟動遊戲並登入，直到進入主介面 |
-| `maa closedown` | 關閉遊戲。使用 Waydroid 時，加上 `--runtime` 會同時停止 Waydroid |
+| `maa closedown` | 關閉遊戲 |
 | `maa fight [關卡]` | 刷理智，例如 `maa fight 1-7`。省略關卡時刷目前或者上次的關卡 |
 | `maa copilot <作業>...` | 抄作業，可以依次執行多份[作業](#作業) |
 | `maa ssscopilot <作業>` | 按照作業執行保全派駐 |

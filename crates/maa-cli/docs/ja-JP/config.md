@@ -147,6 +147,8 @@ lifecycle = "auto"
 | `keep` | 起動する | ゲームだけを終了する |
 | `manual` | エラーになる | ゲームだけを終了する |
 
+`maa device start` と `maa device stop` で、`lifecycle` に関係なく Waydroid を手動で起動、停止できます。Waydroid を停止すると、ゲームも終了します。
+
 ### クライアント
 
 `client_type` でゲームクライアントを指定します。デフォルトは中国版（公式）です：
