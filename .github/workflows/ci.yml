@@ -214,7 +214,7 @@ jobs:
         run: cargo x test --clippy --no-core-tests
 
   build-no-default-features:
-    name: Build and Test (feature=${{ matrix.feature }})
+    name: Build and Test (feature=${{ matrix.feature || 'none' }})
     needs: [changes, build]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
@@ -222,8 +222,8 @@ jobs:
       fail-fast: false
       matrix:
         feature:
-          - core_installer # disabled cli_installer and gix, used by package manager
-          - gix # disabled both cli_installer and core_installer, used by appimage
+          - core_installer # disabled cli_installer, used by package manager
+          - "" # disabled both cli_installer and core_installer, used by appimage
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

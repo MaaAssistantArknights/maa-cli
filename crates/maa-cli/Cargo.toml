@@ -57,9 +57,9 @@ zip = { workspace = true }
 ureq = { workspace = true, features = ["platform-verifier"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-rustls = { workspace = true, optional = true }
+rustls = { workspace = true }
 ureq = { workspace = true, features = ["rustls-webpki-roots"] }
-webpki-roots = { workspace = true, optional = true }
+webpki-roots = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 winreg = { workspace = true }
@@ -73,15 +73,13 @@ tar = { workspace = true }
 tiny_http = { workspace = true }
 
 [features]
-default = ["cli_installer", "core_installer", "gix"]
+default = ["cli_installer", "core_installer"]
 # Common features used to install and update MAA Core and maa-cli self
 __installer = ["dep:maa-version"]
 # Features used to install update maa-cli self
 cli_installer = ["__installer", "dep:sha2"]
 # Features used to install and update MAA Core
 core_installer = ["__installer"]
-# Backend used to update resources
-gix = ["gix/blocking-http-transport-reqwest-rust-tls", "dep:rustls", "dep:webpki-roots"]
 
 [lints]
 workspace = true
