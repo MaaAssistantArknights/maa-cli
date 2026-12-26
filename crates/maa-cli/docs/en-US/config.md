@@ -196,7 +196,7 @@ strategy = "merge" # or "first" (default)
 
 # use all medicine expiring within one day on Sunday night
 [[tasks.variants]]
-params = { medicine = 1000, medicine_expire_days = 1 }
+params = { medicine_expire_days = 1 }
 [tasks.variants.condition]
 type = "And"
 conditions = [
@@ -219,7 +219,7 @@ params = { stage = "SL-8" }
 condition = { type = "DateTime", start = "2023-08-01T16:00:00", end = "2023-08-21T03:59:59" }
 ```
 
-This example will yield the same stage selection as the previous one, but will additionally use all medicine expiring within one day on Sunday night. The `medicine` parameter limits the maximum number used, while `medicine_expire_days` limits medicine by its expiration time.
+This example will yield the same stage selection as the previous one, but will additionally use all medicine expiring within one day on Sunday night. With `medicine_expire_days` alone, only medicine that expires within the given number of days is used, without a limit on its number. If `medicine` is set as well, up to that many are used first, no matter when they expire.
 With the `merge` strategy, if multiple variants are matched, the parameters of all matched variants will be merged. If multiple variants have the same parameter keys, the later ones will override earlier ones.
 
 If no variant is matched, the task will not be executed,
