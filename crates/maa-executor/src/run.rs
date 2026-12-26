@@ -242,7 +242,9 @@ impl Execution {
             }
         };
 
-        let mut succeeded = self.progress.status.borrow().errors.is_empty();
+        // Without tasks, only the end of the run tells whether everything was done.
+        let mut succeeded = self.progress.status.borrow().errors.is_empty()
+            && !(cancelled && plan.sessions.is_empty());
         for at in plan.positions() {
             self.progress.give_up(at);
             succeeded &= self.progress.state(at) == TaskState::Succeeded;
@@ -914,8 +916,12 @@ mod tests {
         }
 
         program.take_calls("hang");
-        let (run, _) = device.run(plan(&[("", &["a"])])).unwrap();
-        assert_eq!(outcome(&cancel(&run).await), Outcome::Cancelled);
+        let mut without_tasks = plan(&[]);
+        without_tasks.close_game = true;
+        for plan in [plan(&[("", &["a"])]), without_tasks] {
+            let (run, _) = device.run(plan).unwrap();
+            assert_eq!(outcome(&cancel(&run).await), Outcome::Cancelled);
+        }
         assert!(
             !program
                 .take_calls("hang")
