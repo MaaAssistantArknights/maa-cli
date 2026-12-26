@@ -48,9 +48,20 @@ impl ActiveRun {
             daemon::check_version(&client)?;
             return Ok(Self::Remote(client.submit(&submission).await?));
         }
+        if submission.detached {
+            bail!("`--detach` requires a running `maa serve`");
+        }
         let daemon = Daemon::new(daemon::executor(app)?, Duration::ZERO);
         let run = daemon.submit(daemon::NAME, submission).await?;
         Ok(Self::Local(run, daemon))
+    }
+
+    /// Returns the state of the run when it was submitted or subscribed to.
+    pub fn info(&self) -> &Arc<RunInfo> {
+        match self {
+            Self::Remote(run) => &run.info,
+            Self::Local(run, _) => &run.info,
+        }
     }
 
     /// Logs the progress until the run has ended, and cancels it once `interrupted` is ready.
@@ -60,10 +71,7 @@ impl ActiveRun {
         let mut interrupted = pin!(interrupted);
         let mut cancelled = false;
         let mut progress = Progress::default();
-        let mut run = match &self {
-            Self::Remote(run) => run.info.clone(),
-            Self::Local(run, _) => run.info.clone(),
-        };
+        let mut run = self.info().clone();
         progress.update(&run);
         while !run.finished {
             let notification = select! {

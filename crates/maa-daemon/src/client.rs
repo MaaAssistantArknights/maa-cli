@@ -98,7 +98,7 @@ impl Client {
     }
 
     /// Submits a run and follows it. It is cancelled if the returned value or the future is
-    /// dropped.
+    /// dropped, unless it is [detached](Submission::detached).
     ///
     /// The daemon can take a while to answer if the run must not wait for its device, because it
     /// opens the device before.
@@ -229,7 +229,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Listener,
+        Listener, WhenBusy,
         testing::{Server, outcome},
     };
 
@@ -287,10 +287,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_submitter_ends_the_run() {
+    async fn run_ends_with_the_submitter() {
         let server = Server::start();
         let dir = server.state_dir.path();
-        let submission = server.program.submission("a", "long");
+        let mut submission = server.program.submission("a", "long");
         let mut run = connect(dir).await.submit(&submission).await.unwrap();
         let mut follower = connect(dir).await.subscribe(1).await.unwrap();
         run.cancel().await.unwrap();
@@ -303,6 +303,18 @@ mod tests {
         assert!(!follower.info.finished);
         drop(run);
         assert_eq!(outcome(&finish(&mut follower).await), Outcome::Cancelled);
+
+        submission.detached = true;
+        for (id, when_busy) in [(3, WhenBusy::Queue), (4, WhenBusy::Fail)] {
+            submission.when_busy = when_busy;
+            drop(connect(dir).await.submit(&submission).await.unwrap());
+            let mut follower = connect(dir).await.subscribe(id).await.unwrap();
+            // The daemon notices the end of the connection long before this.
+            let end = timeout(Duration::from_millis(200), finish(&mut follower)).await;
+            assert!(end.is_err());
+            follower.cancel().await.unwrap();
+            assert_eq!(outcome(&finish(&mut follower).await), Outcome::Cancelled);
+        }
         server.stop().await;
     }
 

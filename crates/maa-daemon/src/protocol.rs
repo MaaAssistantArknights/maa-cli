@@ -245,6 +245,7 @@ mod tests {
                 "behavior": {"auto_reconnect": "once", "deployment_with_pause": false},
             },
             "when_busy": "queue",
+            "detached": false,
         });
         let parsed: Submission = serde_json::from_value(submission.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), submission);

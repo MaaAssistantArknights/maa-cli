@@ -95,6 +95,7 @@ Close the game
 | `--batch` | 不提示輸入，全部使用預設值 |
 | `--no-auto-reconnect` | 遊戲斷線後不重新登入 |
 | `--no-summary` | 不輸出任務總結 |
+| `-d`、`--detach` | 在背景執行，需要先啟動[背景服務](#背景服務) |
 
 ## 停止任務
 
@@ -118,6 +119,15 @@ Close the game
 | `maa cancel [編號]...` | 取消一個或者多個任務，但不關閉遊戲 |
 
 只有一個未結束的任務時，`maa watch` 和 `maa cancel` 可以省略編號。
+
+預設情況下，命令會等待任務結束，關閉終端會取消任務。加上 `-d` 時，命令在提交任務後立即退出，任務在背景繼續執行：
+
+```bash
+maa run daily -d
+maa watch
+```
+
+此時命令的退出狀態只表示任務是否提交成功。停止 `maa serve` 會取消背景的任務。
 
 背景服務只支援 v2 的 profile。更新 maa-cli 後，需要重新啟動 `maa serve`。沒有背景服務時，`maa run` 也會等待其他命令結束，但不保證先後順序。
 

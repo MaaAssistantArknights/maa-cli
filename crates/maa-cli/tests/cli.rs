@@ -407,6 +407,10 @@ fn device_of_another_program() {
     let mut run = start(&["run", "daily"], &log);
     wait_for_log(&log, "Waiting for another program", &mut run);
     interrupt(run, &log);
+    let detached = ["run", "daily", "-d"];
+    let stderr = sandbox.fail(&detached);
+    let expected = "requires a running `maa serve`";
+    assert!(stderr.contains(expected), "{stderr}");
 
     let mut daemon = start_daemon(sandbox.command(&["serve"]));
     let mut first = start(&["run", "daily"], &log);
@@ -429,6 +433,13 @@ fn device_of_another_program() {
     assert!(!first.wait().unwrap().success());
     assert!(watch.wait().unwrap().success());
     let output = fs::read_to_string(&watch_log).unwrap();
+    assert!(output.contains("127.0.0.1_1: Cancelled\n"), "{output}");
+
+    let output = sandbox.run(&detached);
+    let expected = "Submitted run 3 (run daily)";
+    assert!(output.starts_with(expected), "{output}");
+    assert_eq!(sandbox.run(&["cancel"]), "Cancelling run 3 (run daily)\n");
+    let output = sandbox.run(&["watch", "3"]);
     assert!(output.contains("127.0.0.1_1: Cancelled\n"), "{output}");
     kill("-TERM", &daemon);
     assert!(daemon.wait().unwrap().success());
@@ -953,6 +964,7 @@ fn commands_check_the_version_of_config() {
         &["run", "old", "-S", "stage=1-7"],
         "`--set` requires config v2",
     );
+    assert_error(&["run", "old", "-d"], "`--detach` requires config v2");
 
     // There is no MaaCore, but the hint comes first.
     let hint = "old.toml uses config v1, which 0.9 will not support";

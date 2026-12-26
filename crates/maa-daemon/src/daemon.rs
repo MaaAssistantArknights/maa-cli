@@ -40,6 +40,8 @@ pub struct Submission {
     pub plan: RunPlan,
     /// What to do if the device is in use.
     pub when_busy: WhenBusy,
+    /// Whether the run goes on without its client.
+    pub detached: bool,
 }
 
 /// What to do with a run whose device is used by another run or program.
@@ -54,17 +56,23 @@ pub enum WhenBusy {
 
 /// A run that a client has submitted.
 ///
-/// The run is cancelled when this is dropped, so that it never outlives its client.
+/// The run is cancelled when this is dropped, so that it does not outlive its client, unless it is
+/// [detached](Submission::detached).
 pub struct SubmittedRun {
     /// The state of the run when it was submitted.
     pub info: Arc<RunInfo>,
     /// What has happened since then.
     pub notifications: Notifications,
-    runs: SharedRuns,
+    /// The way to cancel the run, or `None` if it is detached.
+    runs: Option<SharedRuns>,
 }
 
 impl SubmittedRun {
-    pub(crate) fn new(info: Arc<RunInfo>, notifications: Notifications, runs: SharedRuns) -> Self {
+    pub(crate) fn new(
+        info: Arc<RunInfo>,
+        notifications: Notifications,
+        runs: Option<SharedRuns>,
+    ) -> Self {
         Self {
             info,
             notifications,
@@ -75,8 +83,10 @@ impl SubmittedRun {
 
 impl Drop for SubmittedRun {
     fn drop(&mut self) {
-        // This fails if the run has finished long ago.
-        let _ = lock(&self.runs).cancel(self.info.id);
+        if let Some(runs) = &self.runs {
+            // This fails if the run has finished long ago.
+            let _ = lock(runs).cancel(self.info.id);
+        }
     }
 }
 
@@ -135,7 +145,8 @@ impl Daemon {
     ///
     /// # Cancel safety
     ///
-    /// If the future is dropped, there is either no run or it is cancelled.
+    /// If the future is dropped, there is either no run or it is cancelled. A
+    /// [detached](Submission::detached) run may go on.
     pub fn submit(
         &self,
         client: &str,
@@ -155,6 +166,7 @@ impl Daemon {
             device: spec,
             plan,
             when_busy,
+            detached,
         } = submission;
         check(&spec)?;
         let locks = spec.core.lock_shared()?;
@@ -175,19 +187,20 @@ impl Daemon {
             status: RunStatus::new(&plan),
         };
 
+        let owner = (!detached).then(|| self.runs.clone());
         let (reply, answer) = oneshot::channel();
         // The runs are executed in the order of their IDs, so this stays locked until the end.
         let mut queues = lock(&self.queues);
         let ticket = match when_busy {
             WhenBusy::Queue => {
                 let (run, info, notifications) = lock(&self.runs).add(info)?;
-                let submitted = SubmittedRun::new(info, notifications, self.runs.clone());
+                let submitted = SubmittedRun::new(info, notifications, owner);
                 let _ = reply.send(Ok(submitted));
                 Ticket::Queued(run)
             }
             WhenBusy::Fail => {
                 lock(&self.runs).reserve(&device)?;
-                Ticket::Immediate { info, reply }
+                Ticket::Immediate { info, owner, reply }
             }
         };
         let queue = queues.entry(device.into_owned());

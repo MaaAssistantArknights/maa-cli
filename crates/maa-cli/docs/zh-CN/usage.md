@@ -95,6 +95,7 @@ Close the game
 | `--batch` | 不提示输入，全部使用默认值 |
 | `--no-auto-reconnect` | 游戏掉线后不重新登录 |
 | `--no-summary` | 不输出任务总结 |
+| `-d`、`--detach` | 在后台执行，需要先启动[后台服务](#后台服务) |
 
 ## 停止任务
 
@@ -118,6 +119,15 @@ Close the game
 | `maa cancel [编号]...` | 取消一个或者多个任务，但不关闭游戏 |
 
 只有一个未结束的任务时，`maa watch` 和 `maa cancel` 可以省略编号。
+
+默认情况下，命令会等待任务结束，关闭终端会取消任务。加上 `-d` 时，命令在提交任务后立即退出，任务在后台继续执行：
+
+```bash
+maa run daily -d
+maa watch
+```
+
+此时命令的退出状态只表示任务是否提交成功。停止 `maa serve` 会取消后台的任务。
 
 后台服务只支持 v2 的 profile。更新 maa-cli 后，需要重新启动 `maa serve`。没有后台服务时，`maa run` 也会等待其他命令结束，但不保证先后顺序。
 

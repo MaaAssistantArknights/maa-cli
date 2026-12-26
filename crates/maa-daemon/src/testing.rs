@@ -91,6 +91,7 @@ impl Program {
                 },
             },
             when_busy: WhenBusy::Queue,
+            detached: false,
         }
     }
 

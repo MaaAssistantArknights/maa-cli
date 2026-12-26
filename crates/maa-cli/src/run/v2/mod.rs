@@ -20,7 +20,7 @@ use maa_config::{
     profile::{Installation, Overrides, Profile},
     task::{AccountTasks, EvaluateArgs, TaskFile, sessions},
 };
-use maa_daemon::{Submission, WhenBusy};
+use maa_daemon::{RunInfo, Submission, WhenBusy};
 use maa_executor::{
     AutoReconnect, DeviceSpec, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan, mask,
 };
@@ -272,6 +272,7 @@ impl<'a> Runner<'a> {
             } else {
                 WhenBusy::Fail
             },
+            detached: self.args.detach,
         };
         let interrupt = Interrupt::register()?;
         worker::block_on(async {
@@ -279,6 +280,11 @@ impl<'a> Runner<'a> {
                 run = ActiveRun::submit(self.app, submission) => run?,
                 () = interrupt.wait() => bail!("Interrupted by user!"),
             };
+            if self.args.detach {
+                let RunInfo { id, name, .. } = &**run.info();
+                println!("Submitted run {id} ({name}), see its progress with `maa watch {id}`");
+                return Ok(());
+            }
             let status = &run.follow(interrupt.wait()).await?.status;
             if !self.args.no_summary && !status.sessions.is_empty() {
                 print!("{}", Summary::new(status));
