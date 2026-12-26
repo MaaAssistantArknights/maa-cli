@@ -10,7 +10,7 @@
 
 ## There is no profile `default`
 
-profile がまだ作成されていません。`maa init` を実行し、ゲームクライアントと接続方法を選択してください。別の名前の profile がある場合は、`-p <名前>` で選択します。
+profile がまだ作成されていません。`maa init` を実行し、ゲームクライアントとデバイスの種類を選択してください。別の名前の profile がある場合は、`-p <名前>` で選択します。
 
 ## uses config v1, but config v2 is required
 

@@ -209,7 +209,7 @@ fn remainder() {
     assert!(is_current(&[], "Local"));
 
     sandbox.write("profiles/default.toml", PROFILE_V2);
-    let global = "version = 2\nclient_type = 'YoStarEN'\nconnection.type = 'ADB'";
+    let global = "version = 2\nclient_type = 'YoStarEN'\ndevice.type = 'ADB'";
     sandbox.write("profiles/global.toml", global);
     assert!(is_current(&[], "4"));
     assert!(is_current(&["-p", "global"], "-11"));
@@ -226,11 +226,8 @@ fn remainder() {
 fn closedown_succeeds_if_the_game_is_not_running() {
     let sandbox = Sandbox::new();
     // Nothing listens on this port.
-    let connection = "connection = { type = 'PlayCover', address = '127.0.0.1:1' }";
-    sandbox.write(
-        "profiles/default.toml",
-        &format!("version = 2\n{connection}"),
-    );
+    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     assert_eq!(sandbox.run(&["closedown"]), "");
 }
@@ -447,7 +444,7 @@ const PROFILE_V2: &str = r#"
 version = 2
 account = "1234"
 
-[connection]
+[device]
 type = "ADB"
 address = "127.0.0.1:5555"
 
@@ -649,7 +646,7 @@ fn preset_commands() {
     assert_eq!(sandbox.run(&["closedown", "--dry-run"]), "Close the game\n");
     sandbox.write(
         "profiles/waydroid.toml",
-        "version = 2\nconnection.type = 'Waydroid'",
+        "version = 2\ndevice.type = 'Waydroid'",
     );
     assert_eq!(
         sandbox.run(&["closedown", "--runtime", "--dry-run", "-p", "waydroid"]),

@@ -22,8 +22,8 @@
       "description": "The account to log in to if the task file has no sessions.",
       "minLength": 1
     },
-    "connection": {
-      "$ref": "#/definitions/Connection"
+    "device": {
+      "$ref": "#/definitions/Device"
     },
     "behavior": {
       "$ref": "#/definitions/Behavior"
@@ -46,13 +46,13 @@
   },
   "required": [
     "version",
-    "connection"
+    "device"
   ],
   "description": "A profile of maa-cli.",
   "title": "Profile",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
-    "Connection": {
+    "Device": {
       "oneOf": [
         {
           "type": "object",
@@ -234,7 +234,7 @@
           ]
         }
       ],
-      "description": "How to connect to the device."
+      "description": "The type of the device, and how to start and connect to it."
     },
     "Lifecycle": {
       "oneOf": [
@@ -242,11 +242,6 @@
           "type": "string",
           "const": "auto",
           "description": "Start it, and stop it only if this run has started it."
-        },
-        {
-          "type": "string",
-          "const": "managed",
-          "description": "Start and stop it."
         },
         {
           "type": "string",

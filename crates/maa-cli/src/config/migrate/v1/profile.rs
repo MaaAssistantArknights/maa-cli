@@ -41,7 +41,7 @@ pub(super) fn convert(value: Value, notes: &mut Vec<String>) -> Result<Value> {
     let mut converted = object!("type" => preset.to_str());
     if matches!(preset, Preset::Waydroid) {
         notes.push(
-            "`connection.lifecycle`: it decides whether to start and stop Waydroid, which depended \
+            "`device.lifecycle`: it decides whether to start and stop Waydroid, which depended \
              on the task file before. The default `auto` stops it only if it was not running"
                 .to_owned(),
         );
@@ -58,7 +58,7 @@ pub(super) fn convert(value: Value, notes: &mut Vec<String>) -> Result<Value> {
     } else {
         if touch_mode.is_none() {
             notes.push(
-                "`connection.touch_mode`: it was not set, which meant `MiniTouch`. The default of \
+                "`device.touch_mode`: it was not set, which meant `MiniTouch`. The default of \
                  config v2 is `MaaTouch`"
                     .to_owned(),
             );
@@ -111,7 +111,7 @@ pub(super) fn convert(value: Value, notes: &mut Vec<String>) -> Result<Value> {
     let profile = object!(
         "version" => 2,
         "client_type" => client.to_str(),
-        "connection" => converted,
+        "device" => converted,
         "behavior" => @if_some Some(behavior).filter(is_used),
         "advanced" => @if_some Some(advanced).filter(is_used),
     );
@@ -143,7 +143,7 @@ mod tests {
             json!({
                 "version": 2,
                 "client_type": "YoStarEN",
-                "connection": {
+                "device": {
                     "type": "ADB",
                     "address": "emulator-5554",
                     "adb_path": "adb",
@@ -166,11 +166,11 @@ mod tests {
         let (profile, notes) = migrate("");
         assert_eq!(
             profile,
-            json!({"version": 2, "client_type": "Official", "connection": {"type": "ADB"}})
+            json!({"version": 2, "client_type": "Official", "device": {"type": "ADB"}})
         );
         assert_eq!(notes, [
             "client_type",
-            "connection.touch_mode",
+            "device.touch_mode",
             "behavior.auto_reconnect"
         ]);
     }
@@ -184,14 +184,14 @@ mod tests {
         let mut notes = Vec::new();
         assert_eq!(
             convert(profile, &mut notes).unwrap(),
-            json!({"version": 2, "client_type": "Official", "connection": {"type": "ADB"}})
+            json!({"version": 2, "client_type": "Official", "device": {"type": "ADB"}})
         );
         assert_eq!(notes.len(), 3);
     }
 
     #[test]
-    fn connections() {
-        for (toml, connection, expected) in [
+    fn devices() {
+        for (toml, device, expected) in [
             (
                 "connection = { type = 'PlayTools', address = 'localhost:1717', config = 'MacSCK' }
                  resource.platform_diff_resource = 'iOS'
@@ -214,14 +214,14 @@ mod tests {
                 json!({"type": "Waydroid", "touch_mode": "MiniTouch"}),
                 vec![
                     "client_type",
-                    "connection.lifecycle",
+                    "device.lifecycle",
                     "instance_options.kill_adb_on_exit",
                 ],
             ),
         ] {
             let toml = format!("behavior.auto_reconnect = true\n{toml}");
             let (profile, notes) = migrate(&toml);
-            assert_eq!(profile["connection"], connection);
+            assert_eq!(profile["device"], device);
             assert_eq!(notes, expected);
         }
     }

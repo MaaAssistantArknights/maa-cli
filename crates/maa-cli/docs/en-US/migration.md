@@ -61,8 +61,8 @@ If a task file does something that v2 cannot do, such as asking for the client, 
 | `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | [`start_game` and `close_game`](tasks.md#start-and-close-the-game), by default the game is started before all tasks and closed after them |
 | Parameters to ask for are in `params` | They are in [`inputs`](tasks.md#inputs) |
 | `account_name` of `StartUp` | [`account`](config.md#account) of the profile, or [`sessions`](tasks.md#several-accounts) of the task file |
-| `preset` in `[connection]` | [`connection.type`](config.md#devices), and the default touch mode is `MaaTouch` instead of `MiniTouch` |
-| `global_resource` and `platform_diff_resource` in `[resource]` | Decided by [`client_type`](config.md#client) and the connection |
+| `[connection]` with `preset` | [`[device]`](config.md#devices) with `type`, and the default touch mode is `MaaTouch` instead of `MiniTouch` |
+| `global_resource` and `platform_diff_resource` in `[resource]` | Decided by [`client_type`](config.md#client) and the type of the device |
 | Always logs in again after the connection is lost | [`behavior.auto_reconnect`](config.md#other-options) is `"once"` for each account by default |
 
 ## Resources in `cli.toml`

@@ -328,12 +328,12 @@ fn profiles() {
     let example = include_str!("../../maa-cli/config_examples/profiles/default.toml");
     let example: Value = toml::from_str(example).unwrap();
     let mut valid = profiles(&[
-        "connection: { type: ADB }",
+        "device: { type: ADB }",
         "\
 $schema: ./profile.schema.json
 client_type: txwy
 account: '1234'
-connection:
+device:
   type: ADB
   address: emulator-5554
   adb_path: adb
@@ -343,25 +343,25 @@ connection:
 behavior: { auto_reconnect: never, deployment_with_pause: true }
 advanced: { inference_engine: 'webgpu:0', user_resource: true }",
         "\
-connection: { type: Waydroid, touch_mode: ADB, lifecycle: managed }
+device: { type: Waydroid, touch_mode: ADB, lifecycle: keep }
 report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
-        "connection: { type: PlayCover, address: '127.0.0.1:1717', screencap_mode: SCK }",
-        "connection: { type: MuMuPro, touch_mode: MiniTouch }",
-        "connection: { type: Androws, touch_mode: MaaTouch }",
+        "device: { type: PlayCover, address: '127.0.0.1:1717', screencap_mode: SCK }",
+        "device: { type: MuMuPro, touch_mode: MiniTouch }",
+        "device: { type: Androws, touch_mode: MaaTouch }",
     ]);
     valid.push(example.to_string());
     assert_accepted::<Profile>(valid, true, true);
 
-    let adb = "connection: { type: ADB }";
+    let adb = "device: { type: ADB }";
     assert_accepted::<Profile>([adb, &format!("version: 1\n{adb}")], false, false);
     let mut invalid = profiles(&[
         "",
-        "connection: { address: emulator-5554 }",
-        "connection: { type: Emulator }",
-        "connection: { type: ADB, lifecycle: auto }",
-        "connection: { type: ADB, touch_mode: Mouse }",
-        "connection: { type: Waydroid, address: '127.0.0.1:5555' }",
-        "connection: { type: PlayCover, adb_path: adb }",
+        "device: { address: emulator-5554 }",
+        "device: { type: Emulator }",
+        "device: { type: ADB, lifecycle: auto }",
+        "device: { type: ADB, touch_mode: Mouse }",
+        "device: { type: Waydroid, address: '127.0.0.1:5555' }",
+        "device: { type: PlayCover, adb_path: adb }",
     ]);
     invalid.extend(
         profiles(&[
@@ -377,12 +377,12 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
     assert_accepted::<Profile>(invalid, false, false);
 
     let unsupported = profiles(&[
-        "client_type: YoStarEN\naccount: '1234'\nconnection: { type: ADB }",
-        "client_type: txwy\nreport: { penguin: { enable: true } }\nconnection: { type: ADB }",
+        "client_type: YoStarEN\naccount: '1234'\ndevice: { type: ADB }",
+        "client_type: txwy\nreport: { penguin: { enable: true } }\ndevice: { type: ADB }",
     ]);
     assert_accepted::<Profile>(unsupported, true, false);
 
-    let default = "version: 2\nconnection: { type: ADB }";
+    let default = "version: 2\ndevice: { type: ADB }";
     let explicit = default.replace("ADB", &format!("ADB, touch_mode: {}", default_touch_mode()));
     let parse = |yaml: &str| yaml_serde::from_str::<Profile>(yaml).unwrap();
     assert_eq!(parse(default), parse(&explicit));

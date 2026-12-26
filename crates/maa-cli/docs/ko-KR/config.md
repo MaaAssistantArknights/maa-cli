@@ -23,7 +23,7 @@ maa-cli의 설정은 세 부분으로 나뉩니다:
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -66,11 +66,11 @@ Profile과 작업 파일에는 `version = 2`가 있어야 합니다. `version`�
 
 Profile은 `$MAA_CONFIG_DIR/profiles` 디렉터리에 있습니다. 기본적으로 `default`를 사용하며, `-p <이름>`으로 다른 profile을 선택할 수 있습니다. 예를 들어 에뮬레이터마다 하나씩 만들 수 있습니다. `maa init`은 질문을 통해 profile을 만들고, `maa init --name <이름>`은 다른 이름의 profile을 만듭니다.
 
-`version`과 `connection` 외의 필드는 모두 생략할 수 있습니다.
+`version`과 `device` 외의 필드는 모두 생략할 수 있습니다.
 
 ### 기기
 
-`connection.type`은 기기의 종류를 지정합니다:
+`device.type`은 기기의 종류를 지정합니다:
 
 | `type` | 기기 | `address`의 기본값 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ Profile은 `$MAA_CONFIG_DIR/profiles` 디렉터리에 있습니다. 기본적으
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "ADB"
 address = "127.0.0.1:5555"
 adb_path = "/path/to/adb"
@@ -98,7 +98,7 @@ adb_path = "/path/to/adb"
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -119,7 +119,7 @@ type = "MuMuPro"
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "PlayCover"
 address = "127.0.0.1:1717" # 기본값
 screencap_mode = "Default" # 스크린샷 방식. "Default", "BGR", "SCK" 중 하나
@@ -134,7 +134,7 @@ screencap_mode = "Default" # 스크린샷 방식. "Default", "BGR", "SCK" 중 �
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "Waydroid"
 lifecycle = "auto"
 ```
@@ -144,7 +144,6 @@ lifecycle = "auto"
 | `lifecycle` | Waydroid가 실행 중이 아닐 때 | 작업 파일이 게임을 종료할 때 |
 | --- | --- | --- |
 | `auto`(기본값) | 시작 | 이번 실행에서 시작했으면 Waydroid를 중지하고, 그렇지 않으면 게임만 종료 |
-| `managed` | 시작 | Waydroid를 중지 |
 | `keep` | 시작 | 게임만 종료 |
 | `manual` | 오류 | 게임만 종료 |
 
@@ -156,7 +155,7 @@ lifecycle = "auto"
 version = 2
 client_type = "YoStarKR"
 
-[connection]
+[device]
 type = "ADB"
 ```
 
@@ -177,7 +176,7 @@ type = "ADB"
 version = 2
 account = "1234"
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -192,7 +191,7 @@ type = "MuMuPro"
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 
 [report.penguin]
@@ -208,7 +207,7 @@ enable = true
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 
 [behavior]

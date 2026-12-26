@@ -10,7 +10,7 @@
 
 ## There is no profile `default`
 
-還沒有建立 profile。執行 `maa init`，按照提示選擇遊戲客戶端和連線方式。已經建立了其他名字的 profile 時，用 `-p <名字>` 選擇它。
+還沒有建立 profile。執行 `maa init`，按照提示選擇遊戲客戶端和裝置類型。已經建立了其他名字的 profile 時，用 `-p <名字>` 選擇它。
 
 ## uses config v1, but config v2 is required
 

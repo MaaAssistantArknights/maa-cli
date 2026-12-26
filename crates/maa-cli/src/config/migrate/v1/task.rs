@@ -127,11 +127,11 @@ pub(in super::super) fn convert(value: Value, notes: &mut Vec<String>) -> Result
         notes.push(
             if file.closedown == Some(false) {
                 "Waydroid, if you use it, was not stopped after closing the game. Set \
-                 `connection.lifecycle` of the profile to `keep` if you want this"
+                 `device.lifecycle` of the profile to `keep` if you want this"
             } else {
-                "Waydroid, if you use it, was stopped after a run with a CloseDown task. Set \
-                 `connection.lifecycle` of the profile to `managed` to always do this. The default \
-                 `auto` only stops it if it was not running before"
+                "Waydroid, if you use it, was stopped after a run with a CloseDown task. Now it is \
+                 only stopped if it was not running before. Run `maa closedown --runtime` afterwards \
+                 to always stop it"
             }
             .to_owned(),
         );
@@ -1366,9 +1366,9 @@ tasks:
              condition. Now `report.penguin` of the profile decides for all Fight and Recruit \
              tasks. Enable it if you want to report all of them. Copy `penguin_id` of the old file \
              to its `id`",
-            "Waydroid, if you use it, was stopped after a run with a CloseDown task. Set \
-             `connection.lifecycle` of the profile to `managed` to always do this. The default \
-             `auto` only stops it if it was not running before",
+            "Waydroid, if you use it, was stopped after a run with a CloseDown task. Now it is \
+             only stopped if it was not running before. Run `maa closedown --runtime` afterwards \
+             to always stop it",
         ]);
 
         let second = |tasks: &str| {

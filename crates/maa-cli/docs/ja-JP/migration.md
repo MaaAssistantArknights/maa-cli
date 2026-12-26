@@ -61,8 +61,8 @@
 | `StartUp` と `CloseDown` タスク、または `startup` と `closedown` | [`start_game` と `close_game`](tasks.md#ゲームの起動と終了)。デフォルトですべてのタスクの前にゲームを起動し、後に終了する |
 | 入力が必要なパラメータを `params` に記述する | [`inputs`](tasks.md#実行時の入力) に記述する |
 | `StartUp` の `account_name` | profile の [`account`](config.md#アカウント)、またはタスクファイルの [`sessions`](tasks.md#複数のアカウント) |
-| `[connection]` の `preset` | [`connection.type`](config.md#デバイス)。デフォルトのタッチモードは `MiniTouch` から `MaaTouch` に変更 |
-| `[resource]` の `global_resource` と `platform_diff_resource` | [`client_type`](config.md#クライアント) と接続方法によって決まる |
+| `[connection]` とその `preset` | [`[device]`](config.md#デバイス) とその `type`。デフォルトのタッチモードは `MiniTouch` から `MaaTouch` に変更 |
+| `[resource]` の `global_resource` と `platform_diff_resource` | [`client_type`](config.md#クライアント) とデバイスの種類によって決まる |
 | 切断後は常に再ログインする | [`behavior.auto_reconnect`](config.md#その他のオプション) のデフォルトは `"once"` で、アカウントごとに 1 回まで |
 
 ## `cli.toml` のリソース設定の移行
