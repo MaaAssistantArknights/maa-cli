@@ -24,6 +24,7 @@ graph TD
         PARAMS["maa-task-params"]
         CONFIG["maa-config"]
         EXECUTOR["maa-executor"]
+        DAEMON["maa-daemon"]
     end
 
     subgraph Core["Core / FFI"]
@@ -72,6 +73,9 @@ graph TD
     CONFIG --> DIRS
     CONFIG --> TYPES
     CONFIG --> STREXT
+
+    DAEMON --> EXECUTOR
+    DAEMON --> WORKER
 
     EXECUTOR --> WORKER
     EXECUTOR --> TYPES
@@ -131,6 +135,7 @@ graph TD
 - `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `params` and `inputs` of a task, applying its overrides or resolving them to JSON.
 - `maa-config`: Config v2: turns a profile into a `DeviceSpec` and a task file into the sessions of a `RunPlan`. **Use when**: Changing the format of v2 files, their conditions or what comes from the profile. After changing the format, run `UPDATE_SCHEMAS=1 cargo test -p maa-config schema` to update the JSON Schemas in `crates/maa-cli/schemas/v2`.
 - `maa-executor`: Executes a run plan on a device and keeps its status. See its [SPEC.md](crates/maa-executor/SPEC.md) and [DESIGN.md](crates/maa-executor/DESIGN.md). **Use when**: Changing what a run does, how it recovers from failures, or which results it collects.
+- `maa-daemon`: Lets several programs share devices: a queue per device, the devices that are kept open, and the status of all runs. See its [SPEC.md](crates/maa-daemon/SPEC.md) and [DESIGN.md](crates/maa-daemon/DESIGN.md). **Use when**: Changing how runs wait for a device, how they are cancelled, or what other programs see of them.
 
 **Utils Layer:**
 

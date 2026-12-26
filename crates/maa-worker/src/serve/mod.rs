@@ -76,7 +76,7 @@ fn load<C: Core>(launch: &Launch, inputs: Sender<Input>) -> Result<(String, Opti
     match launch {
         Launch::Version { library } => Ok((C::load(library)?, None)),
         Launch::Worker { core, user_dir } => {
-            lock::hold_shared(&core.locks)?;
+            lock::hold_shared(core)?;
             let version = C::load(&core.library)?;
             let core = C::init(core, user_dir, move |kind, details| {
                 // This only fails while the instance is being destroyed.

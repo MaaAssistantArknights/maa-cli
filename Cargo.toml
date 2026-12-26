@@ -70,6 +70,7 @@ tiny_http = "0.12"
 tokio = "1"
 toml = { version = "1", features = ["preserve_order"] }
 ureq = { version = "3" }
+walkdir = "2.5"
 webpki-roots = "1"
 windows-result = "0.101.0"
 windows-strings = "0.101.0"

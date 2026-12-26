@@ -1,5 +1,10 @@
 use maa_worker::{Connection, CoreSpec};
 
+use crate::{
+    env::Environment,
+    error::{Error, Result},
+};
+
 /// The device to control, and the MaaCore to control it with.
 ///
 /// All values are final. Changing any of them requires opening the device again, unlike the
@@ -18,6 +23,32 @@ pub struct DeviceSpec {
     pub connection: Connection,
     /// The environment that a run can start and stop, or `None` if there is none.
     pub environment: Option<Env>,
+}
+
+impl DeviceSpec {
+    /// Checks everything that does not depend on the state of the device.
+    ///
+    /// [`Executor::open`](crate::Executor::open) does this as well.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::InvalidSpec`]: The address is missing or must not be set.
+    /// - [`Error::Env`]: The environment is not available on this operating system.
+    pub fn check(&self) -> Result<()> {
+        match (self.environment, self.connection.address.is_empty()) {
+            (Some(Env::Waydroid), false) => {
+                return Err(Error::InvalidSpec(
+                    "Waydroid chooses the address, so it cannot be set",
+                ));
+            }
+            (None, true) => {
+                return Err(Error::InvalidSpec("the address is missing"));
+            }
+            _ => {}
+        }
+        Environment::new(self)?;
+        Ok(())
+    }
 }
 
 /// An environment that the game runs in.
