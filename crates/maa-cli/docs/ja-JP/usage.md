@@ -140,6 +140,22 @@ maa watch
 
 このサービスは v2 の profile のみに対応しています。maa-cli を更新した後は、`maa serve` を再起動してください。サービスがない場合でも `maa run` は他のコマンドの終了を待ちますが、順番は保証されません。
 
+### ログイン時の自動起動
+
+`maa service` を使うと、ログイン時にシステムが `maa serve` を起動するため、ターミナルを開いたままにする必要がありません：
+
+| コマンド | 説明 |
+| --- | --- |
+| `maa service install` | サービスをインストールしてすぐに起動する。`--idle-timeout` も指定できる。再インストールすると以前の設定が置き換わる |
+| `maa service uninstall` | サービスを停止して削除する |
+| `maa service restart` | サービスを再起動する。maa-cli の更新後に必要 |
+| `maa service status` | サービスがインストールされているか、`maa serve` が実行中かを表示する |
+
+- Linux（systemd）と macOS（launchd）では、サービスはインストール時の `PATH`、プロキシ、maa-cli の環境変数を使用します。変更した後は再インストールしてください。Windows（タスクスケジューラ）では、システム設定の環境変数を使用します。
+- Linux で Waydroid を使う場合は、グラフィカルセッションでインストールしてください。ログインしていない間も実行するには、`loginctl enable-linger` を実行します。
+- Windows では、サービスを停止または再起動すると、実行中のタスクが直ちに終了します。
+- ログは `maa dir log` が示すディレクトリの `serve.log` です。Linux では `journalctl --user -u maa-serve` で確認します。
+
 ## タスクのサマリー
 
 実行が終わると、各タスクの開始時刻、終了時刻、結果を出力します。アカウントが複数ある場合は、アカウントごとにまとめます：

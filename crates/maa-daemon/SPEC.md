@@ -322,9 +322,24 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 - `maa cancel` 从编号最大的运行开始取消，避免排队的运行在此期间开始。任意一个编号不存在时报错，不取消任何运行。没有需要取消的运行时成功。
 - `maa cancel` 不关闭游戏，关闭游戏使用 `maa closedown`。
 
+### 由系统启动 Daemon
+
+| 命令 | 作用 |
+| --- | --- |
+| `maa service install [--idle-timeout <秒>]` | 安装并启动服务，以后在当前用户登录时启动。服务已经安装时替换它的设置 |
+| `maa service uninstall` | 停止并删除服务 |
+| `maa service restart` | 停止并重新启动服务 |
+| `maa service status` | 输出服务是否已经安装、Daemon 是否正在运行 |
+
+- 服务由系统的服务管理器执行：Linux 使用 systemd，macOS 使用 launchd，Windows 使用任务计划程序。其他系统和没有 systemd 的 Linux 报错。
+- `install` 和 `restart` 在 Daemon 可以使用后返回。不属于服务的 Daemon 正在运行时报错。
+- systemd 和 launchd 的服务使用安装时的 `PATH`、代理、`MAA_*` 和 `XDG_*_HOME`。任务计划程序不能保存变量，服务使用登录时的环境。
+- systemd 和 launchd 停止服务时发送终止信号，等待 Daemon 退出的时限分别为 120 秒和 60 秒。任务计划程序立即结束 Daemon，正在执行的运行没有结局。
+- `maa self update` 不重启 Daemon，只在 Daemon 正在运行时提示重启。
+
 ## 10. 使用者的责任
 
-- `maa serve` 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid 和 PlayCover，通过代理的变量发送上报。由服务管理器启动时，需要传入这些变量。
-- 服务管理器停止 `maa serve` 时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=mixed`，否则 Worker 同时被终止，任务不能正常停止。时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
+- `maa serve` 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid 和 PlayCover，通过代理的变量发送上报。自行配置服务管理器时，需要传入这些变量。
+- 自行配置的服务管理器停止 `maa serve` 时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=mixed`，否则 Worker 同时被终止，任务不能正常停止。时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
 - 更新 maa-cli 后重启 `maa serve`。
 - 同一台手机的 USB 序列号和网络地址视为两台设备，不能同时使用。

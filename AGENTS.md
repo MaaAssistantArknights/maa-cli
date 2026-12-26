@@ -41,6 +41,7 @@ graph TD
         STREXT["maa-str-ext"]
         ATOMICFS["maa-atomic-fs"]
         SNAPSHOT["maa-snapshot"]
+        SERVICE["maa-service"]
     end
     
     subgraph Xtask
@@ -67,6 +68,7 @@ graph TD
     CLI --> VERSION
     CLI --> ATOMICFS
     CLI --> SNAPSHOT
+    CLI --> SERVICE
 
     CONFIG --> EXECUTOR
     CONFIG --> PARAMS
@@ -99,6 +101,9 @@ graph TD
     PARAMS --> QUESTION
     INSTALLER --> ATOMICFS
     SNAPSHOT --> ATOMICFS
+    SERVICE --> ATOMICFS
+    SERVICE --> DIRS
+    SERVICE --> STREXT
     
     BUILD --> XLIB
     TEST --> XLIB
@@ -143,6 +148,7 @@ graph TD
 - `maa-str-ext`: UTF-8 conversion for `OsStr`/`Path`/bytes. **Use when**: Dealing with strings that might not be UTF-8. This is a generic utility crate, not a MaaCore-specific abstraction.
 - `maa-atomic-fs`: Atomic single-file replacement (same-directory staging, fsync, rename). **Use when**: Writing or replacing a file that must never be left partially written, such as configs, caches, or release metadata.
 - `maa-snapshot`: Versions of a directory that stay on disk while they are in use. **Use when**: Changing how updates of MaaCore and MaaResource are published, kept or removed.
+- `maa-service`: Runs commands for the current user at login. **Use when**: Changing service definitions or how they are managed with launchd, systemd or Task Scheduler.
 - `maa-json-ext`: Construction (`object!`, `insert!`), conversion and recursive merging of `serde_json::Value`. **Use when**: Building task parameters or other JSON objects in code.
 
 **Tooling Layer:**
