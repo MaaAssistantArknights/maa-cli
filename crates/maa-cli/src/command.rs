@@ -176,6 +176,20 @@ pub(crate) enum Command {
         #[command(flatten)]
         common: run::CommonArgs,
     },
+    /// Share devices between several commands
+    ///
+    /// The runs for each device are executed one after the other. Ctrl-C cancels all runs.
+    // Other commands do not use it yet.
+    #[command(hide = true)]
+    Serve {
+        /// Close a device that was not used for this time in seconds
+        ///
+        /// Until then, the device stays connected if the last run has left the game open, so that
+        /// the next command does not have to load MaaCore again. Other programs cannot use it in
+        /// the meantime. Use 0 to close devices after every run.
+        #[arg(long, value_name = "SECONDS", default_value_t = 300)]
+        idle_timeout: u64,
+    },
     /// Convert file format between TOML, YAML and JSON
     ///
     /// This command keeps the data structure unchanged and only converts serialization
