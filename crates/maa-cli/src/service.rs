@@ -128,7 +128,10 @@ impl Service {
             Self::TaskScheduler { sid, name } => {
                 let dir = tempfile::tempdir()?;
                 let path = dir.path().join("task.xml");
-                fs::write(&path, task(&command, sid))?;
+                // schtasks does not accept UTF-8.
+                let task = format!("\u{feff}{}", task(&command, sid));
+                let task: Vec<_> = task.encode_utf16().flat_map(u16::to_le_bytes).collect();
+                fs::write(&path, task)?;
                 let path = path.to_utf8_string()?;
                 checked("schtasks", &["/Create", "/TN", name, "/XML", &path, "/F"])?;
             }
@@ -337,7 +340,7 @@ fn task(command: &[String], sid: &str) -> String {
     let arguments = escape(&arguments.join(" "));
     // By default, a task has a low priority, does not start on battery and ends after three days.
     format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
+        r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
 <Triggers>
 <LogonTrigger><UserId>{sid}</UserId></LogonTrigger>

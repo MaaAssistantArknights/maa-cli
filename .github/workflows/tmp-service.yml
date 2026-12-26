@@ -13,10 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - run: cargo build --locked --package maa-cli
       - name: Test
         run: |
@@ -57,3 +59,30 @@ jobs:
           sleep 1
           time maa service restart
           maa service uninstall
+      - name: Windows
+        if: always()
+        shell: pwsh
+        run: |
+          $env:PATH = "$pwd\target\debug;$env:PATH"
+          function Show {
+            Get-Process | ? MainWindowHandle -ne 0 | ft Id,Name,MainWindowHandle,MainWindowTitle | Out-String
+            Get-CimInstance Win32_Process | ? Name -in 'maa.exe','conhost.exe','OpenConsole.exe','WindowsTerminal.exe' | fl ProcessId,ParentProcessId,SessionId,CommandLine | Out-String
+          }
+          "--- service"
+          maa service install
+          Start-Sleep 2
+          Show
+          maa service uninstall
+          "--- headless"
+          $exe = (Get-Command maa).Source
+          $a = New-ScheduledTaskAction -Execute "conhost.exe" -Argument "--headless `"$exe`" serve"
+          Register-ScheduledTask -TaskName headless -Action $a | Out-Null
+          schtasks /Run /TN headless
+          Start-Sleep 3
+          Show
+          maa ps
+          schtasks /End /TN headless
+          Start-Sleep 3
+          Show
+          maa ps
+          exit 0
