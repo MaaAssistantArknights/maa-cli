@@ -329,6 +329,8 @@ fn profiles() {
     let example: Value = toml::from_str(example).unwrap();
     let mut valid = profiles(&[
         "device: { type: ADB }",
+        "device: { type: AVD }",
+        "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, adb_lite: true, extras: ~/modavd }",
         "\
 $schema: ./profile.schema.json
 client_type: txwy
@@ -359,6 +361,11 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "device: { address: emulator-5554 }",
         "device: { type: Emulator }",
         "device: { type: ADB, lifecycle: auto }",
+        "device: { type: ADB, extras: ~/modavd }",
+        "device: { type: AVD, config: General }",
+        "device: { type: AVD, adb_path: adb }",
+        "device: { type: AVD, avd_name: '' }",
+        "device: { type: AVD, touch_mode: MaaTouch }",
         "device: { type: ADB, touch_mode: Mouse }",
         "device: { type: Waydroid, address: '127.0.0.1:5555' }",
         "device: { type: PlayCover, adb_path: adb }",
@@ -377,6 +384,9 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
     assert_accepted::<Profile>(invalid, false, false);
 
     let unsupported = profiles(&[
+        "device: { type: AVD, lifecycle: keep }",
+        "device: { type: AVD, window: false }",
+        "device: { type: AVD, gpu: host }",
         "client_type: YoStarEN\naccount: '1234'\ndevice: { type: ADB }",
         "client_type: txwy\nreport: { penguin: { enable: true } }\ndevice: { type: ADB }",
     ]);

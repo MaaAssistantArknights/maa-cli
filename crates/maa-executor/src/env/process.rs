@@ -41,8 +41,8 @@ pub(super) struct Process {
 impl Process {
     /// Starts a program.
     ///
-    /// Ctrl-C in the terminal does not reach the program. Otherwise, cancelling a run would also
-    /// end a Waydroid session that was started with it.
+    /// Neither Ctrl-C in the terminal nor closing it reaches the program. Otherwise, cancelling a
+    /// run would also end a Waydroid session or an emulator that was started with it.
     pub fn spawn(mut command: Command) -> Result<Self> {
         let std = command.as_std();
         let name = std::iter::once(std.get_program())
@@ -52,6 +52,8 @@ impl Process {
             .join(" ");
         #[cfg(unix)]
         command.process_group(0);
+        #[cfg(windows)]
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
         command.stdin(Stdio::null());
         match spawn_into_files(&mut command) {
             Ok((child, stdout, stderr)) => Ok(Self {

@@ -352,13 +352,13 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 - `install` 使用 `serve --managed`，允许更新后重启。在终端中启动时不要加 `--managed`。
 - 服务未安装时，`start`、`stop`、`restart` 和 `uninstall` 报错，提示执行 `maa daemon install`。
 - `install`、`start` 和 `restart` 启动服务后等待 Daemon 可以使用。`stop`、`restart` 和 `uninstall` 停止服务后等待 Daemon 退出。不属于服务的 Daemon 正在运行时，`install`、`stop`、`restart` 和 `uninstall` 报错。
-- systemd 和 launchd 的服务使用安装时的 `PATH`、代理、`MAA_*` 和 `XDG_*_HOME`。任务计划程序不能保存变量，服务使用登录时的环境。
+- systemd 和 launchd 的服务使用安装时的 `PATH`、代理、`MAA_*`、`XDG_*_HOME`、`ANDROID_HOME` 和 `ANDROID_*_HOME`。任务计划程序不能保存变量，服务使用登录时的环境。
 - systemd 和 launchd 停止服务时发送终止信号，等待 Daemon 退出的时限分别为 120 秒和 60 秒。任务计划程序立即结束 Daemon，正在执行的运行没有结局。
 - `maa self update` 替换程序后也请求重启正在运行的 Daemon，仅在请求被拒绝时提示手动重启。
 
 ## 10. 使用者的责任
 
-- Daemon 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid 和 PlayCover，通过代理的变量发送上报。自行配置服务管理器时，需要传入这些变量。
-- 自行配置的服务管理器停止 Daemon 时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=process`，否则 Worker 同时被终止，任务不能正常停止，由 Daemon 启动的 Waydroid 也会被结束。时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
+- Daemon 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid、Android Emulator 和 PlayCover，通过 `ANDROID_AVD_HOME` 查找自定义位置的虚拟设备，通过代理的变量发送上报。自行配置服务管理器时，需要传入这些变量。
+- 自行配置的服务管理器停止 Daemon 时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=process`，否则 Worker 同时被终止，任务不能正常停止，由 Daemon 启动的 Waydroid 和 Android Emulator 也会被结束。时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
 - 自行配置服务管理器时，要支持更新后自动重启，应使用 `maa daemon serve --managed` 并设置正常退出后重启，例如 systemd 的 `Restart=on-success`。否则更新后需手动重启 Daemon。
 - 同一台手机的 USB 序列号和网络地址视为两台设备，不能同时使用。

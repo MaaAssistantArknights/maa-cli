@@ -6,7 +6,7 @@ use std::{
 };
 
 use jiff::Timestamp;
-use maa_executor::{DeviceSpec, Executor, RunPlan, RunStatus, device_dir};
+use maa_executor::{DeviceSpec, Env, Executor, RunPlan, RunStatus, device_dir};
 use serde::{Deserialize, Serialize};
 use tokio::{
     sync::{Notify, mpsc, oneshot},
@@ -279,7 +279,7 @@ impl Daemon {
         let locks = spec.core.lock_shared()?;
         let dir = device_dir(
             &self.executor.state_dir,
-            spec.environment,
+            spec.environment.as_ref(),
             &spec.connection.address,
         );
         let device = dir.file_name().unwrap_or_default().to_string_lossy();
@@ -376,10 +376,15 @@ fn check(spec: &DeviceSpec) -> Result<()> {
     let adb = Some(adb).filter(|path| !path.as_os_str().is_empty());
     // The system searches for the library if it is only a name.
     let library = Some(&*core.library).filter(|path| path.parent() != Some(Path::new("")));
+    let emulator = match &spec.environment {
+        Some(Env::Avd { emulator, .. }) => Some(Path::new(emulator)),
+        _ => None,
+    };
     let mut paths = library
         .into_iter()
         .chain(core.resources.iter().chain(&core.locks).map(AsRef::as_ref))
-        .chain(adb);
+        .chain(adb)
+        .chain(emulator);
     match paths.find(|path| !path.is_absolute()) {
         Some(path) => Err(Error::InvalidSpec(format!(
             "the path {} is not absolute",
@@ -394,7 +399,7 @@ fn check(spec: &DeviceSpec) -> Result<()> {
 mod tests {
     use std::fs;
 
-    use maa_executor::{Env, Error as DeviceError, Outcome, TaskState};
+    use maa_executor::{Error as DeviceError, Outcome, TaskState};
     use tokio::time::sleep;
 
     use super::*;
@@ -614,18 +619,24 @@ mod tests {
     #[tokio::test]
     async fn changes_need_another_worker() {
         let program = Program::new();
-        let run = async |adb_lite| {
+        let run = async |adb_lite, extras| {
             let mut submission = program.submission("a", "x");
             submission.device.connection.adb_lite = adb_lite;
+            submission.device.connection.extras = extras;
             let mut run = program.submit(submission).await.unwrap();
             assert_eq!(outcome(&finish(&mut run).await), Outcome::Succeeded);
             program.count_calls("a", "load")
         };
-        assert_eq!(run(false).await, 1);
-        assert_eq!(run(true).await, 2);
-        assert_eq!(run(true).await, 2);
+        assert_eq!(run(false, None).await, 1);
+        assert_eq!(run(true, None).await, 2);
+        let extras = Some(serde_json::Map::from_iter([(
+            "root".to_owned(),
+            "dir".into(),
+        )]));
+        assert_eq!(run(true, extras.clone()).await, 3);
+        assert_eq!(run(true, extras.clone()).await, 3);
         fs::write(program.dir.path().join("core/resource/tasks.json"), "{}").unwrap();
-        assert_eq!(run(true).await, 3);
+        assert_eq!(run(true, extras).await, 4);
         program.daemon.shutdown().await;
     }
 
@@ -737,9 +748,17 @@ mod tests {
             change(&mut submission.device);
             program.submit(submission).await.map(drop).unwrap_err()
         };
-        let invalid: [&dyn Fn(&mut DeviceSpec); 5] = [
+        let invalid: [&dyn Fn(&mut DeviceSpec); 6] = [
             &|spec| spec.connection.address.clear(),
             &|spec| spec.environment = Some(Env::Waydroid),
+            &|spec| {
+                spec.connection.address = "emulator-5554".to_owned();
+                spec.environment = Some(Env::Avd {
+                    name: "demo".to_owned(),
+                    emulator: "emulator".to_owned(),
+                    args: vec![],
+                });
+            },
             &|spec| spec.connection.adb_path = "adb".to_owned(),
             &|spec| spec.core.library = "core/library".into(),
             &|spec| spec.core.resources.push("resources".into()),

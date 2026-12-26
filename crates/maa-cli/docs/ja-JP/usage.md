@@ -162,7 +162,7 @@ maa watch
 | `maa daemon status` | サービスがインストールされているか、デーモンが実行中かを表示する |
 
 - ターミナルで起動したデーモンは、サービスを停止、再起動、アンインストールする前に、そのターミナルで `Ctrl+C` を押して終了してください。
-- Linux（systemd）と macOS（launchd）では、サービスはインストール時の `PATH`、プロキシ、maa-cli の環境変数を使用します。変更した後は再インストールしてください。Windows（タスクスケジューラ）では、システム設定の環境変数を使用します。
+- Linux（systemd）と macOS（launchd）では、サービスはインストール時の `PATH`、プロキシ、maa-cli と Android SDK の環境変数を使用します。変更した後は再インストールしてください。Windows（タスクスケジューラ）では、システム設定の環境変数を使用します。
 - Linux で Waydroid を使う場合はグラフィカルセッションでインストールしてください。それ以外でインストールしたサービスは既定でログアウト時に停止します。ログアウト後も実行するには `loginctl enable-linger` を実行します。
 - Windows では、サービスを停止または再起動すると、実行中のタスクが直ちに終了します。
 - ログは `maa dir log` が示すディレクトリの `daemon.log` です。Linux では `journalctl --user -u maa-daemon` で確認します。

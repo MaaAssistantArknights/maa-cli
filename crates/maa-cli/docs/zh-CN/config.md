@@ -75,6 +75,7 @@ Profile 位于 `$MAA_CONFIG_DIR/profiles` 目录中。默认使用 `default`，�
 | `type` | 设备 | `address` 的默认值 |
 | --- | --- | --- |
 | `ADB` | 可以通过 ADB 连接的任意模拟器或者真机 | 唯一在线的设备 |
+| `AVD` | Android Emulator 或 ModAVD | 指定 `avd_name` 时为 `emulator-5554`，否则为唯一在线的设备 |
 | `MuMuPro` | macOS 上的 MuMu 模拟器 Pro | `127.0.0.1:16384` |
 | `Androws` | Windows 上的腾讯应用宝 | `127.0.0.1:5555` |
 | `Waydroid` | Linux 上的 Waydroid | 自动获取，不能设置 |
@@ -102,7 +103,7 @@ version = 2
 type = "MuMuPro"
 ```
 
-除 `PlayCover` 外，所有类型都通过 ADB 连接，接受以下字段：
+`ADB`、`MuMuPro`、`Androws` 和 `Waydroid` 接受以下字段。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -111,6 +112,36 @@ type = "MuMuPro"
 | `touch_mode` | `MaaTouch` | [触控模式][touch-modes]，可选值为 `MaaTouch`、`MiniTouch`、`ADB` 和 `MaaFwAdb` |
 | `adb_lite` | `false` | 使用 MaaCore 自带的 ADB 客户端代替 `adb` |
 | `config` | 由设备类型和系统决定 | MaaCore 的连接配置，通常不需要设置。可选值为 MaaCore 资源中 `config.json` 的 `configName` |
+
+#### Android Emulator
+
+```toml
+version = 2
+
+[device]
+type = "AVD"
+avd_name = "demo"
+extras = "~/modavd"
+```
+
+`AVD` 接受以下字段，不支持 `ADB` 的其他字段。
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `avd_name` | | 要启动的虚拟设备，`emulator -list-avds` 可以列出名称。不设置时，只连接已经运行的模拟器 |
+| `address` | 见上表 | `emulator-` 加控制台的端口。设置 `avd_name` 时，使用该端口启动 |
+| `lifecycle` | `auto` | 是否启动和停止模拟器，可选值与 [Waydroid](#waydroid) 相同。只能与 `avd_name` 一起使用 |
+| `window` | `false` | 由 maa-cli 启动时是否显示模拟器的窗口 |
+| `gpu` | `host` | 由 maa-cli 启动时的渲染方式，即模拟器的 `-gpu` 参数。`host` 使用显卡，显卡或驱动不支持时可以改为 `software`。该设置优先于虚拟设备自己的设置 |
+| `sdk_path` | 自动查找 | Android SDK 的目录。默认依次使用 `ANDROID_HOME`、Android Studio 的默认目录和 `PATH` 中的 `adb`、`emulator`。ModAVD 填写其根目录下的 `sdk` |
+| `extras` | | ModAVD 的根目录，或包含 `extras/` 的目录，见下文 |
+| `adb_lite` | `false` | 使用 MaaCore 自带的 ADB 客户端代替 `adb` |
+
+`maa device start` 和 `maa device stop` 也可以启动和停止设置了 `avd_name` 的模拟器。
+
+`window` 和 `gpu` 也需要设置 `avd_name`。如果模拟器已经运行，maa-cli 直接使用它，因此首次登录游戏等需要窗口时，可以先自行启动模拟器。
+
+设置 `extras` 后，MaaCore（v6.23.0 起）直接读取模拟器的画面，并通过控制台触控，比 ADB 截图快很多。ModAVD 自带所需的库。使用官方模拟器时，从 [ModAVDExtras 的发布页面][modavd]下载对应系统的库，放在该目录的 `extras/` 中。macOS 的库只支持 Apple Silicon，Linux 的库仅由其作者在 CI 中测试。找不到库时，命令会报错。
 
 #### PlayCover
 
@@ -235,6 +266,7 @@ user_resource = false
 `$MAA_CONFIG_DIR/resource` 中的文件会覆盖 MaaCore 自带的同名资源，可以用来修改识别和点击的行为。需要将 `advanced.user_resource` 设置为 `true`，或者使用命令行选项 `--user-resource` 启用。
 
 [emulator-ports]: https://maa.plus/docs/zh-cn/manual/connection.html#模拟器端口相关文档
+[modavd]: https://github.com/ModAVD/ModAVDExtras/releases
 [touch-modes]: https://maa.plus/docs/zh-cn/manual/connection.html#触控模式
 [playcover-doc]: https://maa.plus/docs/zh-cn/manual/device/macos.html#✅-playcover-原生运行最流畅-🚀
 [waydroid-doc]: https://maa.plus/docs/zh-cn/manual/device/linux.html#✅-waydroid

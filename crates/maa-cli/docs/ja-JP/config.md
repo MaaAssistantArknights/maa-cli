@@ -75,6 +75,7 @@ Profile はディレクトリ `$MAA_CONFIG_DIR/profiles` にあります。デ�
 | `type` | デバイス | `address` のデフォルト値 |
 | --- | --- | --- |
 | `ADB` | ADB で接続できる任意のエミュレータまたは実機 | 唯一のオンラインのデバイス |
+| `AVD` | Android Emulator または ModAVD | `avd_name` 指定時は `emulator-5554`、省略時は唯一のオンラインデバイス |
 | `MuMuPro` | macOS の MuMu Player Pro | `127.0.0.1:16384` |
 | `Androws` | Windows の Tencent Androws | `127.0.0.1:5555` |
 | `Waydroid` | Linux の Waydroid | 自動で取得。設定不可 |
@@ -102,7 +103,7 @@ version = 2
 type = "MuMuPro"
 ```
 
-`PlayCover` 以外の種類はすべて ADB で接続し、次のフィールドを使用できます：
+`ADB`、`MuMuPro`、`Androws`、`Waydroid` では以下のフィールドを使用できます。
 
 | フィールド | デフォルト値 | 説明 |
 | --- | --- | --- |
@@ -111,6 +112,36 @@ type = "MuMuPro"
 | `touch_mode` | `MaaTouch` | [タッチモード][touch-modes]。`MaaTouch`、`MiniTouch`、`ADB`、`MaaFwAdb` のいずれか |
 | `adb_lite` | `false` | `adb` の代わりに MaaCore 内蔵の ADB クライアントを使用する |
 | `config` | デバイスの種類とシステムによる | MaaCore の接続設定。通常は設定不要。MaaCore のリソースにある `config.json` の `configName` を指定する |
+
+#### Android Emulator
+
+```toml
+version = 2
+
+[device]
+type = "AVD"
+avd_name = "demo"
+extras = "~/modavd"
+```
+
+`AVD` では以下のフィールドを使用できます。`ADB` のほかのフィールドは使用できません。
+
+| フィールド | デフォルト | 説明 |
+| --- | --- | --- |
+| `avd_name` | | 起動する仮想デバイス。名前は `emulator -list-avds` で確認できます。省略すると、すでに起動しているエミュレータに接続するだけになります |
+| `address` | 上の表を参照 | `emulator-` に続けてコンソールのポート。`avd_name` を指定した場合は、このポートで起動します |
+| `lifecycle` | `auto` | エミュレータを起動・停止するかどうか。値は [Waydroid](#waydroid) と同じです。`avd_name` が必要です |
+| `window` | `false` | maa-cli が起動する場合に、エミュレータのウィンドウを表示するかどうか |
+| `gpu` | `host` | maa-cli が起動する場合の描画方法。エミュレータの `-gpu` オプションに渡されます。`host` は GPU を使用します。GPU やドライバが対応していない場合は `software` を指定してください。仮想デバイス自体の設定より優先されます |
+| `sdk_path` | 自動検出 | Android SDK のディレクトリ。デフォルトでは `ANDROID_HOME`、Android Studio の既定のディレクトリ、`PATH` にある `adb` と `emulator` の順に使用します。ModAVD ではルートディレクトリの `sdk` を指定します |
+| `extras` | | ModAVD のルートディレクトリ、または `extras/` を含むディレクトリ（後述） |
+| `adb_lite` | `false` | `adb` の代わりに MaaCore 内蔵の ADB クライアントを使用する |
+
+`avd_name` を指定したエミュレータは、`maa device start` と `maa device stop` でも起動・停止できます。
+
+`window` と `gpu` にも `avd_name` が必要です。エミュレータがすでに起動している場合、maa-cli はそれをそのまま使用します。ゲームへの初回ログインなどでウィンドウが必要な場合は、先に自分でエミュレータを起動してください。
+
+`extras` を指定すると、MaaCore（v6.23.0 以降）はエミュレータの画面を直接読み取り、コンソール経由でタッチ操作を行います。ADB によるスクリーンショットよりはるかに高速です。必要なライブラリは ModAVD に付属しています。公式エミュレータでは、[ModAVDExtras のリリース][modavd]からお使いのシステム用のライブラリをダウンロードし、このディレクトリの `extras/` に置いてください。macOS 用は Apple Silicon のみに対応し、Linux 用は作者の CI でのみテストされています。ライブラリが見つからない場合、コマンドはエラーになります。
 
 #### PlayCover
 
@@ -235,6 +266,7 @@ user_resource = false
 `$MAA_CONFIG_DIR/resource` にあるファイルは、MaaCore 付属の同名のリソースを上書きします。認識やクリックの動作を変更するために使用します。有効にするには、`advanced.user_resource` を `true` に設定するか、コマンドラインオプション `--user-resource` を使用します。
 
 [emulator-ports]: https://maa.plus/docs/ja-jp/manual/connection.html#ポート番号の取得
+[modavd]: https://github.com/ModAVD/ModAVDExtras/releases
 [touch-modes]: https://maa.plus/docs/ja-jp/manual/connection.html#タッチモード
 [playcover-doc]: https://maa.plus/docs/ja-jp/manual/device/macos.html#✅-playcover-ネイティブに動作、最も流暢である-🚀
 [waydroid-doc]: https://maa.plus/docs/ja-jp/manual/device/linux.html#✅-waydroid

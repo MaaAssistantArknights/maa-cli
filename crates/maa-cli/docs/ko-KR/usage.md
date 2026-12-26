@@ -162,7 +162,7 @@ maa watch
 | `maa daemon status` | 서비스가 설치되어 있는지, 데몬이 실행 중인지 표시 |
 
 - 터미널에서 데몬을 시작했다면 서비스를 중지하거나 다시 시작하거나 제거하기 전에 해당 터미널에서 `Ctrl+C`를 눌러 데몬을 종료하세요.
-- Linux(systemd)와 macOS(launchd)에서는 서비스가 설치 시점의 `PATH`, 프록시, maa-cli의 환경 변수를 사용합니다. 변경한 후에는 다시 설치하세요. Windows(작업 스케줄러)에서는 시스템 설정의 환경 변수를 사용합니다.
+- Linux(systemd)와 macOS(launchd)에서는 서비스가 설치 시점의 `PATH`, 프록시, maa-cli와 Android SDK의 환경 변수를 사용합니다. 변경한 후에는 다시 설치하세요. Windows(작업 스케줄러)에서는 시스템 설정의 환경 변수를 사용합니다.
 - Linux에서 Waydroid를 사용하려면 그래픽 세션에서 서비스를 설치하세요. 그래픽 세션 밖에서 설치한 서비스는 기본적으로 로그아웃할 때 중지됩니다. 계속 실행하려면 `loginctl enable-linger`를 실행하세요.
 - Windows에서는 서비스를 중지하거나 다시 시작하면 실행 중인 작업이 즉시 종료됩니다.
 - 로그는 `maa dir log`가 표시하는 디렉터리의 `daemon.log`입니다. Linux에서는 `journalctl --user -u maa-daemon`으로 확인합니다.

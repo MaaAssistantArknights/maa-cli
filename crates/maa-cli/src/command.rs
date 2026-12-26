@@ -130,7 +130,7 @@ pub(crate) enum Command {
         #[command(flatten)]
         common: run::CommonArgs,
     },
-    /// Start or stop the device that the game runs on, which is only supported for Waydroid
+    /// Start or stop Waydroid or a named Android Virtual Device
     #[command(subcommand)]
     Device(DeviceCommand),
     /// Save a screenshot as PNG, or write it to stdout with `-`

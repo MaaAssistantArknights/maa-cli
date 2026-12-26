@@ -75,6 +75,7 @@ All fields except `version` and `device` are optional.
 | `type` | Device | Default of `address` |
 | --- | --- | --- |
 | `ADB` | Any emulator or phone that is available through ADB | The only online device |
+| `AVD` | Android Emulator or ModAVD | `emulator-5554` with `avd_name`, otherwise the only online device |
 | `MuMuPro` | MuMu Player Pro on macOS | `127.0.0.1:16384` |
 | `Androws` | Tencent Androws on Windows | `127.0.0.1:5555` |
 | `Waydroid` | Waydroid on Linux | Detected automatically, cannot be set |
@@ -102,7 +103,7 @@ version = 2
 type = "MuMuPro"
 ```
 
-All types except `PlayCover` connect through ADB and accept these fields:
+`ADB`, `MuMuPro`, `Androws` and `Waydroid` accept the following fields.
 
 | Field | Default | Description |
 | --- | --- | --- |
@@ -111,6 +112,36 @@ All types except `PlayCover` connect through ADB and accept these fields:
 | `touch_mode` | `MaaTouch` | The [touch mode][touch-modes]: `MaaTouch`, `MiniTouch`, `ADB` or `MaaFwAdb` |
 | `adb_lite` | `false` | Use the ADB client of MaaCore instead of `adb` |
 | `config` | Depends on the type and the system | The connection config of MaaCore, which you usually do not need to set. It is a `configName` in `config.json` of its resources |
+
+#### Android Emulator
+
+```toml
+version = 2
+
+[device]
+type = "AVD"
+avd_name = "demo"
+extras = "~/modavd"
+```
+
+`AVD` accepts these fields, but not the other ones of `ADB`:
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `avd_name` | | The virtual device to start, one of the names listed by `emulator -list-avds`. Without it, only connect to an emulator that is already running |
+| `address` | See above | `emulator-` followed by the port of the console. With `avd_name`, the emulator is started on this port |
+| `lifecycle` | `auto` | Whether to start and stop the emulator, with the same values as for [Waydroid](#waydroid). It requires `avd_name` |
+| `window` | `false` | Whether the emulator shows a window if maa-cli starts it |
+| `gpu` | `host` | How the emulator renders if maa-cli starts it, which is its option `-gpu`. `host` uses the graphics card. Use `software` if the graphics card or its driver does not support this. This overrides the setting of the virtual device |
+| `sdk_path` | Detected automatically | The directory of the Android SDK. By default, use `ANDROID_HOME`, the default directory of Android Studio, or `adb` and `emulator` in `PATH`, in this order. For ModAVD, use `sdk` in its root directory |
+| `extras` | | The root directory of ModAVD, or a directory that contains `extras/`, see below |
+| `adb_lite` | `false` | Use the ADB client of MaaCore instead of `adb` |
+
+`maa device start` and `maa device stop` also start and stop an emulator with `avd_name`.
+
+`window` and `gpu` require `avd_name` as well. If the emulator is already running, maa-cli uses it as it is. When you need a window, for example to log in to the game for the first time, you can start the emulator yourself before.
+
+With `extras`, MaaCore (v6.23.0 or later) reads the screen of the emulator directly and sends touches through its console, which is much faster than screenshots through ADB. ModAVD contains the necessary library. For the official emulator, download the library for your system from the [releases of ModAVDExtras][modavd] and put it into `extras/` in this directory. The library for macOS only supports Apple Silicon, and the one for Linux was only tested by its authors in CI. Commands fail if the library is missing.
 
 #### PlayCover
 
@@ -235,6 +266,7 @@ A run can only log in again if it has logged in before. Predefined tasks except 
 Files in `$MAA_CONFIG_DIR/resource` replace the resources of MaaCore with the same name. Use them to change what it recognizes and clicks. Set `advanced.user_resource` to `true` or use the option `--user-resource` to load them.
 
 [emulator-ports]: https://maa.plus/docs/en-us/manual/connection.html#emulator-documentation-and-reference-addresses
+[modavd]: https://github.com/ModAVD/ModAVDExtras/releases
 [touch-modes]: https://maa.plus/docs/en-us/manual/connection.html#touch-mode
 [playcover-doc]: https://maa.plus/docs/en-us/manual/device/macos.html#✅-playcover-runs-most-fluently-as-it-s-native-🚀
 [waydroid-doc]: https://maa.plus/docs/en-us/manual/device/linux.html#✅-waydroid

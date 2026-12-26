@@ -162,7 +162,7 @@ Install the daemon as a service to start it at login without keeping a terminal 
 | `maa daemon status` | Show whether the service is installed and whether the daemon is running |
 
 - If you started the daemon in a terminal, stop it there with `Ctrl+C` before stopping, restarting or uninstalling the service.
-- On Linux (systemd) and macOS (launchd), the service uses `PATH`, the proxies and the variables of maa-cli from when it was installed. Install it again after changing them. On Windows (Task Scheduler), it uses the environment variables from the system settings.
+- On Linux (systemd) and macOS (launchd), the service uses `PATH`, the proxies and the variables of maa-cli and the Android SDK from when it was installed. Install it again after changing them. On Windows (Task Scheduler), it uses the environment variables from the system settings.
 - On Linux, install the service from a graphical session to use Waydroid. A service installed outside a graphical session stops at logout by default. Run `loginctl enable-linger` to keep it running.
 - On Windows, stopping or restarting the service ends the active runs immediately.
 - The log is `daemon.log` in the directory shown by `maa dir log`. On Linux, use `journalctl --user -u maa-daemon` instead.

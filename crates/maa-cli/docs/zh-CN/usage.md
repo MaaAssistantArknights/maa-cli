@@ -162,7 +162,7 @@ maa watch
 | `maa daemon status` | 显示服务是否已经安装、后台服务是否正在运行 |
 
 - 如果在终端中启动了后台服务，请先在该终端按 `Ctrl+C` 退出，再停止、重启或卸载系统服务。
-- 在 Linux（systemd）和 macOS（launchd）上，服务使用安装时的 `PATH`、代理和 maa-cli 的环境变量，修改后需要重新安装。在 Windows（任务计划程序）上，服务使用系统设置中的环境变量。
+- 在 Linux（systemd）和 macOS（launchd）上，服务使用安装时的 `PATH`、代理、maa-cli 和 Android SDK 的环境变量，修改后需要重新安装。在 Windows（任务计划程序）上，服务使用系统设置中的环境变量。
 - 在 Linux 上，使用 Waydroid 时请在图形会话中安装服务。在图形会话外安装的服务默认在退出登录后停止，执行 `loginctl enable-linger` 可使其继续运行。
 - 在 Windows 上，停止或者重启服务会立即结束正在执行的任务。
 - 日志位于 `maa dir log` 目录中的 `daemon.log`，在 Linux 上用 `journalctl --user -u maa-daemon` 查看。

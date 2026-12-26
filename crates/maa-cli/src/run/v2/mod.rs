@@ -23,7 +23,7 @@ use maa_config::{
 };
 use maa_daemon::{Daemon, RunInfo, Submission, WhenBusy};
 use maa_executor::{
-    AutoReconnect, DeviceSpec, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan, mask,
+    AutoReconnect, DeviceSpec, Env, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan, mask,
 };
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
@@ -226,10 +226,8 @@ impl<'a> Runner<'a> {
     }
 
     async fn change_environment(&self, name: &str, environment: EnvPlan) -> Result<()> {
-        if self.profile.environment().is_none() {
-            bail!(
-                "maa cannot start or stop the device of this profile, only Waydroid is supported"
-            );
+        if !self.profile.has_environment() {
+            bail!("maa can only start or stop Waydroid or an AVD with `device.avd_name`");
         }
         let plan = RunPlan {
             environment,
@@ -327,7 +325,15 @@ impl<'a> Runner<'a> {
         let adb = &mut spec.connection.adb_path;
         if !adb.is_empty() {
             *adb = find_program(adb).with_context(|| {
-                format!("`{adb}` was not found, install it or set `device.adb_path` in the profile")
+                format!(
+                    "`{adb}` was not found, install it or set `device.adb_path` in the profile, \
+                     which is `device.sdk_path` for an AVD"
+                )
+            })?;
+        }
+        if let Some(Env::Avd { emulator, .. }) = &mut spec.environment {
+            *emulator = find_program(emulator).with_context(|| {
+                format!("`{emulator}` was not found, install the Android Emulator or set `device.sdk_path`")
             })?;
         }
         Ok(spec)

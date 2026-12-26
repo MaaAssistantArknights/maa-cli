@@ -75,6 +75,7 @@ pub(crate) fn spec(address: &str) -> DeviceSpec {
             adb_path: "adb".to_owned(),
             address: address.to_owned(),
             config: "General".to_owned(),
+            extras: None,
             client_type: ClientType::YoStarEN,
             touch_mode: TouchMode::MaaTouch,
             adb_lite: false,

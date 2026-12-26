@@ -162,7 +162,7 @@ maa watch
 | `maa daemon status` | 顯示服務是否已經安裝、背景服務是否正在執行 |
 
 - 如果在終端機中啟動了背景服務，請先在該終端機按 `Ctrl+C` 結束，再停止、重新啟動或移除系統服務。
-- 在 Linux（systemd）和 macOS（launchd）上，服務使用安裝時的 `PATH`、代理和 maa-cli 的環境變數，修改後需要重新安裝。在 Windows（工作排程器）上，服務使用系統設定中的環境變數。
+- 在 Linux（systemd）和 macOS（launchd）上，服務使用安裝時的 `PATH`、代理、maa-cli 和 Android SDK 的環境變數，修改後需要重新安裝。在 Windows（工作排程器）上，服務使用系統設定中的環境變數。
 - 在 Linux 上，使用 Waydroid 時請在圖形工作階段中安裝服務。在圖形工作階段外安裝的服務預設會在登出後停止，執行 `loginctl enable-linger` 可使其繼續執行。
 - 在 Windows 上，停止或者重新啟動服務會立即結束正在執行的任務。
 - 日誌位於 `maa dir log` 目錄中的 `daemon.log`，在 Linux 上用 `journalctl --user -u maa-daemon` 查看。

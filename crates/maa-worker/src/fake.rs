@@ -173,6 +173,9 @@ impl Core for FakeCore {
 
     fn connect(&self, connection: &Connection) -> CoreResult<()> {
         let address = connection.address.as_str();
+        if let Some(extras) = &connection.extras {
+            self.log(&format!("extras {} {}", connection.config, json!(extras)));
+        }
         self.log(&format!("connect {address}"));
         self.address.lock().unwrap().replace_range(.., address);
         if matches!(address, "bad" | "fallback") {

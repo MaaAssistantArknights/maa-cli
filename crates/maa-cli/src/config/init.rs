@@ -57,6 +57,7 @@ fn device(resolver: &mut Resolver<'_>) -> Result<Value> {
             ("Waydroid", "Linux"),
             ("Androws", "Windows, Tencent Androws emulator"),
             ("ADB", ""),
+            ("AVD", "Android Emulator or ModAVD"),
         ],
         5,
     )?;
@@ -64,9 +65,21 @@ fn device(resolver: &mut Resolver<'_>) -> Result<Value> {
     if kind == "ADB" {
         insert!(device, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
     }
+    if kind == "AVD" {
+        insert!(device,
+            "avd_name" => @if_some override_value(resolver, "AVD name to start and stop", "none")?,
+            "sdk_path" => @if_some override_value(resolver, "Android SDK directory", "auto")?,
+            "extras" => @if_some override_value(resolver, "directory containing extras/ of ModAVDExtras", "none")?,
+        );
+    }
     // The address of Waydroid is only known while it is running.
     if kind != "Waydroid" {
-        let address = override_value(resolver, "address to connect", "auto")?;
+        let default = if device["avd_name"].is_string() {
+            "emulator-5554"
+        } else {
+            "auto"
+        };
+        let address = override_value(resolver, "address to connect", default)?;
         insert!(device, "address" => @if_some address);
     }
     Ok(device)
@@ -86,6 +99,11 @@ fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()>
             1,
         )?;
         insert!(*device, "screencap_mode" => mode);
+        return Ok(());
+    }
+    let lite = "enable ADB Lite (a lightweight ADB implementation)";
+    if device["type"] == "AVD" {
+        insert!(*device, "adb_lite" => confirm(resolver, lite, false)?);
         return Ok(());
     }
     let touch_mode = select(
@@ -109,7 +127,7 @@ fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()>
     insert!(
         *device,
         "touch_mode" => touch_mode,
-        "adb_lite" => confirm(resolver, "enable ADB Lite (a lightweight ADB implementation)", false)?,
+        "adb_lite" => confirm(resolver, lite, false)?,
         "config" => @if_some override_value(resolver, config, "auto")?,
     );
     Ok(())
@@ -280,6 +298,23 @@ mod test {
 
     #[test]
     fn answers() {
+        assert_profile(
+            "1\n6\ndemo\n~/sdk\n~/modavd\nemulator-5582\ny\ny\nn\n\nn\n",
+            json!({
+                "version": 2,
+                "client_type": "Official",
+                "device": {
+                    "type": "AVD",
+                    "avd_name": "demo",
+                    "sdk_path": "~/sdk",
+                    "extras": "~/modavd",
+                    "address": "emulator-5582",
+                    "adb_lite": true,
+                },
+                "behavior": {"deployment_with_pause": false},
+                "advanced": {"user_resource": false},
+            }),
+        );
         assert_profile(
             "4\n5\n/local/adb\n127.0.0.1:5555\ny\n1\ny\nCustom\ny\nwebgpu:0\ny\n",
             json!({
