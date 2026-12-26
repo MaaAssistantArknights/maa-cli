@@ -6,7 +6,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use log::{debug, trace, warn};
-use maa_json_ext::{Value, insert, object};
+use maa_json_ext::{Map, Value, insert, object};
 use maa_question::{Confirm, Resolver};
 use maa_types::TaskType;
 use prettytable::{Table, format, row};
@@ -108,11 +108,11 @@ fn use_copilot_list(raid: RaidMode, contains_set: bool, stages: usize) -> bool {
 }
 
 fn append_copilot_params(
-    mut params: Value,
+    mut params: Map<String, Value>,
     stage_list: Vec<StageOpts>,
     list_mode: bool,
     loop_times: i32,
-) -> Result<Value> {
+) -> Result<Map<String, Value>> {
     if !list_mode {
         let stage_opt = stage_list
             .into_iter()
@@ -261,13 +261,11 @@ fn wait_for_confirmation(resolver: &mut Resolver<'_>, action: &str) -> Result<()
 }
 
 impl Preset for CopilotParams {
-    fn to_task_type(&self) -> TaskType {
-        TaskType::Copilot
-    }
+    const KIND: TaskType = TaskType::Copilot;
 
-    fn into_parameters(self, cx: &PresetContext<'_>) -> Result<Value> {
+    fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>> {
         let app = cx.app;
-        self.into_parameters_with_paths(
+        self.into_params_with_paths(
             cx.resources,
             app.dirs().copilot(),
             app.http()?,
@@ -277,13 +275,13 @@ impl Preset for CopilotParams {
 }
 
 impl CopilotParams {
-    fn into_parameters_with_paths(
+    fn into_params_with_paths(
         self,
         base_dirs: &[PathBuf],
         copilot_dir: &Path,
         http: &ureq::Agent,
         resolver: &mut Resolver<'_>,
-    ) -> Result<Value> {
+    ) -> Result<Map<String, Value>> {
         let loop_times = validate_loop_times(self.loop_times.unwrap_or(1))?;
 
         let files = parse_copilot_uris(&self.uri_list)?;
@@ -326,13 +324,12 @@ impl CopilotParams {
             }
         }
 
-        let mut params = object!(
+        let mut params = Map::new();
+        insert!(params,
             "formation" => formation,
             "use_sanity_potion" => self.use_sanity_potion,
             "add_trust" => self.add_trust,
             "ignore_requirements" => self.ignore_requirements,
-        );
-        insert!(params,
             "formation_index" => @if_some self.formation_index,
             "support_unit_usage" => @if_some self.support_unit_usage,
             "support_unit_name" => @if_some self.support_unit_name
@@ -380,23 +377,21 @@ pub struct SSSCopilotParams {
 }
 
 impl Preset for SSSCopilotParams {
-    fn to_task_type(&self) -> TaskType {
-        TaskType::SSSCopilot
-    }
+    const KIND: TaskType = TaskType::SSSCopilot;
 
-    fn into_parameters(self, cx: &PresetContext<'_>) -> Result<Value> {
+    fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>> {
         let app = cx.app;
-        self.into_parameters_with_cache(app.dirs().copilot(), app.http()?, &mut app.resolver())
+        self.into_params_with_cache(app.dirs().copilot(), app.http()?, &mut app.resolver())
     }
 }
 
 impl SSSCopilotParams {
-    fn into_parameters_with_cache(
+    fn into_params_with_cache(
         self,
         copilot_dir: &Path,
         http: &ureq::Agent,
         resolver: &mut Resolver<'_>,
-    ) -> Result<Value> {
+    ) -> Result<Map<String, Value>> {
         let copilot_dir = copilot_dir.ensure()?;
         let loop_times = validate_loop_times(self.loop_times)?;
 
@@ -431,12 +426,9 @@ impl SSSCopilotParams {
 
         wait_for_confirmation(resolver, "set up your formation")?;
 
-        let value = object!(
-            "filename" => @try_into file,
-            "loop_times" => loop_times,
-        );
-
-        Ok(value)
+        let mut params = Map::new();
+        insert!(params, "filename" => @try_into file, "loop_times" => loop_times);
+        Ok(params)
     }
 }
 
@@ -721,23 +713,27 @@ pub struct ParadoxCopilotParams {
 }
 
 impl Preset for ParadoxCopilotParams {
-    fn to_task_type(&self) -> TaskType {
-        TaskType::ParadoxCopilot
-    }
+    const KIND: TaskType = TaskType::ParadoxCopilot;
 
-    fn into_parameters(self, cx: &PresetContext<'_>) -> Result<Value> {
-        self.into_parameters_with_cache(cx.app.dirs().copilot(), cx.app.http()?)
+    fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>> {
+        self.into_params_with_cache(cx.app.dirs().copilot(), cx.app.http()?)
     }
 }
 
 impl ParadoxCopilotParams {
-    fn into_parameters_with_cache(self, copilot_dir: &Path, http: &ureq::Agent) -> Result<Value> {
+    fn into_params_with_cache(
+        self,
+        copilot_dir: &Path,
+        http: &ureq::Agent,
+    ) -> Result<Map<String, Value>> {
         let files = parse_copilot_uris(&self.uri_list)?;
         let copilot_files = resolve_copilot_files(files, copilot_dir, http)?;
 
         let file_paths: Vec<PathBuf> = copilot_files.into_iter().map(|(_, file, _)| file).collect();
 
-        Ok(object!("list" => @try_into file_paths))
+        let mut params = Map::new();
+        insert!(params, "list" => @try_into file_paths);
+        Ok(params)
     }
 }
 
@@ -966,10 +962,12 @@ found"}"#,
                 task.difficulty,
             );
             let list_mode = use_copilot_list(RaidMode::Auto, true, stages.len());
-            let params = append_copilot_params(object!("formation" => true), stages, list_mode, 1)?;
+            let mut params = Map::new();
+            insert!(params, "formation" => true);
+            let params = append_copilot_params(params, stages, list_mode, 1)?;
 
             assert_eq!(
-                params,
+                Value::Object(params),
                 object!(
                     "formation" => true,
                     "copilot_list" => [object!(
@@ -997,17 +995,7 @@ found"}"#,
             Ok(())
         }
 
-        mod to_task_type {
-            use super::*;
-
-            #[test]
-            fn to_task_type() {
-                let params = CopilotParams::default();
-                assert_eq!(params.to_task_type(), TaskType::Copilot);
-            }
-        }
-
-        mod into_parameters {
+        mod into_params {
             use super::*;
 
             fn parse<I, T>(args: I) -> Result<Value>
@@ -1019,12 +1007,14 @@ found"}"#,
                 let files = Files::find(&app, false)?;
                 let command = crate::command::parse_from(args).command;
                 match command {
-                    crate::Command::Copilot { params, .. } => params.into_parameters_with_paths(
-                        &files.resources,
-                        app.dirs().copilot(),
-                        &HTTP,
-                        &mut Resolver::batch(),
-                    ),
+                    crate::Command::Copilot { params, .. } => params
+                        .into_params_with_paths(
+                            &files.resources,
+                            app.dirs().copilot(),
+                            &HTTP,
+                            &mut Resolver::batch(),
+                        )
+                        .map(Value::Object),
                     _ => panic!("Not a Copilot command"),
                 }
             }
@@ -1055,12 +1045,13 @@ found"}"#,
                             .command;
                     match command {
                         crate::Command::Copilot { params, .. } => params
-                            .into_parameters_with_paths(
+                            .into_params_with_paths(
                                 std::slice::from_ref(&resources),
                                 &cache,
                                 &HTTP,
                                 &mut Resolver::batch(),
-                            ),
+                            )
+                            .map(Value::Object),
                         _ => panic!("Not a Copilot command"),
                     }
                 };
@@ -1137,7 +1128,7 @@ found"}"#,
                 }
                 let command = crate::command::parse_from(args).command;
                 let params = match command {
-                    crate::Command::Copilot { params, .. } => params.into_parameters_with_paths(
+                    crate::Command::Copilot { params, .. } => params.into_params_with_paths(
                         std::slice::from_ref(&resources),
                         &cache,
                         &HTTP,
@@ -1145,7 +1136,7 @@ found"}"#,
                     )?,
                     _ => panic!("Not a Copilot command"),
                 };
-                Ok((temp, params))
+                Ok((temp, params.into()))
             }
 
             #[test]
@@ -1498,21 +1489,7 @@ found"}"#,
     mod sss_copilot_params {
         use super::*;
 
-        mod to_task_type {
-            use super::*;
-
-            #[test]
-            fn returns_sss_copilot() {
-                let params = SSSCopilotParams {
-                    uri: "maa://40051".to_string(),
-                    loop_times: 2,
-                };
-
-                assert_eq!(params.to_task_type(), TaskType::SSSCopilot);
-            }
-        }
-
-        mod into_parameters {
+        mod into_params {
             use super::*;
 
             fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<Value>
@@ -1522,11 +1499,9 @@ found"}"#,
             {
                 let command = crate::command::parse_from(args).command;
                 match command {
-                    crate::Command::SSSCopilot { params, .. } => params.into_parameters_with_cache(
-                        copilot_dir,
-                        &HTTP,
-                        &mut Resolver::batch(),
-                    ),
+                    crate::Command::SSSCopilot { params, .. } => params
+                        .into_params_with_cache(copilot_dir, &HTTP, &mut Resolver::batch())
+                        .map(Value::Object),
                     _ => panic!("Not a SSSCopilot command"),
                 }
             }
@@ -1544,7 +1519,7 @@ found"}"#,
                         uri: file.to_string_lossy().into_owned(),
                         loop_times: 1,
                     }
-                    .into_parameters_with_cache(
+                    .into_params_with_cache(
                         cache.path(),
                         &HTTP,
                         &mut Resolver::io(&mut input, output),
@@ -2057,17 +2032,7 @@ found"}"#,
     mod paradox_copilot_params {
         use super::*;
 
-        mod to_task_type {
-            use super::*;
-
-            #[test]
-            fn returns_paradox_copilot() {
-                let params = ParadoxCopilotParams::default();
-                assert_eq!(params.to_task_type(), TaskType::ParadoxCopilot);
-            }
-        }
-
-        mod into_parameters {
+        mod into_params {
             use super::*;
 
             fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<Value>
@@ -2077,9 +2042,9 @@ found"}"#,
             {
                 let command = crate::command::parse_from(args).command;
                 match command {
-                    crate::Command::ParadoxCopilot { params, .. } => {
-                        params.into_parameters_with_cache(copilot_dir, &HTTP)
-                    }
+                    crate::Command::ParadoxCopilot { params, .. } => params
+                        .into_params_with_cache(copilot_dir, &HTTP)
+                        .map(Value::Object),
                     _ => panic!("Not a ParadoxCopilot command"),
                 }
             }

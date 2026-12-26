@@ -1,5 +1,6 @@
 use color_print::cstr;
-use maa_json_ext::{Value, insert, object};
+use maa_json_ext::{Map, Value, insert};
+use maa_types::TaskType;
 
 #[repr(u8)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -66,33 +67,29 @@ pub struct ReclamationParams {
 }
 
 impl super::Preset for ReclamationParams {
-    fn to_task_type(&self) -> super::TaskType {
-        super::TaskType::Reclamation
-    }
+    const KIND: TaskType = TaskType::Reclamation;
 
-    fn into_parameters(self, _: &super::PresetContext<'_>) -> anyhow::Result<Value> {
-        let mut value = object! {
-            "theme" => self.theme.to_str(),
-            "mode" => self.mode,
-        };
+    fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
+        let mut params = Map::new();
+        insert!(params, "theme" => self.theme.to_str(), "mode" => self.mode);
 
         if self.mode == 1 {
             insert!(
-                value,
+                params,
                 "tools_to_craft" => self.tools_to_craft,
                 "increment_mode" => self.increment_mode,
                 "num_craft_batches" => self.num_craft_batches,
             );
         }
 
-        Ok(value)
+        Ok(params)
     }
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_json_ext::MapOps;
+    use maa_json_ext::{MapOps, object};
 
     use super::*;
 
@@ -129,11 +126,7 @@ mod tests {
         {
             let command = crate::command::parse_from(args).command;
             match command {
-                crate::Command::Reclamation { params, .. } => {
-                    use super::super::{Preset, TaskType, parameters};
-                    assert_eq!(params.to_task_type(), TaskType::Reclamation);
-                    parameters(params).unwrap()
-                }
+                crate::Command::Reclamation { params, .. } => super::super::params(params).unwrap(),
                 _ => panic!("Not a Reclamation command"),
             }
         }

@@ -20,13 +20,14 @@ use log::warn;
 use maa_config::{
     mask,
     profile::{Installation, Overrides, Profile},
-    task::{AccountTasks, EvaluateArgs, EvaluatedTask, TaskFile, TaskOutcome, sessions},
+    task::{AccountTasks, EvaluateArgs, TaskFile, sessions},
 };
-use maa_executor::{AutoReconnect, Device, DeviceSpec, Env, Executor, Finish, Login, RunPlan};
+use maa_executor::{
+    AutoReconnect, Device, DeviceSpec, Env, Executor, Finish, Login, RunPlan, SessionPlan, TaskPlan,
+};
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
 use maa_types::{ClientType, TaskType};
-use serde_json::Value;
 use tokio::select;
 
 use super::{
@@ -138,7 +139,7 @@ impl<'a> Runner<'a> {
         let plan = self
             .profile
             .run_plan(sessions, file.start_game(), file.close_game());
-        self.run(&self.files()?, &accounts, plan)
+        self.run(&self.files()?, Some(&accounts), plan)
     }
 
     /// Starts the game and logs in, after starting the environment if necessary.
@@ -146,13 +147,13 @@ impl<'a> Runner<'a> {
         self.check_overlay(TaskType::StartUp)?;
         self.update_resources()?;
         let account = self.profile.task_context().account.clone();
-        let accounts = [AccountTasks {
-            account: account.as_deref().map(mask),
+        let session = SessionPlan {
+            name: account.as_deref().map(mask),
             login: Some(Login { account }),
             tasks: Vec::new(),
-        }];
-        let plan = self.profile.run_plan(sessions(&accounts), true, false);
-        self.run(&self.files()?, &accounts, plan)
+        };
+        let plan = self.profile.run_plan(vec![session], true, false);
+        self.run(&self.files()?, None, plan)
     }
 
     /// Closes the game, which is not running if the environment is not running either.
@@ -177,34 +178,27 @@ impl<'a> Runner<'a> {
     }
 
     /// Runs the task of a preset command in the game as it is.
-    pub fn run_preset(&self, preset: impl Preset) -> Result<()> {
-        let kind = preset.to_task_type();
-        self.check_overlay(kind)?;
+    pub fn run_preset<P: Preset>(&self, preset: P) -> Result<()> {
+        self.check_overlay(P::KIND)?;
         self.update_resources()?;
         let files = self.files()?;
         let cx = PresetContext {
             app: self.app,
             resources: &files.resources,
         };
-        let Value::Object(mut params) = preset.into_parameters(&cx)? else {
-            bail!("The parameters of a task must be an object");
-        };
-        self.profile.task_context().fill(kind, &mut params);
-        let accounts = [AccountTasks {
-            account: None,
+        let mut params = preset.into_params(&cx)?;
+        self.profile.task_context().fill(P::KIND, &mut params);
+        let session = SessionPlan {
+            name: None,
             login: None,
-            tasks: vec![EvaluatedTask {
+            tasks: vec![TaskPlan {
                 name: None,
-                kind,
-                outcome: TaskOutcome::Planned {
-                    params,
-                    overrides: Vec::new(),
-                    answers: Vec::new(),
-                },
+                kind: P::KIND,
+                params,
             }],
-        }];
-        let plan = self.profile.run_plan(sessions(&accounts), false, false);
-        self.run(&files, &accounts, plan)
+        };
+        let plan = self.profile.run_plan(vec![session], false, false);
+        self.run(&files, None, plan)
     }
 
     /// Returns an error if there are parameters for the command that would be ignored, because they
@@ -237,7 +231,11 @@ impl<'a> Runner<'a> {
         })
     }
 
-    fn run(&self, files: &Files, accounts: &[AccountTasks], plan: RunPlan) -> Result<()> {
+    /// Executes a plan, or shows it with `--dry-run`.
+    ///
+    /// `accounts` are the tasks of a task file, which the plan does not contain if they are
+    /// skipped.
+    fn run(&self, files: &Files, accounts: Option<&[AccountTasks]>, plan: RunPlan) -> Result<()> {
         if self.profile.task_context().account.is_some()
             && plan.sessions.iter().any(|session| session.login.is_none())
         {

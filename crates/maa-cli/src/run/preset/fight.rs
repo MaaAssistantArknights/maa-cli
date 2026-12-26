@@ -1,5 +1,6 @@
 use anyhow::{Context, bail};
-use maa_json_ext::{Value, insert, object};
+use maa_json_ext::{Map, Value, insert};
+use maa_types::TaskType;
 
 #[derive(clap::Args)]
 pub struct FightParams {
@@ -47,22 +48,17 @@ pub struct FightParams {
 }
 
 impl super::Preset for FightParams {
-    fn to_task_type(&self) -> super::TaskType {
-        super::TaskType::Fight
-    }
+    const KIND: TaskType = TaskType::Fight;
 
-    fn into_parameters(self, _: &super::PresetContext<'_>) -> anyhow::Result<Value> {
+    fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
         if self.expiring_medicine.is_some() {
             log::warn!("--expiring-medicine is deprecated; use --medicine-expire-days instead");
         }
 
-        let mut params = object!(
-            "stage" => self.stage.unwrap_or_default(),
-            "DrGrandet" => self.dr_grandet
-        );
-
-        // Fight conditions - optional parameters
+        let mut params = Map::new();
         insert!(params,
+            "stage" => self.stage.unwrap_or_default(),
+            "DrGrandet" => self.dr_grandet,
             "medicine" => @if_some self.medicine,
             "medicine_expire_days" => @if_some self.medicine_expire_days,
             "expiring_medicine" => @if_some self.expiring_medicine,
@@ -74,7 +70,7 @@ impl super::Preset for FightParams {
         // Drops handling
         let drops = self.drops;
         if !drops.is_empty() {
-            let mut drop_map = serde_json::Map::new();
+            let mut drop_map = Map::new();
 
             for drop in drops {
                 let mut parts = drop.split('=');
@@ -95,7 +91,7 @@ impl super::Preset for FightParams {
                 }
             }
 
-            insert!(params, "drops" => Value::Object(drop_map));
+            insert!(params, "drops" => drop_map);
         }
 
         Ok(params)
@@ -105,7 +101,7 @@ impl super::Preset for FightParams {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_json_ext::MapOps;
+    use maa_json_ext::{MapOps, object};
 
     use super::*;
     use crate::command::{Command, parse_from};
@@ -119,11 +115,7 @@ mod tests {
         {
             let command = parse_from(args).command;
             match command {
-                Command::Fight { params, .. } => {
-                    use super::super::{Preset, TaskType, parameters};
-                    assert_eq!(params.to_task_type(), TaskType::Fight);
-                    parameters(params)
-                }
+                Command::Fight { params, .. } => super::super::params(params),
                 _ => panic!("Not a Fight command"),
             }
         }

@@ -1,6 +1,7 @@
 use anyhow::bail;
 use clap::ValueEnum;
-use maa_json_ext::{MapOps, Value, insert, object};
+use maa_json_ext::{Map, Value, insert};
+use maa_types::TaskType;
 
 #[repr(i8)]
 #[cfg_attr(test, derive(PartialEq, Debug))]
@@ -142,11 +143,9 @@ pub struct RoguelikeParams {
 }
 
 impl super::Preset for RoguelikeParams {
-    fn to_task_type(&self) -> super::TaskType {
-        super::TaskType::Roguelike
-    }
+    const KIND: TaskType = TaskType::Roguelike;
 
-    fn into_parameters(self, _: &super::PresetContext<'_>) -> anyhow::Result<Value> {
+    fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
         let theme = self.theme;
         let mode = self.mode;
 
@@ -161,7 +160,8 @@ impl super::Preset for RoguelikeParams {
             _ => bail!("Mode must be one of 0, 1, 4, 5, 6, or 7"),
         }
 
-        let mut value = object!(
+        let mut params = Map::new();
+        insert!(params,
             "theme" => self.theme.to_str(),
             "mode" => self.mode,
             "squad" => @if_some self.squad,
@@ -177,14 +177,14 @@ impl super::Preset for RoguelikeParams {
                 log::warn!("Difficulty is not valid for Phantom theme, ignored");
             }
         } else {
-            insert!(value, "difficulty" => @if_some self.difficulty);
+            insert!(params, "difficulty" => @if_some self.difficulty);
         }
 
         // Investment mode settings
         if self.disable_investment {
-            value.insert("investment_enabled", false.into());
+            insert!(params, "investment_enabled" => false);
         } else {
-            insert!(value,
+            insert!(params,
                 "investment_enabled" => true,
                 "investments_count" => @if_some self.investments_count,
                 "investment_with_more_score" => self.investment_with_more_score,
@@ -194,7 +194,7 @@ impl super::Preset for RoguelikeParams {
 
         // Support unit settings
         if self.use_support {
-            insert!(value,
+            insert!(params,
                 "use_support" => true,
                 "use_nonfriend_support" => self.use_nonfriend_support
             );
@@ -202,7 +202,7 @@ impl super::Preset for RoguelikeParams {
 
         // Elite settings
         if self.start_with_elite_two {
-            insert!(value,
+            insert!(params,
                 "start_with_elite_two" => true,
                 "only_start_with_elite_two" => self.only_start_with_elite_two
             );
@@ -211,15 +211,12 @@ impl super::Preset for RoguelikeParams {
         // Theme specific parameters
         match theme {
             Theme::Mizuki => {
-                value.insert(
-                    "refresh_trader_with_dice",
-                    self.refresh_trader_with_dice.into(),
-                );
+                insert!(params, "refresh_trader_with_dice" => self.refresh_trader_with_dice);
             }
             Theme::Sami => {
-                value.insert("use_foldartal", self.use_foldartal.into());
+                insert!(params, "use_foldartal" => self.use_foldartal);
                 if !self.start_foldartals.is_empty() {
-                    insert!(value, "start_foldartal_list" => self.start_foldartals);
+                    insert!(params, "start_foldartal_list" => self.start_foldartals);
                 }
 
                 if mode == 5 {
@@ -228,7 +225,7 @@ impl super::Preset for RoguelikeParams {
                             "At least one expected collapsal paradigm is required when mode 5 is enabled"
                         );
                     }
-                    insert!(value,
+                    insert!(params,
                         "check_collapsal_paradigms" => true,
                         "double_check_collapsal_paradigms" => true,
                         "expected_collapsal_paradigms" => self.expected_collapsal_paradigms,
@@ -237,18 +234,19 @@ impl super::Preset for RoguelikeParams {
                 }
             }
             Theme::Sarkaz if mode == 1 => {
-                insert!(value, "start_with_seed" => @if_some self.start_with_seed);
+                insert!(params, "start_with_seed" => @if_some self.start_with_seed);
             }
             _ => {}
         }
 
-        Ok(value)
+        Ok(params)
     }
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use maa_json_ext::{MapOps, object};
 
     use super::*;
     use crate::command::{Command, parse_from};
@@ -310,11 +308,7 @@ mod tests {
         {
             let command = parse_from(args).command;
             match command {
-                Command::Roguelike { params, .. } => {
-                    use super::super::{Preset, TaskType, parameters};
-                    assert_eq!(params.to_task_type(), TaskType::Roguelike);
-                    parameters(params)
-                }
+                Command::Roguelike { params, .. } => super::super::params(params),
                 _ => panic!("Not a Roguelike command"),
             }
         }

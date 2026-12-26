@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use maa_json_ext::{insert, object};
+use maa_json_ext::{Map, Value, insert, object};
 use maa_str_ext::Result;
 
 #[test]
@@ -37,6 +37,15 @@ fn insert_with_try() -> Result<()> {
 
     assert_eq!(obj.get("path").unwrap().as_str(), Some("/test/path"));
     Ok(())
+}
+
+#[test]
+fn insert_into_map() {
+    let mut map = Map::new();
+    insert!(map, "a" => 1, "b" => @if_some None::<i32>, "c" => object!("d" => true));
+
+    let expected = object!("a" => 1, "c" => object!("d" => true));
+    assert_eq!(Value::Object(map), expected);
 }
 
 #[test]
