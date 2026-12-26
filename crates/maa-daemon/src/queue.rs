@@ -38,6 +38,8 @@ pub(crate) enum Ticket {
     /// device is reserved.
     Immediate {
         info: RunInfo,
+        /// The runs, if this one ends with its client.
+        owner: Option<SharedRuns>,
         reply: oneshot::Sender<Result<SubmittedRun>>,
     },
 }
@@ -106,7 +108,7 @@ impl Queue {
         };
         let started = match ticket {
             Ticket::Queued(run) => self.wait(run, device, &spec).await,
-            Ticket::Immediate { info, reply } => self.start_now(info, device, reply),
+            Ticket::Immediate { info, owner, reply } => self.start_now(info, owner, device, reply),
         };
         let Some((mut device, mut run)) = started else {
             return;
@@ -175,6 +177,7 @@ impl Queue {
     fn start_now(
         &self,
         info: RunInfo,
+        owner: Option<SharedRuns>,
         device: Result<Device, DeviceError>,
         reply: oneshot::Sender<Result<SubmittedRun>>,
     ) -> Option<(Device, Handle)> {
@@ -189,12 +192,13 @@ impl Queue {
         };
         let (started, answer) = match added {
             Ok((device, run, info, notifications)) => {
-                let submitted = SubmittedRun::new(info, notifications, self.runs.clone());
+                let submitted = SubmittedRun::new(info, notifications, owner);
                 (Some((device, run)), Ok(submitted))
             }
             Err(error) => (None, Err(error)),
         };
-        // If the client has gone in the meantime, this drops the run and thereby cancels it.
+        // If the client has gone in the meantime, this drops the run and thereby cancels it, unless
+        // it is detached.
         let _ = reply.send(answer);
         started
     }
