@@ -113,12 +113,12 @@ struct RunInfo {
     finished: bool,
     client: String,                // 提交者的名称和版本
     submitted_at: Timestamp,
-    waiting: Option<Waiting>,      // None 表示已经开始或结束
+    waiting: Option<Waiting>,      // None 表示没有在等待其他运行或程序
     status: RunStatus,
 }
 
 enum Waiting {
-    Runs,                          // 前面还有其他运行或直接操作
+    Runs,                          // 前面还有其他运行
     Program,                       // 设备被其他程序占用
 }
 ```
@@ -164,6 +164,7 @@ flowchart LR
 
 - 直接操作不产生运行，结果直接返回给调用者。
 - 这台设备有未结束的运行，或被其他程序占用时，返回 `busy`。同时收到的多个直接操作依次执行。
+- 前面有未完成的直接操作时，运行等待它们结束，不返回 `busy`。
 - 环境未运行时返回 `device_failed`，不启动环境。
 - 已有的连接失效时，由 `maa-executor` 重新连接并重试一次，因此设备可能收到两次点击。
 - 客户端断开不中断正在执行的直接操作。

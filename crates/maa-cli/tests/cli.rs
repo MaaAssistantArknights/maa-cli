@@ -356,6 +356,27 @@ fn serve() {
     assert_eq!(sandbox.run(&["closedown"]), "");
 }
 
+#[test]
+fn operations_without_a_device() {
+    let sandbox = Sandbox::new();
+    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    sandbox.write("profiles/game.toml", &format!("version = 2\n{device}"));
+    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    let file = sandbox.dir("screen.png");
+    fs::write(&file, "previous").unwrap();
+    for args in [
+        &["screencap", "screen.png", "-p", "game"][..],
+        &["screencap", "-", "-p", "game"],
+        &["click", "640", "360", "-p", "game"],
+    ] {
+        let output = sandbox.maa(args);
+        assert!(!output.status.success() && output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains("127.0.0.1:1 is not running"), "{stderr}");
+    }
+    assert_eq!(fs::read(file).unwrap(), b"previous");
+}
+
 #[cfg(unix)]
 #[test]
 fn device_of_another_program() {
@@ -1024,6 +1045,7 @@ connect*) echo connected ;;
 *version.release) echo 11 ;;
 *'wm size'*) printf '1920\n1080\n' ;;
 *gzip*) gzip -1 < screen ;;
+*'input tap'*) echo "$*" > clicked ;;
 *force-stop*) echo "$*" > closed ;;
 esac
 "#;
@@ -1062,9 +1084,30 @@ esac
     let closed = fs::read_to_string(sandbox.dir("closed")).unwrap();
     assert!(closed.contains("com.hypergryph.arknights"), "{closed}");
 
-    // The second time, it runs in the daemon and is stopped by another command.
+    fs::write(sandbox.dir("screen.png"), "previous").unwrap();
+    // The second time, the commands use the daemon and another command stops the run.
     for with_daemon in [false, true] {
         let mut daemon = with_daemon.then(|| start_daemon(command(&["serve"])));
+        let file = if with_daemon { "screen.png" } else { "-" };
+        let output = command(&["screencap", file]).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let png = if with_daemon {
+            assert!(output.stdout.is_empty());
+            fs::read(sandbox.dir(file)).unwrap()
+        } else {
+            output.stdout
+        };
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(png.ends_with(b"IEND\xae\x42\x60\x82"));
+        let output = command(&["click", "640", "360"]).output().unwrap();
+        assert!(
+            output.status.success() && output.stdout.is_empty(),
+            "{output:?}"
+        );
+        let clicked = sandbox.dir("clicked");
+        assert!(clicked.exists());
+        fs::remove_file(clicked).unwrap();
+
         let log = sandbox.dir("log");
         let mut child = command(&["run", "daily", "-v"])
             .stdin(Stdio::null())

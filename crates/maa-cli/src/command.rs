@@ -133,6 +133,21 @@ pub(crate) enum Command {
     /// Start or stop the device that the game runs on, which is only supported for Waydroid
     #[command(subcommand)]
     Device(DeviceCommand),
+    /// Save a screenshot as PNG, or write it to stdout with `-`
+    Screencap {
+        file: PathBuf,
+        /// Name of the v2 profile, defaults to `default`
+        #[arg(short, long)]
+        profile: Option<String>,
+    },
+    /// Click a pixel of the 1280 × 720 screenshot
+    Click {
+        x: i32,
+        y: i32,
+        /// Name of the v2 profile, defaults to `default`
+        #[arg(short, long)]
+        profile: Option<String>,
+    },
     /// Run fight task
     Fight {
         #[command(flatten)]

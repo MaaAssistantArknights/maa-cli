@@ -129,6 +129,8 @@ fn main() -> Result<()> {
             command::DeviceCommand::Start { profile } => run::start_device(cx, profile)?,
             command::DeviceCommand::Stop { profile } => run::stop_device(cx, profile)?,
         },
+        Command::Screencap { file, profile } => run::screencap(cx, profile, &file)?,
+        Command::Click { x, y, profile } => run::click(cx, profile, x, y)?,
         Command::Fight { params, common } => run::run_preset(cx, params, common)?,
         Command::Roguelike { params, common } => run::run_preset(cx, params, common)?,
         Command::Copilot { params, common } => run::run_preset(cx, params, common)?,

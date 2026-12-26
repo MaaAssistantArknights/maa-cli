@@ -21,13 +21,25 @@ use crate::{
 /// The time between two attempts to open a device that another program uses.
 const RETRY: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 1000 });
 
-/// A run in the queue of its device.
+/// A run or direct operation in the queue of its device.
 pub(crate) struct Job {
     pub spec: DeviceSpec,
     /// The locks of the files that [`spec`](Self::spec) refers to.
     pub locks: Vec<File>,
-    pub plan: RunPlan,
-    pub ticket: Ticket,
+    pub action: Action,
+}
+
+pub(crate) enum Action {
+    Run {
+        plan: RunPlan,
+        ticket: Ticket,
+    },
+    Screenshot(oneshot::Sender<Result<Vec<u8>>>),
+    Click {
+        x: i32,
+        y: i32,
+        reply: oneshot::Sender<Result<()>>,
+    },
 }
 
 /// The way in which a run waits for its device.
@@ -42,13 +54,13 @@ pub(crate) enum Ticket {
     },
 }
 
-/// The queue of a device, which executes one run after the other.
+/// The queue of a device, which executes one job after the other.
 pub(crate) struct Queue {
     pub executor: Arc<Executor>,
     pub runs: SharedRuns,
     /// The time that a device is kept open without being used.
     pub idle_timeout: Duration,
-    /// The device, if it is kept open since the last run.
+    /// The device, if it is kept open since the last job.
     pub kept: Option<Open>,
 }
 
@@ -91,9 +103,23 @@ impl Queue {
         let Job {
             spec,
             locks,
-            plan,
-            ticket,
+            action,
         } = job;
+        let (plan, ticket) = match action {
+            Action::Run { plan, ticket } => (plan, ticket),
+            Action::Screenshot(reply) => {
+                return self
+                    .operate(spec, locks, reply, async |device| {
+                        Ok(device.screenshot().await?.into_png())
+                    })
+                    .await;
+            }
+            Action::Click { x, y, reply } => {
+                return self
+                    .operate(spec, locks, reply, async |device| device.click(x, y).await)
+                    .await;
+            }
+        };
         if let Ticket::Queued(run) = &ticket
             && run.is_cancelled()
         {
@@ -114,16 +140,15 @@ impl Queue {
 
         let goes_on = !plan.close_game && plan.environment.stop == StopEnv::Never;
         let status = execute(&mut device, plan, &mut run, &self.runs).await;
-        // Without a connection, the next run would have to load MaaCore again anyway.
-        let keep = goes_on && !self.idle_timeout.is_zero() && device.is_connected();
         // The device must be available as soon as the run is reported as finished.
-        if keep {
-            self.kept = Some(Open {
+        if goes_on {
+            self.keep(Open {
                 device,
                 spec,
                 resources,
                 _locks: locks,
-            });
+            })
+            .await;
         } else {
             device.close().await;
         }
@@ -134,6 +159,45 @@ impl Queue {
                 let error = Some(DeviceError::Interrupted.to_string());
                 runs.abandon(run.id, Outcome::Failed, error);
             }
+        }
+    }
+
+    async fn operate<T>(
+        &mut self,
+        spec: DeviceSpec,
+        locks: Vec<File>,
+        reply: oneshot::Sender<Result<T>>,
+        call: impl AsyncFnOnce(&mut Device) -> Result<T, DeviceError>,
+    ) {
+        let result = async {
+            let mut open = match self.kept.take_if(|open| open.spec == spec) {
+                Some(open) => open,
+                None => {
+                    self.close().await;
+                    let device = self.executor.open(spec.clone())?;
+                    // The next run needs the fingerprint from before MaaCore was loaded.
+                    let resources = fingerprint(&spec.core).await;
+                    Open {
+                        device,
+                        spec,
+                        resources,
+                        _locks: locks,
+                    }
+                }
+            };
+            let result = call(&mut open.device).await;
+            self.keep(open).await;
+            result.map_err(Error::from)
+        }
+        .await;
+        let _ = reply.send(result);
+    }
+
+    async fn keep(&mut self, mut open: Open) {
+        if !self.idle_timeout.is_zero() && open.device.is_connected() {
+            self.kept = Some(open);
+        } else {
+            open.device.close().await;
         }
     }
 

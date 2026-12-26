@@ -102,6 +102,15 @@ These options work with predefined tasks and `maa run`:
 
 The command exits with a non-zero status if a task or the connection fails, or if you stop it. Therefore, you can combine commands with `&&`.
 
+## Screenshots and Clicks
+
+| Command | Effect |
+| --- | --- |
+| `maa screencap <file>` | Save a 1280 × 720 PNG. Use `-` for standard output |
+| `maa click <x> <y>` | Click the pixel at `(x, y)` in the screenshot, e.g. `maa click 640 360` |
+
+Both commands require a v2 profile (`-p <name>`, default `default`). They never start or stop the device or game. They fail if a run or another program is using the device. Reconnecting may repeat a click.
+
 ## Background Service
 
 By default, every command loads MaaCore and connects to the device on its own, and disconnects at the end. While `maa serve` is running, this service executes all other commands:

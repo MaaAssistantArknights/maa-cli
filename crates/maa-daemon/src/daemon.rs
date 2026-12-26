@@ -15,7 +15,7 @@ use tokio::{
 
 use crate::{
     Error, Notifications, Result, RunId, RunInfo,
-    queue::{Job, Queue, Ticket},
+    queue::{Action, Job, Queue, Ticket},
     runs::Runs,
 };
 
@@ -82,7 +82,7 @@ impl Drop for SubmittedRun {
 
 /// The queues of all devices, and the runs in them.
 ///
-/// Nothing is opened until the first run. Call [`shutdown`](Self::shutdown) at the end.
+/// Nothing is opened until the first job. Call [`shutdown`](Self::shutdown) at the end.
 ///
 /// Everything must be called within a Tokio runtime with I/O and time enabled.
 pub struct Daemon {
@@ -102,7 +102,7 @@ impl Daemon {
     /// Creates a daemon that opens devices with this executor.
     ///
     /// A device is closed after it was not used for the time `idle_timeout`. If this is zero, it is
-    /// closed after every run.
+    /// closed after every run or operation.
     pub fn new(executor: Executor, idle_timeout: Duration) -> Self {
         Self {
             executor: Arc::new(executor),
@@ -141,21 +141,85 @@ impl Daemon {
         client: &str,
         submission: Submission,
     ) -> impl Future<Output = Result<SubmittedRun>> + Send + use<> {
-        let answer = self.enqueue(client, submission);
-        async move { answer?.await.unwrap_or(Err(Error::ShuttingDown)) }
-    }
-
-    fn enqueue(
-        &self,
-        client: &str,
-        submission: Submission,
-    ) -> Result<oneshot::Receiver<Result<SubmittedRun>>> {
         let Submission {
             name,
-            device: spec,
+            device,
             plan,
             when_busy,
         } = submission;
+        answer(self.enqueue(device, |device, reply| {
+            let info = RunInfo {
+                id: 0,
+                name,
+                device: device.to_owned(),
+                finished: false,
+                client: client.to_owned(),
+                submitted_at: Timestamp::now(),
+                waiting: None,
+                status: RunStatus::new(&plan),
+            };
+            let ticket = match when_busy {
+                WhenBusy::Queue => {
+                    let (run, info, notifications) = lock(&self.runs).add(info)?;
+                    let submitted = SubmittedRun::new(info, notifications, self.runs.clone());
+                    let _ = reply.send(Ok(submitted));
+                    Ticket::Queued(run)
+                }
+                WhenBusy::Fail => {
+                    lock(&self.runs).reserve(device)?;
+                    Ticket::Immediate { info, reply }
+                }
+            };
+            Ok(Action::Run { plan, ticket })
+        }))
+    }
+
+    /// Takes a new screenshot as PNG, without starting the environment or the game.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`submit`](Self::submit) with [`WhenBusy::Fail`], or
+    /// [`Error::Device`] if the operation fails.
+    ///
+    /// # Cancel safety
+    ///
+    /// Dropping the future discards the result but does not cancel the operation.
+    pub fn screenshot(
+        &self,
+        device: DeviceSpec,
+    ) -> impl Future<Output = Result<Vec<u8>>> + Send + use<> {
+        answer(self.enqueue(device, |device, reply| {
+            lock(&self.runs).check_idle(device)?;
+            Ok(Action::Screenshot(reply))
+        }))
+    }
+
+    /// Clicks a pixel of the screenshot. Reconnecting may repeat the click.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`screenshot`](Self::screenshot).
+    ///
+    /// # Cancel safety
+    ///
+    /// Dropping the future does not cancel the click.
+    pub fn click(
+        &self,
+        device: DeviceSpec,
+        x: i32,
+        y: i32,
+    ) -> impl Future<Output = Result<()>> + Send + use<> {
+        answer(self.enqueue(device, |device, reply| {
+            lock(&self.runs).check_idle(device)?;
+            Ok(Action::Click { x, y, reply })
+        }))
+    }
+
+    fn enqueue<T>(
+        &self,
+        spec: DeviceSpec,
+        prepare: impl FnOnce(&str, oneshot::Sender<Result<T>>) -> Result<Action>,
+    ) -> Result<oneshot::Receiver<Result<T>>> {
         check(&spec)?;
         let locks = spec.core.lock_shared()?;
         let dir = device_dir(
@@ -164,40 +228,17 @@ impl Daemon {
             &spec.connection.address,
         );
         let device = dir.file_name().unwrap_or_default().to_string_lossy();
-        let info = RunInfo {
-            id: 0,
-            name,
-            device: device.clone().into_owned(),
-            finished: false,
-            client: client.to_owned(),
-            submitted_at: Timestamp::now(),
-            waiting: None,
-            status: RunStatus::new(&plan),
-        };
-
-        let (reply, answer) = oneshot::channel();
         // The runs are executed in the order of their IDs, so this stays locked until the end.
         let mut queues = lock(&self.queues);
-        let ticket = match when_busy {
-            WhenBusy::Queue => {
-                let (run, info, notifications) = lock(&self.runs).add(info)?;
-                let submitted = SubmittedRun::new(info, notifications, self.runs.clone());
-                let _ = reply.send(Ok(submitted));
-                Ticket::Queued(run)
-            }
-            WhenBusy::Fail => {
-                lock(&self.runs).reserve(&device)?;
-                Ticket::Immediate { info, reply }
-            }
-        };
+        let (reply, answer) = oneshot::channel();
+        let action = prepare(&device, reply)?;
         let queue = queues.entry(device.into_owned());
         let queue = queue.or_insert_with(|| self.start_queue());
-        // The queue only ends after the shutdown, when no run can be added.
+        // The queue only ends after the shutdown, when no job can be added.
         let _ = queue.jobs.send(Job {
             spec,
             locks,
-            plan,
-            ticket,
+            action,
         });
         Ok(answer)
     }
@@ -256,7 +297,7 @@ impl Daemon {
             lock(&self.runs).close();
             std::mem::take(&mut *queues)
         };
-        // Without a sender, the queues end after the current run.
+        // Without a sender, the queues end after the last job.
         let tasks: Vec<_> = queues.into_values().map(|queue| queue.task).collect();
         for task in tasks {
             if let Err(error) = task.await {
@@ -264,6 +305,10 @@ impl Daemon {
             }
         }
     }
+}
+
+async fn answer<T>(queued: Result<oneshot::Receiver<Result<T>>>) -> Result<T> {
+    queued?.await.unwrap_or(Err(Error::ShuttingDown))
 }
 
 fn check(spec: &DeviceSpec) -> Result<()> {
@@ -336,6 +381,79 @@ mod tests {
         assert_eq!(outcome(&second), Outcome::Succeeded);
         assert_eq!(program.daemon.list()[1], second);
         program.daemon.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn operations_in_order() {
+        let program = Program::new();
+        let daemon = &program.daemon;
+        let spec = || program.spec("a");
+        let first = daemon.screenshot(spec());
+        let second = daemon.click(spec(), 640, 360);
+        let third = daemon.screenshot(spec());
+        let mut immediate = program.submission("a", "long");
+        immediate.when_busy = WhenBusy::Fail;
+        let run = daemon.submit("test/1.0", immediate);
+        assert!(matches!(daemon.screenshot(spec()).await, Err(Error::Busy)));
+        third.await.unwrap();
+        second.await.unwrap();
+        first.await.unwrap();
+        let calls = fs::read_to_string(program.calls_path("a")).unwrap();
+        assert!(
+            calls.starts_with("load\nconnect a\nscreencap\nclick 640 360\nscreencap\n"),
+            "{calls}"
+        );
+        let mut run = run.await.unwrap();
+        wait_for_task(&mut run).await;
+        assert!(matches!(
+            daemon.click(spec(), 640, 360).await,
+            Err(Error::Busy)
+        ));
+        daemon.cancel(run.info.id).unwrap();
+        finish(&mut run).await;
+        daemon.screenshot(spec()).await.unwrap();
+        daemon.shutdown().await;
+        assert!(matches!(
+            daemon.screenshot(spec()).await,
+            Err(Error::ShuttingDown)
+        ));
+    }
+
+    #[tokio::test]
+    async fn device_after_operations() {
+        let program = Program::new();
+        let daemon = &program.daemon;
+        let mut spec = program.spec("a");
+        let other = program.other_program();
+        let device = other.open(spec.clone()).unwrap();
+        assert!(matches!(
+            daemon.screenshot(spec.clone()).await,
+            Err(Error::Busy)
+        ));
+        device.close().await;
+        daemon.screenshot(spec.clone()).await.unwrap();
+        let run = async || finish(&mut program.run("a", "x").await).await;
+        run().await;
+        assert_eq!(program.count_calls("a", "load"), 1);
+        fs::write(program.dir.path().join("core/resource/tasks.json"), "{}").unwrap();
+        daemon.click(spec.clone(), 640, 360).await.unwrap();
+        assert_eq!(program.count_calls("a", "load"), 1);
+        run().await;
+        assert_eq!(program.count_calls("a", "load"), 2);
+        spec.connection.adb_lite = true;
+        daemon.screenshot(spec.clone()).await.unwrap();
+        assert_eq!(program.count_calls("a", "load"), 3);
+        // An invalid position leaves the connection intact.
+        assert!(daemon.click(spec.clone(), 1280, 0).await.is_err());
+        assert!(matches!(other.open(spec.clone()), Err(DeviceError::InUse)));
+        assert!(daemon.click(spec.clone(), 0, 0).await.is_err());
+        drop(other.open(spec.clone()).unwrap());
+        daemon.shutdown().await;
+
+        let local = Daemon::new(program.other_program(), Duration::ZERO);
+        local.screenshot(spec.clone()).await.unwrap();
+        drop(other.open(spec).unwrap());
+        local.shutdown().await;
     }
 
     #[tokio::test]
@@ -580,6 +698,14 @@ mod tests {
         assert!(is_locked());
         device.close().await;
         finish(&mut run).await;
+        assert!(is_locked());
+        wait_until(|| !is_locked()).await;
+
+        let mut spec = program.spec("a");
+        spec.core.locks = vec![path.clone()];
+        let screenshot = program.daemon.screenshot(spec);
+        assert!(is_locked());
+        screenshot.await.unwrap();
         assert!(is_locked());
         wait_until(|| !is_locked()).await;
         program.daemon.shutdown().await;

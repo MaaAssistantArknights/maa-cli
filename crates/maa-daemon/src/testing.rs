@@ -110,7 +110,7 @@ impl Program {
         calls.lines().filter(|line| line.starts_with(call)).count()
     }
 
-    fn calls_path(&self, address: &str) -> PathBuf {
+    pub fn calls_path(&self, address: &str) -> PathBuf {
         self.dir.path().join("devices").join(address).join("calls")
     }
 }
