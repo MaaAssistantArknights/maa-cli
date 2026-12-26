@@ -1045,6 +1045,31 @@ fn version_without_core() {
 }
 
 #[test]
+#[cfg(windows)]
+fn console_log_keeps_stdout_and_the_final_error() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    let log = sandbox.dir("logs/console.log");
+    // The version command also starts a child process to load MaaCore.
+    for _ in 0..2 {
+        let output = sandbox
+            .command(&["version", "--console-log"])
+            .arg(&log)
+            .output()?;
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    }
+    let output = fs::read_to_string(log)?;
+    assert_eq!(output.matches("maa-cli v").count(), 2);
+    assert_eq!(
+        output
+            .matches("Error: Failed to get the version of MaaCore")
+            .count(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
 #[ignore = "need installed MaaCore"]
 fn version_of_real_core() {
     if std::env::var_os("SKIP_CORE_TEST").is_some() {

@@ -206,13 +206,13 @@ pub(crate) enum Command {
         /// the meantime. Use 0 to close devices after every run.
         #[arg(long, value_name = "SECONDS", default_value_t = 300)]
         idle_timeout: u64,
-        /// Close the console window, for `maa service` on Windows
-        #[arg(long, hide = true)]
-        no_console: bool,
     },
     /// Manage `maa serve` as a service for the current user
     #[command(subcommand)]
     Service(ServiceCommand),
+    /// Run tasks every day at fixed local times
+    #[command(subcommand)]
+    Schedule(ScheduleCommand),
     /// List the active and most recent runs of `maa serve`
     Ps,
     /// Show the progress of a run of `maa serve` until it ends, and then its summary
@@ -323,6 +323,32 @@ pub(crate) enum Command {
 fn parse_answer(answer: &str) -> Result<(String, String), &'static str> {
     let (id, answer) = answer.split_once('=').ok_or("expected `ID=ANSWER`")?;
     Ok((id.to_owned(), answer.to_owned()))
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ScheduleCommand {
+    /// Add or replace a daily schedule for `maa run <TASK> --batch`
+    Add {
+        #[arg(add = ArgValueCompleter::new(Tasks::completer))]
+        task: String,
+        /// Local time of day, repeat for more times
+        #[arg(long, required = true, value_name = "HH:MM", value_parser = parse_time)]
+        at: Vec<jiff::civil::Time>,
+        /// Schedule name, defaults to the task name
+        #[arg(long)]
+        name: Option<String>,
+        /// Additional arguments for `maa run`
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
+    /// List schedules, times and commands
+    List,
+    /// Remove a schedule by name
+    Remove { name: String },
+}
+
+fn parse_time(value: &str) -> Result<jiff::civil::Time, jiff::Error> {
+    jiff::civil::Time::strptime("%H:%M", value)
 }
 
 #[derive(Subcommand)]

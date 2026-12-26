@@ -75,13 +75,21 @@ Close the game
 
 ### 定期実行
 
-cron などで定期的に実行する場合は、`--batch` を付けてすべての入力でデフォルト値を使用し、ログをファイルに書き込みます。例えば、毎日 8:00 と 20:00 に `daily` を実行するには、次のようにします：
+`maa schedule` は、毎日指定した現地時刻にシステムから `maa run <タスク> --batch` を実行します。スケジュールを追加してもすぐには実行されません。
 
-```text
-0 8,20 * * * /path/to/maa run daily --batch -v --log-file
-```
+| コマンド | 動作 |
+| --- | --- |
+| `maa schedule add daily --at 04:30 --at 16:30` | 毎日 04:30 と 16:30 に `daily` を実行 |
+| `maa schedule add daily --at 12:00 --name noon -- -p other` | 別のスケジュール `noon` を追加し、毎日 12:00 に `other` プロファイルで `daily` を実行 |
+| `maa schedule list` | スケジュール名、時刻、コマンドを表示 |
+| `maa schedule remove noon` | `noon` を削除 |
 
-定期実行の環境変数は、通常ターミナルとは異なります。そのために `adb` や設定ファイルが見つからない場合は、profile の `adb_path` に完全なパスを設定し、環境変数 `MAA_CONFIG_DIR` を設定してください。
+スケジュール名の既定値はタスク名です。同じ名前で追加すると以前の設定を置き換えます。タスク名に半角英数字、`-`、`_` 以外の文字が含まれる場合は `--name` で名前を指定してください。`--` 以降の引数は `maa run` に渡されます。曜日などの条件はタスクファイルに記述します。
+
+- スリープ中に実行時刻を過ぎたタスクは復帰後に 1 回実行されます。電源が切れていた場合、Linux と Windows では次回のログイン後に実行され、macOS ではスキップされます。
+- macOS では、スケジュールを置き換えたり削除したりすると、そのスケジュールで実行中のコマンドが停止します。
+- Linux で Waydroid を使う場合はグラフィカルセッションで追加してください。それ以外で追加したスケジュールは既定でログアウト時に停止します。ログアウト後も有効にするには `loginctl enable-linger` を実行します。
+- ログは `maa dir log` が示すディレクトリの `schedule-<名前>.log` に保存されます。Linux では `journalctl --user -u maa-schedule-<名前>` で確認します。
 
 ## 共通のオプション
 
@@ -152,7 +160,7 @@ maa watch
 | `maa service status` | サービスがインストールされているか、`maa serve` が実行中かを表示する |
 
 - Linux（systemd）と macOS（launchd）では、サービスはインストール時の `PATH`、プロキシ、maa-cli の環境変数を使用します。変更した後は再インストールしてください。Windows（タスクスケジューラ）では、システム設定の環境変数を使用します。
-- Linux で Waydroid を使う場合は、グラフィカルセッションでインストールしてください。ログインしていない間も実行するには、`loginctl enable-linger` を実行します。
+- Linux で Waydroid を使う場合はグラフィカルセッションでインストールしてください。それ以外でインストールしたサービスは既定でログアウト時に停止します。ログアウト後も実行するには `loginctl enable-linger` を実行します。
 - Windows では、サービスを停止または再起動すると、実行中のタスクが直ちに終了します。
 - ログは `maa dir log` が示すディレクトリの `serve.log` です。Linux では `journalctl --user -u maa-serve` で確認します。
 

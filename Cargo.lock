@@ -2472,6 +2472,8 @@ dependencies = [
 name = "maa-service"
 version = "0.1.0"
 dependencies = [
+ "jiff",
+ "log",
  "maa-atomic-fs",
  "maa-dirs",
  "maa-str-ext",

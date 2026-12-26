@@ -6,7 +6,7 @@ pub mod preset;
 mod v2;
 use std::{
     num::NonZeroU32,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
 
@@ -167,6 +167,14 @@ pub fn remainder(
     ))
 }
 
+pub(crate) fn task_file(app: &AppContext, path: &Path) -> PathBuf {
+    let path = app
+        .dirs()
+        .abs_config(path, Some("tasks"))
+        .unwrap_or_else(|| path.to_owned());
+    find_config_file(&path).unwrap_or(path)
+}
+
 /// Runs a task file, which must have the same version as the profile.
 ///
 /// `answers` are the answers to questions by their ID, which require config v2.
@@ -176,13 +184,7 @@ pub fn run_custom(
     answers: &[(String, String)],
     args: CommonArgs,
 ) -> Result<()> {
-    let path = path.as_ref();
-    let path = app
-        .dirs()
-        .abs_config(path, Some("tasks"))
-        .unwrap_or_else(|| path.to_owned());
-
-    let file = find_config_file(&path).unwrap_or(path);
+    let file = task_file(app, path.as_ref());
     let runner = v2::Runner::find(app, &args)?;
     // Each version reports a missing file on its own.
     let version = file.exists().then(|| read_version(&file)).transpose()?;

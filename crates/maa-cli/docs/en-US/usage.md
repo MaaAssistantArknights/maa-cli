@@ -75,13 +75,21 @@ Only the first and the last character of accounts and report IDs are shown.
 
 ### Scheduled Runs
 
-To run it with cron or a similar tool, add `--batch` to use the default of every input, and write the log to a file. For example, execute `daily` at 8:00 and 20:00 every day:
+`maa schedule` asks the system to execute `maa run <task> --batch` every day at fixed local times. Adding a schedule does not start the task immediately.
 
-```text
-0 8,20 * * * /path/to/maa run daily --batch -v --log-file
-```
+| Command | Effect |
+| --- | --- |
+| `maa schedule add daily --at 04:30 --at 16:30` | Run `daily` at 04:30 and 16:30 |
+| `maa schedule add daily --at 12:00 --name noon -- -p other` | Also run `daily` at 12:00 with the `other` profile under a separate schedule named `noon` |
+| `maa schedule list` | Show schedule names, times and commands |
+| `maa schedule remove noon` | Remove `noon` |
 
-Scheduled jobs usually have other environment variables than your terminal. If `adb` or the configuration is not found, set `adb_path` in the profile to the full path, and set the environment variable `MAA_CONFIG_DIR`.
+The schedule name defaults to the task name. Reusing a name replaces that schedule. Use `--name` if the task name contains anything other than ASCII letters, digits, `-` or `_`. Arguments after `--` go to `maa run`. Set conditions such as weekdays in the task file.
+
+- After waking from sleep, the system runs a missed task once. Linux and Windows also catch up after the next login if the computer was off. macOS skips those runs.
+- On macOS, replacing or removing a schedule stops its running command.
+- On Linux, add schedules from a graphical session to use Waydroid. Schedules added outside a graphical session stop at logout by default. Run `loginctl enable-linger` to keep them active.
+- Logs go to `schedule-<name>.log` in the directory shown by `maa dir log`. On Linux, use `journalctl --user -u maa-schedule-<name>`.
 
 ## Common Options
 
@@ -152,7 +160,7 @@ The service only supports profiles of config v2. Restart `maa serve` after updat
 | `maa service status` | Show whether the service is installed and whether `maa serve` is running |
 
 - On Linux (systemd) and macOS (launchd), the service uses `PATH`, the proxies and the variables of maa-cli from when it was installed. Install it again after changing them. On Windows (Task Scheduler), it uses the environment variables from the system settings.
-- On Linux, install the service from a graphical session to use Waydroid. Run `loginctl enable-linger` to keep it running while you are not logged in.
+- On Linux, install the service from a graphical session to use Waydroid. A service installed outside a graphical session stops at logout by default. Run `loginctl enable-linger` to keep it running.
 - On Windows, stopping or restarting the service ends the active runs immediately.
 - The log is `serve.log` in the directory shown by `maa dir log`. On Linux, use `journalctl --user -u maa-serve` instead.
 

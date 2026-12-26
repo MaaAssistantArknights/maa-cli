@@ -29,6 +29,10 @@ pub struct Args {
     /// `$(maa dir log)/YYYY/MM/DD/HH-MM-SS.log`.
     #[arg(long, global = true, require_equals = true, value_name = "PATH")]
     log_file: Option<Option<PathBuf>>,
+    /// Detach from the console opened by Task Scheduler and save all output
+    #[cfg(windows)]
+    #[arg(long, global = true, hide = true, conflicts_with = "log_file")]
+    console_log: Option<PathBuf>,
 }
 
 impl Args {
@@ -73,10 +77,38 @@ impl Args {
 
     /// Installs the logger. `default_level` applies if there is no `MAA_LOG`.
     pub fn init_logger(self, default_level: log::Level) -> anyhow::Result<()> {
+        #[cfg(windows)]
+        if let Some(path) = &self.console_log {
+            redirect_console(path)?;
+        }
         self.into_builder(level_from_env(default_level), LogPrefix::from_env())?
             .init();
         Ok(())
     }
+}
+
+#[cfg(windows)]
+fn redirect_console(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::io::IntoRawHandle;
+
+    use windows_sys::Win32::System::Console::{
+        FreeConsole, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+    };
+
+    // The handle must outlive main so that Rust can print the final error.
+    let log = open_log_file(path)?.into_raw_handle();
+    // SAFETY: The file stays open until process exit. Replace all handles closed by
+    // FreeConsole, since spawning a child with an invalid handle fails.
+    unsafe {
+        FreeConsole();
+        if SetStdHandle(STD_INPUT_HANDLE, std::ptr::null_mut()) == 0
+            || SetStdHandle(STD_OUTPUT_HANDLE, log) == 0
+            || SetStdHandle(STD_ERROR_HANDLE, log) == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
 }
 
 fn level_from_env(default: log::Level) -> log::Level {
