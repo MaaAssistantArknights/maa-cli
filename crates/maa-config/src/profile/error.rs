@@ -13,12 +13,12 @@ pub enum Error {
     },
     #[error("`{adb_path} devices` failed: {stderr}")]
     ListDevices { adb_path: String, stderr: String },
-    #[error("no ADB device is online{}, connect one or set `connection.address`", list(.0))]
+    #[error("no ADB device is online{}, connect one or set `device.address`", list(.0))]
     NoDevice(
         /// The devices that cannot be used, with their state.
         Vec<String>,
     ),
-    #[error("several ADB devices are online{}, choose one with `connection.address`", list(.0))]
+    #[error("several ADB devices are online{}, choose one with `device.address`", list(.0))]
     SeveralDevices(Vec<String>),
 }
 

@@ -7,11 +7,11 @@ use super::{Error, adb};
 const MUMU_PRO_ADB: &str =
     "/Applications/MuMuPlayer.app/Contents/MacOS/MuMuEmulator.app/Contents/MacOS/tools/adb";
 
-/// How to connect to the device.
+/// The type of the device, and how to start and connect to it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Connection"))]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Device"))]
 #[serde(tag = "type")]
-pub(super) enum ConnectionConfig {
+pub(super) enum DeviceConfig {
     #[serde(rename = "ADB")]
     Adb(AdbConfig),
     MuMuPro(AdbConfig),
@@ -92,8 +92,6 @@ pub(super) enum Lifecycle {
     /// Start it, and stop it only if this run has started it.
     #[default]
     Auto,
-    /// Start and stop it.
-    Managed,
     /// Start it and keep it running.
     Keep,
     /// Leave both to the user.
@@ -112,7 +110,7 @@ pub(super) enum ScreencapMode {
     Sck,
 }
 
-impl ConnectionConfig {
+impl DeviceConfig {
     pub(super) fn set_address(&mut self, new: String) -> Result<(), Error> {
         match self {
             Self::Adb(AdbConfig { address, .. })
@@ -144,7 +142,7 @@ impl ConnectionConfig {
 
     /// Fills in all defaults.
     ///
-    /// `find_device` gets the path of adb. It is only called for an `ADB` connection without an
+    /// `find_device` gets the path of adb. It is only called for an `ADB` device without an
     /// address.
     pub(super) fn resolve(
         &self,
@@ -231,7 +229,7 @@ mod tests {
     use super::*;
 
     fn resolve(connection: &str) -> Connection {
-        let config: ConnectionConfig = toml::from_str(connection).unwrap();
+        let config: DeviceConfig = toml::from_str(connection).unwrap();
         config
             .resolve(ClientType::Bilibili, |adb_path| {
                 panic!("must not look for devices with {adb_path}")
@@ -302,8 +300,7 @@ mod tests {
 
     #[test]
     fn find_the_device_without_an_address() {
-        let config: ConnectionConfig =
-            toml::from_str("type = 'ADB'\nadb_path = '/opt/adb'").unwrap();
+        let config: DeviceConfig = toml::from_str("type = 'ADB'\nadb_path = '/opt/adb'").unwrap();
         let resolved = config.resolve(ClientType::Bilibili, |adb_path| {
             assert_eq!(adb_path, "/opt/adb");
             Ok("emulator-5554".to_owned())
@@ -330,12 +327,12 @@ mod tests {
     }
 
     #[test]
-    fn reject_fields_of_other_connection_types() {
+    fn reject_fields_of_other_device_types() {
         const ADB: &str = "`address`, `adb_path`, `touch_mode`, `adb_lite`, `config`";
         const WAYDROID: &str = "`adb_path`, `touch_mode`, `adb_lite`, `config`, `lifecycle`";
         const PLAY_COVER: &str = "`address` or `screencap_mode`";
 
-        for (connection, field, accepted) in [
+        for (device, field, accepted) in [
             ("ADB", "lifecycle = 'auto'", format!("one of {ADB}")),
             (
                 "MuMuPro",
@@ -348,8 +345,7 @@ mod tests {
         ] {
             let name = field.split_once(' ').unwrap().0;
             let error =
-                toml::from_str::<ConnectionConfig>(&format!("type = '{connection}'\n{field}"))
-                    .unwrap_err();
+                toml::from_str::<DeviceConfig>(&format!("type = '{device}'\n{field}")).unwrap_err();
             assert_eq!(
                 error.message(),
                 format!("unknown field `{name}`, expected {accepted}")

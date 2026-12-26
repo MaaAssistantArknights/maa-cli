@@ -163,17 +163,17 @@ mod tests {
     fn list_devices_if_none_or_several_are_online() {
         assert_eq!(
             select("").unwrap_err(),
-            "no ADB device is online, connect one or set `connection.address`"
+            "no ADB device is online, connect one or set `device.address`"
         );
         assert_eq!(
             select("emulator-5554\toffline\nXYZ\tunauthorized").unwrap_err(),
             "no ADB device is online (emulator-5554: offline, XYZ: unauthorized), \
-             connect one or set `connection.address`"
+             connect one or set `device.address`"
         );
         assert_eq!(
             select("emulator-5554\tdevice\nXYZ\toffline\n127.0.0.1:5555\tdevice").unwrap_err(),
             "several ADB devices are online (emulator-5554, 127.0.0.1:5555), \
-             choose one with `connection.address`"
+             choose one with `device.address`"
         );
     }
 

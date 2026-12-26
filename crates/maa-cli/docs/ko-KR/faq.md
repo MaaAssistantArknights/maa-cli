@@ -10,7 +10,7 @@
 
 ## There is no profile `default`
 
-아직 profile을 만들지 않았습니다. `maa init`을 실행하고 안내에 따라 게임 클라이언트와 연결 방식을 선택하세요. 다른 이름의 profile이 있으면 `-p <이름>`으로 선택합니다.
+아직 profile을 만들지 않았습니다. `maa init`을 실행하고 안내에 따라 게임 클라이언트와 기기 종류를 선택하세요. 다른 이름의 profile이 있으면 `-p <이름>`으로 선택합니다.
 
 ## uses config v1, but config v2 is required
 

@@ -1,12 +1,12 @@
 //! The device, the game client, the default account and the reports.
 
 mod adb;
-mod connection;
+mod device;
 mod error;
 
 use std::path::{Path, PathBuf};
 
-use connection::{ConnectionConfig, Lifecycle};
+use device::{DeviceConfig, Lifecycle};
 pub use error::Error;
 use log::warn;
 use maa_executor::{
@@ -26,7 +26,7 @@ use crate::{Report, TaskContext, version::Version};
 #[serde(try_from = "RawProfile")]
 pub struct Profile {
     context: TaskContext,
-    connection: ConnectionConfig,
+    device: DeviceConfig,
     options: RunOptions,
     ocr: Option<OcrDevice>,
     user_resource: bool,
@@ -66,7 +66,7 @@ impl Profile {
     /// running.
     pub fn apply(&mut self, overrides: Overrides) -> Result<(), Error> {
         if let Some(address) = overrides.address {
-            self.connection.set_address(address)?;
+            self.device.set_address(address)?;
         }
         self.user_resource |= overrides.user_resource;
         if let Some(auto_reconnect) = overrides.auto_reconnect {
@@ -87,7 +87,7 @@ impl Profile {
 
     /// Returns the environment of the device, or `None` if the user takes care of it.
     pub fn env(&self) -> Option<Env> {
-        self.connection.env()
+        self.device.env()
     }
 
     /// Returns the settings of a run.
@@ -104,14 +104,13 @@ impl Profile {
         start_game: bool,
         close_game: bool,
     ) -> RunPlan {
-        let finish = match self.connection.lifecycle() {
+        let finish = match self.device.lifecycle() {
             _ if !close_game => Finish::KeepRunning,
             Some(Lifecycle::Auto) => Finish::StopEnvIfStarted,
-            Some(Lifecycle::Managed) => Finish::StopEnv,
             Some(Lifecycle::Keep | Lifecycle::Manual) | None => Finish::CloseGame,
         };
         RunPlan {
-            start_env: start_game && self.connection.lifecycle() != Some(Lifecycle::Manual),
+            start_env: start_game && self.device.lifecycle() != Some(Lifecycle::Manual),
             sessions,
             finish,
             options: self.options,
@@ -120,14 +119,14 @@ impl Profile {
 
     /// Returns the device with all defaults filled in.
     ///
-    /// For an `ADB` connection without an address, this runs `adb devices`.
+    /// For an `ADB` device without an address, this runs `adb devices`.
     ///
     /// # Errors
     ///
     /// Returns an error if the address is missing and there is not exactly one device online.
     pub fn device_spec(&self, installation: Installation) -> Result<DeviceSpec, Error> {
         let client_type = self.context.client_type;
-        let connection = self.connection.resolve(client_type, adb::online_device)?;
+        let connection = self.device.resolve(client_type, adb::online_device)?;
         let env = self.env();
 
         let Installation {
@@ -178,7 +177,7 @@ struct RawProfile {
     /// The account to log in to if the task file has no sessions.
     #[cfg_attr(test, schemars(length(min = 1)))]
     account: Option<String>,
-    connection: ConnectionConfig,
+    device: DeviceConfig,
     #[serde(default)]
     behavior: Behavior,
     #[serde(default)]
@@ -277,7 +276,7 @@ impl TryFrom<RawProfile> for Profile {
                 penguin: enabled(raw.report.penguin, "penguin")?,
                 yituliu: enabled(raw.report.yituliu, "yituliu")?,
             },
-            connection: raw.connection,
+            device: raw.device,
             options: RunOptions {
                 auto_reconnect: raw.behavior.auto_reconnect,
                 deployment_with_pause: raw.behavior.deployment_with_pause,
@@ -311,7 +310,7 @@ mod tests {
         client_type = "YoStarKR"
         account = "1234"
 
-        [connection]
+        [device]
         type = "ADB"
         address = "127.0.0.1:5555"
         adb_path = "/opt/adb"
@@ -340,8 +339,8 @@ mod tests {
         toml::from_str(profile).unwrap()
     }
 
-    fn with_connection(connection: &str) -> Profile {
-        parse(&format!("version = 2\nconnection = {connection}"))
+    fn with_device(device: &str) -> Profile {
+        parse(&format!("version = 2\ndevice = {device}"))
     }
 
     /// Creates resource directories below `data` and `cache`.
@@ -366,7 +365,7 @@ mod tests {
             "version": 2,
             "client_type": "YoStarKR",
             "account": "1234",
-            "connection": {
+            "device": {
                 "type": "ADB",
                 "address": "127.0.0.1:5555",
                 "adb_path": "/opt/adb",
@@ -431,7 +430,7 @@ mod tests {
             "data/resource/platform_diff/iOS/resource",
             "data/resource/global/YoStarKR/resource",
         ]);
-        let profile = with_connection("{ type = 'PlayCover' }");
+        let profile = with_device("{ type = 'PlayCover' }");
         assert_eq!(profile.task_context(), &TaskContext::default());
         assert_eq!(profile.run_options(), RunOptions {
             auto_reconnect: AutoReconnect::Once,
@@ -450,7 +449,7 @@ mod tests {
 
     #[test]
     fn overrides_take_precedence() {
-        let mut profile = with_connection("{ type = 'ADB', address = 'original' }");
+        let mut profile = with_device("{ type = 'ADB', address = 'original' }");
         let original = profile.clone();
         profile.apply(Overrides::default()).unwrap();
         assert_eq!(profile, original);
@@ -471,7 +470,7 @@ mod tests {
 
     #[test]
     fn waydroid_rejects_an_address_from_the_command_line() {
-        let error = with_connection("{ type = 'Waydroid' }")
+        let error = with_device("{ type = 'Waydroid' }")
             .apply(Overrides {
                 address: Some("127.0.0.1:5555".to_owned()),
                 ..Default::default()
@@ -482,13 +481,8 @@ mod tests {
 
     #[test]
     fn lifecycle_decides_how_to_start_and_finish() {
-        for (connection, start_env, finish) in [
+        for (device, start_env, finish) in [
             ("{ type = 'Waydroid' }", true, Finish::StopEnvIfStarted),
-            (
-                "{ type = 'Waydroid', lifecycle = 'managed' }",
-                true,
-                Finish::StopEnv,
-            ),
             (
                 "{ type = 'Waydroid', lifecycle = 'keep' }",
                 true,
@@ -502,44 +496,44 @@ mod tests {
             ("{ type = 'ADB' }", true, Finish::CloseGame),
             ("{ type = 'PlayCover' }", true, Finish::CloseGame),
         ] {
-            let profile = with_connection(connection);
+            let profile = with_device(device);
             let plan = profile.run_plan(Vec::new(), true, true);
-            assert_eq!(plan.start_env, start_env, "{connection}");
-            assert_eq!(plan.finish, finish, "{connection}");
+            assert_eq!(plan.start_env, start_env, "{device}");
+            assert_eq!(plan.finish, finish, "{device}");
             let plan = profile.run_plan(Vec::new(), false, false);
-            assert!(!plan.start_env, "{connection}");
-            assert_eq!(plan.finish, Finish::KeepRunning, "{connection}");
+            assert!(!plan.start_env, "{device}");
+            assert_eq!(plan.finish, Finish::KeepRunning, "{device}");
         }
     }
 
     #[test]
     fn invalid_profiles() {
         for (profile, expected) in [
-            ("connection.type = 'ADB'", "missing field `version`"),
+            ("device.type = 'ADB'", "missing field `version`"),
             (
-                "version = 1\nconnection.type = 'ADB'",
+                "version = 1\ndevice.type = 'ADB'",
                 "unsupported version 1, expected 2",
             ),
-            ("version = 2", "missing field `connection`"),
+            ("version = 2", "missing field `device`"),
             (
-                "version = 2\ninherits = 'default'\nconnection.type = 'ADB'",
+                "version = 2\ninherits = 'default'\ndevice.type = 'ADB'",
                 "unknown field `inherits`, expected one of `version`, `client_type`, `account`, \
-                 `connection`, `behavior`, `advanced`, `report`, `$schema`",
+                 `device`, `behavior`, `advanced`, `report`, `$schema`",
             ),
             (
-                "version = 2\nconnection.type = 'ADB'\nbehavior.auto_reconnect = 'yes'",
+                "version = 2\ndevice.type = 'ADB'\nbehavior.auto_reconnect = 'yes'",
                 "unknown variant `yes`, expected one of `never`, `once`, `always`",
             ),
             (
-                "version = 2\naccount = ''\nconnection.type = 'ADB'",
+                "version = 2\naccount = ''\ndevice.type = 'ADB'",
                 "`account` cannot be empty",
             ),
             (
-                "version = 2\nclient_type = 'YoStarEN'\naccount = '1'\nconnection.type = 'ADB'",
+                "version = 2\nclient_type = 'YoStarEN'\naccount = '1'\ndevice.type = 'ADB'",
                 "client type `YoStarEN` does not support switching accounts, remove `account`",
             ),
             (
-                "version = 2\nclient_type = 'txwy'\nconnection.type = 'ADB'\n\
+                "version = 2\nclient_type = 'txwy'\ndevice.type = 'ADB'\n\
                  report.penguin.enable = true",
                 "client type `txwy` does not support reports, disable `report.penguin`",
             ),

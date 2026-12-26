@@ -47,10 +47,10 @@ fn override_value(
     Ok((value != default).then_some(value))
 }
 
-fn connection(resolver: &mut Resolver<'_>) -> Result<Value> {
+fn device(resolver: &mut Resolver<'_>) -> Result<Value> {
     let kind = select(
         resolver,
-        "connection type",
+        "device type",
         &[
             ("MuMuPro", ""),
             ("PlayCover", "macOS"),
@@ -60,21 +60,21 @@ fn connection(resolver: &mut Resolver<'_>) -> Result<Value> {
         ],
         5,
     )?;
-    let mut connection = object!("type" => kind.as_str());
+    let mut device = object!("type" => kind.as_str());
     if kind == "ADB" {
-        insert!(connection, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
+        insert!(device, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
     }
     // The address of Waydroid is only known while it is running.
     if kind != "Waydroid" {
         let address = override_value(resolver, "address to connect", "auto")?;
-        insert!(connection, "address" => @if_some address);
+        insert!(device, "address" => @if_some address);
     }
-    Ok(connection)
+    Ok(device)
 }
 
-/// Asks for the options of a connection that have a suitable default.
-fn connection_options(resolver: &mut Resolver<'_>, connection: &mut Value) -> Result<()> {
-    if connection["type"] == "PlayCover" {
+/// Asks for the options of a device that have a suitable default.
+fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()> {
+    if device["type"] == "PlayCover" {
         let mode = select(
             resolver,
             "screencap mode",
@@ -85,7 +85,7 @@ fn connection_options(resolver: &mut Resolver<'_>, connection: &mut Value) -> Re
             ],
             1,
         )?;
-        insert!(*connection, "screencap_mode" => mode);
+        insert!(*device, "screencap_mode" => mode);
         return Ok(());
     }
     let touch_mode = select(
@@ -107,7 +107,7 @@ fn connection_options(resolver: &mut Resolver<'_>, connection: &mut Value) -> Re
     )?;
     let config = "configuration name to connect (auto for most cases)";
     insert!(
-        *connection,
+        *device,
         "touch_mode" => touch_mode,
         "adb_lite" => confirm(resolver, "enable ADB Lite (a lightweight ADB implementation)", false)?,
         "config" => @if_some override_value(resolver, config, "auto")?,
@@ -129,14 +129,14 @@ fn profile(resolver: &mut Resolver<'_>) -> Result<Value> {
         ],
         1,
     )?;
-    let mut connection = connection(resolver)?;
+    let mut device = device(resolver)?;
     let mut profile = object!("version" => 2, "client_type" => client);
     if !confirm(resolver, "setup advanced options", false)? {
-        insert!(profile, "connection" => connection);
+        insert!(profile, "device" => device);
         return Ok(profile);
     }
 
-    connection_options(resolver, &mut connection)?;
+    device_options(resolver, &mut device)?;
     let pause = confirm(resolver, "deploy operator with pause", false)?;
     let engine =
         "inference engine, cpu or a GPU like webgpu:0 (make sure your MAA Core supports it)";
@@ -148,7 +148,7 @@ fn profile(resolver: &mut Resolver<'_>) -> Result<Value> {
     )?;
     insert!(
         profile,
-        "connection" => connection,
+        "device" => device,
         "behavior" => object!("deployment_with_pause" => pause),
         "advanced" => object!(
             "inference_engine" => @if_some engine,
@@ -257,7 +257,7 @@ mod test {
         let expected = json!({
             "version": 2,
             "client_type": "Official",
-            "connection": {"type": "ADB"},
+            "device": {"type": "ADB"},
         });
         assert_eq!(profile(&mut Resolver::batch())?, expected);
         assert_profile(&"\n".repeat(5), expected);
@@ -266,7 +266,7 @@ mod test {
             json!({
                 "version": 2,
                 "client_type": "Official",
-                "connection": {
+                "device": {
                     "type": "ADB",
                     "touch_mode": "MaaTouch",
                     "adb_lite": false,
@@ -285,7 +285,7 @@ mod test {
             json!({
                 "version": 2,
                 "client_type": "YoStarEN",
-                "connection": {
+                "device": {
                     "type": "ADB",
                     "adb_path": "/local/adb",
                     "address": "127.0.0.1:5555",
@@ -302,7 +302,7 @@ mod test {
             json!({
                 "version": 2,
                 "client_type": "Official",
-                "connection": {
+                "device": {
                     "type": "PlayCover",
                     "address": "127.0.0.1:1717",
                     "screencap_mode": "SCK",
@@ -316,7 +316,7 @@ mod test {
             json!({
                 "version": 2,
                 "client_type": "Bilibili",
-                "connection": {"type": "Waydroid"},
+                "device": {"type": "Waydroid"},
             }),
         );
     }

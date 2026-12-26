@@ -23,7 +23,7 @@ A custom task needs just two files. `profiles/default.toml` sets the device:
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -66,11 +66,11 @@ See the [example configuration][example-config] for complete files with comments
 
 Profiles are in the directory `$MAA_CONFIG_DIR/profiles`. `default` is used unless you choose another one with `-p <name>`, for example one for each emulator. `maa init` creates a profile by asking questions, and `maa init --name <name>` creates one with another name.
 
-All fields except `version` and `connection` are optional.
+All fields except `version` and `device` are optional.
 
 ### Devices
 
-`connection.type` is the type of the device:
+`device.type` is the type of the device:
 
 | `type` | Device | Default of `address` |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ All fields except `version` and `connection` are optional.
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "ADB"
 address = "127.0.0.1:5555"
 adb_path = "/path/to/adb"
@@ -98,7 +98,7 @@ The port depends on the emulator, see [emulator ports][emulator-ports]. The seri
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -119,7 +119,7 @@ First install the game and enable MaaTools as described in the [documentation ab
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "PlayCover"
 address = "127.0.0.1:1717" # the default
 screencap_mode = "Default" # how to take screenshots: "Default", "BGR" or "SCK"
@@ -134,7 +134,7 @@ First install it and set its resolution as described in the [documentation about
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "Waydroid"
 lifecycle = "auto"
 ```
@@ -144,7 +144,6 @@ lifecycle = "auto"
 | `lifecycle` | If Waydroid is not running | If the task file closes the game |
 | --- | --- | --- |
 | `auto` (default) | Start it | Stop Waydroid if this run has started it, otherwise only close the game |
-| `managed` | Start it | Stop Waydroid |
 | `keep` | Start it | Only close the game |
 | `manual` | Fail | Only close the game |
 
@@ -156,7 +155,7 @@ lifecycle = "auto"
 version = 2
 client_type = "YoStarEN"
 
-[connection]
+[device]
 type = "ADB"
 ```
 
@@ -177,7 +176,7 @@ type = "ADB"
 version = 2
 account = "1234"
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -192,7 +191,7 @@ Report the drops of fights and the results of recruitments to [Penguin Statistic
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 
 [report.penguin]
@@ -208,7 +207,7 @@ enable = true
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 
 [behavior]

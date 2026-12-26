@@ -10,7 +10,7 @@
 
 ## There is no profile `default`
 
-You have not created a profile yet. Run `maa init`, and choose the game client and the connection. If your profile has another name, select it with `-p <name>`.
+You have not created a profile yet. Run `maa init`, and choose the game client and the device. If your profile has another name, select it with `-p <name>`.
 
 ## uses config v1, but config v2 is required
 

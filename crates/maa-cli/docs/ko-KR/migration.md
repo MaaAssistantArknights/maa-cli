@@ -61,8 +61,8 @@
 | `StartUp`과 `CloseDown` 작업, 또는 `startup`과 `closedown` | [`start_game`과 `close_game`](tasks.md#게임-시작과-종료). 기본적으로 모든 작업 전에 게임을 시작하고 후에 종료 |
 | 입력할 매개변수를 `params`에 작성 | [`inputs`](tasks.md#실행-중-입력)에 작성 |
 | `StartUp`의 `account_name` | profile의 [`account`](config.md#계정) 또는 작업 파일의 [`sessions`](tasks.md#여러-계정) |
-| `[connection]`의 `preset` | [`connection.type`](config.md#기기). 기본 터치 모드가 `MiniTouch`에서 `MaaTouch`로 변경 |
-| `[resource]`의 `global_resource`와 `platform_diff_resource` | [`client_type`](config.md#클라이언트)과 연결 방식으로 결정 |
+| `[connection]`과 그 안의 `preset` | [`[device]`](config.md#기기)와 그 안의 `type`. 기본 터치 모드가 `MiniTouch`에서 `MaaTouch`로 변경 |
+| `[resource]`의 `global_resource`와 `platform_diff_resource` | [`client_type`](config.md#클라이언트)과 기기 종류로 결정 |
 | 연결이 끊어지면 항상 다시 로그인 | [`behavior.auto_reconnect`](config.md#기타-옵션)의 기본값은 `"once"`이며 계정마다 최대 한 번 |
 
 ## `cli.toml`의 리소스 설정 마이그레이션

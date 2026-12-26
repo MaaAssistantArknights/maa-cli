@@ -61,8 +61,8 @@
 | `StartUp` 和 `CloseDown` 任務，或者 `startup` 和 `closedown` | [`start_game` 和 `close_game`](tasks.md#啟動和關閉遊戲)，預設在所有任務之前啟動遊戲，之後關閉遊戲 |
 | 需要輸入的參數寫在 `params` 中 | 寫在 [`inputs`](tasks.md#執行時輸入參數) 中 |
 | `StartUp` 的 `account_name` | profile 中的 [`account`](config.md#帳號) 或者任務檔案中的 [`sessions`](tasks.md#多個帳號) |
-| `[connection]` 中的 `preset` | [`connection.type`](config.md#裝置)，預設觸控模式從 `MiniTouch` 改為 `MaaTouch` |
-| `[resource]` 中的 `global_resource` 和 `platform_diff_resource` | 由 [`client_type`](config.md#客戶端) 和連線方式決定 |
+| `[connection]` 和其中的 `preset` | [`[device]`](config.md#裝置) 和其中的 `type`，預設觸控模式從 `MiniTouch` 改為 `MaaTouch` |
+| `[resource]` 中的 `global_resource` 和 `platform_diff_resource` | 由 [`client_type`](config.md#客戶端) 和裝置類型決定 |
 | 斷線後總是重新登入 | [`behavior.auto_reconnect`](config.md#其他選項) 預設為 `"once"`，每個帳號最多一次 |
 
 ## 遷移 `cli.toml` 中的資源設定

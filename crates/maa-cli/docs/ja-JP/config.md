@@ -23,7 +23,7 @@ maa-cli の設定は 3 つの部分に分かれています：
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -66,11 +66,11 @@ Profile とタスクファイルには `version = 2` が必要です。`version`
 
 Profile はディレクトリ `$MAA_CONFIG_DIR/profiles` にあります。デフォルトでは `default` を使用し、`-p <名前>` で別の profile を選択できます。例えば、エミュレータごとに 1 つずつ作成できます。`maa init` は質問に答える形で profile を作成し、`maa init --name <名前>` は別の名前の profile を作成します。
 
-`version` と `connection` 以外のフィールドはすべて省略できます。
+`version` と `device` 以外のフィールドはすべて省略できます。
 
 ### デバイス
 
-`connection.type` でデバイスの種類を指定します：
+`device.type` でデバイスの種類を指定します：
 
 | `type` | デバイス | `address` のデフォルト値 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ Profile はディレクトリ `$MAA_CONFIG_DIR/profiles` にあります。デ�
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "ADB"
 address = "127.0.0.1:5555"
 adb_path = "/path/to/adb"
@@ -98,7 +98,7 @@ adb_path = "/path/to/adb"
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -119,7 +119,7 @@ type = "MuMuPro"
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "PlayCover"
 address = "127.0.0.1:1717" # デフォルト値
 screencap_mode = "Default" # スクリーンショットの方法。"Default"、"BGR"、"SCK" のいずれか
@@ -134,7 +134,7 @@ screencap_mode = "Default" # スクリーンショットの方法。"Default"、
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "Waydroid"
 lifecycle = "auto"
 ```
@@ -144,7 +144,6 @@ lifecycle = "auto"
 | `lifecycle` | Waydroid が動作していない場合 | タスクファイルがゲームを終了する場合 |
 | --- | --- | --- |
 | `auto`（デフォルト） | 起動する | 今回の実行で起動した場合は Waydroid を停止し、それ以外はゲームだけを終了する |
-| `managed` | 起動する | Waydroid を停止する |
 | `keep` | 起動する | ゲームだけを終了する |
 | `manual` | エラーになる | ゲームだけを終了する |
 
@@ -156,7 +155,7 @@ lifecycle = "auto"
 version = 2
 client_type = "YoStarJP"
 
-[connection]
+[device]
 type = "ADB"
 ```
 
@@ -177,7 +176,7 @@ type = "ADB"
 version = 2
 account = "1234"
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -192,7 +191,7 @@ type = "MuMuPro"
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 
 [report.penguin]
@@ -208,7 +207,7 @@ enable = true
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 
 [behavior]

@@ -23,7 +23,7 @@ maa-cli 的配置分为三部分：
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -66,11 +66,11 @@ Profile 和任务文件必须包含 `version = 2`。没有 `version` 的文件�
 
 Profile 位于 `$MAA_CONFIG_DIR/profiles` 目录中。默认使用 `default`，可以通过 `-p <名字>` 选择其他 profile，例如为每个模拟器创建一个。`maa init` 通过提问创建 profile，`maa init --name <名字>` 创建其他名字的 profile。
 
-除了 `version` 和 `connection`，其他字段都可以省略。
+除了 `version` 和 `device`，其他字段都可以省略。
 
 ### 设备
 
-`connection.type` 指定设备的类型：
+`device.type` 指定设备的类型：
 
 | `type` | 设备 | `address` 的默认值 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ Profile 位于 `$MAA_CONFIG_DIR/profiles` 目录中。默认使用 `default`，�
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "ADB"
 address = "127.0.0.1:5555"
 adb_path = "/path/to/adb"
@@ -98,7 +98,7 @@ adb_path = "/path/to/adb"
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -119,7 +119,7 @@ type = "MuMuPro"
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "PlayCover"
 address = "127.0.0.1:1717" # 默认值
 screencap_mode = "Default" # 截图方式，可选值为 "Default"、"BGR" 和 "SCK"
@@ -134,7 +134,7 @@ screencap_mode = "Default" # 截图方式，可选值为 "Default"、"BGR" 和 "
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "Waydroid"
 lifecycle = "auto"
 ```
@@ -144,7 +144,6 @@ lifecycle = "auto"
 | `lifecycle` | Waydroid 没有运行时 | 任务文件关闭游戏时 |
 | --- | --- | --- |
 | `auto`（默认） | 启动 | 如果由本次运行启动，则停止 Waydroid，否则只关闭游戏 |
-| `managed` | 启动 | 停止 Waydroid |
 | `keep` | 启动 | 只关闭游戏 |
 | `manual` | 报错 | 只关闭游戏 |
 
@@ -156,7 +155,7 @@ lifecycle = "auto"
 version = 2
 client_type = "YoStarJP"
 
-[connection]
+[device]
 type = "ADB"
 ```
 
@@ -177,7 +176,7 @@ type = "ADB"
 version = 2
 account = "1234"
 
-[connection]
+[device]
 type = "MuMuPro"
 ```
 
@@ -192,7 +191,7 @@ type = "MuMuPro"
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 
 [report.penguin]
@@ -208,7 +207,7 @@ enable = true
 ```toml
 version = 2
 
-[connection]
+[device]
 type = "MuMuPro"
 
 [behavior]
