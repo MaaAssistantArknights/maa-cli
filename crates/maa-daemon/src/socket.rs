@@ -6,6 +6,8 @@ use std::{
     path::Path,
 };
 
+pub(crate) use platform::ClientStream;
+
 /// The entry point of a daemon, of which there is only one for each state directory.
 ///
 /// It accepts no requests from other users or computers.
@@ -69,7 +71,7 @@ impl Listener {
 /// # Errors
 ///
 /// Returns an error if there may be one, but the connection failed.
-pub async fn connect(state_dir: &Path) -> io::Result<Option<platform::ClientStream>> {
+pub(crate) async fn connect(state_dir: &Path) -> io::Result<Option<ClientStream>> {
     platform::connect(state_dir).await
 }
 

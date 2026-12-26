@@ -66,7 +66,7 @@ enum WhenBusy {
 
 ### 路径
 
-`DeviceSpec` 和任务参数中的路径都是绝对路径，因为 Daemon 的当前目录和 `PATH` 可能与客户端不同。`adb_path` 同样如此，默认的 `adb` 由客户端按自身的 `PATH` 解析。PlayCover 不使用 ADB，`adb_path` 为空。
+`DeviceSpec` 和任务参数中的路径都是绝对路径，因为 Daemon 的当前目录和 `PATH` 可能与客户端不同。`adb_path` 同样如此，默认的 `adb` 由客户端按自身的 `PATH` 解析。PlayCover 不使用 ADB，`adb_path` 为空。`library` 可以只是文件名，此时由系统查找动态库。
 
 ### 设备
 
@@ -292,6 +292,7 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 | `maa device stop` | 没有会话，停止环境 | 报错 |
 
 - 是否使用 Daemon 不影响计划、日志、汇总和退出码。没有 Daemon 时 `maa run` 同样等待设备，但不保证多个等待者的顺序。
+- 等待设备时输出等待的原因。
 - 按 Ctrl-C 时取消运行，并等待它结束。再按一次时立即退出，此时连接断开，Daemon 继续停止任务。
 
 ### 操作设备的命令
@@ -305,21 +306,22 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 
 ### 查看和取消运行的命令
 
-| 命令 | 作用 | 协议版本不同时 |
-| --- | --- | --- |
-| `maa serve [--idle-timeout <秒>]` | 启动 Daemon | |
-| `maa status` | 列出运行 | 只显示编号、名称、设备和是否结束 |
-| `maa status <编号>` | 显示一次运行的汇总 | 报错 |
-| `maa status <编号> -f` | 持续显示日志直到运行结束 | 报错 |
-| `maa stop [编号]` | 取消运行，只有一次未结束的运行时可以省略编号 | 可用 |
+| 命令 | 作用 |
+| --- | --- |
+| `maa serve [--idle-timeout <秒>]` | 启动 Daemon |
+| `maa ps` | 列出运行、它们的状态和正在执行的任务 |
+| `maa watch [编号]` | 显示进度直到运行结束，然后输出汇总 |
+| `maa cancel [编号]...` | 取消一次或多次运行 |
 
-- 这些命令需要 Daemon，不要求 maa-cli 的版本相同。版本不同时提示重启 `maa serve`。
-- `maa stop` 不关闭游戏，关闭游戏使用 `maa closedown`。
-- `maa status -f` 被中断时只停止显示，不取消运行。
+- `maa ps`、`maa watch` 和 `maa cancel` 需要 Daemon。maa-cli 的版本不同时仍然可用，并提示重启 `maa serve`。协议版本不同时报错。
+- 只有一次未结束的运行时，可以省略编号。有多次时报错，并列出它们的编号和名称。
+- `maa watch` 被中断时只停止显示，不取消运行。
+- `maa cancel` 从编号最大的运行开始取消，避免排队的运行在此期间开始。任意一个编号不存在时报错，不取消任何运行。没有需要取消的运行时成功。
+- `maa cancel` 不关闭游戏，关闭游戏使用 `maa closedown`。
 
 ## 10. 使用者的责任
 
 - `maa serve` 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid 和 PlayCover，通过代理的变量发送上报。由服务管理器启动时，需要传入这些变量。
-- 服务管理器停止 `maa serve` 的时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
+- 服务管理器停止 `maa serve` 时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=mixed`，否则 Worker 同时被终止，任务不能正常停止。时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
 - 更新 maa-cli 后重启 `maa serve`。
 - 同一台手机的 USB 序列号和网络地址视为两台设备，不能同时使用。

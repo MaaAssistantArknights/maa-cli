@@ -586,7 +586,7 @@ mod tests {
         if std::env::var_os("MAA_MIRROR_LOG_CHILD").is_some() {
             crate::command::Cli::parse_from(["maa", "list", "-vvv"])
                 .log
-                .init_logger()
+                .init_logger(::log::Level::Warn)
                 .unwrap();
             assert!(
                 api_reply(

@@ -14,21 +14,23 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use follow::Interrupt;
 use jiff::Timestamp;
 use log::warn;
 use maa_config::{
     profile::{Installation, Overrides, Profile},
     task::{AccountTasks, EvaluateArgs, TaskFile, sessions},
 };
+use maa_daemon::{Submission, WhenBusy};
 use maa_executor::{
-    AutoReconnect, DeviceSpec, EnvPlan, Executor, Login, RunPlan, SessionPlan, StopEnv, TaskPlan,
-    mask,
+    AutoReconnect, DeviceSpec, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan, mask,
 };
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
 use maa_types::{ClientType, TaskType};
+use tokio::select;
 
+use self::follow::Interrupt;
+pub use self::{follow::ActiveRun, summary::Summary};
 use super::{
     CommonArgs, Files, migrate_legacy_tasks_json,
     preset::{Preset, PresetContext},
@@ -138,7 +140,9 @@ impl<'a> Runner<'a> {
         let plan = self
             .profile
             .run_plan(sessions, file.start_game(), file.close_game());
-        self.run(&self.files()?, Some(&accounts), plan)
+        let name = path.file_stem().unwrap_or_default().display();
+        let name = format!("run {name}");
+        self.run(name, &self.files()?, Some(&accounts), plan)
     }
 
     /// Starts the game and logs in, after starting the environment if necessary.
@@ -152,7 +156,7 @@ impl<'a> Runner<'a> {
             tasks: Vec::new(),
         };
         let plan = self.profile.run_plan(vec![session], true, false);
-        self.run(&self.files()?, None, plan)
+        self.run("startup", &self.files()?, None, plan)
     }
 
     /// Closes the game, which is not running if the environment is not running either.
@@ -160,7 +164,7 @@ impl<'a> Runner<'a> {
         self.check_overlay(TaskType::CloseDown)?;
         let plan = self.profile.run_plan(Vec::new(), false, true);
         // This does not depend on the latest resources, so it also works offline.
-        self.run(&self.files()?, None, plan)
+        self.run("closedown", &self.files()?, None, plan)
     }
 
     /// Runs the task of a preset command in the game as it is.
@@ -184,7 +188,7 @@ impl<'a> Runner<'a> {
             }],
         };
         let plan = self.profile.run_plan(vec![session], false, false);
-        self.run(&files, None, plan)
+        self.run(P::KIND.to_str().to_lowercase(), &files, None, plan)
     }
 
     /// Returns an error if there are parameters for the command that would be ignored, because they
@@ -202,7 +206,7 @@ impl<'a> Runner<'a> {
 
     /// Starts the environment of the device without the game.
     pub fn start_device(&self) -> Result<()> {
-        self.change_environment(EnvPlan {
+        self.change_environment("device start", EnvPlan {
             start: true,
             stop: StopEnv::Never,
         })
@@ -210,13 +214,13 @@ impl<'a> Runner<'a> {
 
     /// Stops the environment of the device, which also ends the game.
     pub fn stop_device(&self) -> Result<()> {
-        self.change_environment(EnvPlan {
+        self.change_environment("device stop", EnvPlan {
             start: false,
             stop: StopEnv::Always,
         })
     }
 
-    fn change_environment(&self, environment: EnvPlan) -> Result<()> {
+    fn change_environment(&self, name: &str, environment: EnvPlan) -> Result<()> {
         if self.profile.environment().is_none() {
             bail!(
                 "maa cannot start or stop the device of this profile, only Waydroid is supported"
@@ -226,14 +230,20 @@ impl<'a> Runner<'a> {
             environment,
             ..self.profile.run_plan(Vec::new(), false, false)
         };
-        self.run(&self.files()?, None, plan)
+        self.run(name, &self.files()?, None, plan)
     }
 
     /// Executes a plan, or shows it with `--dry-run`.
     ///
-    /// `accounts` are the tasks of a task file, which the plan does not contain if they are
-    /// skipped.
-    fn run(&self, files: &Files, accounts: Option<&[AccountTasks]>, plan: RunPlan) -> Result<()> {
+    /// `name` is shown to other programs, so it must not contain an account. `accounts` are the
+    /// tasks of a task file, which the plan does not contain if they are skipped.
+    fn run(
+        &self,
+        name: impl Into<String>,
+        files: &Files,
+        accounts: Option<&[AccountTasks]>,
+        plan: RunPlan,
+    ) -> Result<()> {
         if self.profile.task_context().account.is_some()
             && plan.sessions.iter().any(|session| session.login.is_none())
         {
@@ -252,23 +262,28 @@ impl<'a> Runner<'a> {
             return Ok(());
         }
 
-        let spec = self.device_spec(files)?;
-        let executor = Executor {
-            launcher: worker::launcher()?,
-            state_dir: self.app.dirs().state().to_owned(),
-            agent: self.app.http()?.clone(),
+        let submission = Submission {
+            name: name.into(),
+            device: self.device_spec(files)?,
+            plan,
+            // All other commands depend on what the game shows right now.
+            when_busy: if accounts.is_some() {
+                WhenBusy::Queue
+            } else {
+                WhenBusy::Fail
+            },
         };
         let interrupt = Interrupt::register()?;
         worker::block_on(async {
-            let mut device = executor.open(spec)?;
-            let (run, events) = device.run(plan)?;
-            let status = follow::follow(&run, events, &interrupt).await;
+            let run = select! {
+                run = ActiveRun::submit(self.app, submission) => run?,
+                () = interrupt.wait() => bail!("Interrupted by user!"),
+            };
+            let status = &run.follow(interrupt.wait()).await?.status;
             if !self.args.no_summary && !status.sessions.is_empty() {
-                print!("{}", summary::Summary::new(&status));
+                print!("{}", Summary::new(status));
             }
-            interrupt.exit_on_next_signal();
-            device.close().await;
-            follow::result(&status)
+            follow::result(status)
         })?
     }
 
@@ -286,7 +301,7 @@ impl<'a> Runner<'a> {
             core.snapshot(),
             maa_resource.as_ref().and_then(MaaResource::snapshot),
         ];
-        let spec = self.profile.device_spec(Installation {
+        let mut spec = self.profile.device_spec(Installation {
             library: core.library_file(),
             resources: resources.clone(),
             locks: snapshots
@@ -298,6 +313,13 @@ impl<'a> Runner<'a> {
         for dir in &spec.core.resources {
             let hot_update = self.app.dirs().hot_update_resource();
             migrate_legacy_tasks_json(&dir.join("resource"), hot_update)?;
+        }
+        // The daemon can have another `PATH`. PlayCover does not use adb.
+        let adb = &mut spec.connection.adb_path;
+        if !adb.is_empty() {
+            *adb = find_program(adb).with_context(|| {
+                format!("`{adb}` was not found, install it or set `device.adb_path` in the profile")
+            })?;
         }
         Ok(spec)
     }
@@ -312,5 +334,42 @@ impl<'a> Runner<'a> {
 
     fn files(&self) -> Result<Files> {
         Files::find(self.app, self.profile.uses_user_resource())
+    }
+}
+
+/// Returns the absolute path of a program, which is searched for in `PATH` if it is only a name.
+fn find_program(program: &str) -> Option<String> {
+    let mut path = PathBuf::from(program);
+    if cfg!(windows) && path.extension().is_none() {
+        path.set_extension("exe");
+    }
+    if path.components().count() == 1 {
+        let dirs = std::env::var_os("PATH")?;
+        path = std::env::split_paths(&dirs)
+            .map(|dir| dir.join(&path))
+            .find(|path| path.is_file())?;
+    }
+    std::path::absolute(path)
+        .ok()?
+        .into_os_string()
+        .into_string()
+        .ok()
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programs_have_absolute_paths() {
+        // Cargo is always there during a test.
+        let cargo = find_program("cargo").unwrap();
+        assert!(Path::new(&cargo).is_absolute());
+        assert_eq!(find_program(&cargo).unwrap(), cargo);
+        assert_eq!(find_program("no-such-program"), None);
+        let relative = Path::new("tools").join("adb");
+        let path = find_program(relative.to_str().unwrap()).unwrap();
+        assert!(Path::new(&path).is_absolute());
     }
 }

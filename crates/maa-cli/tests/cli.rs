@@ -8,6 +8,12 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
+#[cfg(unix)]
+use std::{
+    process::Child,
+    thread,
+    time::{Duration, Instant},
+};
 
 use tempfile::TempDir;
 
@@ -230,6 +236,11 @@ fn closedown_succeeds_if_the_game_is_not_running() {
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     assert_eq!(sandbox.run(&["closedown"]), "");
+
+    let device = "device = { type = 'ADB', adb_path = 'missing-adb', address = '127.0.0.1:1' }";
+    sandbox.write("profiles/adb.toml", &format!("version = 2\n{device}"));
+    let stderr = sandbox.fail(&["closedown", "-p", "adb"]);
+    assert!(stderr.contains("`missing-adb` was not found"), "{stderr}");
 }
 
 /// Uses a program that pretends to be both waydroid and adb.
@@ -284,42 +295,204 @@ esac
     }
 }
 
+/// Starts `maa serve` and waits until it accepts clients.
 #[cfg(unix)]
-#[test]
-fn serve() {
-    use std::{
-        io::{BufRead, BufReader, Write},
-        os::unix::net::UnixStream,
-    };
+fn start_daemon(mut command: Command) -> Child {
+    use std::io::{BufRead, BufReader};
 
-    let sandbox = Sandbox::new();
-    let mut daemon = sandbox
-        .command(&["serve", "--idle-timeout", "0"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut daemon = command.stdout(Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     let mut output = BufReader::new(daemon.stdout.take().unwrap());
     output.read_line(&mut line).unwrap();
     assert_eq!(line, "The daemon is ready\n");
+    daemon
+}
 
-    let another = sandbox.maa(&["serve"]);
-    assert!(!another.status.success());
-    let error = String::from_utf8(another.stderr).unwrap();
-    assert!(error.contains("another daemon is running"), "{error}");
+/// Sends a signal such as `-INT` to a process.
+#[cfg(unix)]
+fn kill(signal: &str, process: &Child) {
+    let id = process.id().to_string();
+    let status = Command::new("kill").args([signal, &id]).status();
+    assert!(status.unwrap().success());
+}
 
-    let mut stream = UnixStream::connect(sandbox.dir("state/daemon.sock")).unwrap();
-    let hello = r#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"protocol":1,"client":"x"}}"#;
-    writeln!(stream, "{hello}").unwrap();
-    let mut answer = String::new();
-    BufReader::new(stream).read_line(&mut answer).unwrap();
-    assert!(answer.contains("maa-cli/"), "{answer}");
+#[cfg(unix)]
+#[test]
+fn serve() {
+    let sandbox = Sandbox::new();
+    // Nothing listens on this port, so there is nothing to close.
+    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
+    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    for args in ["ps", "watch", "cancel"] {
+        let stderr = sandbox.fail(&[args]);
+        assert!(stderr.contains("start it with `maa serve`"), "{stderr}");
+    }
 
-    let id = daemon.id().to_string();
-    let stop = Command::new("kill").args(["-TERM", &id]).status().unwrap();
-    assert!(stop.success());
+    let mut daemon = start_daemon(sandbox.command(&["serve", "--idle-timeout", "0"]));
+    let stderr = sandbox.fail(&["serve"]);
+    assert!(stderr.contains("another daemon is running"), "{stderr}");
+    assert!(!sandbox.run(&["ps"]).contains("closedown"));
+
+    assert_eq!(sandbox.run(&["closedown"]), "");
+    let list = sandbox.run(&["ps"]);
+    let run = list.lines().find(|line| line.contains("closedown"));
+    assert!(run.unwrap().contains("Succeeded"), "{list}");
+    let run = "Run 1 (closedown) on 127.0.0.1_1: Succeeded\n";
+    assert_eq!(sandbox.run(&["watch", "1"]), run);
+    let stderr = sandbox.fail(&["watch"]);
+    assert!(stderr.contains("There is no active run"), "{stderr}");
+    for args in [&["cancel"][..], &["cancel", "1"]] {
+        assert_eq!(sandbox.run(args), "There is no active run\n");
+    }
+    for command in ["watch", "cancel"] {
+        let stderr = sandbox.fail(&[command, "2"]);
+        assert!(stderr.contains("here is no run 2"), "{stderr}");
+    }
+
+    kill("-TERM", &daemon);
     assert!(daemon.wait().unwrap().success());
     assert!(!sandbox.dir("state/daemon.sock").exists());
+    assert_eq!(sandbox.run(&["closedown"]), "");
+}
+
+#[cfg(unix)]
+#[test]
+fn device_of_another_program() {
+    let sandbox = Sandbox::new();
+    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
+    let task = "version = 2\ntasks = [{ type = 'Mall' }]";
+    sandbox.write("tasks/daily.toml", task);
+    // The updates before a run come from this server. Files with an ETag are not downloaded again,
+    // for which the server may have no thread left while another run keeps its connections open.
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let api_url = format!("http://{}", server.server_addr());
+    thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let etag = tiny_http::Header::from_bytes("ETag", "1").unwrap();
+            let response = tiny_http::Response::from_string("{}").with_header(etag);
+            let _ = request.respond(response);
+        }
+    });
+    let config = format!("resource.auto_update = false\nhot_update.api_url = '{api_url}'");
+    sandbox.write("cli.toml", &config);
+    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    let lock = sandbox.dir("state/devices/127.0.0.1_1/device.lock");
+    touch(&lock);
+    let lock = fs::File::open(lock).unwrap();
+    lock.lock().unwrap();
+
+    let stderr = sandbox.fail(&["closedown"]);
+    assert!(
+        stderr.contains("used by another run or program"),
+        "{stderr}"
+    );
+
+    let start = |args: &[&str], log: &Path| {
+        let log = fs::File::create(log).unwrap();
+        let mut command = sandbox.command(args);
+        command
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().unwrap());
+        command.stderr(log).spawn().unwrap()
+    };
+    let interrupt = |mut run: Child, log: &Path| {
+        kill("-INT", &run);
+        assert!(!run.wait().unwrap().success());
+        let output = fs::read_to_string(log).unwrap();
+        assert!(output.contains("Interrupted by user!"), "{output}");
+    };
+    let log = sandbox.dir("log");
+    let mut run = start(&["run", "daily"], &log);
+    wait_for_log(&log, "Waiting for another program", &mut run);
+    interrupt(run, &log);
+
+    let mut daemon = start_daemon(sandbox.command(&["serve"]));
+    let mut first = start(&["run", "daily"], &log);
+    wait_for_log(&log, "Waiting for another program", &mut first);
+    let watch_log = sandbox.dir("watch_log");
+    let mut watch = start(&["watch"], &watch_log);
+    let state = "Run 1 (run daily) on 127.0.0.1_1: Waiting for another program\n";
+    wait_for_log(&watch_log, state, &mut watch);
+    let second_log = sandbox.dir("second_log");
+    let mut second = start(&["run", "daily"], &second_log);
+    wait_for_log(&second_log, "Waiting for other runs", &mut second);
+
+    let list = sandbox.run(&["ps"]);
+    assert!(list.contains("Waiting for another program"), "{list}");
+    let stderr = sandbox.fail(&["cancel"]);
+    let expected = "add an ID: 1 (run daily), 2 (run daily)";
+    assert!(stderr.contains(expected), "{stderr}");
+    interrupt(second, &second_log);
+    assert_eq!(sandbox.run(&["cancel"]), "Cancelling run 1 (run daily)\n");
+    assert!(!first.wait().unwrap().success());
+    assert!(watch.wait().unwrap().success());
+    let output = fs::read_to_string(&watch_log).unwrap();
+    assert!(output.contains("127.0.0.1_1: Cancelled\n"), "{output}");
+    kill("-TERM", &daemon);
+    assert!(daemon.wait().unwrap().success());
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_of_another_version() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixListener,
+    };
+
+    use serde_json::json;
+
+    let sandbox = Sandbox::new();
+    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
+    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    fs::create_dir_all(sandbox.dir("state")).unwrap();
+    let listener = UnixListener::bind(sandbox.dir("state/daemon.sock")).unwrap();
+    thread::spawn(move || {
+        for client in listener.incoming() {
+            let mut client = client.unwrap();
+            let requests = BufReader::new(client.try_clone().unwrap()).lines();
+            for request in requests.map_while(Result::ok) {
+                let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+                let result = match request["method"].as_str().unwrap() {
+                    "hello" => {
+                        json!({ "protocol": maa_daemon::PROTOCOL, "server": "maa-cli/0.0.0" })
+                    }
+                    "run.list" => json!([]),
+                    method => panic!("unexpected request {method}"),
+                };
+                let answer = json!({ "jsonrpc": "2.0", "id": request["id"], "result": result });
+                writeln!(client, "{answer}").unwrap();
+            }
+        }
+    });
+
+    let stderr = sandbox.fail(&["closedown"]);
+    let expected = "The daemon belongs to maa-cli/0.0.0, restart `maa serve`";
+    assert!(stderr.contains(expected), "{stderr}");
+    // The runs of the old daemon can still be seen.
+    let output = sandbox.maa(&["ps"]);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains(expected), "{stderr}");
+}
+
+/// Waits until the process has logged this text.
+#[cfg(unix)]
+#[track_caller]
+fn wait_for_log(log: &Path, text: &str, process: &mut Child) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let running = Instant::now() < deadline && process.try_wait().unwrap().is_none();
+        let content = fs::read_to_string(log).unwrap();
+        if content.contains(text) {
+            return;
+        }
+        assert!(running, "{content}");
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -838,11 +1011,7 @@ fn version_of_real_core() {
 #[test]
 #[ignore = "need installed MaaCore"]
 fn run_v2_with_real_core() {
-    use std::{
-        os::unix::fs::PermissionsExt,
-        thread,
-        time::{Duration, Instant},
-    };
+    use std::os::unix::fs::PermissionsExt;
 
     if std::env::var_os("SKIP_CORE_TEST").is_some() {
         return;
@@ -893,30 +1062,40 @@ esac
     let closed = fs::read_to_string(sandbox.dir("closed")).unwrap();
     assert!(closed.contains("com.hypergryph.arknights"), "{closed}");
 
-    let log = sandbox.dir("log");
-    let mut child = command(&["run", "daily", "-v"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(fs::File::create(&log).unwrap())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !fs::read_to_string(&log).unwrap().contains("StartUp Start") {
-        assert!(Instant::now() < deadline && child.try_wait().unwrap().is_none());
-        thread::sleep(Duration::from_millis(50));
-    }
-    let mut kill = Command::new("kill");
-    let kill = kill.args(["-INT", &child.id().to_string()]).status();
-    assert!(kill.unwrap().success());
+    // The second time, it runs in the daemon and is stopped by another command.
+    for with_daemon in [false, true] {
+        let mut daemon = with_daemon.then(|| start_daemon(command(&["serve"])));
+        let log = sandbox.dir("log");
+        let mut child = command(&["run", "daily", "-v"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        wait_for_log(&log, "StartUp Start", &mut child);
+        if with_daemon {
+            let list = sandbox.run(&["ps"]);
+            assert!(list.contains("run daily"), "{list}");
+            assert!(list.contains("Running: StartUp (1/"), "{list}");
+            assert_eq!(sandbox.run(&["cancel"]), "Cancelling run 1 (run daily)\n");
+        } else {
+            kill("-INT", &child);
+        }
 
-    let output = child.wait_with_output().unwrap();
-    let stderr = fs::read_to_string(&log).unwrap();
-    assert!(!output.status.success());
-    assert!(stderr.contains("Interrupted by user!"), "{stderr}");
-    assert!(stderr.contains("Account 1**4"), "{stderr}");
-    assert!(!stderr.contains("1234"), "{stderr}");
-    let summary = String::from_utf8_lossy(&output.stdout);
-    assert!(summary.contains(" Stopped\n"), "{summary}");
-    assert!(summary.contains("Account 5**8\n"), "{summary}");
-    assert!(summary.contains("[Fight] Unstarted\n"), "{summary}");
+        let output = child.wait_with_output().unwrap();
+        let stderr = fs::read_to_string(&log).unwrap();
+        assert!(!output.status.success());
+        assert!(stderr.contains("Interrupted by user!"), "{stderr}");
+        assert!(stderr.contains("Account 1**4"), "{stderr}");
+        assert!(!stderr.contains("1234"), "{stderr}");
+        let summary = String::from_utf8_lossy(&output.stdout);
+        assert!(summary.contains(" Stopped\n"), "{summary}");
+        assert!(summary.contains("Account 5**8\n"), "{summary}");
+        assert!(summary.contains("[Fight] Unstarted\n"), "{summary}");
+        if let Some(daemon) = &mut daemon {
+            assert!(sandbox.run(&["watch", "1"]).ends_with(&*summary));
+            kill("-TERM", daemon);
+            assert!(daemon.wait().unwrap().success());
+        }
+    }
 }

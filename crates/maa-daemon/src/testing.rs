@@ -15,9 +15,11 @@ use maa_types::{ClientType, TaskType, TouchMode};
 use maa_worker::fake;
 use serde_json::{Map, Value};
 use tempfile::TempDir;
-use tokio::time::sleep;
+use tokio::{sync::oneshot, task::JoinHandle, time::sleep};
 
-use crate::{Daemon, Notification, Result, RunInfo, Submission, SubmittedRun, WhenBusy};
+use crate::{
+    Daemon, Listener, Notification, Result, RunInfo, Submission, SubmittedRun, WhenBusy, serve,
+};
 
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -110,6 +112,38 @@ impl Program {
 
     fn calls_path(&self, address: &str) -> PathBuf {
         self.dir.path().join("devices").join(address).join("calls")
+    }
+}
+
+/// A daemon that serves clients.
+pub(crate) struct Server {
+    pub program: Program,
+    pub state_dir: TempDir,
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<()>,
+}
+
+impl Server {
+    pub fn start() -> Self {
+        let program = Program::new();
+        let daemon = Daemon::new(program.other_program(), IDLE_TIMEOUT);
+        let state_dir = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(state_dir.path()).unwrap();
+        let (stop, stopped) = oneshot::channel();
+        let task = tokio::spawn(serve(daemon, listener, "server/1.0", async {
+            let _ = stopped.await;
+        }));
+        Self {
+            program,
+            state_dir,
+            stop,
+            task,
+        }
+    }
+
+    pub async fn stop(self) {
+        self.stop.send(()).unwrap();
+        self.task.await.unwrap();
     }
 }
 

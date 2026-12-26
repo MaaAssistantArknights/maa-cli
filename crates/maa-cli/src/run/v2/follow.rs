@@ -1,6 +1,7 @@
 //! The progress and the result of a run.
 
 use std::{
+    pin::pin,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -8,12 +9,14 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use log::{error, info, warn};
-use maa_executor::{Error, Event, Events, Outcome, Phase, Run, RunStatus};
+use maa_daemon::{Daemon, Notification, RemoteRun, RunInfo, Submission, SubmittedRun, Waiting};
+use maa_executor::{Error, Outcome, Phase, RunStatus};
 use tokio::{select, time::sleep};
 
 use super::{super::interrupt_flag, messages};
+use crate::{context::AppContext, daemon};
 
 /// A flag that the first Ctrl-C or termination signal sets. The next one ends the process.
 pub struct Interrupt(Arc<AtomicBool>);
@@ -29,42 +32,115 @@ impl Interrupt {
             sleep(Duration::from_millis(100)).await;
         }
     }
+}
 
-    /// Lets the next signal end the process, even if it is the first one.
-    pub fn exit_on_next_signal(&self) {
-        self.0.store(true, Ordering::Relaxed);
+/// A run in `maa serve` or in this process.
+pub enum ActiveRun {
+    Remote(RemoteRun),
+    /// The daemon only exists for this run, so that it behaves in the same way.
+    Local(SubmittedRun, Daemon),
+}
+
+impl ActiveRun {
+    /// Submits a run to `maa serve`, or starts it in this process if there is no such daemon.
+    pub async fn submit(app: &AppContext, submission: Submission) -> Result<Self> {
+        if let Some(client) = daemon::connect(app).await? {
+            daemon::check_version(&client)?;
+            return Ok(Self::Remote(client.submit(&submission).await?));
+        }
+        let daemon = Daemon::new(daemon::executor(app)?, Duration::ZERO);
+        let run = daemon.submit(daemon::NAME, submission).await?;
+        Ok(Self::Local(run, daemon))
+    }
+
+    /// Logs the progress until the run has ended, and cancels it once `interrupted` is ready.
+    ///
+    /// Returns the final state.
+    pub async fn follow(mut self, interrupted: impl Future<Output = ()>) -> Result<Arc<RunInfo>> {
+        let mut interrupted = pin!(interrupted);
+        let mut cancelled = false;
+        let mut progress = Progress::default();
+        let mut run = match &self {
+            Self::Remote(run) => run.info.clone(),
+            Self::Local(run, _) => run.info.clone(),
+        };
+        progress.update(&run);
+        while !run.finished {
+            let notification = select! {
+                notification = self.recv() => notification?,
+                () = &mut interrupted, if !cancelled => {
+                    cancelled = true;
+                    warn!("Stopping, interrupt again to exit immediately");
+                    self.cancel().await?;
+                    continue;
+                }
+            };
+            match notification {
+                Some(Notification::Updated(info)) => {
+                    run = info;
+                    progress.update(&run);
+                }
+                Some(Notification::Message(message)) => {
+                    if let Some(at) = message.at {
+                        progress.enter_session(&run, at.session);
+                    }
+                    messages::log(&message.message);
+                }
+                Some(Notification::Lagged(count)) => warn!("{count} messages are missing"),
+                None => return Err(Error::Interrupted.into()),
+            }
+        }
+        Ok(run)
+    }
+
+    async fn recv(&mut self) -> Result<Option<Notification>> {
+        match self {
+            Self::Remote(run) => run
+                .recv()
+                .await
+                .context("Lost the connection to `maa serve`, the result is unknown"),
+            Self::Local(run, _) => Ok(run.notifications.recv().await),
+        }
+    }
+
+    async fn cancel(&mut self) -> Result<()> {
+        match self {
+            Self::Remote(run) => run.cancel().await?,
+            Self::Local(run, daemon) => daemon.cancel(run.info.id)?,
+        }
+        Ok(())
     }
 }
 
-/// Logs the progress of a run and cancels it on the first interrupt.
-///
-/// Returns the status at the end of the run.
-pub async fn follow(run: &Run, mut events: Events, interrupt: &Interrupt) -> Arc<RunStatus> {
-    let mut cancelled = false;
-    let mut session = None;
-    loop {
-        let event = select! {
-            event = events.recv() => event,
-            () = interrupt.wait(), if !cancelled => {
-                cancelled = true;
-                warn!("Stopping, interrupt again to exit immediately");
-                run.cancel();
-                continue;
+/// What has already been logged.
+#[derive(Default)]
+struct Progress {
+    waiting: Option<Waiting>,
+    session: Option<usize>,
+    errors: usize,
+}
+
+impl Progress {
+    fn update(&mut self, run: &RunInfo) {
+        if self.waiting != run.waiting {
+            self.waiting = run.waiting;
+            match run.waiting {
+                Some(Waiting::Runs) => warn!("Waiting for other runs on this device"),
+                Some(Waiting::Program) => warn!("Waiting for another program to close the device"),
+                None => {}
             }
-        };
-        match event {
-            Some(Event::Message { at, message }) => {
-                if let Some(at) = at
-                    && session.replace(at.session) != Some(at.session)
-                    && let Some(name) = &run.status().sessions[at.session].name
-                {
-                    info!("Account {name}");
-                }
-                messages::log(&message);
-            }
-            Some(Event::Error(message)) => error!("{message}"),
-            Some(Event::Phase(_) | Event::Task { .. }) => {}
-            None => return run.status(),
+        }
+        for error in &run.status.errors[self.errors..] {
+            error!("{error}");
+        }
+        self.errors = run.status.errors.len();
+    }
+
+    fn enter_session(&mut self, run: &RunInfo, session: usize) {
+        if self.session.replace(session) != Some(session)
+            && let Some(name) = &run.status.sessions[session].name
+        {
+            info!("Account {name}");
         }
     }
 }
