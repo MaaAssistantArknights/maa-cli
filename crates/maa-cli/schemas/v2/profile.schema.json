@@ -19,7 +19,8 @@
     },
     "account": {
       "type": "string",
-      "description": "The account to log in to if the task file has no sessions."
+      "description": "The account to log in to if the task file has no sessions.",
+      "minLength": 1
     },
     "connection": {
       "$ref": "#/definitions/Connection"

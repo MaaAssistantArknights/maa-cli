@@ -24,9 +24,9 @@ tasks:
       # Fight the current or the last stage while a side story is open, without asking
       - if: { on_side_story: true }
         params: { stage: "" }
-      # Use up to 5 medicines expiring within one day on Sunday
+      # Use the medicines that expire within one day on Sunday
       - if: { weekdays: [Sun] }
-        params: { medicine: 5, medicine_expire_days: 1 }
+        params: { medicine_expire_days: 1 }
 
   - type: Recruit
     params:

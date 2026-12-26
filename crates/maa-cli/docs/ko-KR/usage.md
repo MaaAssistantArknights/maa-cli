@@ -161,13 +161,13 @@ maa self update # maa-cli 자체 업데이트
 | --- | --- |
 | `maa list` | 모든 사용자 정의 작업을 나열 |
 | `maa activity [클라이언트]` | 현재 열려 있는 이벤트와 스테이지를 표시. 기본값은 중국 공식 서버 |
-| `maa remainder <주기>` | [사용자 정의 주기](tasks.md#사용자-정의-주기)에서 오늘의 나머지를 계산 |
+| `maa remainder <주기>` | [사용자 정의 주기](tasks.md#사용자-정의-주기)에서 오늘의 나머지를 계산. 기본적으로 게임 시간을 사용 |
 | `maa dir <디렉터리>` | 디렉터리의 경로를 출력. 예를 들어 `maa dir config`는 설정 디렉터리를 출력 |
 | `maa version` | maa-cli와 MaaCore의 버전을 표시 |
 | `maa init` | profile 생성 |
 | `maa convert <입력> [출력]` | 설정 파일의 형식을 TOML, YAML, JSON 사이에서 변환 |
 | `maa import <파일 또는 URL>` | 파일을 설정 디렉터리로 가져오기. 종류는 `-t`로 지정하며 기본값은 작업 파일 |
 | `maa migrate` | [이전 설정 마이그레이션](migration.md) |
-| `maa cleanup` | 캐시, 로그, 디버그 파일을 삭제. 먼저 파일 목록을 표시하고, Enter를 누르면 삭제 |
+| `maa cleanup` | 캐시, 로그, 디버그 파일을 삭제. 사용 중인 기기의 파일은 제외. 먼저 파일 목록을 표시하고, Enter를 누르면 삭제 |
 
 다른 옵션은 `maa help <명령어>`로 확인할 수 있습니다.

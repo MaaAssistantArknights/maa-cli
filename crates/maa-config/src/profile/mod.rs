@@ -85,6 +85,11 @@ impl Profile {
         self.user_resource
     }
 
+    /// Returns the environment of the device, or `None` if the user takes care of it.
+    pub fn env(&self) -> Option<Env> {
+        self.connection.env()
+    }
+
     /// Returns whether to start the environment if it is not running.
     pub fn starts_env(&self) -> bool {
         self.connection.lifecycle() != Some(Lifecycle::Manual)
@@ -123,7 +128,7 @@ impl Profile {
     pub fn device_spec(&self, installation: Installation) -> Result<DeviceSpec, Error> {
         let client_type = self.context.client_type;
         let connection = self.connection.resolve(client_type, adb::online_device)?;
-        let env = self.connection.env();
+        let env = self.env();
 
         let Installation {
             library,
@@ -171,6 +176,7 @@ struct RawProfile {
     #[cfg_attr(test, schemars(schema_with = "crate::schema::client_type"))]
     client_type: ClientType,
     /// The account to log in to if the task file has no sessions.
+    #[cfg_attr(test, schemars(length(min = 1)))]
     account: Option<String>,
     connection: ConnectionConfig,
     #[serde(default)]
@@ -246,6 +252,9 @@ impl TryFrom<RawProfile> for Profile {
 
     fn try_from(raw: RawProfile) -> Result<Self, String> {
         let client_type = raw.client_type;
+        if raw.account.as_deref() == Some("") {
+            return Err("`account` cannot be empty".to_owned());
+        }
         if raw.account.is_some() && !client_type.can_switch_account() {
             return Err(format!(
                 "client type `{client_type}` does not support switching accounts, remove `account`"
@@ -519,6 +528,10 @@ mod tests {
             (
                 "version = 2\nconnection.type = 'ADB'\nbehavior.auto_reconnect = 'yes'",
                 "unknown variant `yes`, expected one of `never`, `once`, `always`",
+            ),
+            (
+                "version = 2\naccount = ''\nconnection.type = 'ADB'",
+                "`account` cannot be empty",
             ),
             (
                 "version = 2\nclient_type = 'YoStarEN'\naccount = '1'\nconnection.type = 'ADB'",

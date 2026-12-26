@@ -14,6 +14,7 @@
 | `maa migrate wpf` 生成 v2 的任务文件 | 配合 v2 的 profile 使用 |
 | 通过 SSH 更新资源时，需要安装 `ssh`，并且不再读取 `passphrase` | 使用 ssh-agent，或者在终端中输入密码 |
 | MaaCore 和资源的安装目录在每次更新后都会变化 | 脚本中通过 `maa dir library`、`maa dir resource` 和 `maa dir hot-update` 获取 |
+| `maa remainder` 默认使用 v2 profile 的游戏时间，而不是本地时间 | 需要本地时间时加上 `--timezone=Local` |
 | 编译特性 `git2` 改为 `gix`，删除了 `vendored-openssl` 和 `vendored-libgit2` | 从源码编译时修改 `--features` |
 
 0.7 安装的 MaaCore 和资源可以继续使用，直到下次更新。更新后，数据目录（`maa dir data`）中的 `MaaResource` 和 `MirrorChyan` 不再使用，可以手动删除。

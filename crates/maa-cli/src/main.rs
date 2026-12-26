@@ -151,16 +151,11 @@ fn main() -> Result<()> {
             }
         },
         Command::Activity { client } => activity::display_stage_activity(cx, client)?,
-        Command::Remainder { divisor, timezone } => {
-            use crate::legacy::task::{TimeOffset, remainder_of_day_mod};
-            println!(
-                "{}",
-                remainder_of_day_mod(
-                    timezone.map(TimeOffset::TimeZone).unwrap_or_default(),
-                    divisor
-                )
-            );
-        }
+        Command::Remainder {
+            divisor,
+            timezone,
+            profile,
+        } => println!("{}", run::remainder(cx, divisor, timezone, profile)?),
         Command::Cleanup { targets } => cleanup::cleanup(cx, &targets)?,
         Command::List => {
             print!("{}", tasks::Tasks::new()?)

@@ -1,4 +1,7 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use maa_worker::{Frame, Launcher};
 use tokio::sync::oneshot::error::TryRecvError;
@@ -56,11 +59,7 @@ impl Executor {
     }
 
     pub(crate) fn lock(&self, spec: DeviceSpec, env: Environment) -> Result<Device> {
-        let name = match spec.env {
-            Some(Env::Waydroid) => "waydroid".to_owned(),
-            _ => dir_name(&spec.connection.address),
-        };
-        let user_dir = self.state_dir.join("devices").join(name);
+        let user_dir = device_dir(&self.state_dir, spec.env, &spec.connection.address);
         let lock = DeviceLock::new(&user_dir)?;
 
         let env = Arc::new(env);
@@ -204,6 +203,17 @@ impl Device {
         }
         self.control.as_deref_mut().ok_or(Error::Interrupted)
     }
+}
+
+/// Returns the directory of a device in the directory for the state of all devices.
+///
+/// The address is ignored for [`Env::Waydroid`].
+pub fn device_dir(state_dir: &Path, env: Option<Env>, address: &str) -> PathBuf {
+    let name = match env {
+        Some(Env::Waydroid) => "waydroid".to_owned(),
+        _ => dir_name(address),
+    };
+    state_dir.join("devices").join(name)
 }
 
 /// Returns the name of the directory for the device with this address.

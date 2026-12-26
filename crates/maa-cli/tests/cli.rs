@@ -178,6 +178,61 @@ fn cleanup() {
             .run(&["cleanup"])
             .contains("No files or directories to clean up.")
     );
+
+    // The files of a device in use are kept.
+    let other_debug = device.with_file_name("waydroid").join("debug/asst.log");
+    touch(&device_debug);
+    touch(&other_debug);
+    let locked = fs::File::open(&lock).unwrap();
+    locked.lock().unwrap();
+    let output = sandbox.maa(&["cleanup", "log"]);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("used by another program"), "{stderr}");
+    assert!(device_debug.exists());
+    assert!(!other_debug.exists());
+}
+
+#[test]
+fn remainder() {
+    let sandbox = Sandbox::new();
+    let remainder = |args: &[&str]| sandbox.run(&[&["remainder", "1000000"], args].concat());
+    // These time zones are never on the same day.
+    assert_ne!(
+        remainder(&["--timezone=-12"]),
+        remainder(&["--timezone=14"])
+    );
+    let is_current = |args: &[&str], timezone: &str| {
+        // The day may change between two commands.
+        (0..2).any(|_| remainder(args) == remainder(&["--timezone", timezone]))
+    };
+    assert!(is_current(&[], "Local"));
+
+    sandbox.write("profiles/default.toml", PROFILE_V2);
+    let global = "version = 2\nclient_type = 'YoStarEN'\nconnection.type = 'ADB'";
+    sandbox.write("profiles/global.toml", global);
+    assert!(is_current(&[], "4"));
+    assert!(is_current(&["-p", "global"], "-11"));
+
+    let stderr = sandbox.fail(&["remainder", "3", "-p", "missing"]);
+    assert!(stderr.contains("There is no profile `missing`"), "{stderr}");
+    let stderr = sandbox.fail(&["remainder", "0"]);
+    assert!(stderr.contains("invalid value '0'"), "{stderr}");
+    let stderr = sandbox.fail(&["remainder", "3", "--timezone=100"]);
+    assert!(stderr.contains("a UTC offset from -12 to 14"), "{stderr}");
+}
+
+#[test]
+fn closedown_succeeds_if_the_game_is_not_running() {
+    let sandbox = Sandbox::new();
+    // Nothing listens on this port.
+    let connection = "connection = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    sandbox.write(
+        "profiles/default.toml",
+        &format!("version = 2\n{connection}"),
+    );
+    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    assert_eq!(sandbox.run(&["closedown"]), "The game is not running\n");
 }
 
 #[test]
@@ -506,17 +561,26 @@ fn preview_warns_about_the_current_account_and_unused_answers() {
         r"{ version: 2, start_game: false, tasks: [
             { type: Mall },
             { type: StartUp },
-            { type: Award, params: { enable: false }, inputs: { mail: { id: mail, type: bool } } },
+            { type: Award, inputs: { mail: { id: mail, type: bool }, enable: { id: award, default: true } } },
         ] }",
     );
-    let output = sandbox.maa(&["run", "daily", "--dry-run", "-S", "mail=true"]);
+    let output = sandbox.maa(&[
+        "run",
+        "daily",
+        "--dry-run",
+        "-S",
+        "mail=true",
+        "-S",
+        "award=false",
+    ]);
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "Account (current)\n\
          - Mall: {}\n\
          Account 1**4\n\
          - StartUp: {\"client_type\":\"Official\",\"account_name\":\"1**4\"}\n\
-         - Award: skipped, disabled\n"
+         - Award: skipped, disabled\n  \
+           enable comes from `--set`\n"
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("current account of the game"), "{stderr}");
@@ -524,6 +588,7 @@ fn preview_warns_about_the_current_account_and_unused_answers() {
         stderr.contains("The answer to `mail` is not used"),
         "{stderr}"
     );
+    assert!(!stderr.contains("`award`"), "{stderr}");
 }
 
 #[test]
@@ -589,10 +654,16 @@ fn preset_commands() {
         sandbox.run(&["closedown", "--dry-run"]),
         "Account (current)\n- CloseDown: {\"client_type\":\"Official\"}\n"
     );
+    sandbox.write(
+        "profiles/waydroid.toml",
+        "version = 2\nconnection.type = 'Waydroid'",
+    );
     assert_eq!(
-        sandbox.run(&["closedown", "--runtime", "--dry-run"]),
+        sandbox.run(&["closedown", "--runtime", "--dry-run", "-p", "waydroid"]),
         "Stop the environment\n"
     );
+    let stderr = sandbox.fail(&["closedown", "--runtime", "--dry-run"]);
+    assert!(stderr.contains("only for Waydroid"), "{stderr}");
 
     // The profile decides these.
     for args in [

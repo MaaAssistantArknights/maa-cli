@@ -73,7 +73,7 @@ tasks:
 
 `divisor` 是週期的天數，`remainder` 指定其中的某一天，從 0 開始，預設為 0。例如 `{ divisor: 3, remainder: 1 }` 每三天成立一次。
 
-當天的餘數可以透過 `maa remainder <divisor> --timezone=<時區>` 計算。使用遊戲時間時，官服、B 服和繁中服的時區為 `4`，日服和韓服為 `5`，國際服為 `-11`。
+當天的餘數可以透過 `maa remainder <divisor>` 計算，預設使用 `default` profile 的遊戲時間，`-p <profile>` 使用另一個 profile。條件中設定了 `timezone` 時，加上 `--timezone=<時區>`。
 
 ## 根據條件修改參數
 
@@ -105,7 +105,7 @@ tasks:
       - if: { weekdays: [Tue, Thu, Sat] }
         params: { stage: CE-6 }
       - if: { weekdays: [Sat, Sun] }
-        params: { medicine: 1000, medicine_expire_days: 1 }
+        params: { medicine_expire_days: 1 }
 ```
 
 合併時，物件會逐層合併，例如 `drops`。其他類型的值會被替換，包括陣列。

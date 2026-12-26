@@ -2,7 +2,7 @@ use std::fmt;
 
 use maa_config::{
     mask,
-    task::{AccountTasks, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome},
+    task::{AccountTasks, Answer, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome},
 };
 use maa_executor::{Finish, RunPlan};
 use serde_json::{Map, Value};
@@ -45,7 +45,10 @@ fn write_task(f: &mut fmt::Formatter, task: &EvaluatedTask) -> fmt::Result {
         TaskOutcome::Skipped(SkipReason::Condition(condition)) => {
             writeln!(f, ": skipped, condition not met: {condition}")
         }
-        TaskOutcome::Skipped(SkipReason::Disabled) => writeln!(f, ": skipped, disabled"),
+        TaskOutcome::Skipped(SkipReason::Disabled(answer)) => {
+            writeln!(f, ": skipped, disabled")?;
+            answer.iter().try_for_each(|answer| write_answer(f, answer))
+        }
         TaskOutcome::Planned {
             params,
             overrides,
@@ -55,17 +58,20 @@ fn write_task(f: &mut fmt::Formatter, task: &EvaluatedTask) -> fmt::Result {
             for index in overrides {
                 writeln!(f, "  overrides[{index}] applies")?;
             }
-            for answer in answers {
-                let source = match answer.source {
-                    AnswerSource::CommandLine => "`--set`",
-                    AnswerSource::Session => "`set` of the session",
-                    AnswerSource::Resolver => "its input",
-                };
-                writeln!(f, "  {} comes from {source}", answer.param)?;
-            }
-            Ok(())
+            answers
+                .iter()
+                .try_for_each(|answer| write_answer(f, answer))
         }
     }
+}
+
+fn write_answer(f: &mut fmt::Formatter, answer: &Answer) -> fmt::Result {
+    let source = match answer.source {
+        AnswerSource::CommandLine => "`--set`",
+        AnswerSource::Session => "`set` of the session",
+        AnswerSource::Resolver => "its input",
+    };
+    writeln!(f, "  {} comes from {source}", answer.param)
 }
 
 /// Hides most of the account and the report IDs.

@@ -1,4 +1,4 @@
-use std::{fmt, num::NonZeroU32};
+use std::{fmt, num::NonZeroU32, str::FromStr};
 
 use jiff::{
     Timestamp,
@@ -51,11 +51,15 @@ enum Kind {
     Not(Box<Condition>),
 }
 
+/// The time zone of a condition.
+///
+/// It is parsed from `Local` or a UTC offset in hours, like `timezone` in a task file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum TimeZone {
+pub enum TimeZone {
     /// The time of the game server, where weekdays and cycles change at 04:00.
     #[default]
     Game,
+    /// The time zone of the system.
     Local,
     /// Hours ahead of UTC.
     Utc(i8),
@@ -228,6 +232,18 @@ fn parse_timezone(value: &Value) -> Result<TimeZone, String> {
         .ok_or_else(|| "`timezone` must be `Local` or a UTC offset from -12 to 14".to_owned())
 }
 
+impl FromStr for TimeZone {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        parse_timezone(
+            &text
+                .parse::<i64>()
+                .map_or_else(|_| text.into(), Value::from),
+        )
+    }
+}
+
 impl TimeZone {
     /// The last field of a displayed condition, omitted for game time.
     fn suffix(self) -> String {
@@ -270,6 +286,20 @@ impl Clock {
             TimeZone::Local | TimeZone::Utc(_) => self.time(timezone).date(),
         }
     }
+
+    fn remainder(&self, divisor: NonZeroU32, timezone: TimeZone) -> u32 {
+        days_from_ce(self.day(timezone)) % divisor
+    }
+}
+
+/// Returns the `remainder` that a condition with this `divisor` needs to be met now.
+pub fn current_remainder(divisor: NonZeroU32, timezone: TimeZone, client_type: ClientType) -> u32 {
+    let clock = Clock {
+        now: Timestamp::now(),
+        client_type,
+        local: tz::TimeZone::system(),
+    };
+    clock.remainder(divisor, timezone)
 }
 
 impl Condition {
@@ -287,7 +317,7 @@ impl Condition {
                 divisor,
                 remainder,
                 timezone,
-            } => days_from_ce(clock.day(*timezone)) % divisor.get() == *remainder,
+            } => clock.remainder(*divisor, *timezone) == *remainder,
             Kind::Time {
                 from,
                 until,
@@ -563,6 +593,21 @@ mod tests {
                 assert!(is_met_at(time, &after), "{client_type}");
             }
         }
+    }
+
+    #[test]
+    fn printed_remainder_fits_the_condition() {
+        let divisor = NonZeroU32::new(7).unwrap();
+        // The server, UTC and the local time zone are on different days.
+        let clock = clock(ClientType::Official, 8, "2026-12-22T09:00:00");
+        for (timezone, name) in [("Local", "Local"), ("0", "0"), ("14", "14")] {
+            let remainder = clock.remainder(divisor, timezone.parse().unwrap());
+            let condition = format!("{{ divisor: 7, remainder: {remainder}, timezone: {name} }}");
+            assert!(is_met_at(&condition, &clock), "{condition}");
+        }
+        let remainder = clock.remainder(divisor, TimeZone::Game);
+        let condition = format!("{{ divisor: 7, remainder: {remainder} }}");
+        assert!(is_met_at(&condition, &clock), "{condition}");
     }
 
     #[test]

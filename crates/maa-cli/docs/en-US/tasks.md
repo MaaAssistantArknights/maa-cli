@@ -73,7 +73,7 @@ To use another time zone, add `timezone` to the condition. Each day then starts 
 
 `divisor` is the length of the cycle in days. `remainder` is one of its days, counted from 0, which is also the default. For example, `{ divisor: 3, remainder: 1 }` is met every third day.
 
-`maa remainder <divisor> --timezone=<timezone>` prints the remainder of the current day. For the game time, the time zone is `4` for `Official`, `Bilibili` and `txwy`, `5` for `YoStarJP` and `YoStarKR`, and `-11` for `YoStarEN`.
+`maa remainder <divisor>` prints the remainder of the current day in the game time of the `default` profile, or of another one with `-p <profile>`. If the condition sets `timezone`, add `--timezone=<timezone>`.
 
 ## Change Parameters by Condition
 
@@ -105,7 +105,7 @@ tasks:
       - if: { weekdays: [Tue, Thu, Sat] }
         params: { stage: CE-6 }
       - if: { weekdays: [Sat, Sun] }
-        params: { medicine: 1000, medicine_expire_days: 1 }
+        params: { medicine_expire_days: 1 }
 ```
 
 Objects are merged recursively, such as `drops`. Any other value is replaced, including arrays.

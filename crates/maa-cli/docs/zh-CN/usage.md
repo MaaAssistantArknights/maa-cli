@@ -161,13 +161,13 @@ maa self update # 更新 maa-cli 自身
 | --- | --- |
 | `maa list` | 列出所有自定义任务 |
 | `maa activity [客户端]` | 查看当前开放的活动和关卡，默认为官服 |
-| `maa remainder <周期>` | 计算当天在[自定义周期](tasks.md#自定义周期)中的余数 |
+| `maa remainder <周期>` | 计算当天在[自定义周期](tasks.md#自定义周期)中的余数，默认使用游戏时间 |
 | `maa dir <目录>` | 输出目录的路径，例如 `maa dir config` 输出配置目录 |
 | `maa version` | 查看 maa-cli 和 MaaCore 的版本 |
 | `maa init` | 创建 profile |
 | `maa convert <输入> [输出]` | 在 TOML、YAML 和 JSON 之间转换配置文件的格式 |
 | `maa import <文件或 URL>` | 将文件导入配置目录，文件的类型通过 `-t` 指定，默认为任务文件 |
 | `maa migrate` | [迁移旧的配置](migration.md) |
-| `maa cleanup` | 删除缓存、日志和调试文件。会先列出这些文件，直接按回车即确认删除 |
+| `maa cleanup` | 删除缓存、日志和调试文件，正在使用的设备除外。会先列出这些文件，直接按回车即确认删除 |
 
 其他选项可以通过 `maa help <命令>` 查看。

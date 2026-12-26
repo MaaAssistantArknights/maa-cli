@@ -53,9 +53,7 @@ impl super::Preset for FightParams {
 
     fn into_parameters(self, _: &super::PresetContext<'_>) -> anyhow::Result<Value> {
         if self.expiring_medicine.is_some() {
-            log::warn!(
-                "--expiring-medicine is deprecated; use --medicine together with --medicine-expire-days instead"
-            );
+            log::warn!("--expiring-medicine is deprecated; use --medicine-expire-days instead");
         }
 
         let mut params = object!(

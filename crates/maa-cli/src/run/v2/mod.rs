@@ -22,10 +22,10 @@ use maa_config::{
     profile::{Installation, Overrides, Profile},
     task::{AccountTasks, EvaluateArgs, EvaluatedTask, TaskFile, TaskOutcome, sessions},
 };
-use maa_executor::{AutoReconnect, Device, DeviceSpec, Executor, RunPlan};
+use maa_executor::{AutoReconnect, Device, DeviceSpec, Env, Executor, RunPlan};
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
-use maa_types::TaskType;
+use maa_types::{ClientType, TaskType};
 use serde_json::Value;
 use tokio::select;
 
@@ -99,6 +99,11 @@ impl<'a> Runner<'a> {
         Ok(Some(Self { app, args, profile }))
     }
 
+    /// Returns the client of the profile.
+    pub fn client_type(&self) -> ClientType {
+        self.profile.task_context().client_type
+    }
+
     /// Runs a task file.
     pub fn run_file(&self, path: &Path, answers: &[(String, String)]) -> Result<()> {
         let context = || format!("Failed to load task file {}", path.display());
@@ -106,7 +111,7 @@ impl<'a> Runner<'a> {
         // The conditions may depend on the current activities.
         self.update_resources()?;
 
-        let client = self.profile.task_context().client_type;
+        let client = self.client_type();
         let now = Timestamp::now();
         let mut resolver = if self.app.batch() || !std::io::stdin().is_terminal() {
             Resolver::batch()
@@ -137,7 +142,8 @@ impl<'a> Runner<'a> {
 
     /// Runs the task of a preset command.
     ///
-    /// Only `maa startup` starts the environment, and nothing is closed afterwards.
+    /// Only `maa startup` starts the environment, and nothing is closed afterwards. `maa closedown`
+    /// does nothing if the environment is not running, because the game is not running either.
     pub fn run_preset(&self, preset: impl Preset) -> Result<()> {
         let kind = preset.to_task_type();
         let overlays = self.app.dirs().config().join("overlays");
@@ -149,7 +155,10 @@ impl<'a> Runner<'a> {
             );
         }
 
-        self.update_resources()?;
+        // Closing the game does not depend on the latest resources, so it also works offline.
+        if kind != TaskType::CloseDown {
+            self.update_resources()?;
+        }
         let files = self.files()?;
         let cx = PresetContext {
             app: self.app,
@@ -180,6 +189,9 @@ impl<'a> Runner<'a> {
 
     /// Stops the environment of the device, which also closes the game.
     pub fn stop_env(&self) -> Result<()> {
+        if self.profile.env() != Some(Env::Waydroid) {
+            bail!("`--runtime` is only for Waydroid, use `maa closedown` to close the game");
+        }
         if self.args.dry_run {
             println!("Stop the environment");
             return Ok(());
@@ -216,7 +228,16 @@ impl<'a> Runner<'a> {
             return Ok(());
         }
 
+        let only_closes = !plan.start_env
+            && plan.sessions.iter().all(|session| {
+                let mut tasks = session.tasks.iter();
+                session.setup.is_none() && tasks.all(|task| task.kind == TaskType::CloseDown)
+            });
         self.with_device(files, async |device, interrupt| {
+            if only_closes && !device.is_env_running().await? {
+                println!("The game is not running");
+                return Ok(());
+            }
             let (run, events) = device.run(plan)?;
             let status = follow::follow(&run, events, interrupt).await;
             if !self.args.no_summary {

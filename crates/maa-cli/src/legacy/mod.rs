@@ -10,11 +10,12 @@ pub mod task;
 use std::{path::Path, sync::atomic};
 
 use anyhow::{Context, Result, bail};
-use asst::{AsstConfig, ResolvedProfile};
+use asst::{AsstConfig, Preset, ResolvedProfile};
 use callback::summary;
 use log::{debug, warn};
 use maa_core::Assistant;
 use maa_dirs::{Ensure, MAA_CORE_LIB};
+use maa_executor::{DeviceLock, Env, device_dir};
 use maa_types::InstanceOptionKey;
 use task::TaskConfigTemplate;
 
@@ -140,16 +141,18 @@ fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     if !args.dry_run {
         // Prepare connection
         let (adb_path, address, config) = profile.connection.connect_args();
+        let preset = profile.connection.preset();
+        let _lock = lock_device(app.dirs().state(), preset, &address)?;
 
         // Launch external apps
-        let app: Option<Box<dyn external::ExternalApp>> = match profile.connection.preset() {
+        let app: Option<Box<dyn external::ExternalApp>> = match preset {
             #[cfg(target_os = "macos")]
-            asst::Preset::PlayCover => Some(Box::new(external::PlayCoverApp::new(
+            Preset::PlayCover => Some(Box::new(external::PlayCoverApp::new(
                 task_config.client_type,
                 address.as_ref(),
             ))),
             #[cfg(target_os = "linux")]
-            asst::Preset::Waydroid => Some(Box::new(external::WaydroidApp::new(&adb_path))),
+            Preset::Waydroid => Some(Box::new(external::WaydroidApp::new(&adb_path))),
             _ => None,
         };
 
@@ -214,6 +217,12 @@ pub fn run(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     Ok(())
 }
 
+/// Locks the device in the same way as config v2.
+fn lock_device(state_dir: &Path, preset: Preset, address: &str) -> Result<DeviceLock> {
+    let env = matches!(preset, Preset::Waydroid).then_some(Env::Waydroid);
+    Ok(DeviceLock::new(&device_dir(state_dir, env, address))?)
+}
+
 fn load_core(core: &CoreFiles) -> Result<()> {
     if Assistant::loaded() {
         debug!("MaaCore already loaded");
@@ -266,6 +275,24 @@ mod tests {
         assert!(Assistant::loaded());
         Assistant::unload().unwrap();
         assert!(!Assistant::loaded());
+    }
+
+    #[test]
+    fn device_is_locked_for_config_v2() {
+        let state = tempfile::tempdir().unwrap();
+        for (preset, address, env, address_of_v2) in [
+            (Preset::Adb, "emulator-5554", None, "127.0.0.1:5555"),
+            (Preset::Waydroid, "waydroid", Some(Env::Waydroid), ""),
+        ] {
+            let dir = device_dir(state.path(), env, address_of_v2);
+            let lock = lock_device(state.path(), preset, address).unwrap();
+            assert!(matches!(
+                DeviceLock::new(&dir),
+                Err(maa_executor::Error::InUse)
+            ));
+            drop(lock);
+            assert!(DeviceLock::new(&dir).is_ok());
+        }
     }
 
     #[test]

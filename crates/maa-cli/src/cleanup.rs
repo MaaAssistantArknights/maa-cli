@@ -5,6 +5,8 @@ use std::{
 };
 
 use anyhow::{Result, bail};
+use log::warn;
+use maa_executor::DeviceLock;
 use maa_question::{Confirm, Resolver};
 
 use crate::{context::AppContext, dirs::Dirs};
@@ -105,15 +107,37 @@ impl PathProvider for CleanupTarget {
 }
 
 /// Deletes the files and directories of the targets after a confirmation.
+///
+/// The files of devices that are in use are kept.
 pub fn cleanup<T>(cx: &AppContext, targets: &[T]) -> Result<()>
 where
     T: PathProvider,
 {
-    remove(collect(targets, cx.dirs()), &mut cx.resolver())
+    let devices = if targets.iter().any(|target| target.device_dir().is_some()) {
+        lock_devices(cx.dirs())
+    } else {
+        Vec::new()
+    };
+    remove(collect(targets, cx.dirs(), &devices), &mut cx.resolver())
+}
+
+/// Lock all devices that are not in use, so that none of them is used before the end of the cleanup
+fn lock_devices(dirs: &Dirs) -> Vec<(PathBuf, DeviceLock)> {
+    entries(&dirs.state().join("devices"))
+        .map(|entry| entry.path())
+        .filter(|dir| dir.is_dir())
+        .filter_map(|dir| match DeviceLock::new(&dir) {
+            Ok(lock) => Some((dir, lock)),
+            Err(error) => {
+                warn!("Skipping {}: {error}", dir.display());
+                None
+            }
+        })
+        .collect()
 }
 
 /// Collect entries in the target directories that should be deleted
-fn collect<T>(targets: &[T], dirs: &Dirs) -> Vec<PathBuf>
+fn collect<T>(targets: &[T], dirs: &Dirs, devices: &[(PathBuf, DeviceLock)]) -> Vec<PathBuf>
 where
     T: PathProvider,
 {
@@ -121,8 +145,7 @@ where
     for target in targets {
         let mut target_dirs = vec![target.target_dir(dirs).into_owned()];
         if let Some(name) = target.device_dir() {
-            let devices = entries(&dirs.state().join("devices"));
-            target_dirs.extend(devices.map(|device| device.path().join(name)));
+            target_dirs.extend(devices.iter().map(|(dir, _)| dir.join(name)));
         }
         for dir in target_dirs {
             let entries = entries(&dir)
