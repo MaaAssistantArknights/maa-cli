@@ -57,6 +57,7 @@ graph TD
     CLI --> EXECUTOR
     CLI --> WORKER
     CLI --> CORE
+    CLI --> DAEMON
     CLI --> DIRS
     CLI --> INSTALLER
     CLI --> TYPES

@@ -1,4 +1,5 @@
 use maa_types::{ClientType, TaskType};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::TaskPosition;
@@ -11,7 +12,7 @@ use crate::TaskPosition;
 /// is skipped if the run is cancelled, and succeeds if there is nothing to stop or close.
 ///
 /// A plan without sessions can start or stop the environment, or close the game.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunPlan {
     /// The sessions to execute in this order. A failed session does not prevent the next one.
     pub sessions: Vec<SessionPlan>,
@@ -35,7 +36,8 @@ impl RunPlan {
 }
 
 /// A group of tasks that depend on the same login, usually those of one account.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SessionPlan {
     /// The name to display.
     pub name: Option<String>,
@@ -47,7 +49,8 @@ pub struct SessionPlan {
 }
 
 /// The login at the beginning of a session.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Login {
     /// The account to switch to, or `None` to stay with the current one.
     pub account: Option<String>,
@@ -71,11 +74,13 @@ impl Login {
 }
 
 /// A task and its parameters.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TaskPlan {
     /// The name to display.
     pub name: Option<String>,
     /// The type of the task.
+    #[serde(rename = "type")]
     pub kind: TaskType,
     /// The parameters, which are passed to MaaCore unchanged unless the task is continued after
     /// the game has gone offline.
@@ -83,7 +88,8 @@ pub struct TaskPlan {
 }
 
 /// The settings of a run, which can change without preparing the device again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Behavior {
     /// The reaction to the game going offline.
     pub auto_reconnect: AutoReconnect,
@@ -96,7 +102,8 @@ pub struct Behavior {
 /// Logging in again repeats the login of the session, and then continues with the interrupted
 /// task. The reason for going offline is unknown: if someone else has logged in to the same
 /// account, logging in again ends their session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AutoReconnect {
     /// The remaining tasks of the session are skipped.
     Never,
@@ -109,7 +116,8 @@ pub enum AutoReconnect {
 /// What to do with the environment of the device, for example a Waydroid session.
 ///
 /// Anything but the default requires a device with an [environment](crate::DeviceSpec::environment).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EnvPlan {
     /// Whether to start it if it is not running. If `false`, the sessions fail instead.
     pub start: bool,
@@ -118,7 +126,8 @@ pub struct EnvPlan {
 }
 
 /// Whether to stop the environment at the end of a run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StopEnv {
     /// It keeps running.
     #[default]

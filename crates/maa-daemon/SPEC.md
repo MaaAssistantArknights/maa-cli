@@ -123,7 +123,7 @@ enum Waiting {
 }
 ```
 
-`RunStatus` 的定义见 `maa-executor` 的 SPEC 第 6 节。`finished` 为 `true` 时，`status` 的 `phase` 为 `Finished`，`RunInfo` 不再改变。
+`RunStatus` 的定义见 `maa-executor` 的 SPEC 第 6 节。`finished` 为 `true` 时，`status` 的 `phase` 为 `Phase::Finished`，`RunInfo` 不再改变。
 
 ### 执行过程
 
@@ -141,7 +141,7 @@ flowchart LR
 
 - **检查。** 提交时检查 `DeviceSpec`，不合法时提交失败，不产生运行。
 - **排队。** 设备被其他程序占用时，队列中的第一个运行每秒重试一次。其他程序包括没有通过 Daemon 执行的命令、v1 配置和 `maa cleanup`。
-- **不排队。** 使用 `WhenBusy::Fail` 时，在提交返回之前打开设备。这台设备有未结束的运行，或被其他程序占用时，返回 `Busy`。因其他原因不能打开时，返回 `DeviceFailed`。两种情况都不产生运行。
+- **不排队。** 使用 `WhenBusy::Fail` 时，在提交返回之前打开设备。这台设备有未结束的运行，或被其他程序占用时，返回 `busy`。因其他原因不能打开时，返回 `device_failed`。两种情况都不产生运行。
 - **打开失败。** 排队的运行因占用以外的原因不能打开设备时，运行失败，错误记录在 `RunStatus::errors` 中，所有任务记为 `Skipped`。
 - **内部错误。** 执行层发生内部错误时，运行失败，正在执行的任务记为 `Unknown`，未开始的任务记为 `Skipped`。Daemon 关闭设备，继续执行队列中的下一次运行。
 
@@ -163,8 +163,8 @@ flowchart LR
 | 点击 | 点击截图上的一个像素 |
 
 - 直接操作不产生运行，结果直接返回给调用者。
-- 这台设备有未结束的运行，或被其他程序占用时，返回 `Busy`。同时收到的多个直接操作依次执行。
-- 环境未运行时返回 `DeviceFailed`，不启动环境。
+- 这台设备有未结束的运行，或被其他程序占用时，返回 `busy`。同时收到的多个直接操作依次执行。
+- 环境未运行时返回 `device_failed`，不启动环境。
 - 已有的连接失效时，由 `maa-executor` 重新连接并重试一次，因此设备可能收到两次点击。
 - 客户端断开不中断正在执行的直接操作。
 
@@ -181,7 +181,24 @@ flowchart LR
 - 每个 `state_dir` 只能有一个 Daemon，由 `<state_dir>/daemon.lock` 上的独占锁保证，后启动的报错退出。取得锁之后，Daemon 清理上一次异常退出时留下的 `daemon.sock`。
 - 客户端能够指定动态库和 `adb_path`，相当于可以运行任意程序，因此 Daemon 拒绝其他用户和远程的连接。
 
-消息使用 JSON-RPC 2.0，每行一条，最长 32 MiB。连接是全双工的：客户端可以在等待结果和接收通知的同时发送请求，例如在提交运行的连接上取消该运行。同一个连接可以提交多次运行，断开时全部取消。
+### 消息
+
+消息使用 JSON-RPC 2.0，每行一条，最长 32 MiB，超过时连接断开。例如：
+
+```json
+{"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol": 1, "client": "maa-cli/0.8.0"}}
+{"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "server": "maa-cli/0.8.0"}}
+{"jsonrpc": "2.0", "id": 2, "method": "run.cancel", "params": {"id": 3}}
+{"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "there is no run 3", "data": "not_found"}}
+```
+
+Rust 类型按以下规则转换为 JSON：
+
+- 字段名不变，只有 `kind` 写为 `type`。
+- 枚举的值使用小写字母和下划线，例如 `"queue"` 和 `{"finished": "succeeded"}`。来自 MaaCore 和其他产品的名称保持不变，例如 `"Fight"` 和 `"Waydroid"`。
+- 时间使用 RFC 3339 格式。
+
+连接是全双工的：客户端可以在等待结果和接收通知的同时发送请求，例如在提交运行的连接上取消该运行。同一个连接可以提交多次运行，断开时全部取消。
 
 ### 方法
 
@@ -210,7 +227,7 @@ flowchart LR
 | `run.list` | 没有参数，每一项包含 `id: u64`、`name: String`、`device: String`、`finished: bool` |
 | `run.cancel` | 参数 `id: u64` |
 
-两端的协议版本不同时，`hello` 仍然成功，连接保持可用。此时 Daemon 只接受 `run.list` 和 `run.cancel`，其他方法返回 `ProtocolMismatch`。
+两端的协议版本不同时，`hello` 仍然成功，连接保持可用。此时 Daemon 只接受 `run.list` 和 `run.cancel`，其他方法返回 `protocol_mismatch`。
 
 ### 通知
 
@@ -227,15 +244,17 @@ flowchart LR
 
 ### 错误
 
+以下错误的 `code` 为 -32000，名称在 `data` 中。`message` 用于显示，不用于判断。消息、方法或参数不合法时，使用 JSON-RPC 2.0 规定的 `code`，没有 `data`。
+
 | 错误 | 含义 |
 | --- | --- |
-| `ProtocolMismatch` | 协议版本不同，该方法不可用 |
-| `InvalidSpec` | `DeviceSpec` 不合法，不受当前系统支持，或包含相对路径 |
-| `VersionRemoved` | 快照已被删除，客户端应重新生成 `DeviceSpec` |
-| `Busy` | 设备正在使用 |
-| `DeviceFailed` | 不能打开设备，或直接操作失败 |
-| `NotFound` | 没有该编号的运行 |
-| `ShuttingDown` | Daemon 正在退出 |
+| `protocol_mismatch` | 协议版本不同，该方法不可用 |
+| `invalid_spec` | `DeviceSpec` 不合法，不受当前系统支持，或包含相对路径 |
+| `version_removed` | 快照已被删除，客户端应重新生成 `DeviceSpec` |
+| `busy` | 设备正在使用 |
+| `device_failed` | 不能打开设备，或直接操作失败 |
+| `not_found` | 没有该编号的运行 |
+| `shutting_down` | Daemon 正在退出 |
 
 ## 8. 退出
 

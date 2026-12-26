@@ -2,7 +2,7 @@ use std::fmt;
 
 use maa_types::{MessageKind, TaskType};
 use maa_worker::CoreMessage;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Result, Value};
 
 /// The results of a task, collected from the messages of MaaCore.
@@ -11,7 +11,7 @@ use serde_json::{Result, Value};
 ///
 /// The [`Display`](fmt::Display) implementation writes the lines for the summary of a run, each
 /// ending with a line break. It writes nothing if there are no results yet.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TaskDetail {
     Fight(FightDetail),
     Recruit(RecruitDetail),
@@ -74,7 +74,7 @@ impl fmt::Display for TaskDetail {
 }
 
 /// The results of a `Fight` task.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FightDetail {
     /// The first stage whose drops were recognized.
     pub stage: Option<String>,
@@ -97,7 +97,7 @@ pub struct FightDetail {
 }
 
 /// A dropped item. It appears only once in a list, and the lists are sorted by name.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ItemDrop {
     /// The ID of the item in the data of the game.
     pub id: String,
@@ -236,7 +236,7 @@ fn write_items(f: &mut fmt::Formatter<'_>, items: &[ItemDrop]) -> fmt::Result {
 }
 
 /// The results of a `Recruit` task.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RecruitDetail {
     /// The detected tags in the order of detection. Refreshing the tags of a slot adds another
     /// entry.
@@ -244,7 +244,7 @@ pub struct RecruitDetail {
 }
 
 /// The tags of a recruitment slot.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DetectedTags {
     /// The names of the tags in the language of the game client.
     pub tags: Vec<String>,
@@ -255,7 +255,8 @@ pub struct DetectedTags {
 }
 
 /// An action taken on a recruitment slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RecruitAction {
     Refreshed,
     Recruited,
@@ -336,14 +337,14 @@ fn join_or_unknown(names: &[String]) -> String {
 }
 
 /// The results of an `Infrast` task.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct InfrastDetail {
     /// The rooms with a known product or known operators, sorted by facility and index.
     pub rooms: Vec<InfrastRoom>,
 }
 
 /// A room of the base.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InfrastRoom {
     /// The type of the room.
     pub facility: Facility,
@@ -359,7 +360,7 @@ pub struct InfrastRoom {
 }
 
 /// A type of room in the base, named as in MaaCore.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub enum Facility {
     Control,
     Mfg,
@@ -465,14 +466,14 @@ impl fmt::Display for Facility {
 }
 
 /// The results of a `Roguelike` task.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RoguelikeDetail {
     /// The explorations in order. The first one may have been in progress before the task.
     pub explorations: Vec<Exploration>,
 }
 
 /// An exploration of a `Roguelike` task.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Exploration {
     /// The outcome, or `None` if the exploration continues or the task ended before it.
     pub outcome: Option<ExplorationOutcome>,
@@ -484,7 +485,8 @@ pub struct Exploration {
 }
 
 /// The outcome of an exploration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ExplorationOutcome {
     Passed,
     Failed,

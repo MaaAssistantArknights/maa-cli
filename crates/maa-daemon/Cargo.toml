@@ -8,18 +8,32 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
-jiff = { workspace = true }
+jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
 maa-executor = { workspace = true }
 maa-worker = { workspace = true }
+serde = { workspace = true, features = ["derive", "rc"] }
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio = { workspace = true, features = [
+  "io-util",
+  "macros",
+  "net",
+  "rt",
+  "sync",
+  "time",
+] }
 walkdir = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }
+
+[target.'cfg(windows)'.dependencies]
+sha2 = { workspace = true }
 
 [dev-dependencies]
 maa-types = { workspace = true }
 maa-worker = { workspace = true, features = ["testing"] }
-serde_json = { workspace = true, features = ["raw_value"] }
 tempfile = { workspace = true }
 ureq = { workspace = true }
 

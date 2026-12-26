@@ -5,6 +5,7 @@ use std::{
 
 use jiff::Timestamp;
 use maa_executor::{CoreMessage, Event, Outcome, Phase, RunStatus, TaskPosition, TaskState};
+use serde::{Deserialize, Serialize};
 use tokio::{
     select,
     sync::{broadcast, watch},
@@ -21,7 +22,7 @@ const FINISHED: usize = 100;
 pub type RunId = u64;
 
 /// A run and its progress, which is also its result once it has finished.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunInfo {
     /// The number of the run.
     pub id: RunId,
@@ -43,7 +44,8 @@ pub struct RunInfo {
 }
 
 /// The reason why a run has not started yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Waiting {
     /// Other runs on the same device were submitted before.
     Runs,
@@ -52,7 +54,7 @@ pub enum Waiting {
 }
 
 /// A message of MaaCore during a run.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RunMessage {
     /// The task that the message belongs to, or `None` if it does not belong to a particular one.
     pub at: Option<TaskPosition>,

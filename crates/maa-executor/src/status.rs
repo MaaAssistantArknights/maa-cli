@@ -1,6 +1,7 @@
 use jiff::Timestamp;
 use maa_types::{MessageKind, TaskType};
 use maa_worker::CoreMessage;
+use serde::{Deserialize, Serialize};
 
 use crate::{RunPlan, SessionPlan, TaskDetail};
 
@@ -8,7 +9,7 @@ use crate::{RunPlan, SessionPlan, TaskDetail};
 ///
 /// It is determined by the plan and the [`Event`]s alone, so applying the same events always
 /// results in the same status.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunStatus {
     /// The current phase of the run.
     pub phase: Phase,
@@ -19,7 +20,7 @@ pub struct RunStatus {
 }
 
 /// The status of a session.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SessionStatus {
     /// The name from the plan.
     pub name: Option<String>,
@@ -30,11 +31,12 @@ pub struct SessionStatus {
 /// The status of a task.
 ///
 /// It does not include the parameters, because they can contain accounts and user IDs.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TaskStatus {
     /// The name from the plan.
     pub name: Option<String>,
     /// The type of the task.
+    #[serde(rename = "type")]
     pub kind: TaskType,
     /// The current state of the task.
     pub state: TaskState,
@@ -47,7 +49,8 @@ pub struct TaskStatus {
 }
 
 /// A phase of a run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Phase {
     /// The run has not begun yet.
     Waiting,
@@ -62,7 +65,8 @@ pub enum Phase {
 }
 
 /// The outcome of a run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Outcome {
     /// All tasks have succeeded, and no other error has occurred.
     Succeeded,
@@ -75,7 +79,8 @@ pub enum Outcome {
 /// The state of a task.
 ///
 /// All states except [`Pending`](Self::Pending) and [`Running`](Self::Running) are final.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TaskState {
     /// The task has not started yet.
     Pending,
@@ -114,7 +119,7 @@ impl TaskState {
 }
 
 /// The position of a task in a [`RunPlan`] and its [`RunStatus`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPosition {
     /// The index of the session.
     pub session: usize,

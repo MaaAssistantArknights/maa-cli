@@ -16,8 +16,11 @@ mod context;
 mod installer;
 mod legacy;
 mod run;
+mod serve;
 mod tasks;
 mod worker;
+
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
@@ -126,6 +129,7 @@ fn main() -> Result<()> {
         Command::SSSCopilot { params, common } => run::run_preset(cx, params, common)?,
         Command::ParadoxCopilot { params, common } => run::run_preset(cx, params, common)?,
         Command::Reclamation { params, common } => run::run_preset(cx, params, common)?,
+        Command::Serve { idle_timeout } => serve::serve(cx, Duration::from_secs(idle_timeout))?,
         Command::Convert {
             input,
             output,

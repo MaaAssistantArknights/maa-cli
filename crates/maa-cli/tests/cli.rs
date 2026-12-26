@@ -284,6 +284,44 @@ esac
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn serve() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixStream,
+    };
+
+    let sandbox = Sandbox::new();
+    let mut daemon = sandbox
+        .command(&["serve", "--idle-timeout", "0"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    let mut output = BufReader::new(daemon.stdout.take().unwrap());
+    output.read_line(&mut line).unwrap();
+    assert_eq!(line, "The daemon is ready\n");
+
+    let another = sandbox.maa(&["serve"]);
+    assert!(!another.status.success());
+    let error = String::from_utf8(another.stderr).unwrap();
+    assert!(error.contains("another daemon is running"), "{error}");
+
+    let mut stream = UnixStream::connect(sandbox.dir("state/daemon.sock")).unwrap();
+    let hello = r#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"protocol":1,"client":"x"}}"#;
+    writeln!(stream, "{hello}").unwrap();
+    let mut answer = String::new();
+    BufReader::new(stream).read_line(&mut answer).unwrap();
+    assert!(answer.contains("maa-cli/"), "{answer}");
+
+    let id = daemon.id().to_string();
+    let stop = Command::new("kill").args(["-TERM", &id]).status().unwrap();
+    assert!(stop.success());
+    assert!(daemon.wait().unwrap().success());
+    assert!(!sandbox.dir("state/daemon.sock").exists());
+}
+
 #[test]
 fn init_preserves_existing_profile_on_eof() -> std::io::Result<()> {
     let sandbox = Sandbox::new();

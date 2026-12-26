@@ -7,6 +7,7 @@ use std::{
 
 use jiff::Timestamp;
 use maa_executor::{DeviceSpec, Executor, RunPlan, RunStatus, device_dir};
+use serde::{Deserialize, Serialize};
 use tokio::{
     sync::{mpsc, oneshot},
     task::JoinHandle,
@@ -26,7 +27,8 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A plan to execute on a device.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Submission {
     /// The name to display, for example `run daily`. Every client can see it, so it must not
     /// contain an account.
@@ -40,7 +42,8 @@ pub struct Submission {
 }
 
 /// What to do with a run whose device is used by another run or program.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum WhenBusy {
     /// The run waits until the device is available.
     Queue,

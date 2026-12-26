@@ -1,4 +1,5 @@
 use maa_worker::{Connection, CoreSpec};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     env::Environment,
@@ -9,7 +10,8 @@ use crate::{
 ///
 /// All values are final. Changing any of them requires opening the device again, unlike the
 /// settings in a [`RunPlan`](crate::RunPlan).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeviceSpec {
     /// The MaaCore library and resources to load.
     pub core: CoreSpec,
@@ -52,7 +54,7 @@ impl DeviceSpec {
 }
 
 /// An environment that the game runs in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Env {
     /// A Waydroid session, which only exists on Linux.
     Waydroid,
