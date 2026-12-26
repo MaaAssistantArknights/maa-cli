@@ -120,12 +120,13 @@ impl From<std::io::Error> for Error {
     }
 }
 
-impl From<ureq::Error> for Error {
-    fn from(error: ureq::Error) -> Self {
-        use ureq::Error::*;
-        match error {
-            Json(e) => Self::new(ErrorKind::Other).with_source(e),
-            e => Self::new(ErrorKind::Network).with_source(e),
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        let network = Self::new(ErrorKind::Network);
+        match error.status() {
+            // A custom HTTP reason phrase can echo the signed URL.
+            Some(status) => network.with_source(format!("HTTP {status}")),
+            None => network.with_source(error.without_url()),
         }
     }
 }
@@ -293,16 +294,17 @@ mod tests {
             assert!(error.source().is_some());
         }
 
-        #[test]
-        fn test_from_ureq_transport_error() {
-            // Create a transport error by making a request to invalid URL
-            let result = ureq::get("http://invalid.local.test").call();
-
-            if let Err(ureq_error) = result {
-                let error: Error = ureq_error.into();
-                assert_eq!(error.kind(), ErrorKind::Network);
-                assert!(error.source().is_some());
-            }
+        #[tokio::test]
+        async fn network_errors_do_not_echo_signed_urls() {
+            let error: Error = reqwest::Client::new()
+                .get("ftp://example.org/file?token=SECRET")
+                .send()
+                .await
+                .unwrap_err()
+                .into();
+            assert_eq!(error.kind(), ErrorKind::Network);
+            assert!(error.source().is_some());
+            assert!(!format!("{error:?}").contains("SECRET"));
         }
     }
 

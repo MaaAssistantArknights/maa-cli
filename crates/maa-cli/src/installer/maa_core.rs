@@ -167,7 +167,7 @@ fn extract_mapper(
 }
 
 /// Installs the latest version next to the current one, which is not changed.
-fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Result<()> {
+async fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Result<()> {
     let config = cx.config()?.core_config().apply_args(args);
     let components = config.components();
     if !(components.library || components.resource) {
@@ -178,25 +178,28 @@ fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Resul
     let store = core_files::store(dirs);
     let writer = store.lock()?;
     let (installed_version, installed) = writer.current()?.unzip();
-    let current_version = if only_newer {
-        installed_version.or_else(|| {
-            // Before 0.8, the version was not recorded.
-            let version = CoreFiles::find(dirs).ok()?.version().ok()?;
-            Version::parse(version.strip_prefix('v').unwrap_or(&version)).ok()
-        })
-    } else {
-        None
+    let current_version = match (only_newer, installed_version) {
+        (false, _) => None,
+        (true, Some(version)) => Some(version),
+        // Before 0.8, the version was not recorded.
+        (true, None) => match CoreFiles::find(dirs) {
+            Ok(core) => core.version().await.ok().and_then(|version| {
+                Version::parse(version.strip_prefix('v').unwrap_or(&version)).ok()
+            }),
+            Err(_) => None,
+        },
     };
 
     let staging = writer.stage()?;
     let root = staging.path();
     let (lib_dir, resource_dir) = (root.join(LIBRARY), root.join(RESOURCE));
     let mut installer = Installer::new(
-        cx.http()?.clone(),
+        cx.http()?,
         config.api_url(),
         CoreManifest::from_reader,
         |src| extract_mapper(src, &lib_dir, &resource_dir, components),
     )
+    .with_github_proxy(cx.config()?.github_proxy())
     .with_test_duration(config.test_time())
     .with_previous(root, installed.as_deref().unwrap_or(dirs.data()));
     if let Some(version) = &current_version {
@@ -207,6 +210,7 @@ fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Resul
             dirs.cache().ensure()?,
             &format!("core-manifest-{}.json", config.channel()),
         )
+        .await
         .context("Failed to install MaaCore")?;
     let Some(version) = version else {
         drop(staging);
@@ -232,7 +236,7 @@ fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Resul
     Ok(())
 }
 
-pub fn install(cx: &AppContext, force: bool, args: &CommonArgs) -> Result<()> {
+pub async fn install(cx: &AppContext, force: bool, args: &CommonArgs) -> Result<()> {
     let installed_by_maa = |dir: &Path| dir.starts_with(cx.dirs().data());
     if !force
         && CoreFiles::find(cx.dirs())?
@@ -244,10 +248,10 @@ pub fn install(cx: &AppContext, force: bool, args: &CommonArgs) -> Result<()> {
         )
     }
 
-    install_latest(cx, args, false)
+    install_latest(cx, args, false).await
 }
 
-pub fn update(cx: &AppContext, args: &CommonArgs) -> Result<()> {
+pub async fn update(cx: &AppContext, args: &CommonArgs) -> Result<()> {
     let config = cx.config()?.core_config().apply_args(args);
     let components = config.components();
     // Check if MaaCore is installed and installed by maa
@@ -268,7 +272,7 @@ pub fn update(cx: &AppContext, args: &CommonArgs) -> Result<()> {
     }
     drop(core);
 
-    install_latest(cx, args, true)
+    install_latest(cx, args, true).await
 }
 
 #[cfg(test)]
@@ -611,11 +615,11 @@ mod tests {
 
             fn install(&self, force: bool, args: &CommonArgs) -> Result<()> {
                 let cx = AppContext::for_test_at(self.root.path());
-                super::super::install(&cx, force, args)
+                crate::worker::block_on(super::super::install(&cx, force, args))?
             }
 
             fn update(&self, args: &CommonArgs) -> Result<()> {
-                update(&AppContext::for_test_at(self.root.path()), args)
+                crate::worker::block_on(update(&AppContext::for_test_at(self.root.path()), args))?
             }
 
             fn core(&self) -> CoreFiles {

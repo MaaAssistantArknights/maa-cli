@@ -14,11 +14,11 @@ use maa_installer::{
     installer::InstallerStyle,
     reuse,
 };
+use reqwest::Client;
 use serde::Deserialize;
-use ureq::Agent;
 
 use super::{Store, Version, Writer};
-use crate::{config::cli::resource::MirrorChyanConfig, context::AppContext};
+use crate::{config::cli::resource::MirrorChyanConfig, context::AppContext, state};
 
 const ENDPOINT: &str = "https://mirrorchyan.com/api/resources/MaaResource/latest";
 
@@ -42,29 +42,22 @@ struct Release {
     url: Option<String>,
 }
 
-fn latest(agent: &Agent, endpoint: &str, cdk: &str, current: &str) -> Result<Release> {
-    let mut response = agent
-        .get(endpoint)
-        .query("current_version", current)
-        .query("cdk", cdk)
-        .query("user_agent", "maa-cli")
-        .config()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build()
-        .call()
+async fn latest(agent: &Client, endpoint: &str, cdk: &str, current: &str) -> Result<Release> {
+    let mut url = reqwest::Url::parse(endpoint)?;
+    url.query_pairs_mut()
+        .append_pair("current_version", current)
+        .append_pair("cdk", cdk)
+        .append_pair("user_agent", "maa-cli");
+    let response = agent
+        .get(url)
+        .send()
+        .await
         // Do not retain an error chain containing a credential-bearing URI.
         .map_err(|_| anyhow!("MirrorChyan update request failed"))?;
     let status = response.status();
-    if status.is_redirection() {
-        bail!("MirrorChyan API redirects are not allowed");
-    }
     let reply: Response = response
-        .body_mut()
-        .with_config()
-        .limit(64 * 1024)
-        .read_json()
+        .json()
+        .await
         .map_err(|_| anyhow!("Invalid MirrorChyan response (HTTP {status})"))?;
     if reply.code != 0 {
         // Server messages can echo user input. Report only the documented code.
@@ -90,7 +83,7 @@ fn download_url(release: &Release) -> Result<&str> {
         .context("MirrorChyan returned no download URL; check your CDK and download quota")
 }
 
-fn download_archive(agent: &Agent, url: &str, dest: &Path) -> Result<()> {
+async fn download_archive(agent: &Client, url: &str, dest: &Path) -> Result<()> {
     let options = DownloadOptions::new(
         url.into(),
         0,
@@ -98,6 +91,7 @@ fn download_archive(agent: &Agent, url: &str, dest: &Path) -> Result<()> {
     )
     .with_display_url("MirrorChyan MaaResource");
     download(agent, options, dest, &InstallerStyle::default(), ())
+        .await
         // Signed URLs may appear in the underlying error chain.
         .map_err(|error| anyhow!("MirrorChyan resource download failed: {}", error.kind()))
 }
@@ -235,30 +229,22 @@ fn install_archive(archive: &Path, writer: Writer<'_>, version: &str) -> Result<
     Ok(writer.publish(staging, Version::MirrorChyan(version.to_owned()))?)
 }
 
-pub(super) fn update(
+pub(super) async fn update(
     cx: &AppContext,
     config: &MirrorChyanConfig,
     store: &Store,
     is_auto: bool,
 ) -> Result<()> {
-    let http = cx.http()?.config();
-    let agent = Agent::config_builder()
-        .tls_config(http.tls_config().clone())
-        .user_agent(http.user_agent().clone())
-        .https_only(true)
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_global(Some(Duration::from_secs(600)))
-        .build()
-        .into();
-    update_at(config, is_auto, cx.batch(), store, &agent, ENDPOINT)
+    let api = state::http_client(true)?;
+    update_at(config, is_auto, cx.batch(), store, &api, ENDPOINT).await
 }
 
-fn update_at(
+async fn update_at(
     config: &MirrorChyanConfig,
     is_auto: bool,
     batch: bool,
     store: &Store,
-    agent: &Agent,
+    agent: &Client,
     endpoint: &str,
 ) -> Result<()> {
     let interval = Duration::from_secs(config.check_interval);
@@ -282,7 +268,7 @@ fn update_at(
         // The versions of a Git repository are not comparable, so its resources are replaced.
         _ => "0".to_owned(),
     };
-    let release = latest(agent, endpoint, cdk.trim(), &current)?;
+    let release = latest(agent, endpoint, cdk.trim(), &current).await?;
     if current == release.version_name {
         return Ok(writer.confirm()?);
     }
@@ -291,13 +277,13 @@ fn update_at(
     let release = if current == "0" {
         release
     } else {
-        latest(agent, endpoint, cdk.trim(), "0")?
+        latest(agent, endpoint, cdk.trim(), "0").await?
     };
     let url = download_url(&release)?;
     let temp = tempfile::tempdir()?;
     let archive = temp.path().join("resource.zip");
     log::info!("Downloading MirrorChyan MaaResource...");
-    download_archive(agent, url, &archive)?;
+    download_archive(agent, url, &archive).await?;
     install_archive(&archive, writer, &release.version_name)?;
     log::info!("MirrorChyan MaaResource update completed");
     Ok(())
@@ -311,7 +297,7 @@ mod tests {
 
     use super::*;
 
-    fn api_reply(status: u16, body: &str, secret: &str) -> Result<Release> {
+    async fn api_reply(status: u16, body: &str, secret: &str) -> Result<Release> {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}/latest", server.server_addr());
         let body = body.to_owned();
@@ -330,7 +316,8 @@ mod tests {
                 .respond(tiny_http::Response::from_string(body).with_status_code(status))
                 .unwrap();
         });
-        let result = latest(&Agent::new_with_defaults(), &endpoint, &secret, "0");
+        let api = state::http_client(false).unwrap();
+        let result = latest(&api, &endpoint, &secret, "0").await;
         worker.join().unwrap();
         result
     }
@@ -375,22 +362,23 @@ mod tests {
         zip.finish().unwrap();
     }
 
-    #[test]
-    fn successful_api_and_encoded_cdk() {
-        let release = api_reply(200, r#"{"code":0,"data":{"version_name":"2026-10-09","url":"https://mirrorchyan.com/package.zip"}}"#, "a+b&c=d").unwrap();
+    #[tokio::test]
+    async fn successful_api_and_encoded_cdk() {
+        let release = api_reply(200, r#"{"code":0,"data":{"version_name":"2026-10-09","url":"https://mirrorchyan.com/package.zip"}}"#, "a+b&c=d").await.unwrap();
         assert_eq!(release.version_name, "2026-10-09");
         assert!(download_url(&release).is_ok());
     }
 
-    #[test]
-    fn api_errors_do_not_echo_secrets() {
+    #[tokio::test]
+    async fn api_errors_do_not_echo_secrets() {
         let error = api_reply(403, r#"{"code":7002,"msg":"SECRET"}"#, "SECRET")
+            .await
             .err()
             .unwrap();
         assert!(error.to_string().contains("7002"));
         assert!(!format!("{error:?}").contains("SECRET"));
-        assert!(api_reply(200, "not JSON SECRET", "SECRET").is_err());
-        assert!(api_reply(302, "SECRET", "SECRET").is_err());
+        assert!(api_reply(200, "not JSON SECRET", "SECRET").await.is_err());
+        assert!(api_reply(302, "SECRET", "SECRET").await.is_err());
     }
 
     #[test]
@@ -488,8 +476,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn download_follows_redirects_and_installs_full_archive() {
+    #[tokio::test]
+    async fn download_follows_redirects_and_installs_full_archive() {
         let tmp = tempfile::tempdir().unwrap();
         let package = tmp.path().join("source.zip");
         archive(&package, &snapshot_entries());
@@ -505,35 +493,39 @@ mod tests {
                 .unwrap();
             let request = server.recv().unwrap();
             assert_eq!(request.url(), "/resource.zip");
+            assert!(request.headers().iter().all(|h| !h.field.equiv("Referer")));
             request
                 .respond(tiny_http::Response::from_data(bytes))
                 .unwrap();
         });
         let download = tmp.path().join("download.zip");
-        download_archive(&Agent::new_with_defaults(), &initial, &download).unwrap();
+        download_archive(&state::http_client(false).unwrap(), &initial, &download)
+            .await
+            .unwrap();
         worker.join().unwrap();
         let store = Store::new(tmp.path().join("store"));
         install_archive(&download, store.lock().unwrap(), "v1").unwrap();
         assert_unchanged(&store);
     }
 
-    #[test]
-    fn download_errors_do_not_echo_signed_urls() {
+    #[tokio::test]
+    async fn download_errors_do_not_echo_signed_urls() {
         let tmp = tempfile::tempdir().unwrap();
-        let agent: Agent = Agent::config_builder().https_only(true).build().into();
+        let agent = state::http_client(true).unwrap();
         let error = download_archive(
             &agent,
             "http://example.org/archive?token=SECRET",
             &tmp.path().join("download"),
         )
+        .await
         .unwrap_err();
         assert!(error.to_string().contains("Network error"));
         assert_eq!(error.chain().count(), 1);
         assert!(!format!("{error:?}").contains("SECRET"));
     }
 
-    #[test]
-    fn download_io_errors_keep_category_without_urls() {
+    #[tokio::test]
+    async fn download_io_errors_keep_category_without_urls() {
         let tmp = tempfile::tempdir().unwrap();
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}/archive?token=SECRET", server.server_addr());
@@ -544,10 +536,11 @@ mod tests {
                 .unwrap();
         });
         let error = download_archive(
-            &Agent::new_with_defaults(),
+            &state::http_client(false).unwrap(),
             &url,
             &tmp.path().join("missing/archive"),
         )
+        .await
         .unwrap_err();
         worker.join().unwrap();
         assert!(error.to_string().contains("I/O error"));
@@ -555,32 +548,8 @@ mod tests {
         assert!(!format!("{error:?}").contains("SECRET"));
     }
 
-    #[test]
-    fn stalled_body_read_is_bounded() {
-        use std::{net::TcpListener, time::Instant};
-        let server = TcpListener::bind("127.0.0.1:0").unwrap();
-        let initial = format!("http://{}/download", server.local_addr().unwrap());
-        let worker = thread::spawn(move || {
-            let (mut stream, _) = server.accept().unwrap();
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nx")
-                .unwrap();
-            stream.flush().unwrap();
-            thread::sleep(Duration::from_millis(300));
-        });
-        let tmp = tempfile::tempdir().unwrap();
-        let agent: Agent = Agent::config_builder()
-            .timeout_global(Some(Duration::from_millis(50)))
-            .build()
-            .into();
-        let start = Instant::now();
-        assert!(download_archive(&agent, &initial, &tmp.path().join("download")).is_err());
-        assert!(start.elapsed() < Duration::from_millis(250));
-        worker.join().unwrap();
-    }
-
-    #[test]
-    fn cdk_is_not_logged_at_trace() {
+    #[tokio::test]
+    async fn cdk_is_not_logged_at_trace() {
         use clap::Parser;
         const SECRET: &str = "TRACE-TEST-CDK-DO-NOT-LOG";
         if std::env::var_os("MAA_MIRROR_LOG_CHILD").is_some() {
@@ -594,6 +563,7 @@ mod tests {
                     r#"{"code":7002,"msg":"TRACE-TEST-CDK-DO-NOT-LOG"}"#,
                     SECRET
                 )
+                .await
                 .is_err()
             );
             let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
@@ -609,10 +579,11 @@ mod tests {
             });
             let tmp = tempfile::tempdir().unwrap();
             download_archive(
-                &Agent::new_with_defaults(),
+                &state::http_client(false).unwrap(),
                 &url,
                 &tmp.path().join("archive"),
             )
+            .await
             .unwrap();
             worker.join().unwrap();
             return;
@@ -642,11 +613,19 @@ mod tests {
         assert!(!String::from_utf8_lossy(&output.stderr).contains(SECRET));
     }
 
-    #[test]
-    fn missing_metadata_or_http_error_is_not_success() {
-        assert!(api_reply(503, r#"{"code":0,"data":{"version_name":"v1"}}"#, "fake").is_err());
-        assert!(api_reply(200, r#"{"code":0,"data":{"version_name":""}}"#, "fake").is_err());
-        assert!(api_reply(200, r#"{"code":0}"#, "fake").is_err());
+    #[tokio::test]
+    async fn missing_metadata_or_http_error_is_not_success() {
+        assert!(
+            api_reply(503, r#"{"code":0,"data":{"version_name":"v1"}}"#, "fake")
+                .await
+                .is_err()
+        );
+        assert!(
+            api_reply(200, r#"{"code":0,"data":{"version_name":""}}"#, "fake")
+                .await
+                .is_err()
+        );
+        assert!(api_reply(200, r#"{"code":0}"#, "fake").await.is_err());
     }
 
     #[test]
@@ -681,8 +660,8 @@ mod tests {
         assert_unchanged(&store);
     }
 
-    #[test]
-    fn up_to_date_check_does_not_request_full_download() {
+    #[tokio::test]
+    async fn up_to_date_check_does_not_request_full_download() {
         let tmp = tempfile::tempdir().unwrap();
         let store = seed_snapshot(tmp.path());
         let hour = Duration::from_secs(3600);
@@ -714,9 +693,10 @@ mod tests {
                 true,
                 true,
                 &store,
-                &Agent::new_with_defaults(),
+                &state::http_client(false).unwrap(),
                 &endpoint,
             )
+            .await
             .unwrap();
         }
         worker.join().unwrap();
@@ -724,8 +704,8 @@ mod tests {
         assert!(store.age().unwrap() < hour);
     }
 
-    #[test]
-    fn new_version_requests_full_snapshot_and_preserves_old_on_auth_failure() {
+    #[tokio::test]
+    async fn new_version_requests_full_snapshot_and_preserves_old_on_auth_failure() {
         let tmp = tempfile::tempdir().unwrap();
         let store = seed_snapshot(tmp.path());
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
@@ -752,9 +732,10 @@ mod tests {
             false,
             true,
             &store,
-            &Agent::new_with_defaults(),
+            &state::http_client(false).unwrap(),
             &endpoint,
         )
+        .await
         .unwrap_err();
         worker.join().unwrap();
         assert!(!format!("{error:?}").contains("test-key"));

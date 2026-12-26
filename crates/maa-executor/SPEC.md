@@ -254,7 +254,7 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 - 持续读取 `Events`，或将其丢弃。事件队列没有长度上限，未读取的事件会一直占用内存。
 - `Events` 在没有 `Finished` 的情况下结束时，按运行中断处理。
 - 使用完毕后调用 `close`。直接丢弃 `Device` 会强制结束 MaaCore，并可能丢失未发送的上报。此时设备锁可能先于 MaaCore 的进程释放。
-- 将 HTTP 客户端（`ureq` 和 `ureq_proto`）的日志级别限制在 Debug 以内，因为 Trace 日志包含上报中的用户 ID。
+- 将 `reqwest`、`hyper`、`hyper_util` 和 `h2` 的日志级别限制在 Info 以内，避免记录代理凭据和上报中的用户 ID。
 - 控制同一台设备的程序使用相同的 `state_dir`，即 `maa_dirs::state()`，否则设备锁不起作用。
 - 从生成 `DeviceSpec` 到关闭设备，对其中使用的快照持有共享锁，因为期间可能重新加载 MaaCore。快照的定义见 `maa-worker` 的 [SPEC.md](../maa-worker/SPEC.md) 第 6 节。
 

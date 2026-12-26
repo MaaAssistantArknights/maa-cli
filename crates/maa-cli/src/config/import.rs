@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use maa_dirs::Ensure;
 
 use super::{Filetype, SUPPORTED_EXTENSION};
-use crate::{context::AppContext, state::http_agent};
+use crate::context::AppContext;
 
 /// Represents the source of a configuration file to import
 #[cfg_attr(test, derive(PartialEq))]
@@ -61,24 +61,33 @@ impl<'a> ImportSource<'a> {
     }
 
     /// Copy the source to the target path
-    fn copy_to(self, target: &Path, cx: &AppContext) -> Result<u64> {
+    async fn copy_to(self, target: &Path, cx: &AppContext) -> Result<()> {
         match self {
             ImportSource::Remote(url) => {
-                // A remote import can repair a broken CLI config.
-                let http = cx.http().cloned().unwrap_or_else(|_| http_agent(None));
-                let response = http.get(url).call()?;
-                maa_atomic_fs::write_from(target, &mut response.into_body().as_reader())
-                    .with_context(|| {
-                        format!("Failed to write imported file to {}", target.display())
-                    })
+                let response = cx
+                    .http()?
+                    .get(url)
+                    .send()
+                    .await
+                    .and_then(reqwest::Response::error_for_status)
+                    .map_err(maa_installer::error::Error::from)?;
+                let bytes = response
+                    .bytes()
+                    .await
+                    .map_err(reqwest::Error::without_url)?;
+                maa_atomic_fs::write(target, &bytes).with_context(|| {
+                    format!("Failed to write imported file to {}", target.display())
+                })
             }
-            ImportSource::Local(path) => maa_atomic_fs::copy(path, target).with_context(|| {
-                format!(
-                    "Failed to copy file from {} to {}",
-                    path.display(),
-                    target.display()
-                )
-            }),
+            ImportSource::Local(path) => maa_atomic_fs::copy(path, target)
+                .map(|_| ())
+                .with_context(|| {
+                    format!(
+                        "Failed to copy file from {} to {}",
+                        path.display(),
+                        target.display()
+                    )
+                }),
         }
     }
 }
@@ -226,7 +235,7 @@ fn validate_filename(filename: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn import(cx: &AppContext, opts: ImportOptions) -> Result<()> {
+pub async fn import(cx: &AppContext, opts: ImportOptions) -> Result<()> {
     let ImportOptions {
         src,
         name,
@@ -268,7 +277,7 @@ pub fn import(cx: &AppContext, opts: ImportOptions) -> Result<()> {
     }
 
     // Copy the file
-    source.copy_to(&dest, cx)?;
+    source.copy_to(&dest, cx).await?;
 
     // Clear duplicates if force is enabled
     if force {
@@ -561,7 +570,10 @@ mod tests {
 
         /// Imports into the `config` directory created by `setup`.
         fn import_to(opts: ImportOptions, config_dir: &Path) -> Result<()> {
-            import(&AppContext::for_test_at(config_dir.parent().unwrap()), opts)
+            crate::worker::block_on(import(
+                &AppContext::for_test_at(config_dir.parent().unwrap()),
+                opts,
+            ))?
         }
 
         mod cli {
@@ -1236,8 +1248,8 @@ mod tests {
                 });
             }
 
-            #[test]
-            fn copies_local_file() {
+            #[tokio::test]
+            async fn copies_local_file() {
                 let tmp_dir = tempfile::tempdir().unwrap();
                 let cx = AppContext::for_test_at(tmp_dir.path());
                 let src = tmp_dir.path().join("source.json");
@@ -1246,13 +1258,13 @@ mod tests {
                 fs::write(&src, r#"{"test": "data"}"#).unwrap();
 
                 let source = ImportSource::Local(&src);
-                source.copy_to(&dest, &cx).unwrap();
+                source.copy_to(&dest, &cx).await.unwrap();
 
                 assert_eq!(fs::read_to_string(&dest).unwrap(), r#"{"test": "data"}"#);
             }
 
-            #[test]
-            fn remote_import_can_replace_a_broken_config() -> Result<()> {
+            #[tokio::test]
+            async fn remote_import_can_replace_a_broken_config() -> Result<()> {
                 ensure_test_server();
                 let tmp = tempfile::tempdir()?;
                 let cx = AppContext::for_test_at(tmp.path());
@@ -1265,15 +1277,16 @@ mod tests {
                     name: None,
                     force: true,
                     config_type: ConfigType::Cli,
-                })?;
+                })
+                .await?;
 
                 assert!(fs::read_to_string(config)?.contains("user_resource"));
                 cx.config()?;
                 Ok(())
             }
 
-            #[test]
-            fn downloads_remote_file() {
+            #[tokio::test]
+            async fn downloads_remote_file() {
                 ensure_test_server();
 
                 let tmp_dir = tempfile::tempdir().unwrap();
@@ -1282,7 +1295,7 @@ mod tests {
 
                 let url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/task.json");
                 let source = ImportSource::Remote(&url);
-                source.copy_to(&dest, &cx).unwrap();
+                source.copy_to(&dest, &cx).await.unwrap();
 
                 assert_eq!(
                     fs::read_to_string(&dest).unwrap(),
@@ -1290,8 +1303,8 @@ mod tests {
                 );
             }
 
-            #[test]
-            fn downloads_different_file_types() {
+            #[tokio::test]
+            async fn downloads_different_file_types() {
                 ensure_test_server();
 
                 let tmp_dir = tempfile::tempdir().unwrap();
@@ -1302,6 +1315,7 @@ mod tests {
                 let toml_url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/cli.toml");
                 ImportSource::Remote(&toml_url)
                     .copy_to(&toml_dest, &cx)
+                    .await
                     .unwrap();
                 assert!(
                     fs::read_to_string(&toml_dest)
@@ -1314,12 +1328,13 @@ mod tests {
                 let yaml_url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/test.yml");
                 ImportSource::Remote(&yaml_url)
                     .copy_to(&yaml_dest, &cx)
+                    .await
                     .unwrap();
                 assert_eq!(fs::read_to_string(&yaml_dest).unwrap(), "key: value");
             }
 
-            #[test]
-            fn fails_on_404() {
+            #[tokio::test]
+            async fn fails_on_404() {
                 ensure_test_server();
 
                 let tmp_dir = tempfile::tempdir().unwrap();
@@ -1329,11 +1344,11 @@ mod tests {
                 let url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/notfound.json");
                 let source = ImportSource::Remote(&url);
 
-                assert!(source.copy_to(&dest, &cx).is_err());
+                assert!(source.copy_to(&dest, &cx).await.is_err());
             }
 
-            #[test]
-            fn fails_on_invalid_url() {
+            #[tokio::test]
+            async fn fails_on_invalid_url() {
                 let tmp_dir = tempfile::tempdir().unwrap();
                 let cx = AppContext::for_test_at(tmp_dir.path());
                 let dest = tmp_dir.path().join("file.json");
@@ -1342,18 +1357,18 @@ mod tests {
                     "http://invalid.test.domain.that.does.not.exist/file.json",
                 );
 
-                assert!(source.copy_to(&dest, &cx).is_err());
+                assert!(source.copy_to(&dest, &cx).await.is_err());
             }
 
-            #[test]
-            fn fails_on_non_existent_local_file() {
+            #[tokio::test]
+            async fn fails_on_non_existent_local_file() {
                 let tmp_dir = tempfile::tempdir().unwrap();
                 let cx = AppContext::for_test_at(tmp_dir.path());
                 let src = tmp_dir.path().join("nonexistent.json");
                 let dest = tmp_dir.path().join("dest.json");
 
                 let source = ImportSource::Local(&src);
-                let result = source.copy_to(&dest, &cx);
+                let result = source.copy_to(&dest, &cx).await;
 
                 assert!(result.is_err());
             }

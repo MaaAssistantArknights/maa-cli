@@ -15,10 +15,11 @@ use crate::{command::ServiceCommand, context::AppContext, daemon, worker};
 pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
     let service = Service::new("serve")?;
     let installed = service.installed()?;
+    let running = || worker::block_on(running(cx));
     let stop = || -> Result<()> {
         service.stop().context("Failed to stop the service")?;
         if cfg!(windows) {
-            wait(10, || Ok(!running(cx)?)).context("Failed to stop the service")?;
+            wait(10, || Ok(!running()?)).context("Failed to stop the service")?;
         }
         Ok(())
     };
@@ -32,7 +33,7 @@ pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
         ServiceCommand::Status => {
             let answer = |yes| if yes { "yes" } else { "no" };
             println!("Installed: {}", answer(installed));
-            println!("Running: {}", answer(running(cx)?));
+            println!("Running: {}", answer(running()?));
             return Ok(());
         }
         _ if !installed => bail!("The service is not installed"),
@@ -43,11 +44,11 @@ pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
         ServiceCommand::Restart => stop()?,
     }
 
-    if running(cx)? {
+    if running()? {
         bail!("`maa serve` is already running, stop it and run `maa service restart`");
     }
     service.start()?;
-    wait(30, || running(cx)).context("`maa serve` did not start, run it to see the reason")
+    wait(30, running).context("`maa serve` did not start, run it to see the reason")
 }
 
 fn definition(cx: &AppContext, idle_timeout: Option<u64>) -> Result<Definition> {
@@ -72,9 +73,9 @@ fn definition(cx: &AppContext, idle_timeout: Option<u64>) -> Result<Definition> 
 }
 
 /// Returns whether there is a daemon, which does not have to belong to the service.
-pub fn running(cx: &AppContext) -> Result<bool> {
-    let client = maa_daemon::Client::connect(cx.dirs().state(), daemon::NAME);
-    Ok(!matches!(worker::block_on(client)?, Ok(None)))
+pub async fn running(cx: &AppContext) -> bool {
+    let client = maa_daemon::Client::connect(cx.dirs().state(), daemon::NAME).await;
+    !matches!(client, Ok(None))
 }
 
 /// Closes the window that the Task Scheduler opens for `maa serve`.

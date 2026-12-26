@@ -79,7 +79,7 @@ pub fn root(cx: &AppContext) -> Result<PathBuf> {
     })
 }
 
-pub fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
+pub async fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
     let config = cx.config()?.resource_config();
     if is_auto && !config.auto_update() {
         return Ok(());
@@ -87,7 +87,9 @@ pub fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
     let store = store(cx.dirs());
     let result = match config.source() {
         ResourceSource::Git(git) => git::update(cx, git, &store),
-        ResourceSource::MirrorChyan(mirror) => mirrorchyan::update(cx, mirror, &store, is_auto),
+        ResourceSource::MirrorChyan(mirror) => {
+            mirrorchyan::update(cx, mirror, &store, is_auto).await
+        }
     };
     if config.warn_on_update_failure()
         && let Err(error) = &result

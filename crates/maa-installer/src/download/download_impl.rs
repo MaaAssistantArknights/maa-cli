@@ -1,6 +1,6 @@
 use std::{
     ffi::OsString,
-    io::{Read, Seek, Write},
+    io::{Seek, Write},
     path::{Path, PathBuf},
 };
 
@@ -18,8 +18,8 @@ fn partial_path(dest: &Path) -> PathBuf {
     PathBuf::from(dest_partial)
 }
 
-pub fn download(
-    client: &ureq::Agent,
+pub async fn download(
+    client: &reqwest::Client,
     url: &str,
     dest: &Path,
     ui: ProgressBar,
@@ -42,11 +42,12 @@ pub fn download(
     // Make the GET request with appropriate headers
     let mut request = client.get(url);
     if resume_from > 0 {
-        request = request.header("Range", format!("bytes={}-", resume_from));
+        request = request.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
     }
-
     let mut resp = request
-        .call()
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
         .with_desc("Failed to send download request")?;
 
     // Check if server supports range requests when resuming
@@ -59,7 +60,9 @@ pub fn download(
         resume_from = 0;
         resp = client
             .get(url)
-            .call()
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
             .with_desc("Failed to send download request")?;
     }
 
@@ -90,11 +93,7 @@ pub fn download(
     };
 
     // Get content length from response headers
-    let content_length = resp
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok());
+    let content_length = resp.content_length();
 
     // Initialize progress tracking
     if let Some(total) = content_length.map(|len| len + resume_from) {
@@ -103,18 +102,11 @@ pub fn download(
     ui.set_position(resume_from);
 
     // Download the content
-    let mut buffer = [0; 8192];
-    let mut reader = resp.body_mut().as_reader();
-    loop {
-        let bytes_read = reader.read(&mut buffer)?;
-        if bytes_read == 0 {
-            break;
-        }
-        let chunk = &buffer[..bytes_read];
-        file.write_all(chunk)
+    while let Some(chunk) = resp.chunk().await? {
+        file.write_all(&chunk)
             .with_desc("Failed to write data to file")?;
-        ui.inc(bytes_read as u64);
-        verifier.update(chunk);
+        ui.inc(chunk.len() as u64);
+        verifier.update(&chunk);
     }
 
     // Make sure all data is written to disk

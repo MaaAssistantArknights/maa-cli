@@ -109,11 +109,11 @@ impl<'a> Runner<'a> {
     }
 
     /// Runs a task file.
-    pub fn run_file(&self, path: &Path, answers: &[(String, String)]) -> Result<()> {
+    pub async fn run_file(&self, path: &Path, answers: &[(String, String)]) -> Result<()> {
         let context = || format!("Failed to load task file {}", path.display());
         let file = TaskFile::from_file(path).with_context(context)?;
         // The conditions may depend on the current activities.
-        self.update_resources()?;
+        self.update_resources().await?;
 
         let client = self.client_type();
         let now = Timestamp::now();
@@ -144,13 +144,13 @@ impl<'a> Runner<'a> {
             .run_plan(sessions, file.start_game(), file.close_game());
         let name = path.file_stem().unwrap_or_default().display();
         let name = format!("run {name}");
-        self.run(name, &self.files()?, Some(&accounts), plan)
+        self.run(name, &self.files()?, Some(&accounts), plan).await
     }
 
     /// Starts the game and logs in, after starting the environment if necessary.
-    pub fn start_game(&self) -> Result<()> {
+    pub async fn start_game(&self) -> Result<()> {
         self.check_overlay(TaskType::StartUp)?;
-        self.update_resources()?;
+        self.update_resources().await?;
         let account = self.profile.task_context().account.clone();
         let session = SessionPlan {
             name: account.as_deref().map(mask),
@@ -158,27 +158,27 @@ impl<'a> Runner<'a> {
             tasks: Vec::new(),
         };
         let plan = self.profile.run_plan(vec![session], true, false);
-        self.run("startup", &self.files()?, None, plan)
+        self.run("startup", &self.files()?, None, plan).await
     }
 
     /// Closes the game, which is not running if the environment is not running either.
-    pub fn close_game(&self) -> Result<()> {
+    pub async fn close_game(&self) -> Result<()> {
         self.check_overlay(TaskType::CloseDown)?;
         let plan = self.profile.run_plan(Vec::new(), false, true);
         // This does not depend on the latest resources, so it also works offline.
-        self.run("closedown", &self.files()?, None, plan)
+        self.run("closedown", &self.files()?, None, plan).await
     }
 
     /// Runs the task of a preset command in the game as it is.
-    pub fn run_preset<P: Preset>(&self, preset: P) -> Result<()> {
+    pub async fn run_preset<P: Preset>(&self, preset: P) -> Result<()> {
         self.check_overlay(P::KIND)?;
-        self.update_resources()?;
+        self.update_resources().await?;
         let files = self.files()?;
         let cx = PresetContext {
             app: self.app,
             resources: &files.resources,
         };
-        let mut params = preset.into_params(&cx)?;
+        let mut params = preset.into_params(&cx).await?;
         self.profile.task_context().fill(P::KIND, &mut params);
         let session = SessionPlan {
             name: None,
@@ -191,6 +191,7 @@ impl<'a> Runner<'a> {
         };
         let plan = self.profile.run_plan(vec![session], false, false);
         self.run(P::KIND.to_str().to_lowercase(), &files, None, plan)
+            .await
     }
 
     /// Returns an error if there are parameters for the command that would be ignored, because they
@@ -207,22 +208,24 @@ impl<'a> Runner<'a> {
     }
 
     /// Starts the environment of the device without the game.
-    pub fn start_device(&self) -> Result<()> {
+    pub async fn start_device(&self) -> Result<()> {
         self.change_environment("device start", EnvPlan {
             start: true,
             stop: StopEnv::Never,
         })
+        .await
     }
 
     /// Stops the environment of the device, which also ends the game.
-    pub fn stop_device(&self) -> Result<()> {
+    pub async fn stop_device(&self) -> Result<()> {
         self.change_environment("device stop", EnvPlan {
             start: false,
             stop: StopEnv::Always,
         })
+        .await
     }
 
-    fn change_environment(&self, name: &str, environment: EnvPlan) -> Result<()> {
+    async fn change_environment(&self, name: &str, environment: EnvPlan) -> Result<()> {
         if self.profile.environment().is_none() {
             bail!(
                 "maa cannot start or stop the device of this profile, only Waydroid is supported"
@@ -232,14 +235,14 @@ impl<'a> Runner<'a> {
             environment,
             ..self.profile.run_plan(Vec::new(), false, false)
         };
-        self.run(name, &self.files()?, None, plan)
+        self.run(name, &self.files()?, None, plan).await
     }
 
     /// Executes a plan, or shows it with `--dry-run`.
     ///
     /// `name` is shown to other programs, so it must not contain an account. `accounts` are the
     /// tasks of a task file, which the plan does not contain if they are skipped.
-    fn run(
+    async fn run(
         &self,
         name: impl Into<String>,
         files: &Files,
@@ -277,22 +280,20 @@ impl<'a> Runner<'a> {
             detached: self.args.detach,
         };
         let interrupt = Interrupt::register()?;
-        worker::block_on(async {
-            let run = select! {
-                run = ActiveRun::submit(self.app, submission) => run?,
-                () = interrupt.wait() => bail!("Interrupted by user!"),
-            };
-            if self.args.detach {
-                let RunInfo { id, name, .. } = &**run.info();
-                println!("Submitted run {id} ({name}), see its progress with `maa watch {id}`");
-                return Ok(());
-            }
-            let status = &run.follow(interrupt.wait()).await?.status;
-            if !self.args.no_summary && !status.sessions.is_empty() {
-                print!("{}", Summary::new(status));
-            }
-            follow::result(status)
-        })?
+        let run = select! {
+            run = ActiveRun::submit(self.app, submission) => run?,
+            () = interrupt.wait() => bail!("Interrupted by user!"),
+        };
+        if self.args.detach {
+            let RunInfo { id, name, .. } = &**run.info();
+            println!("Submitted run {id} ({name}), see its progress with `maa watch {id}`");
+            return Ok(());
+        }
+        let status = &run.follow(interrupt.wait()).await?.status;
+        if !self.args.no_summary && !status.sessions.is_empty() {
+            print!("{}", Summary::new(status));
+        }
+        follow::result(status)
     }
 
     /// Returns the device to use, which refers to `files`.
@@ -332,12 +333,12 @@ impl<'a> Runner<'a> {
         Ok(spec)
     }
 
-    fn update_resources(&self) -> Result<()> {
+    async fn update_resources(&self) -> Result<()> {
         if self.args.dry_run {
             return Ok(());
         }
-        installer::hot_update::update(self.app, true)?;
-        installer::resource::update(self.app, true)
+        installer::hot_update::update(self.app, true).await?;
+        installer::resource::update(self.app, true).await
     }
 
     fn files(&self) -> Result<Files> {

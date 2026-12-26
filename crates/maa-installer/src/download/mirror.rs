@@ -2,7 +2,6 @@
 
 use std::{
     borrow::Cow,
-    io::Read,
     time::{Duration, Instant},
 };
 
@@ -42,27 +41,23 @@ impl BytesOrTime {
     }
 }
 
-fn speedtest(
-    agent: &ureq::Agent,
+async fn speedtest(
+    agent: &reqwest::Client,
     url: &str,
     max_bytes: u64,
     max_time: Duration,
 ) -> Result<BytesOrTime> {
     let start = Instant::now();
     let mut downloaded: u64 = 0;
-    let mut buffer = vec![0; 8192];
 
     let mut resp = agent
         .get(url)
-        .call()
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
         .with_desc("Failed to send download request")?;
-    let mut reader = resp.body_mut().as_reader();
-    loop {
-        let bytes_read = reader.read(&mut buffer)?;
-        if bytes_read == 0 {
-            return Ok(BytesOrTime::Time(start.elapsed()));
-        }
-        downloaded += bytes_read as u64;
+    while let Some(chunk) = resp.chunk().await? {
+        downloaded += chunk.len() as u64;
         if downloaded >= max_bytes {
             return Ok(BytesOrTime::Time(start.elapsed()));
         }
@@ -70,10 +65,11 @@ fn speedtest(
             return Ok(BytesOrTime::Bytes(downloaded));
         }
     }
+    Ok(BytesOrTime::Time(start.elapsed()))
 }
 
-pub fn fastest_mirror<'a, M: Iterator<Item = std::borrow::Cow<'a, str>>>(
-    agent: &ureq::Agent,
+pub async fn fastest_mirror<'a, M: Iterator<Item = std::borrow::Cow<'a, str>>>(
+    agent: &reqwest::Client,
     url: Cow<'a, str>,
     max_time: Duration,
     opts: MirrorOptions<'a, M>,
@@ -81,28 +77,35 @@ pub fn fastest_mirror<'a, M: Iterator<Item = std::borrow::Cow<'a, str>>>(
 ) -> Cow<'a, str> {
     let max_bytes = opts.max_bytes;
 
-    ui.set_message(format!("Testing speed of {url}"));
+    ui.set_message(format!("Testing speed of {}", super::display_url(&url)));
     ui.tick();
-    let mut fastest_speed =
-        speedtest(agent, &url, max_bytes, max_time).unwrap_or(BytesOrTime::Bytes(0));
+    let mut fastest_speed = speedtest(agent, &url, max_bytes, max_time)
+        .await
+        .unwrap_or(BytesOrTime::Bytes(0));
     let mut fastest_mirror = url;
 
     for url in opts.mirrors {
-        ui.set_message(format!("Testing speed of {url}"));
+        ui.set_message(format!("Testing speed of {}", super::display_url(&url)));
         ui.tick();
-        let speed = speedtest(agent, url.as_ref(), opts.max_bytes, max_time);
+        let speed = speedtest(agent, url.as_ref(), opts.max_bytes, max_time).await;
         // Do not return error if one mirror fails, just skip it
         match speed {
             Ok(speed) => {
                 if speed.gt(fastest_speed) {
-                    ui.set_message(format!("Found new fastest mirror: {url}"));
+                    ui.set_message(format!(
+                        "Found new fastest mirror: {}",
+                        super::display_url(&url)
+                    ));
                     ui.tick();
                     fastest_mirror = url;
                     fastest_speed = speed;
                 }
             }
             Err(err) => {
-                ui.set_message(format!("Failed to test speed of {url}: {err}"));
+                ui.set_message(format!(
+                    "Failed to test speed of {}: {err}",
+                    super::display_url(&url)
+                ));
                 ui.tick();
             }
         }

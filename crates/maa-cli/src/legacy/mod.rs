@@ -78,8 +78,10 @@ fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     }
 
     // Auto update hot update resource
-    installer::hot_update::update(app, true)?;
-    installer::resource::update(app, true)?;
+    crate::worker::block_on(async {
+        installer::hot_update::update(app, true).await?;
+        installer::resource::update(app, true).await
+    })??;
 
     let mut cx = RunContext::new(app, asst_config)?;
 
@@ -100,8 +102,12 @@ fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
 
     // Create and setup Assistant
     let auto_reconnect = profile.behavior.auto_reconnect && !args.no_auto_reconnect;
-    let (maa_callback, offline_stop) =
-        callback::MaaCallback::new(app.http()?.clone(), auto_reconnect);
+    let http = reqwest::blocking::Client::builder()
+        .user_agent(format!("maa-cli/{}", crate::state::CLI_VERSION_STR))
+        .connect_timeout(std::time::Duration::from_secs(30));
+    #[cfg(target_os = "android")]
+    let http = http.tls_backend_preconfigured(crate::state::android_tls()?);
+    let (maa_callback, offline_stop) = callback::MaaCallback::new(http.build()?, auto_reconnect);
     let asst = Assistant::new_with_callback(maa_callback)
         .context("Failed to create Assistant: resources may not be loaded")?;
     profile.instance_options.apply_to(&asst)?;

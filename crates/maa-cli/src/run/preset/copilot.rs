@@ -5,13 +5,13 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use futures_util::{StreamExt, TryStreamExt, stream};
 use log::{debug, trace, warn};
 use maa_json_ext::{Map, Value, insert, object};
 use maa_question::{Confirm, Resolver};
 use maa_types::TaskType;
 use prettytable::{Table, format, row};
-use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
-use ureq::http::StatusCode;
+use reqwest::{Client, StatusCode};
 
 use super::{Preset, PresetContext};
 use crate::dirs::{self, Ensure};
@@ -263,7 +263,7 @@ fn wait_for_confirmation(resolver: &mut Resolver<'_>, action: &str) -> Result<()
 impl Preset for CopilotParams {
     const KIND: TaskType = TaskType::Copilot;
 
-    fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>> {
+    async fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>> {
         let app = cx.app;
         self.into_params_with_paths(
             cx.resources,
@@ -271,15 +271,16 @@ impl Preset for CopilotParams {
             app.http()?,
             &mut app.resolver(),
         )
+        .await
     }
 }
 
 impl CopilotParams {
-    fn into_params_with_paths(
+    async fn into_params_with_paths(
         self,
         base_dirs: &[PathBuf],
         copilot_dir: &Path,
-        http: &ureq::Agent,
+        http: &Client,
         resolver: &mut Resolver<'_>,
     ) -> Result<Map<String, Value>> {
         let loop_times = validate_loop_times(self.loop_times.unwrap_or(1))?;
@@ -288,10 +289,10 @@ impl CopilotParams {
         let contains_set = files
             .iter()
             .any(|file| matches!(file, CopilotFile::RemoteSet(_)));
-        let copilot_files = resolve_copilot_files(files, copilot_dir, http)?;
+        let copilot_files = resolve_copilot_files(files, copilot_dir, http).await?;
 
         let mut stage_list = Vec::new();
-        for (_, file, copilot_task) in &copilot_files {
+        for (file, copilot_task) in &copilot_files {
             let stage_id = &copilot_task.stage_name;
 
             let stage_info = get_stage_info(stage_id, base_dirs.iter().map(|dir| dir.as_path()))?;
@@ -317,7 +318,7 @@ impl CopilotParams {
             warn!("Switch to raid mode in the game before starting this single copilot task");
         }
         if !formation {
-            for (_, _, copilot_task) in &copilot_files {
+            for (_, copilot_task) in &copilot_files {
                 println!("Operators:\n{}", operator_table(copilot_task)?);
                 println!("Please set up your formation manually");
                 wait_for_confirmation(resolver, "set up your formation")?;
@@ -379,31 +380,29 @@ pub struct SSSCopilotParams {
 impl Preset for SSSCopilotParams {
     const KIND: TaskType = TaskType::SSSCopilot;
 
-    fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>> {
+    async fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>> {
         let app = cx.app;
         self.into_params_with_cache(app.dirs().copilot(), app.http()?, &mut app.resolver())
+            .await
     }
 }
 
 impl SSSCopilotParams {
-    fn into_params_with_cache(
+    async fn into_params_with_cache(
         self,
         copilot_dir: &Path,
-        http: &ureq::Agent,
+        http: &Client,
         resolver: &mut Resolver<'_>,
     ) -> Result<Map<String, Value>> {
         let copilot_dir = copilot_dir.ensure()?;
         let loop_times = validate_loop_times(self.loop_times)?;
 
-        let copilot_file = CopilotFile::from_uri(&self.uri)?;
-        let mut files = Vec::new();
-        copilot_file.push_path_into::<CopilotTask>(0, copilot_dir, http, &mut files)?;
-
-        if files.len() != 1 {
+        let files = CopilotFile::from_uri(&self.uri)?
+            .resolve(copilot_dir, http)
+            .await?;
+        let [(file, task)] = files.as_slice() else {
             bail!("SSS Copilot don't support task set");
-        }
-
-        let (_, file, task) = files.pop().expect("files have length 1");
+        };
 
         if task.task_type.as_deref() != Some("SSS") {
             bail!("The given copilot file is not a SSS copilot file");
@@ -413,7 +412,7 @@ impl SSSCopilotParams {
 
         println!("Fight Stage: {stage_name}, please navigate to the stage manually");
         wait_for_confirmation(resolver, "navigated to the stage")?;
-        println!("Core Operators:\n{}", operator_table(&task)?);
+        println!("Core Operators:\n{}", operator_table(task)?);
         // TODO: equipment, support unit, toolmans
         if let Some(doc) = &task.doc
             && Confirm::new()
@@ -427,7 +426,7 @@ impl SSSCopilotParams {
         wait_for_confirmation(resolver, "set up your formation")?;
 
         let mut params = Map::new();
-        insert!(params, "filename" => @try_into file, "loop_times" => loop_times);
+        insert!(params, "filename" => @try_into file.as_path(), "loop_times" => loop_times);
         Ok(params)
     }
 }
@@ -472,152 +471,21 @@ impl CopilotFile {
         }
     }
 
-    pub fn push_path_into<T>(
-        self,
-        index: usize,
-        base_dir: impl AsRef<Path>,
-        http: &ureq::Agent,
-        files: &mut Vec<(usize, PathBuf, T)>,
-    ) -> Result<()>
-    where
-        T: serde::de::DeserializeOwned + Send,
-    {
-        let base_dir = base_dir.as_ref();
-
-        #[derive(serde::Deserialize)]
-        struct CopilotResponse<D> {
-            status_code: u16,
-            data: D,
-        }
-
-        #[derive(serde::Deserialize)]
-        struct SingleData {
-            content: String,
-        }
-
-        #[derive(serde::Deserialize)]
-        struct SetData {
-            copilot_ids: Vec<u64>,
-        }
-
+    async fn resolve(self, base_dir: &Path, http: &Client) -> Result<Vec<(PathBuf, CopilotTask)>> {
         match self {
-            CopilotFile::Remote(code) => {
-                let code = code.to_string();
-                let json_file = base_dir.join(&code).with_extension("json");
-
-                if json_file.is_file() {
-                    debug!("Cache hit, using cached json file {}", json_file.display());
-                    match json_from_file(&json_file) {
-                        Ok(task) => {
-                            files.push((index, json_file, task));
-                            return Ok(());
-                        }
-                        Err(e) => {
-                            warn!(
-                                "Cached copilot file {} is corrupted ({e}), re-downloading",
-                                json_file.display()
-                            );
-                            fs::remove_file(&json_file).with_context(|| {
-                                format!(
-                                    "Failed to remove corrupted cache file {}",
-                                    json_file.display()
-                                )
-                            })?;
-                        }
-                    }
-                }
-
-                let url = format!("{COPILOT_API}{code}");
-                debug!("Cache miss, downloading copilot from {url}");
-                let mut response = http
-                    .get(&url)
-                    .call()
-                    .with_context(|| format!("Failed to send request to {url}"))?;
-
-                let resp: CopilotResponse<SingleData> = response
-                    .body_mut()
-                    .read_json()
-                    .with_context(|| {
-                        format!("Failed to parse JSON response from {url}. The server may have disconnected or returned invalid data")
-                    })?;
-
-                if resp.status_code == StatusCode::OK {
-                    let content = resp.data.content;
-                    let task = serde_json::from_str(&content)?;
-
-                    // On Windows, concurrent rename to the same target fails with PermissionDenied
-                    // (os error 5) when the file is locked by another process.  If another
-                    // thread/process already wrote the cache file we can safely move on.
-                    #[cfg(windows)]
-                    if let Err(e) = maa_atomic_fs::write(&json_file, &content) {
-                        if e.kind() == std::io::ErrorKind::PermissionDenied
-                            && let Ok(m) = fs::metadata(&json_file)
-                            && m.is_file()
-                        {
-                            debug!(
-                                "Cache file {} already written by another process: {e}",
-                                json_file.display()
-                            );
-                        } else {
-                            return Err(e).context(format!(
-                                "Failed to write downloaded copilot cache file to {}",
-                                json_file.display()
-                            ));
-                        }
-                    }
-
-                    #[cfg(not(windows))]
-                    maa_atomic_fs::write(&json_file, &content).with_context(|| {
-                        format!(
-                            "Failed to write downloaded copilot cache file to {}",
-                            json_file.display()
-                        )
-                    })?;
-
-                    files.push((index, json_file, task));
-
-                    Ok(())
-                } else {
-                    bail!("Request Error, code: {code}");
-                }
-            }
+            CopilotFile::Remote(code) => Ok(vec![remote_file(code, base_dir, http).await?]),
             CopilotFile::RemoteSet(code) => {
-                let url = format!("{COPILOT_SET_API}{code}");
-                debug!("Get copilot set from {url}");
-                let mut response = http
-                    .get(&url)
-                    .call()
-                    .with_context(|| format!("Failed to send request to {url}"))?;
-
-                let resp: CopilotResponse<SetData>= response
-                    .body_mut()
-                    .read_json()
-                    .with_context(|| {
-                        format!("Failed to parse JSON response from {url}. The server may have disconnected or returned invalid data")
-                    })?;
-
-                if resp.status_code == StatusCode::OK {
-                    let ids = resp.data.copilot_ids;
-
-                    // Download all copilot files in parallel
-                    let sub_files = ids
-                        .into_par_iter()
-                        .try_fold(Vec::new, |mut files, id| {
-                            CopilotFile::Remote(id)
-                                .push_path_into::<T>(index, base_dir, http, &mut files)?;
-                            Ok::<_, anyhow::Error>(files)
-                        })
-                        .try_reduce(Vec::new, |mut a, b| {
-                            a.extend(b);
-                            Ok(a)
-                        })?;
-
-                    files.extend(sub_files);
-
-                    Ok(())
-                } else {
-                    bail!("Request Error, code: {}", code);
+                #[derive(serde::Deserialize)]
+                struct SetData {
+                    copilot_ids: Vec<u64>,
                 }
+
+                let set: SetData = fetch(http, COPILOT_SET_API, code).await?;
+                stream::iter(set.copilot_ids)
+                    .map(|id| remote_file(id, base_dir, http))
+                    .buffered(CONCURRENCY)
+                    .try_collect()
+                    .await
             }
             CopilotFile::Local(file) => {
                 let file = if file.is_absolute() {
@@ -629,12 +497,108 @@ impl CopilotFile {
                 let task = json_from_file(&file).with_context(|| {
                     format!("Failed to parse local copilot file {}", file.display())
                 })?;
-                files.push((index, file, task));
-
-                Ok(())
+                Ok(vec![(file, task)])
             }
         }
     }
+}
+
+// At most four arguments at once and four downloads per set, regardless of set size.
+const CONCURRENCY: usize = 4;
+
+async fn fetch<T: serde::de::DeserializeOwned>(http: &Client, api: &str, code: u64) -> Result<T> {
+    #[derive(serde::Deserialize)]
+    struct CopilotResponse<D> {
+        status_code: u16,
+        data: D,
+    }
+
+    let url = format!("{api}{code}");
+    debug!("Downloading copilot data from {url}");
+    let response = http
+        .get(&url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(reqwest::Error::without_url)
+        .with_context(|| format!("Failed to send request to {url}"))?;
+    let resp: CopilotResponse<T> = response.json().await
+        .with_context(|| {
+            format!("Failed to parse JSON response from {url}. The server may have disconnected or returned invalid data")
+        })?;
+    anyhow::ensure!(
+        resp.status_code == StatusCode::OK,
+        "Request Error, code: {code}"
+    );
+    Ok(resp.data)
+}
+
+async fn remote_file<T: serde::de::DeserializeOwned>(
+    code: u64,
+    base_dir: &Path,
+    http: &Client,
+) -> Result<(PathBuf, T)> {
+    #[derive(serde::Deserialize)]
+    struct SingleData {
+        content: String,
+    }
+
+    let json_file = base_dir.join(format!("{code}.json"));
+
+    if json_file.is_file() {
+        debug!("Cache hit, using cached json file {}", json_file.display());
+        match json_from_file(&json_file) {
+            Ok(task) => {
+                return Ok((json_file, task));
+            }
+            Err(e) => {
+                warn!(
+                    "Cached copilot file {} is corrupted ({e}), re-downloading",
+                    json_file.display()
+                );
+                fs::remove_file(&json_file).with_context(|| {
+                    format!(
+                        "Failed to remove corrupted cache file {}",
+                        json_file.display()
+                    )
+                })?;
+            }
+        }
+    }
+
+    let SingleData { content } = fetch(http, COPILOT_API, code).await?;
+    let task = serde_json::from_str(&content)?;
+
+    // On Windows, concurrent rename to the same target fails with PermissionDenied
+    // (os error 5) when the file is locked by another process.  If another
+    // thread/process already wrote the cache file we can safely move on.
+    #[cfg(windows)]
+    if let Err(e) = maa_atomic_fs::write(&json_file, &content) {
+        if e.kind() == std::io::ErrorKind::PermissionDenied
+            && let Ok(m) = fs::metadata(&json_file)
+            && m.is_file()
+        {
+            debug!(
+                "Cache file {} already written by another process: {e}",
+                json_file.display()
+            );
+        } else {
+            return Err(e).context(format!(
+                "Failed to write downloaded copilot cache file to {}",
+                json_file.display()
+            ));
+        }
+    }
+
+    #[cfg(not(windows))]
+    maa_atomic_fs::write(&json_file, &content).with_context(|| {
+        format!(
+            "Failed to write downloaded copilot cache file to {}",
+            json_file.display()
+        )
+    })?;
+
+    Ok((json_file, task))
 }
 
 fn json_from_file<V: serde::de::DeserializeOwned>(path: impl AsRef<Path>) -> Result<V> {
@@ -675,29 +639,19 @@ fn parse_copilot_uris(uris: &[String]) -> Result<Vec<CopilotFile>> {
 /// Resolve parsed copilot files into local paths.
 ///
 /// This function handles downloading remote files, expanding task sets,
-/// and resolving local file paths. The returned list is sorted by the
-/// original URI index to preserve order.
-fn resolve_copilot_files(
+/// and resolving local file paths. Both buffered streams yield results in input order.
+async fn resolve_copilot_files(
     files: Vec<CopilotFile>,
     copilot_dir: &Path,
-    http: &ureq::Agent,
-) -> Result<Vec<(usize, PathBuf, CopilotTask)>> {
+    http: &Client,
+) -> Result<Vec<(PathBuf, CopilotTask)>> {
     let copilot_dir = copilot_dir.ensure()?;
 
-    let mut copilot_files = files
-        .into_par_iter()
-        .enumerate()
-        .try_fold(Vec::new, |mut files, (index, file)| {
-            file.push_path_into::<CopilotTask>(index, copilot_dir, http, &mut files)?;
-            Ok::<_, anyhow::Error>(files)
-        })
-        .try_reduce(Vec::new, |mut a, b| {
-            a.extend(b);
-            Ok(a)
-        })?;
-    copilot_files.sort_by_key(|(index, ..)| *index);
-
-    Ok(copilot_files)
+    stream::iter(files)
+        .map(|file| file.resolve(copilot_dir, http))
+        .buffered(CONCURRENCY)
+        .try_concat()
+        .await
 }
 
 #[cfg_attr(test, derive(Default))]
@@ -715,21 +669,22 @@ pub struct ParadoxCopilotParams {
 impl Preset for ParadoxCopilotParams {
     const KIND: TaskType = TaskType::ParadoxCopilot;
 
-    fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>> {
+    async fn into_params(self, cx: &PresetContext<'_>) -> Result<Map<String, Value>> {
         self.into_params_with_cache(cx.app.dirs().copilot(), cx.app.http()?)
+            .await
     }
 }
 
 impl ParadoxCopilotParams {
-    fn into_params_with_cache(
+    async fn into_params_with_cache(
         self,
         copilot_dir: &Path,
-        http: &ureq::Agent,
+        http: &Client,
     ) -> Result<Map<String, Value>> {
         let files = parse_copilot_uris(&self.uri_list)?;
-        let copilot_files = resolve_copilot_files(files, copilot_dir, http)?;
+        let copilot_files = resolve_copilot_files(files, copilot_dir, http).await?;
 
-        let file_paths: Vec<PathBuf> = copilot_files.into_iter().map(|(_, file, _)| file).collect();
+        let file_paths: Vec<PathBuf> = copilot_files.into_iter().map(|(file, _)| file).collect();
 
         let mut params = Map::new();
         insert!(params, "list" => @try_into file_paths);
@@ -740,24 +695,18 @@ impl ParadoxCopilotParams {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{
-        env::temp_dir,
-        fs,
-        path::PathBuf,
-        sync::{LazyLock, Once},
-        thread,
-    };
+    use std::{env::temp_dir, fs, path::PathBuf, sync::Once, thread};
 
     use super::*;
-    use crate::{context::AppContext, run::Files, state::http_agent};
+    use crate::{context::AppContext, run::Files, state::http_client, worker::block_on};
 
     const TEST_SERVER_PORT: u16 = 18080;
 
     static INIT_SERVER: Once = Once::new();
 
-    /// Shared by all tests: every idle connection occupies a thread of the test server, and it
-    /// stops answering when separate clients occupy all of them.
-    static HTTP: LazyLock<ureq::Agent> = LazyLock::new(|| http_agent(None));
+    fn http() -> Client {
+        http_client(false).unwrap()
+    }
 
     /// Ensures the test HTTP server is started.
     /// The server is started once and runs for the lifetime of the test process.
@@ -1007,14 +956,15 @@ found"}"#,
                 let files = Files::find(&app, false)?;
                 let command = crate::command::parse_from(args).command;
                 match command {
-                    crate::Command::Copilot { params, .. } => params
-                        .into_params_with_paths(
+                    crate::Command::Copilot { params, .. } => {
+                        block_on(params.into_params_with_paths(
                             &files.resources,
                             app.dirs().copilot(),
-                            &HTTP,
+                            &http(),
                             &mut Resolver::batch(),
-                        )
-                        .map(Value::Object),
+                        ))?
+                        .map(Value::Object)
+                    }
                     _ => panic!("Not a Copilot command"),
                 }
             }
@@ -1032,10 +982,7 @@ found"}"#,
 
                 // Reuse the full fixture, changing only the cached copy to cover a raid-only task.
                 fs::create_dir_all(&cache)?;
-                let mut tasks = Vec::new();
-                CopilotFile::Remote(40052)
-                    .push_path_into::<serde_json::Value>(0, &cache, &HTTP, &mut tasks)?;
-                let (_, path, mut task) = tasks.pop().context("Missing copilot fixture")?;
+                let (path, mut task) = block_on(remote_file::<Value>(40052, &cache, &http()))??;
                 task["difficulty"] = serde_json::json!(2);
                 maa_atomic_fs::write(&path, serde_json::to_vec(&task)?)?;
 
@@ -1044,14 +991,15 @@ found"}"#,
                         crate::command::parse_from(["maa", "copilot", uri, "--raid", "auto"])
                             .command;
                     match command {
-                        crate::Command::Copilot { params, .. } => params
-                            .into_params_with_paths(
+                        crate::Command::Copilot { params, .. } => {
+                            block_on(params.into_params_with_paths(
                                 std::slice::from_ref(&resources),
                                 &cache,
-                                &HTTP,
+                                &http(),
                                 &mut Resolver::batch(),
-                            )
-                            .map(Value::Object),
+                            ))?
+                            .map(Value::Object)
+                        }
                         _ => panic!("Not a Copilot command"),
                     }
                 };
@@ -1128,12 +1076,14 @@ found"}"#,
                 }
                 let command = crate::command::parse_from(args).command;
                 let params = match command {
-                    crate::Command::Copilot { params, .. } => params.into_params_with_paths(
-                        std::slice::from_ref(&resources),
-                        &cache,
-                        &HTTP,
-                        &mut Resolver::batch(),
-                    )?,
+                    crate::Command::Copilot { params, .. } => {
+                        block_on(params.into_params_with_paths(
+                            std::slice::from_ref(&resources),
+                            &cache,
+                            &http(),
+                            &mut Resolver::batch(),
+                        ))??
+                    }
                     _ => panic!("Not a Copilot command"),
                 };
                 Ok((temp, params.into()))
@@ -1499,9 +1449,10 @@ found"}"#,
             {
                 let command = crate::command::parse_from(args).command;
                 match command {
-                    crate::Command::SSSCopilot { params, .. } => params
-                        .into_params_with_cache(copilot_dir, &HTTP, &mut Resolver::batch())
-                        .map(Value::Object),
+                    crate::Command::SSSCopilot { params, .. } => block_on(
+                        params.into_params_with_cache(copilot_dir, &http(), &mut Resolver::batch()),
+                    )?
+                    .map(Value::Object),
                     _ => panic!("Not a SSSCopilot command"),
                 }
             }
@@ -1515,15 +1466,17 @@ found"}"#,
                     r#"{"type":"SSS","stage_name":"test","doc":{"details":"read me"}}"#,
                 )?;
                 let ask = |mut input: &[u8], output: &mut Vec<u8>| {
-                    SSSCopilotParams {
-                        uri: file.to_string_lossy().into_owned(),
-                        loop_times: 1,
-                    }
-                    .into_params_with_cache(
-                        cache.path(),
-                        &HTTP,
-                        &mut Resolver::io(&mut input, output),
-                    )
+                    block_on(
+                        SSSCopilotParams {
+                            uri: file.to_string_lossy().into_owned(),
+                            loop_times: 1,
+                        }
+                        .into_params_with_cache(
+                            cache.path(),
+                            &http(),
+                            &mut Resolver::io(&mut input, output),
+                        ),
+                    )?
                 };
                 let mut output = Vec::new();
                 let params = ask(b"n\ny\n\n\n", &mut output)?;
@@ -1694,27 +1647,16 @@ found"}"#,
             }
         }
 
-        mod push_path_into {
+        mod resolve {
             use super::*;
 
-            // Helper function to test push_path_into
-            fn assert_push_path_into(
-                uri: &str,
-                index: usize,
-                base_dir: &Path,
-                expected_paths: &[PathBuf],
-            ) {
-                let mut files = Vec::new();
-                CopilotFile::from_uri(uri)
-                    .unwrap()
-                    .push_path_into::<CopilotTask>(index, base_dir, &HTTP, &mut files)
-                    .unwrap();
-
-                assert_eq!(files.len(), expected_paths.len());
-                for (i, expected_path) in expected_paths.iter().enumerate() {
-                    assert_eq!(files[i].0, index);
-                    assert_eq!(&files[i].1, expected_path);
-                }
+            fn assert_paths(uri: &str, base_dir: &Path, expected: &[PathBuf]) {
+                let file = CopilotFile::from_uri(uri).unwrap();
+                let files = block_on(file.resolve(base_dir, &http())).unwrap().unwrap();
+                assert_eq!(
+                    files.into_iter().map(|(path, _)| path).collect::<Vec<_>>(),
+                    expected
+                );
             }
 
             #[test]
@@ -1726,12 +1668,7 @@ found"}"#,
 
                 let _ = fs::remove_file(test_root.join("40051.json"));
 
-                assert_push_path_into(
-                    "maa://40051",
-                    0,
-                    &test_root,
-                    &[test_root.join("40051.json")],
-                );
+                assert_paths("maa://40051", &test_root, &[test_root.join("40051.json")]);
 
                 fs::remove_dir_all(&test_root).unwrap();
             }
@@ -1744,20 +1681,10 @@ found"}"#,
                 fs::create_dir_all(&test_root).unwrap();
 
                 // First call downloads the file
-                assert_push_path_into(
-                    "maa://40051",
-                    0,
-                    &test_root,
-                    &[test_root.join("40051.json")],
-                );
+                assert_paths("maa://40051", &test_root, &[test_root.join("40051.json")]);
 
                 // Second call should use cache
-                assert_push_path_into(
-                    "maa://40051",
-                    0,
-                    &test_root,
-                    &[test_root.join("40051.json")],
-                );
+                assert_paths("maa://40051", &test_root, &[test_root.join("40051.json")]);
 
                 fs::remove_dir_all(&test_root).unwrap();
             }
@@ -1773,12 +1700,7 @@ found"}"#,
                 fs::write(&cached_file, "{\"stage_name\":\"unterminated").unwrap();
 
                 // Should transparently re-download and succeed despite the corrupt cache
-                assert_push_path_into(
-                    "maa://40051",
-                    0,
-                    &test_root,
-                    &[test_root.join("40051.json")],
-                );
+                assert_paths("maa://40051", &test_root, &[test_root.join("40051.json")]);
 
                 // The re-downloaded cache must be valid JSON now
                 let task: CopilotTask = json_from_file(&cached_file).unwrap();
@@ -1805,7 +1727,7 @@ found"}"#,
                         .map(|id| test_root.join(format!("{id}.json")))
                         .collect();
 
-                assert_push_path_into("maa://23125s", 0, &test_root, &expected_paths);
+                assert_paths("maa://23125s", &test_root, &expected_paths);
 
                 fs::remove_dir_all(&test_root).unwrap();
             }
@@ -1829,9 +1751,8 @@ found"}"#,
                 serde_json::to_writer(fs::File::create(&test_file).unwrap(), &test_content)
                     .unwrap();
 
-                assert_push_path_into(
+                assert_paths(
                     test_file.to_str().unwrap(),
-                    0,
                     &test_root,
                     std::slice::from_ref(&test_file),
                 );
@@ -1855,102 +1776,93 @@ found"}"#,
                 serde_json::to_writer(fs::File::create(&test_file).unwrap(), &test_content)
                     .unwrap();
 
-                assert_push_path_into("file.json", 0, &test_root, &[test_file]);
+                assert_paths("file.json", &test_root, &[test_file]);
 
                 fs::remove_dir_all(&test_root).unwrap();
             }
 
-            #[test]
-            fn local_nonexistent_file_returns_error() {
+            #[tokio::test]
+            async fn local_nonexistent_file_returns_error() {
                 let test_root = temp_dir().join("maa-test-push-path-into-local-nonexistent");
                 fs::create_dir_all(&test_root).unwrap();
 
-                let mut files = Vec::new();
                 let result =
                     CopilotFile::from_uri(test_root.join("nonexistent.json").to_str().unwrap())
                         .unwrap()
-                        .push_path_into::<CopilotTask>(0, &test_root, &HTTP, &mut files);
+                        .resolve(&test_root, &http())
+                        .await;
 
                 assert!(result.is_err());
-                assert!(files.is_empty());
 
                 fs::remove_dir_all(&test_root).unwrap();
             }
 
-            #[test]
-            fn local_invalid_json_returns_error() {
+            #[tokio::test]
+            async fn local_invalid_json_returns_error() {
                 let test_root = temp_dir().join("maa-test-push-path-into-local-invalid");
                 fs::create_dir_all(&test_root).unwrap();
 
                 let bad_file = test_root.join("bad.json");
                 fs::write(&bad_file, "{\"stage_name\":\"unterminated").unwrap();
 
-                let mut files = Vec::new();
                 let result = CopilotFile::from_uri(bad_file.to_str().unwrap())
                     .unwrap()
-                    .push_path_into::<CopilotTask>(0, &test_root, &HTTP, &mut files);
+                    .resolve(&test_root, &http())
+                    .await;
 
                 assert!(result.is_err());
-                assert!(files.is_empty());
 
                 fs::remove_dir_all(&test_root).unwrap();
             }
 
-            #[test]
-            fn preserves_index() {
+            #[tokio::test]
+            async fn preserves_argument_and_set_order() -> Result<()> {
                 ensure_test_server();
-
-                let test_root = temp_dir().join("maa-test-push-path-into-index");
-                fs::create_dir_all(&test_root).unwrap();
-
-                let _ = fs::remove_file(test_root.join("40051.json"));
-
-                // Test with different indices
-                for index in [0, 1, 5, 100] {
-                    let mut files = Vec::new();
-                    CopilotFile::from_uri("maa://40051")
-                        .unwrap()
-                        .push_path_into::<CopilotTask>(index, &test_root, &HTTP, &mut files)
-                        .unwrap();
-
-                    assert_eq!(files[0].0, index);
-                }
-
-                fs::remove_dir_all(&test_root).unwrap();
+                let dir = tempfile::tempdir()?;
+                let files = vec![
+                    CopilotFile::Remote(40053),
+                    CopilotFile::RemoteSet(90002),
+                    CopilotFile::Remote(40055),
+                ];
+                let resolved = resolve_copilot_files(files, dir.path(), &http()).await?;
+                let paths: Vec<_> = resolved.into_iter().map(|(path, _)| path).collect();
+                assert_eq!(
+                    paths,
+                    [40053, 40052, 40051, 40055].map(|id| dir.path().join(format!("{id}.json")))
+                );
+                Ok(())
             }
 
-            #[test]
-            fn non_existent_remote_task() {
+            #[tokio::test]
+            async fn non_existent_remote_task() {
                 ensure_test_server();
 
                 let test_root = temp_dir().join("maa-test-push-path-into-non-existent-remote");
                 fs::create_dir_all(&test_root).unwrap();
 
-                let mut files = Vec::new();
                 let result = CopilotFile::from_uri("maa://999999")
                     .unwrap()
-                    .push_path_into::<CopilotTask>(0, &test_root, &HTTP, &mut files);
+                    .resolve(&test_root, &http())
+                    .await;
 
                 assert!(result.is_err());
-                assert!(files.is_empty());
 
                 fs::remove_dir_all(&test_root).unwrap();
             }
 
-            #[test]
-            fn non_existent_remote_set() {
+            #[tokio::test]
+            async fn non_existent_remote_set() {
                 ensure_test_server();
 
                 let test_root = temp_dir().join("maa-test-push-path-into-non-existent-set");
                 fs::create_dir_all(&test_root).unwrap();
 
-                let mut files = Vec::new();
                 let result = CopilotFile::from_uri("maa://999999s")
                     .unwrap()
-                    .push_path_into::<CopilotTask>(0, &test_root, &HTTP, &mut files);
+                    .resolve(&test_root, &http())
+                    .await;
 
                 assert!(result.is_err());
-                assert!(files.is_empty());
 
                 fs::remove_dir_all(&test_root).unwrap();
             }
@@ -2042,9 +1954,10 @@ found"}"#,
             {
                 let command = crate::command::parse_from(args).command;
                 match command {
-                    crate::Command::ParadoxCopilot { params, .. } => params
-                        .into_params_with_cache(copilot_dir, &HTTP)
-                        .map(Value::Object),
+                    crate::Command::ParadoxCopilot { params, .. } => {
+                        block_on(params.into_params_with_cache(copilot_dir, &http()))?
+                            .map(Value::Object)
+                    }
                     _ => panic!("Not a ParadoxCopilot command"),
                 }
             }

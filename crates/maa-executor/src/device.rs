@@ -27,7 +27,7 @@ pub struct Executor {
     /// locks.
     pub state_dir: PathBuf,
     /// The HTTP client that sends the reports.
-    pub agent: ureq::Agent,
+    pub agent: reqwest::Client,
 }
 
 impl Executor {

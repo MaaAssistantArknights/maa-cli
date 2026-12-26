@@ -6,7 +6,7 @@ use maa_question::Resolver;
 
 use crate::{
     config::{FindFileOrDefault, cli::CLIConfig},
-    state::http_agent,
+    state::http_client,
 };
 
 /// The directories, the CLI config, the HTTP client and the way to answer questions of one
@@ -18,7 +18,7 @@ pub(crate) struct AppContext {
     dirs: Dirs,
     batch: bool,
     config: OnceLock<CLIConfig>,
-    http: OnceLock<ureq::Agent>,
+    http: OnceLock<reqwest::Client>,
 }
 
 impl AppContext {
@@ -49,10 +49,13 @@ impl AppContext {
         Ok(self.config.get_or_init(|| config))
     }
 
-    /// Returns the HTTP client, which uses the proxy of the CLI config.
-    pub fn http(&self) -> Result<&ureq::Agent> {
-        let proxy = self.config()?.github_proxy();
-        Ok(self.http.get_or_init(|| http_agent(proxy)))
+    /// Returns the HTTP client shared by the command.
+    pub fn http(&self) -> Result<&reqwest::Client> {
+        if let Some(http) = self.http.get() {
+            return Ok(http);
+        }
+        let http = http_client(false)?;
+        Ok(self.http.get_or_init(|| http))
     }
 
     /// Returns the resolver for questions of commands, which uses the defaults in batch mode.
@@ -94,14 +97,20 @@ mod tests {
 
         fs::write(&path, "[")?;
         assert!(cx.config().is_err());
-        assert!(cx.http().is_err());
-
-        fs::write(&path, "github_proxy = 'https://proxy.example/'")?;
         cx.http()?;
+
+        fs::write(&path, "hot_update.check_interval = 0")?;
+        cx.config()?;
         fs::write(&path, "")?;
-        let proxy = |cx: &AppContext| anyhow::Ok(cx.config()?.github_proxy());
-        assert_eq!(proxy(&cx)?.as_deref(), Some("https://proxy.example"));
-        assert_eq!(proxy(&AppContext::for_test_at(tmp.path()))?, None);
+        assert!(cx.config()?.hot_update_config().check_interval().is_none());
+        let fresh = AppContext::for_test_at(tmp.path());
+        assert!(
+            fresh
+                .config()?
+                .hot_update_config()
+                .check_interval()
+                .is_some()
+        );
         Ok(())
     }
 }

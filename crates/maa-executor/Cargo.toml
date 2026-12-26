@@ -12,6 +12,7 @@ jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
 maa-types = { workspace = true, features = ["serde"] }
 maa-worker = { workspace = true }
+reqwest = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 tempfile = { workspace = true }
@@ -24,7 +25,6 @@ tokio = { workspace = true, features = [
   "sync",
   "time",
 ] }
-ureq = { workspace = true }
 
 [dev-dependencies]
 maa-worker = { workspace = true, features = ["testing"] }

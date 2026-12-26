@@ -52,13 +52,11 @@ impl Args {
     ) -> std::io::Result<env_logger::Builder> {
         let level = self.to_filter(default_level);
         let mut builder = env_logger::Builder::new();
-        builder
-            .filter_level(level)
-            // At trace level ureq-proto hex-dumps all HTTP traffic, including query
-            // strings, headers and bodies, which can leak credentials. Module filters
-            // match by prefix, so `ureq` also covers `ureq_proto`. They override the
-            // global level, so never raise it here.
-            .filter_module("ureq", level.min(log::LevelFilter::Debug));
+        builder.filter_level(level);
+        // Proxy details and HTTP frames may contain credentials. Prefixes include hyper_util.
+        for module in ["reqwest", "hyper", "h2"] {
+            builder.filter_module(module, level.min(log::LevelFilter::Info));
+        }
 
         let log_file = log_path(self.log_file);
         let formatter = prefix.formatter(log_file.is_some());
@@ -206,21 +204,22 @@ mod tests {
         }
 
         #[test]
-        fn http_trace_is_capped_at_debug() {
+        fn http_logs_are_capped_at_info() {
             let trace = ["maa", "list", "-vvv"];
             assert!(enabled(&trace, "maa", Level::Trace));
-            for target in ["ureq", "ureq::util", "ureq_proto::util"] {
+            for target in ["reqwest::connect", "hyper", "hyper_util", "h2::codec"] {
                 assert!(!enabled(&trace, target, Level::Trace));
-                assert!(enabled(&trace, target, Level::Debug));
+                assert!(!enabled(&trace, target, Level::Debug));
+                assert!(enabled(&trace, target, Level::Info));
             }
         }
 
         #[test]
         fn http_modules_never_exceed_global_level() {
-            assert!(!enabled(&["maa", "list"], "ureq", Level::Info));
-            assert!(enabled(&["maa", "list"], "ureq", Level::Warn));
-            assert!(!enabled(&["maa", "list", "-q"], "ureq_proto", Level::Warn));
-            assert!(!enabled(&["maa", "list", "-qq"], "ureq", Level::Error));
+            assert!(!enabled(&["maa", "list"], "reqwest", Level::Info));
+            assert!(enabled(&["maa", "list"], "reqwest", Level::Warn));
+            assert!(!enabled(&["maa", "list", "-q"], "hyper_util", Level::Warn));
+            assert!(!enabled(&["maa", "list", "-qq"], "reqwest", Level::Error));
         }
     }
 

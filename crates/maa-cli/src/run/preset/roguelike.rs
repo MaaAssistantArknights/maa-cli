@@ -145,7 +145,7 @@ pub struct RoguelikeParams {
 impl super::Preset for RoguelikeParams {
     const KIND: TaskType = TaskType::Roguelike;
 
-    fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
+    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
         let theme = self.theme;
         let mode = self.mode;
 

@@ -60,30 +60,22 @@ fn main() -> Result<()> {
 
     match cli.command {
         #[cfg(feature = "core_installer")]
-        Command::Install { force, common } => {
-            installer::maa_core::install(cx, force, &common)?;
-            installer::hot_update::update(cx, false)?;
-            installer::resource::update(cx, false)?;
-            installer::print_cleanup_hint(cx.dirs());
-        }
+        Command::Install { force, common } => worker::block_on(async {
+            installer::maa_core::install(cx, force, &common).await?;
+            installer::update_resources(cx).await
+        })??,
         #[cfg(feature = "core_installer")]
-        Command::Update { common } => {
-            installer::maa_core::update(cx, &common)?;
-            installer::hot_update::update(cx, false)?;
-            installer::resource::update(cx, false)?;
-            installer::print_cleanup_hint(cx.dirs());
-        }
+        Command::Update { common } => worker::block_on(async {
+            installer::maa_core::update(cx, &common).await?;
+            installer::update_resources(cx).await
+        })??,
         #[cfg(feature = "cli_installer")]
         Command::SelfC(self_c) => match self_c {
             command::SelfCommand::Update { common, force } => {
-                installer::maa_cli::update(cx, &common, force)?
+                worker::block_on(installer::maa_cli::update(cx, &common, force))??
             }
         },
-        Command::HotUpdate => {
-            installer::hot_update::update(cx, false)?;
-            installer::resource::update(cx, false)?;
-            installer::print_cleanup_hint(cx.dirs());
-        }
+        Command::HotUpdate => worker::block_on(installer::update_resources(cx))??,
         Command::Dir { dir } => match dir {
             Dir::Data => println!("{}", dirs::data().display()),
             Dir::Library => {
@@ -118,7 +110,10 @@ fn main() -> Result<()> {
             }
             match component {
                 Component::All | Component::MaaCore => {
-                    println!("MaaCore {}", CoreFiles::find(cx.dirs())?.version()?)
+                    println!(
+                        "MaaCore {}",
+                        worker::block_on(CoreFiles::find(cx.dirs())?.version())??
+                    )
                 }
                 _ => {}
             }
@@ -186,7 +181,7 @@ fn main() -> Result<()> {
         Command::List => {
             print!("{}", tasks::Tasks::new()?)
         }
-        Command::Import(opts) => config::import::import(cx, opts)?,
+        Command::Import(opts) => worker::block_on(config::import::import(cx, opts))??,
         Command::Complete { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "maa", &mut std::io::stdout());
         }

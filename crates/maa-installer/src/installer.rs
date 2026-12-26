@@ -12,7 +12,6 @@ use std::{
 
 use indicatif::{ProgressBar, ProgressStyle};
 use semver::Version;
-use ureq::Agent;
 
 use crate::{
     download::{DownloadOptions, download, etag::download_with_etag},
@@ -22,7 +21,8 @@ use crate::{
 };
 
 pub struct Installer<'a, M, MP, E> {
-    agent: Agent,
+    agent: &'a reqwest::Client,
+    github_proxy: Option<&'a str>,
     manifest_url: Cow<'a, str>,
     manifest_processor: MP,
     test_duration: u64,
@@ -80,13 +80,14 @@ where
     E: FnMut(&Path) -> Option<PathBuf>,
 {
     pub fn new(
-        agent: Agent,
+        agent: &'a reqwest::Client,
         manifest_url: impl Into<Cow<'a, str>>,
         manifest_processor: MP,
         extractor: E,
     ) -> Self {
         Self {
             agent,
+            github_proxy: None,
             manifest_url: manifest_url.into(),
             manifest_processor,
             extractor,
@@ -98,6 +99,12 @@ where
             min_check_interval: None,
             _marker: std::marker::PhantomData,
         }
+    }
+
+    /// Sets the proxy prefix for GitHub release downloads.
+    pub fn with_github_proxy(mut self, proxy: Option<&'a str>) -> Self {
+        self.github_proxy = proxy;
+        self
     }
 
     /// Shares the unchanged files, see [`ArchiveFile::with_previous`].
@@ -135,7 +142,7 @@ where
     /// Downloads and extracts the package.
     ///
     /// Returns its version, or `None` if there is nothing to install.
-    pub fn exec(self, cache_dir: &Path, manifest_name: &str) -> Result<Option<Version>> {
+    pub async fn exec(self, cache_dir: &Path, manifest_name: &str) -> Result<Option<Version>> {
         let fetching_ui = self.progress_style.init_spinner();
 
         // Fetch and process manifest
@@ -143,11 +150,12 @@ where
 
         let manifest_path = cache_dir.join(manifest_name);
         download_with_etag(
-            &self.agent,
+            self.agent,
             &self.manifest_url,
             &manifest_path,
             self.min_check_interval,
         )
+        .await
         .with_desc("Failed to fetch version manifest")?;
 
         let manifest_file = File::open(&manifest_path)?;
@@ -177,15 +185,21 @@ where
 
         // Download asset
         let dest = cache_dir.join(asset.name());
-        let download_opts =
-            DownloadOptions::new(asset.url(), self.test_duration, asset.mirror_opts());
+        let mut url = asset.url();
+        if let Some(proxy) = self.github_proxy
+            && let Some(rewritten) = rewrite_github_url(&url, proxy)
+        {
+            url = Cow::Owned(rewritten);
+        }
+        let download_opts = DownloadOptions::new(url, self.test_duration, asset.mirror_opts());
         download(
-            &self.agent,
+            self.agent,
             download_opts,
             &dest,
             &self.progress_style,
             asset.verifier()?,
-        )?;
+        )
+        .await?;
 
         // Extract asset
         let extract_ui = self.progress_style.init_spinner();
@@ -198,6 +212,17 @@ where
 
         Ok(Some(manifest.version().clone()))
     }
+}
+
+fn rewrite_github_url(url: &str, proxy: &str) -> Option<String> {
+    let proxy = proxy.trim().trim_end_matches('/');
+    let rest = url.strip_prefix("https://github.com/")?;
+    if proxy.is_empty() || !rest.contains("/releases/download/") {
+        return None;
+    }
+    let url = format!("{proxy}/{url}");
+    reqwest::Url::parse(&url).ok()?;
+    Some(url)
 }
 
 fn should_update(
@@ -235,6 +260,50 @@ fn format_fetched_message(current_version: Option<&Version>, latest_version: &Ve
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rewrite_github_release_url() {
+        let url = "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz";
+        let result = rewrite_github_url(url, "https://hk.gh-proxy.org");
+        assert_eq!(
+            result,
+            Some("https://hk.gh-proxy.org/https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrite_with_trailing_slash_proxy() {
+        let url = "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz";
+        let result = rewrite_github_url(url, "https://hk.gh-proxy.org/");
+        assert_eq!(
+            result,
+            Some("https://hk.gh-proxy.org/https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz".to_string())
+        );
+    }
+
+    #[test]
+    fn non_github_url_unchanged() {
+        let url = "https://example.com/file.tar.gz";
+        assert_eq!(rewrite_github_url(url, "https://hk.gh-proxy.org"), None);
+    }
+
+    #[test]
+    fn github_raw_url_unchanged() {
+        let url = "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/version.json";
+        assert_eq!(rewrite_github_url(url, "https://hk.gh-proxy.org"), None);
+    }
+
+    #[test]
+    fn empty_proxy_is_noop() {
+        let url = "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz";
+        assert_eq!(rewrite_github_url(url, ""), None);
+    }
+
+    #[test]
+    fn invalid_proxy_is_ignored() {
+        let url = "https://github.com/a/b/releases/download/v1/file";
+        assert_eq!(rewrite_github_url(url, "invalid proxy"), None);
+    }
 
     #[test]
     fn test_installer_style() {
@@ -336,13 +405,13 @@ mod tests {
 
     #[test]
     fn test_installer_builder() {
-        let agent = ureq::Agent::new_with_defaults();
+        let agent = reqwest::Client::new();
         let version_1_2_3 = Version::new(1, 2, 3);
         let version_2_0_0 = Version::new(2, 0, 0);
 
         // Test default values after construction
         let installer = Installer::new(
-            agent.clone(),
+            &agent,
             "https://example.com/manifest.json",
             |_body| -> Result<TestManifest> { unreachable!() },
             |_path| None,
@@ -354,7 +423,7 @@ mod tests {
 
         // Test with_test_duration sets the correct value
         let installer = Installer::new(
-            agent.clone(),
+            &agent,
             "https://example.com/manifest.json",
             |_body| -> Result<TestManifest> { unreachable!() },
             |_path| None,
@@ -364,7 +433,7 @@ mod tests {
 
         // Test with_current_version sets the correct reference
         let installer = Installer::new(
-            agent.clone(),
+            &agent,
             "https://example.com/manifest.json",
             |_body| -> Result<TestManifest> { unreachable!() },
             |_path| None,
@@ -375,7 +444,7 @@ mod tests {
 
         // Test method chaining preserves all configured values
         let installer = Installer::new(
-            agent,
+            &agent,
             "https://example.com/manifest.json",
             |_body| -> Result<TestManifest> { unreachable!() },
             |_path| None,

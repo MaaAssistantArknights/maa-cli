@@ -35,8 +35,8 @@ sha2 = { workspace = true }
 [dev-dependencies]
 maa-types = { workspace = true }
 maa-worker = { workspace = true, features = ["testing"] }
+reqwest = { workspace = true }
 tempfile = { workspace = true }
-ureq = { workspace = true }
 
 [lints]
 workspace = true
