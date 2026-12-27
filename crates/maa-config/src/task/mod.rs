@@ -31,9 +31,9 @@ pub use evaluate::{
     SkipReason, TaskLocation, TaskOutcome, sessions,
 };
 use log::warn;
-use maa_task_params::{ParamsLayer, ParamsTemplate};
+use maa_task_params::{Input, ParamsLayer, ParamsTemplate};
 use maa_types::TaskType;
-use serde::{Deserialize, Deserializer, de::Error as _};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use serde_json::{Map, Value};
 
 use crate::{PROFILE_PARAMS, version::Version};
@@ -145,21 +145,49 @@ struct RawSession {
     tasks: Option<Vec<RawTask>>,
 }
 
+// Delay decoding until we know the task index. TaskType also accepts noncanonical casing.
 #[derive(Deserialize)]
 #[cfg_attr(
     any(test, feature = "schema"),
     derive(schemars::JsonSchema),
-    schemars(rename = "Task")
+    schemars(with = "TaskDefinition")
 )]
-#[cfg_attr(any(test, feature = "schema"), schemars(transform = crate::schema::params_by_task_type))]
-#[serde(deny_unknown_fields)]
 struct RawTask {
     #[serde(rename = "type")]
-    #[cfg_attr(
-        any(test, feature = "schema"),
-        schemars(schema_with = "crate::schema::task_type")
-    )]
     kind: TaskType,
+    #[serde(flatten)]
+    fields: Map<String, Value>,
+}
+
+macro_rules! task_definitions {
+    (StartUp => start_up, CloseDown => close_down, $($kind:ident => $module:ident,)*) => {
+        #[derive(Deserialize)]
+        #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema), schemars(rename = "Task"))]
+        #[serde(tag = "type")]
+        enum TaskDefinition {
+            $($kind(Box<TaskTemplate<
+                maa_task_params::$module::Params,
+                maa_task_params::$module::Inputs,
+                maa_task_params::$module::InputChanges,
+            >>),)*
+        }
+
+        impl TaskDefinition {
+            fn into_task(self) -> Result<Task, String> {
+                match self {
+                    $(Self::$kind(task) => task.into_task(TaskType::$kind),)*
+                }
+            }
+        }
+    };
+}
+
+maa_task_params::for_each_task!(task_definitions);
+
+#[derive(Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct TaskTemplate<P: Default, I: Default, C> {
     /// Only for display.
     name: Option<String>,
     /// The task is skipped unless this is met.
@@ -167,21 +195,13 @@ struct RawTask {
     condition: Option<Condition>,
     /// The parameters of MaaCore, see <https://docs.maa.plus/en-us/protocol/integration.html>.
     #[serde(default)]
-    #[cfg_attr(
-        any(test, feature = "schema"),
-        schemars(schema_with = "crate::schema::params")
-    )]
-    params: Map<String, Value>,
+    params: P,
     /// The parameters to ask for before the run.
     #[serde(default)]
-    #[cfg_attr(
-        any(test, feature = "schema"),
-        schemars(schema_with = "crate::schema::inputs")
-    )]
-    inputs: Map<String, Value>,
+    inputs: Ordered<I>,
     /// Changes to `params` and `inputs` under a condition.
     #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
-    overrides: Option<Vec<RawOverride>>,
+    overrides: Option<Vec<RawOverride<P, C>>>,
     /// Which overrides to apply if the conditions of several are met.
     #[serde(default)]
     override_strategy: OverrideStrategy,
@@ -191,24 +211,65 @@ struct RawTask {
 #[cfg_attr(
     any(test, feature = "schema"),
     derive(schemars::JsonSchema),
-    schemars(rename = "Override")
+    schemars(transform = crate::schema::require_changes)
 )]
-#[cfg_attr(any(test, feature = "schema"), schemars(transform = crate::schema::require_changes))]
 #[serde(deny_unknown_fields)]
-struct RawOverride {
+struct RawOverride<P, C> {
     #[serde(rename = "if")]
     condition: Condition,
-    #[cfg_attr(
-        any(test, feature = "schema"),
-        schemars(default, schema_with = "crate::schema::params")
-    )]
-    params: Option<Map<String, Value>>,
+    params: Option<P>,
     /// The fields to change in inputs of the task, or new inputs.
-    #[cfg_attr(
-        any(test, feature = "schema"),
-        schemars(default, schema_with = "crate::schema::changed_inputs")
-    )]
-    inputs: Option<Map<String, Value>>,
+    inputs: Option<Ordered<C>>,
+}
+
+// The order of questions is the order in the file, including unknown parameters.
+#[derive(Default)]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(with = "T")
+)]
+struct Ordered<T> {
+    fields: T,
+    keys: Vec<String>,
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Ordered<T> {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let map = Map::deserialize(de)?;
+        let keys = map.keys().cloned().collect();
+        let fields = T::deserialize(Value::Object(map)).map_err(D::Error::custom)?;
+        Ok(Self { fields, keys })
+    }
+}
+
+fn to_map(fields: impl Serialize) -> Result<Map<String, Value>, String> {
+    let Value::Object(map) = serde_json::to_value(fields).map_err(|err| err.to_string())? else {
+        unreachable!("parameter structs serialize as objects")
+    };
+    Ok(map)
+}
+
+impl<T: Into<BTreeMap<String, Input>>> Ordered<T> {
+    fn into_template(self, params: Map<String, Value>) -> Result<ParamsTemplate, String> {
+        let mut fields = self.fields.into();
+        let questions = self.keys.into_iter().map(|key| {
+            let input = fields.remove(&key).expect("a question for every input key");
+            (key, input)
+        });
+        ParamsTemplate::from_inputs(params, questions).map_err(|error| error.to_string())
+    }
+}
+
+impl<T: Serialize> Ordered<T> {
+    fn into_map(self) -> Result<Map<String, Value>, String> {
+        let mut values = to_map(self.fields)?;
+        Ok(self
+            .keys
+            .into_iter()
+            .filter_map(|key| values.swap_remove(&key).map(|value| (key, value)))
+            .collect())
+    }
 }
 
 fn default_true() -> bool {
@@ -319,19 +380,71 @@ impl TryFrom<RawTask> for Task {
             }
             _ => {}
         }
-        let params = ParamsTemplate::default()
-            .with_layer(&params_layer(raw.params, raw.inputs)?)
-            .map_err(|error| error.to_string())?;
-        let mut unknown = BTreeSet::from_iter(maa_task_params::check(kind, &params)?);
+        let mut fields = raw.fields;
+        fields.insert("type".to_owned(), kind.to_str().into());
+        let data = Value::Object(fields);
+        match TaskDefinition::deserialize(&data) {
+            Ok(task) => task.into_task(),
+            Err(error) => {
+                diagnose_fields(kind, data)?;
+                Err(error.to_string())
+            }
+        }
+    }
+}
+
+// Only on a type error, recover the parameter name and override index omitted by serde.
+fn diagnose_fields(kind: TaskType, mut data: Value) -> Result<(), String> {
+    type Fields = Map<String, Value>;
+    if let Value::Object(fields) = &mut data {
+        fields.swap_remove("type");
+    }
+    let Ok(template) = TaskTemplate::<Fields, Fields, Fields>::deserialize(data) else {
+        return Ok(());
+    };
+    let layer = params_layer(template.params, template.inputs.fields)?;
+    let base = ParamsTemplate::default()
+        .with_layer(&layer)
+        .map_err(|e| e.to_string())?;
+    maa_task_params::check(kind, &base)?;
+    if let Some(overrides) = template.overrides {
+        convert("overrides", overrides, |raw| {
+            let item = Override::try_from(raw)?;
+            let params = base.with_layer(&item.params).map_err(|e| e.to_string())?;
+            maa_task_params::check(kind, &params)
+        })?;
+    }
+    Ok(())
+}
+
+impl<P, I, C> TaskTemplate<P, I, C>
+where
+    P: Serialize + Default,
+    I: Into<BTreeMap<String, Input>> + Default,
+    C: Serialize + Default,
+{
+    fn into_task(self, kind: TaskType) -> Result<Task, String> {
+        let params = self.inputs.into_template(to_map(self.params)?)?;
+        let mut unknown = BTreeSet::new();
+        let mut collect_unknown = |template: &ParamsTemplate| {
+            let fixed = template.params().keys().map(String::as_str);
+            let inputs = template.inputs().map(|(name, _)| name);
+            for name in fixed.chain(inputs) {
+                if !maa_task_params::known(kind).any(|(key, _)| name == key) {
+                    unknown.insert(name.to_owned());
+                }
+            }
+        };
+        collect_unknown(&params);
         let check = |raw| {
             let item = Override::try_from(raw)?;
             let params = params
                 .with_layer(&item.params)
                 .map_err(|error| error.to_string())?;
-            unknown.extend(maa_task_params::check(kind, &params)?);
+            collect_unknown(&params);
             Ok(item)
         };
-        let overrides = raw
+        let overrides = self
             .overrides
             .map(|list| convert("overrides", list, check))
             .transpose()?;
@@ -339,29 +452,29 @@ impl TryFrom<RawTask> for Task {
             warn!("{kind} has no parameter `{name}`, passing it to MaaCore anyway");
         }
 
-        Ok(Self {
+        Ok(Task {
             kind,
-            name: raw.name,
-            condition: raw.condition,
+            name: self.name,
+            condition: self.condition,
             params,
             overrides: overrides.unwrap_or_default(),
-            override_strategy: raw.override_strategy,
+            override_strategy: self.override_strategy,
         })
     }
 }
 
-impl TryFrom<RawOverride> for Override {
+impl<P: Serialize + Default, C: Serialize + Default> TryFrom<RawOverride<P, C>> for Override {
     type Error = String;
 
-    fn try_from(raw: RawOverride) -> Result<Self, String> {
+    fn try_from(raw: RawOverride<P, C>) -> Result<Self, String> {
         if raw.params.is_none() && raw.inputs.is_none() {
             return Err("an override needs `params` or `inputs`".to_owned());
         }
         Ok(Self {
             condition: raw.condition,
             params: params_layer(
-                raw.params.unwrap_or_default(),
-                raw.inputs.unwrap_or_default(),
+                to_map(raw.params.unwrap_or_default())?,
+                raw.inputs.unwrap_or_default().into_map()?,
             )?,
         })
     }
@@ -469,6 +582,52 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
     }
 
     #[test]
+    fn overrides_keep_question_order_and_omitted_fields() {
+        use maa_question::Resolver;
+
+        let file: TaskFile = yaml_serde::from_str(
+            r#"
+version: 2
+tasks:
+  - type: fIgHt
+    inputs:
+      z: { default: 3 }
+      times: { default: 1 }
+      a: { default: false }
+      stage: { id: stage, options: [CE-5, CE-6], default_index: 2, allow_custom: true }
+    overrides:
+      - if: { weekdays: [Tue] }
+        inputs:
+          extra: { default: 2.5 }
+          stage: { allow_custom: false }
+          medicine: { default: 0 }
+"#,
+        )
+        .unwrap();
+        let task = &file.tasks[0];
+        let params = task.params.with_layer(&task.overrides[0].params).unwrap();
+        assert!(
+            params
+                .inputs()
+                .map(|(name, _)| name)
+                .eq(["z", "times", "a", "stage", "extra", "medicine"])
+        );
+        let values = params.resolve(&mut Resolver::batch()).unwrap();
+        assert_eq!(
+            Value::Object(values),
+            serde_json::json!({
+                "z": 3, "times": 1, "a": false, "stage": "CE-6", "extra": 2.5, "medicine": 0
+            })
+        );
+        let mut preset =
+            Resolver::batch().with_presets([("stage".to_owned(), "1-7".to_owned())].into());
+        assert!(matches!(
+            params.resolve(&mut preset),
+            Err(maa_question::Error::InvalidPreset { .. })
+        ));
+    }
+
+    #[test]
     fn the_game_is_started_and_closed_by_default() {
         for (options, start_game, close_game) in [
             ("", true, true),
@@ -572,6 +731,11 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
                 "{ type: Fight, params: { stage: a }, overrides: \
                  [{ if: { on_side_story: true }, inputs: { stage: { id: stage } } }] }",
                 "`tasks[0]`: `overrides[0]`: `stage`: missing field `type`",
+            ),
+            (
+                "{ type: Fight, overrides: [{ if: { weekdays: [Mon] }, params: {} }, \
+                 { if: { weekdays: [Tue] }, inputs: { medicine: { default: '1' } } }] }",
+                "`tasks[0]`: `overrides[1]`: `medicine` must be an integer",
             ),
         ] {
             assert_error(&format!("{{ version: 2, tasks: [{task}] }}"), expected);

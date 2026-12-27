@@ -13,6 +13,22 @@ macro_rules! injected_fields {
 }
 
 macro_rules! parameter_struct {
+    (@values $(#[$attr:meta])* $name:ident {
+        $($(#[$doc:meta])* $field:ident: $ty:ty $(=> $key:literal)?,)*
+    } $($extra:tt)*) => {
+        parameter_struct! {
+            $(#[$attr])*
+            $name {
+                $(
+                    $(#[$doc])*
+                    // Optional via serde(default), but not nullable.
+                    #[cfg_attr(feature = "schema", schemars(required))]
+                    $field: $ty $(=> $key)?,
+                )*
+            }
+            $($extra)*
+        }
+    };
     ($(#[$attr:meta])* $name:ident {
         $($(#[$doc:meta])* $field:ident: $ty:ty $(=> $key:literal)?,)*
     } $($extra:tt)*) => {
@@ -24,8 +40,6 @@ macro_rules! parameter_struct {
                 $(#[$doc])*
                 $(#[serde(rename = $key)])?
                 #[serde(default, deserialize_with = "crate::present", skip_serializing_if = "Option::is_none")]
-                // Optional via serde(default), but not nullable.
-                #[cfg_attr(feature = "schema", schemars(required))]
                 pub $field: Option<$ty>,
             )*
             $($extra)*
@@ -52,17 +66,33 @@ macro_rules! task_inputs {
     ($(($(#[$doc:meta])* $field:ident: $ty:ty $(=> $key:literal)?))*) => {
         parameter_struct! {
             /// Questions a task file can assign to known parameters.
-            #[serde(deny_unknown_fields)]
+            #[cfg_attr(feature = "schema", schemars(transform = input_keys))]
             Inputs {
                 $($(#[$doc])* $field: crate::InputFields<$ty, false> $(=> $key)?,)*
             }
+            /// Questions about parameters from newer versions of MaaCore.
+            #[serde(flatten, deserialize_with = "extra_inputs")]
+            pub extra: BTreeMap<String, crate::AnyInput>,
         }
+        impl From<Inputs> for BTreeMap<String, crate::Input> {
+            fn from(inputs: Inputs) -> Self {
+                let mut questions = inputs.extra;
+                $(if let Some(input) = inputs.$field {
+                    questions.insert(wire_name!($field $(=> $key)?).to_owned(), input.into());
+                })*
+                questions
+            }
+        }
+
         parameter_struct! {
             /// Partial changes to questions in an override.
-            #[serde(deny_unknown_fields)]
+            #[cfg_attr(feature = "schema", schemars(transform = input_keys))]
             InputChanges {
                 $($(#[$doc])* $field: crate::InputFields<$ty, true> $(=> $key)?,)*
             }
+            /// Questions about parameters from newer versions of MaaCore.
+            #[serde(flatten, deserialize_with = "extra_inputs")]
+            pub extra: BTreeMap<String, crate::AnyChange>,
         }
     };
 }
@@ -72,7 +102,7 @@ macro_rules! task {
         params { $($(#[$doc:meta])* $(@$marker:ident)? $field:ident: $ty:ty $(=> $key:literal)?),* $(,)? }
         $(injected { $($(#[$context_doc:meta])* $context:ident),* $(,)? })?
     }) => {
-        parameter_struct! {
+        parameter_struct! { @values
             #[doc = concat!("Parameters of the MaaCore `", stringify!($name), "` task.")]
             $name {
                 /// Whether to execute the task.
@@ -100,18 +130,34 @@ macro_rules! task {
         pub mod $module {
             use super::*;
 
-            parameter_struct! {
+            parameter_struct! { @values
                 /// Fixed parameters a task file can set.
-                #[serde(deny_unknown_fields)]
+                #[cfg_attr(feature = "schema", schemars(transform = crate::field::parameter_keys))]
                 Params {
                     /// Whether to execute the task.
                     enable: bool,
                     $($(#[$doc])* $field: $ty $(=> $key)?,)*
                 }
+                /// Parameters supported by newer versions of MaaCore.
+                #[serde(flatten, deserialize_with = "crate::field::extra_params")]
+                pub extra: Map<String, Value>,
             }
             task_inputs! {
                 (enable: bool)
                 $($(@$marker)? ($(#[$doc])* $field: $ty $(=> $key)?))*
+            }
+
+            fn extra_inputs<'de, D, T>(deserializer: D) -> Result<BTreeMap<String, T>, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+                T: serde::Deserialize<'de>,
+            {
+                crate::field::extra_inputs(deserializer, FIELDS)
+            }
+
+            #[cfg(feature = "schema")]
+            fn input_keys(schema: &mut schemars::Schema) {
+                crate::field::input_keys(schema, FIELDS);
             }
 
             pub(super) const FIELDS: &[Field] = &[
@@ -184,20 +230,13 @@ macro_rules! task_params {
             }
         }
 
-        #[cfg(all(feature = "schema", feature = "template"))]
-        impl crate::Block {
-            /// Returns the properties imposed on this block by the task type.
-            pub fn schema_for(
-                self,
-                kind: maa_types::TaskType,
-                generator: &mut schemars::SchemaGenerator,
-            ) -> schemars::Schema {
-                match kind {
-                    $(maa_types::TaskType::$name => self.properties::<
-                        $module::Params, $module::Inputs, $module::InputChanges,
-                    >($module::FIELDS, generator),)*
-                }
-            }
+        /// Calls a macro with each task name and its template module.
+        #[cfg(feature = "template")]
+        #[macro_export]
+        macro_rules! for_each_task {
+            ($callback:ident) => {
+                $callback! { $($name => $module,)* }
+            };
         }
     };
 }

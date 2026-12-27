@@ -98,6 +98,10 @@ impl ParseError {
             message: message.into(),
         }
     }
+
+    fn conflict(param: &str) -> Self {
+        Self::new(param, "a parameter cannot be in both `params` and `inputs`")
+    }
 }
 
 impl ParamsLayer {
@@ -105,8 +109,7 @@ impl ParamsLayer {
     /// it leaves out are.
     pub fn new(params: Map<String, Value>, inputs: Map<String, Value>) -> Result<Self, ParseError> {
         if let Some(name) = params.keys().find(|name| inputs.contains_key(*name)) {
-            let message = "a parameter cannot be in both `params` and `inputs`";
-            return Err(ParseError::new(name, message));
+            return Err(ParseError::conflict(name));
         }
         if let Some((name, _)) = params.iter().find(|(_, value)| value.is_null()) {
             return Err(ParseError::new(name, "null is not supported"));
@@ -130,6 +133,25 @@ impl ParamsLayer {
 }
 
 impl ParamsTemplate {
+    /// Builds a template from the declared questions, in the order they appear in the file.
+    pub fn from_inputs(
+        params: Map<String, Value>,
+        inputs: impl IntoIterator<Item = (String, Input)>,
+    ) -> Result<Self, ParseError> {
+        let mut questions = IndexMap::new();
+        for (name, mut input) in inputs {
+            if params.contains_key(&name) {
+                return Err(ParseError::conflict(&name));
+            }
+            input.set_default_description(&name);
+            questions.insert(name, input);
+        }
+        Ok(Self {
+            params,
+            inputs: questions,
+        })
+    }
+
     /// Returns the template with the parameters of a layer added.
     ///
     /// Objects in `params` are merged recursively, and an input that exists already keeps the

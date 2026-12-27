@@ -5,19 +5,22 @@
 
 #[cfg(test)]
 use boon::{Compiler, SchemaIndex, Schemas};
-use maa_task_params::Block;
 #[cfg(test)]
 use maa_task_params::{Kind, known};
-use maa_types::{ClientType, TaskType};
+use maa_types::ClientType;
+#[cfg(test)]
+use maa_types::TaskType;
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
     transform::RecursiveTransform,
 };
 #[cfg(test)]
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
-use crate::{PROFILE_PARAMS, profile::Profile, task::TaskFile};
+#[cfg(test)]
+use crate::PROFILE_PARAMS;
+use crate::{profile::Profile, task::TaskFile};
 
 pub const TIME: &str = r"^\d{1,2}:\d{1,2}(:\d{1,2})?$";
 pub const DATE: &str = r"^\d{4}-\d{1,2}-\d{1,2}T\d{1,2}:\d{1,2}(:\d{1,2})?$";
@@ -39,11 +42,7 @@ pub fn default_touch_mode() -> &'static str {
     "MaaTouch"
 }
 
-pub fn task_type(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "enum": task_types().collect::<Vec<_>>() })
-}
-
-/// Returns the types of tasks that a task file can contain.
+#[cfg(test)]
 fn task_types() -> impl Iterator<Item = TaskType> {
     let is_supported = |kind: &TaskType| !matches!(kind, TaskType::StartUp | TaskType::CloseDown);
     TaskType::VARIANTS.into_iter().filter(is_supported)
@@ -111,56 +110,6 @@ pub fn require_tasks(schema: &mut Schema) {
 
 pub fn require_changes(schema: &mut Schema) {
     schema.insert("anyOf".to_owned(), required(&["params", "inputs"]).into());
-}
-
-pub fn params(generator: &mut SchemaGenerator) -> Schema {
-    block_schema(Block::Params, generator)
-}
-
-pub fn inputs(generator: &mut SchemaGenerator) -> Schema {
-    block_schema(Block::Inputs, generator)
-}
-
-pub fn changed_inputs(generator: &mut SchemaGenerator) -> Schema {
-    block_schema(Block::ChangedInputs, generator)
-}
-
-/// Restricts the parameters of a task and its overrides to those of its type.
-pub fn params_by_task_type(schema: &mut Schema) {
-    let types = task_types().map(|kind| {
-        let of_kind = |block: Block| json!({ "$ref": format!("#/definitions/{kind}{block:?}") });
-        let changes = json!({
-            "params": of_kind(Block::Params),
-            "inputs": of_kind(Block::ChangedInputs),
-        });
-        json!({
-            "if": { "properties": { "type": { "const": kind } }, "required": ["type"] },
-            "then": {
-                "properties": {
-                    "params": of_kind(Block::Params),
-                    "inputs": of_kind(Block::Inputs),
-                    "overrides": { "items": { "properties": changes } },
-                },
-            },
-        })
-    });
-    schema.insert("allOf".to_owned(), types.collect::<Vec<_>>().into());
-}
-
-/// Registers the restrictions for each task and returns the rules for all other fields.
-fn block_schema(block: Block, generator: &mut SchemaGenerator) -> Schema {
-    for kind in task_types() {
-        let schema = block.schema_for(kind, generator);
-        generator
-            .definitions_mut()
-            .insert(format!("{kind}{block:?}"), schema.to_value());
-    }
-    let reserved = PROFILE_PARAMS.map(|name| (name.to_owned(), json!(false)));
-    json_schema!({
-        "type": "object",
-        "properties": Map::from_iter(reserved),
-        "additionalProperties": block.additional_schema(generator),
-    })
 }
 
 /// An optional setting should be left out instead of being `null`.

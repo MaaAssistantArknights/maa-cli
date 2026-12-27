@@ -456,14 +456,21 @@ mod tests {
     #[cfg(feature = "template")]
     #[test]
     fn questions_and_partial_changes_use_the_parameter_type() {
-        let questions = json!({"times": {"type": "int"}, "DrGrandet": {"default": false}});
+        let questions = json!({
+            "times": {"type": "int"},
+            "DrGrandet": {"default": false},
+            "stage": {"options": ["CE-5", {"value": "CE-6", "description": "LMD"}], "default_index": 2},
+            "future": {"default": 1.5},
+        });
         let inputs: fight::Inputs = serde_json::from_value(questions.clone()).unwrap();
         assert_eq!(json!(inputs), questions);
-        let patch = json!({"times": {"default_index": 1}});
+        let patch = json!({"times": {"default_index": 1}, "future": {"allow_custom": false}});
         let changes: fight::InputChanges = serde_json::from_value(patch.clone()).unwrap();
         assert_eq!(json!(changes), patch);
         for invalid in [
             json!({"times": {"type": "string"}}),
+            json!({"times": {"options": []}}),
+            json!({"times": {"default_index": 0}}),
             json!({"drops": {"type": "int"}}),
             json!({"client_type": {"type": "string"}}),
         ] {

@@ -31,7 +31,7 @@
 //!
 //! ## Feature Flags
 //!
-//! - `serde`: Deserialize questions
+//! - `serde`: Serialize and deserialize questions
 //! - `schema`: Generate JSON Schemas of questions via `schemars`, implies `serde`
 
 mod question;

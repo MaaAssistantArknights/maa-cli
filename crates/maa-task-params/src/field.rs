@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use maa_types::TaskType;
+use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::{Map, Number, Value};
 
 use crate::{InputType, PROFILE_PARAMS, ParamsTemplate, fields};
@@ -56,6 +57,59 @@ impl Field {
             kind: T::KIND,
             input,
         }
+    }
+}
+
+fn excluded_inputs(fields: &[Field]) -> impl Iterator<Item = &'static str> + '_ {
+    PROFILE_PARAMS
+        .into_iter()
+        .chain(fields.iter().filter(|f| !f.input).map(|f| f.name))
+}
+
+pub(crate) fn extra_params<'de, D: Deserializer<'de>>(
+    de: D,
+) -> Result<Map<String, Value>, D::Error> {
+    let extra = Map::deserialize(de)?;
+    if let Some(name) = PROFILE_PARAMS
+        .into_iter()
+        .find(|key| extra.contains_key(*key))
+    {
+        return Err(D::Error::custom(format!("`{name}` is set by the profile")));
+    }
+    if let Some((name, _)) = extra.iter().find(|(_, v)| v.is_null()) {
+        return Err(D::Error::custom(format!("`{name}`: null is not supported")));
+    }
+    Ok(extra)
+}
+
+pub(crate) fn extra_inputs<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    de: D,
+    fields: &[Field],
+) -> Result<BTreeMap<String, T>, D::Error> {
+    let extra = BTreeMap::deserialize(de)?;
+    if let Some(name) = excluded_inputs(fields).find(|key| extra.contains_key(*key)) {
+        return Err(D::Error::custom(format!("`{name}` cannot be an input")));
+    }
+    Ok(extra)
+}
+
+#[cfg(feature = "schema")]
+pub(crate) fn parameter_keys(schema: &mut schemars::Schema) {
+    let object = schema.ensure_object();
+    for key in PROFILE_PARAMS {
+        object["properties"][key] = false.into();
+    }
+    object.insert(
+        "additionalProperties".into(),
+        serde_json::json!({ "not": { "type": "null" } }),
+    );
+}
+
+#[cfg(feature = "schema")]
+pub(crate) fn input_keys(schema: &mut schemars::Schema, fields: &[Field]) {
+    let object = schema.ensure_object();
+    for name in excluded_inputs(fields) {
+        object["properties"][name] = false.into();
     }
 }
 

@@ -44,9 +44,7 @@ pub mod template;
 #[cfg(feature = "template")]
 pub use field::{Kind, check, known};
 #[cfg(feature = "template")]
-pub use input::{Input, InputFields, InputSpec, InputType};
-#[cfg(all(feature = "template", feature = "schema"))]
-pub use schema::Block;
+pub use input::*;
 #[cfg(feature = "template")]
 pub use template::{ParamsLayer, ParamsTemplate, ParseError};
 
