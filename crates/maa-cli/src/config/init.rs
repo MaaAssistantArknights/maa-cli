@@ -58,12 +58,25 @@ fn device(resolver: &mut Resolver<'_>) -> Result<Value> {
             ("Androws", "Windows, Tencent Androws emulator"),
             ("ADB", ""),
             ("AVD", "Android Emulator or ModAVD"),
+            ("BlueStacks", "Windows, BlueStacks 5"),
         ],
         5,
     )?;
     let mut device = object!("type" => kind.as_str());
     if kind == "ADB" {
         insert!(device, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
+    }
+    if kind == "BlueStacks" {
+        let path: String = Inquiry::new()
+            .with_description("directory containing HD-Player.exe")
+            .resolve(resolver)?;
+        let config_path: String = Inquiry::new()
+            .with_description("path to bluestacks.conf")
+            .resolve(resolver)?;
+        let instance: String = Inquiry::new()
+            .with_description("instance ID in bluestacks.conf")
+            .resolve(resolver)?;
+        insert!(device, "path" => path, "config_path" => config_path, "instance" => instance);
     }
     if kind == "AVD" {
         insert!(device,
@@ -102,7 +115,7 @@ fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()>
         return Ok(());
     }
     let lite = "enable ADB Lite (a lightweight ADB implementation)";
-    if device["type"] == "AVD" {
+    if device["type"] == "AVD" || device["type"] == "BlueStacks" {
         insert!(*device, "adb_lite" => confirm(resolver, lite, false)?);
         return Ok(());
     }
@@ -298,6 +311,12 @@ mod test {
 
     #[test]
     fn answers() {
+        assert_profile(
+            "1\n7\n~/bs\n~/bluestacks.conf\nPie64_2\n\nn\n",
+            json!({
+                "version":2,"client_type":"Official","device":{"type":"BlueStacks","path":"~/bs","config_path":"~/bluestacks.conf","instance":"Pie64_2"}
+            }),
+        );
         assert_profile(
             "1\n6\ndemo\n~/sdk\n~/modavd\nemulator-5582\ny\ny\nn\n\nn\n",
             json!({

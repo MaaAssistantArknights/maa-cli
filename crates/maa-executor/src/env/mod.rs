@@ -1,9 +1,11 @@
-//! What has to run before MaaCore can connect: an AVD, a Waydroid session, or a game in PlayCover.
+//! What has to run before MaaCore can connect: an emulator, a Waydroid session, or a game in
+//! PlayCover.
 //!
 //! This keeps no state. Every operation asks the system, so it also sees what other programs and
 //! the user have done. Dropping the future of an operation cancels it, but undoes nothing.
 
 mod avd;
+mod bluestacks;
 mod playcover;
 mod process;
 mod waydroid;
@@ -21,7 +23,7 @@ use crate::{DeviceSpec, Env};
 const START_LIMIT: Duration = Duration::from_secs(60);
 const STOP_LIMIT: Duration = Duration::from_secs(30);
 /// A cold boot of Android can take longer than a minute.
-const AVD_START_LIMIT: Duration = Duration::from_secs(180);
+const EMULATOR_START_LIMIT: Duration = Duration::from_secs(180);
 /// The emulator saves the memory of the device before it exits.
 const AVD_STOP_LIMIT: Duration = Duration::from_secs(60);
 const QUERY_LIMIT: Duration = Duration::from_secs(10);
@@ -39,6 +41,7 @@ pub(crate) enum Environment {
         address: String,
     },
     Avd(Avd),
+    BlueStacks(bluestacks::BlueStacks),
     Waydroid(Waydroid),
     /// There is no environment, but MaaCore connects to the game instead of the device.
     PlayCover(PlayCover),
@@ -47,6 +50,8 @@ pub(crate) enum Environment {
 /// An error returned when the environment is started, stopped or queried.
 #[derive(Debug, thiserror::Error)]
 pub enum EnvError {
+    #[error("BlueStacks: {0}")]
+    BlueStacks(String),
     #[error("{0} is not running")]
     NotRunning(String),
     #[error("timed out after {limit:?} waiting for {what}")]
@@ -93,6 +98,23 @@ impl Environment {
                 })
             }
             None => Self::Manual { address },
+            Some(Env::BlueStacks {
+                player,
+                config_path,
+                instance,
+            }) => {
+                if !cfg!(windows) {
+                    return Err(EnvError::Unsupported(
+                        "BlueStacks requires Windows".to_owned(),
+                    ));
+                }
+                Self::BlueStacks(bluestacks::BlueStacks::new(
+                    &spec.connection,
+                    player,
+                    config_path,
+                    instance,
+                )?)
+            }
             Some(Env::Avd {
                 name,
                 emulator,
@@ -123,9 +145,17 @@ impl Environment {
         *started = false;
         match self {
             Self::Manual { address } => Ok(address.clone()),
+            Self::BlueStacks(device) => {
+                limited(
+                    EMULATOR_START_LIMIT,
+                    "BlueStacks and ADB to start",
+                    device.ensure_running(may_start.env, started),
+                )
+                .await
+            }
             Self::Avd(avd) => {
                 let running = avd.ensure_running(may_start.env, started);
-                limited(AVD_START_LIMIT, "the AVD to boot", running).await
+                limited(EMULATOR_START_LIMIT, "the AVD to boot", running).await
             }
             Self::Waydroid(waydroid) => {
                 waydroid
@@ -146,6 +176,9 @@ impl Environment {
     /// container is frozen or still boots.
     pub async fn is_running(&self) -> Result<bool> {
         match self {
+            Self::BlueStacks(device) => {
+                limited(QUERY_LIMIT, "the BlueStacks status", device.is_running()).await
+            }
             Self::Manual { .. } => Ok(true),
             Self::Avd(avd) => limited(QUERY_LIMIT, "the AVD status", avd.is_running()).await,
             Self::Waydroid(waydroid) => {
@@ -157,12 +190,15 @@ impl Environment {
 
     /// Returns whether there is an environment that can be started and stopped.
     pub fn exists(&self) -> bool {
-        matches!(self, Self::Waydroid(_) | Self::Avd(_))
+        matches!(self, Self::Waydroid(_) | Self::Avd(_) | Self::BlueStacks(_))
     }
 
     /// Stops the environment. Succeeds if it is not running.
     pub async fn stop(&self) -> Result<()> {
         match self {
+            Self::BlueStacks(device) => {
+                limited(STOP_LIMIT, "BlueStacks to close", device.stop()).await
+            }
             Self::Avd(avd) => limited(AVD_STOP_LIMIT, "the AVD to stop", avd.stop()).await,
             Self::Waydroid(waydroid) => {
                 limited(STOP_LIMIT, "the Waydroid session to stop", waydroid.stop()).await

@@ -3,6 +3,10 @@ use std::{io, path::PathBuf};
 /// An error that prevents a valid profile from being used.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("failed to resolve the BlueStacks path")]
+    BlueStacksPath(#[source] io::Error),
+    #[error("the BlueStacks path is not UTF-8")]
+    BlueStacksEncoding(#[source] maa_str_ext::Error),
     #[error("Waydroid has no fixed address, remove `{0}`")]
     WaydroidAddress(String),
     #[error("failed to resolve `device.extras`")]

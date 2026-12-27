@@ -26,6 +26,7 @@ pub(super) enum DeviceConfig {
     Adb(AdbConfig),
     #[serde(rename = "AVD")]
     Avd(AvdConfig),
+    BlueStacks(BlueStacksConfig),
     MuMuPro(AdbConfig),
     Androws(AdbConfig),
     Waydroid(WaydroidConfig),
@@ -55,6 +56,29 @@ pub(super) struct AdbConfig {
     adb_lite: bool,
     /// The name of a connection config of MaaCore.
     config: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub(super) struct BlueStacksConfig {
+    /// The directory containing HD-Player.exe and HD-Adb.exe.
+    #[cfg_attr(test, schemars(length(min = 1)))]
+    path: PathBuf,
+    /// The bluestacks.conf of this installation.
+    #[cfg_attr(test, schemars(length(min = 1)))]
+    config_path: PathBuf,
+    /// The instance ID in bluestacks.conf, such as Pie64_2.
+    #[cfg_attr(test, schemars(pattern(r"^[A-Za-z0-9_-]+$")))]
+    instance: String,
+    /// A fixed address instead of the port reported by BlueStacks.
+    address: Option<String>,
+    /// Who starts and stops the instance.
+    #[serde(default)]
+    lifecycle: Lifecycle,
+    /// Whether to use the ADB client of MaaCore.
+    #[serde(default)]
+    adb_lite: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -152,6 +176,7 @@ impl DeviceConfig {
         match self {
             Self::Adb(AdbConfig { address, .. })
             | Self::Avd(AvdConfig { address, .. })
+            | Self::BlueStacks(BlueStacksConfig { address, .. })
             | Self::MuMuPro(AdbConfig { address, .. })
             | Self::Androws(AdbConfig { address, .. })
             | Self::PlayCover(PlayCoverConfig { address, .. }) => {
@@ -164,6 +189,7 @@ impl DeviceConfig {
 
     pub(super) fn lifecycle(&self) -> Option<Lifecycle> {
         match self {
+            Self::BlueStacks(config) => Some(config.lifecycle),
             Self::Waydroid(config) => Some(config.lifecycle),
             Self::Avd(config) if config.avd_name.is_some() => {
                 Some(config.lifecycle.unwrap_or_default())
@@ -173,6 +199,19 @@ impl DeviceConfig {
     }
 
     pub(super) fn validate(&self) -> Result<(), String> {
+        if let Self::BlueStacks(config) = self {
+            if config.path.as_os_str().is_empty() || config.config_path.as_os_str().is_empty() {
+                return Err("BlueStacks requires non-empty paths".to_owned());
+            }
+            if config.instance.is_empty()
+                || !config
+                    .instance
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            {
+                return Err("invalid BlueStacks instance ID".to_owned());
+            }
+        }
         if let Self::Avd(config) = self {
             match config.avd_name.as_deref() {
                 None if config.lifecycle.is_some()
@@ -276,6 +315,31 @@ impl DeviceConfig {
                     client_type,
                     touch_mode: TouchMode::ModAvdExtras,
                     adb_lite: config.adb_lite,
+                }
+            }
+            Self::BlueStacks(options) => {
+                let absolute = |path: &Path| {
+                    path::absolute(maa_dirs::expand_tilde(path)).map_err(Error::BlueStacksPath)
+                };
+                let root = absolute(&options.path)?;
+                let program = |name: &str| {
+                    root.join(name)
+                        .to_utf8_string()
+                        .map_err(Error::BlueStacksEncoding)
+                };
+                environment = Some(Env::BlueStacks {
+                    player: program("HD-Player.exe")?,
+                    config_path: absolute(&options.config_path)?,
+                    instance: options.instance.clone(),
+                });
+                Connection {
+                    adb_path: program("HD-Adb.exe")?,
+                    address: options.address.clone().unwrap_or_default(),
+                    config: "BlueStacks".to_owned(),
+                    extras: None,
+                    client_type,
+                    touch_mode: TouchMode::MaaTouch,
+                    adb_lite: options.adb_lite,
                 }
             }
             Self::MuMuPro(config) => connection(
@@ -388,6 +452,36 @@ mod tests {
             touch_mode: TouchMode::MaaTouch,
             adb_lite: false,
         }
+    }
+
+    #[test]
+    fn bluestacks_profile() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let profile = format!(
+            "type = 'BlueStacks'\ninstance = 'Pie64_2'\npath = {root:?}\nconfig_path = 'bluestacks.conf'"
+        );
+        let mut device: DeviceConfig = toml::from_str(&profile)?;
+        let (conn, env) = device.resolve(ClientType::Official, |_| unreachable!())?;
+        assert_eq!(conn.config, "BlueStacks");
+        assert_eq!(Path::new(&conn.adb_path), root.join("HD-Adb.exe"));
+        assert!(conn.address.is_empty());
+        assert!(
+            matches!(env, Some(Env::BlueStacks { instance, player, config_path })
+                if instance == "Pie64_2"
+                    && Path::new(&player) == root.join("HD-Player.exe")
+                    && config_path.is_absolute())
+        );
+        assert_eq!(device.env_plan(true, true).stop, StopEnv::IfStarted);
+        device.set_address("127.0.0.1:5565".to_owned())?;
+        assert_eq!(
+            device
+                .resolve(ClientType::Official, |_| unreachable!())?
+                .0
+                .address,
+            "127.0.0.1:5565"
+        );
+        Ok(())
     }
 
     #[test]

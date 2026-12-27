@@ -329,6 +329,7 @@ fn profiles() {
     let example: Value = toml::from_str(example).unwrap();
     let mut valid = profiles(&[
         "device: { type: ADB }",
+        "device: { type: BlueStacks, path: ~/BlueStacks_nxt, config_path: ~/bluestacks.conf, instance: Pie64_2, lifecycle: keep }",
         "device: { type: AVD }",
         "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, adb_lite: true, extras: ~/modavd }",
         "\
@@ -361,6 +362,8 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "device: { address: emulator-5554 }",
         "device: { type: Emulator }",
         "device: { type: ADB, lifecycle: auto }",
+        "device: { type: BlueStacks, path: ~/bs, config_path: ~/bluestacks.conf, instance: 'bad id' }",
+        "device: { type: BlueStacks, path: ~/bs, instance: Pie64 }",
         "device: { type: ADB, extras: ~/modavd }",
         "device: { type: AVD, config: General }",
         "device: { type: AVD, adb_path: adb }",

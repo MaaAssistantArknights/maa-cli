@@ -159,9 +159,10 @@ impl Device {
 
 /// Returns the directory of a device in the directory for the state of all devices.
 ///
-/// The address is ignored for [`Env::Waydroid`].
+/// The address is ignored for Waydroid and BlueStacks because it can change.
 pub fn device_dir(state_dir: &Path, env: Option<&Env>, address: &str) -> PathBuf {
     let name = match env {
+        Some(Env::BlueStacks { instance, .. }) => format!("bluestacks-{}", dir_name(instance)),
         Some(Env::Waydroid) => "waydroid".to_owned(),
         _ => dir_name(address),
     };
@@ -198,6 +199,19 @@ mod tests {
         Outcome, Phase,
         testing::{Program, execute, outcome, plan, spec, wait_for_task, wait_until},
     };
+
+    #[test]
+    fn bluestacks_lock_follows_the_instance() {
+        let root = Path::new("state");
+        let env = Env::BlueStacks {
+            player: "HD-Player.exe".to_owned(),
+            config_path: "bluestacks.conf".into(),
+            instance: "Pie64_2".to_owned(),
+        };
+        let dir = device_dir(root, Some(&env), "");
+        assert_eq!(dir, root.join("devices/bluestacks-Pie64_2"));
+        assert_eq!(dir, device_dir(root, Some(&env), "127.0.0.1:5565"));
+    }
 
     #[test]
     fn same_name_for_the_same_device() {
