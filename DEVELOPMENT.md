@@ -54,4 +54,6 @@ CLI 用 `anyhow` 给错误补充操作上下文，库用 `thiserror` 等方式�
 
 ## 提交改动
 
-提交和 PR 标题遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。作用域标明受影响的模块，跨模块改动可以省略作用域。项目使用 squash 合并，git-cliff 根据合并后的提交生成更新日志。对 maa-cli 用户没有可见影响的改动，在提交和 PR 标题末尾加上 `[no changelog]`。破坏性变更仍会列入更新日志。
+提交和 PR 标题遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。作用域标明受影响的模块，跨模块改动可以省略作用域。项目使用 squash 合并，git-cliff 根据合并后的提交生成更新日志。
+
+更新日志默认收录 `feat`、`fix`、`perf`、`security` 和面向用户的回退。只有这些改动对 maa-cli 用户不可见时，才需要在提交和 PR 标题末尾加上 `[no changelog]`。`chore`、`refactor`、`docs`、`test` 等默认跳过。破坏性变更始终收录。
