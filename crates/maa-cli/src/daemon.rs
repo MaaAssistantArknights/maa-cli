@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use jiff::{Timestamp, tz::TimeZone};
 use log::{error, warn};
 use maa_daemon::{Client, ClientError, Daemon, Listener, RunId, RunInfo, Waiting};
-use maa_executor::{Executor, Outcome, Phase, TaskState};
+use maa_executor::{Executor, Outcome, Phase, TaskState, device_dir_by_name};
 use prettytable::{Table, format, row};
 use tokio::{
     select,
@@ -182,7 +182,8 @@ pub fn watch(app: &AppContext, id: Option<RunId>) -> Result<()> {
         let info = run.follow(std::future::pending()).await?;
         println!("{}", describe(&info));
         if !info.status.sessions.is_empty() {
-            print!("{}", Summary::new(&info.status));
+            let dir = device_dir_by_name(app.dirs().state(), &info.device);
+            print!("{}", Summary::new(&info.status, &dir));
         }
         Ok(())
     })?
@@ -273,7 +274,7 @@ fn state(run: &RunInfo) -> String {
             let count = tasks.clone().count();
             let mut tasks = tasks.zip(1..);
             if let Some((task, index)) = tasks.find(|(task, _)| task.state == TaskState::Running) {
-                let name = task.name.as_deref().unwrap_or(task.kind.to_str());
+                let name = task.display_name();
                 return format!("Running: {name} ({index}/{count})");
             }
             "Running"
@@ -349,6 +350,7 @@ mod tests {
             name: name.map(str::to_owned),
             kind,
             state,
+            error: None,
             started_at: None,
             ended_at: None,
             detail: None,

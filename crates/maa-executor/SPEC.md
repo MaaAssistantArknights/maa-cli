@@ -235,6 +235,8 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 
 `Pending` 和 `Running` 以外的状态是结局，确定后不再改变。
 
+`TaskStatus.error` 记录任务尚未恢复的最近一次 MaaCore 错误，可能只包含等待的步骤或失败的子任务名。任务继续执行或重新开始时清除错误，结束后只有 `Failed` 可能保留错误。
+
 | 运行结局 | 条件 |
 | --- | --- |
 | `Succeeded` | 所有任务成功，且没有记录错误 |
@@ -270,7 +272,8 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 <state_dir>/devices/
   127.0.0.1_5555/
     device.lock
-    debug/asst.log    MaaCore 的日志，调试图片也在 debug 中
+    debug/asst.log    MaaCore 的日志
+    debug/interface/  MaaCore 在任务失败时保存的截图
     cache/            MaaCore 的缓存
   waydroid/
 ```

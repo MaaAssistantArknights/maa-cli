@@ -327,6 +327,11 @@ fn start_named_avd() -> std::io::Result<()> {
         stderr.contains(&format!("failed to start -avd demo -port {port}")),
         "{stderr}"
     );
+    let log = sandbox.dir(&format!(
+        "state/devices/127.0.0.1_{}/debug/asst.log",
+        port + 1
+    ));
+    assert!(stderr.contains(&*log.to_string_lossy()), "{stderr}");
     assert!(run("stop")?.status.success());
     Ok(())
 }
@@ -1294,9 +1299,9 @@ esac
     let output = command(&["fight", "1-7"]).output().unwrap();
     let summary = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Some error occurred"), "{stderr}");
+    assert!(stderr.contains("Failed tasks: Fight"), "{stderr}");
     assert!(summary.contains("[Fight] "), "{summary}");
-    assert!(summary.contains(" Error\n"), "{summary}");
+    assert!(summary.contains(" Failed: Stuck at "), "{summary}");
     assert!(!sandbox.dir("closed").exists());
 
     let output = command(&["closedown"]).output().unwrap();
@@ -1355,7 +1360,7 @@ esac
         let summary = String::from_utf8_lossy(&output.stdout);
         assert!(summary.contains(" Stopped\n"), "{summary}");
         assert!(summary.contains("Account 5**8\n"), "{summary}");
-        assert!(summary.contains("[Fight] Unstarted\n"), "{summary}");
+        assert!(summary.contains("[Fight] Not started\n"), "{summary}");
         if let Some(daemon) = &mut daemon {
             assert!(sandbox.run(&["watch", "1"]).ends_with(&*summary));
             kill("-TERM", daemon);

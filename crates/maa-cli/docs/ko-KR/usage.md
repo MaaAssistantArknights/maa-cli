@@ -179,7 +179,13 @@ Fight AP-5 4 times, drops:
 1. 구매증명서 × 41, 용문폐 × 720
 2. 구매증명서 × 42, 용문폐 × 720
 total drops: 구매증명서 × 83, 용문폐 × 1440
+----------------------------------------
+[Recruit] 23:00:23 - 23:01:28 (1m 5s) Failed: Stuck at RecruitBegin
+----------------------------------------
+Screenshots of failed tasks: /home/alice/.local/state/maa/devices/127.0.0.1_5555/debug/interface
 ```
+
+실패한 작업에 대해 MaaCore가 오류를 보고하면 `maa run`과 `maa watch`는 `Failed` 뒤에 오류 내용을 표시하고 요약 끝에 해당 기기의 스크린샷 디렉터리를 표시합니다.
 
 다음 작업은 자세한 결과를 출력합니다:
 

@@ -23,7 +23,8 @@ use maa_config::{
 };
 use maa_daemon::{Daemon, RunInfo, Submission, WhenBusy};
 use maa_executor::{
-    AutoReconnect, DeviceSpec, Env, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan, mask,
+    AutoReconnect, DeviceSpec, Env, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan,
+    device_dir_by_name, mask,
 };
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
@@ -287,11 +288,12 @@ impl<'a> Runner<'a> {
             println!("Submitted run {id} ({name}), see its progress with `maa watch {id}`");
             return Ok(());
         }
-        let status = &run.follow(interrupt.wait()).await?.status;
-        if !self.args.no_summary && !status.sessions.is_empty() {
-            print!("{}", Summary::new(status));
+        let info = run.follow(interrupt.wait()).await?;
+        let dir = device_dir_by_name(self.app.dirs().state(), &info.device);
+        if !self.args.no_summary && !info.status.sessions.is_empty() {
+            print!("{}", Summary::new(&info.status, &dir));
         }
-        follow::result(status)
+        follow::result(&info.status, &dir)
     }
 
     /// Returns the device to use, which refers to `files`.

@@ -22,6 +22,8 @@ flowchart LR
 
 所有进度都经过 `Progress::emit`：先用事件更新 `RunStatus`，再发送同一个事件，因此状态和事件始终一致。
 
+`RunStatus::apply` 从 `SubTaskError` 中依次取原因（`why`）或等待的步骤（`first`）。外层子任务可能重复报告失败，因此只在没有更具体的错误时记录子任务名。可选步骤失败后任务仍可能继续，因此收到 `SubTaskStart` 或进入 `Failed` 以外的状态时清除错误。
+
 ## 2. 一次运行
 
 以登录后刷理智为例：

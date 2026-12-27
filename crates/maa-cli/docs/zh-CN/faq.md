@@ -4,7 +4,7 @@
 
 1. 确认模拟器和游戏已经启动。除 `maa startup` 外的预定义任务不会启动游戏。
 2. 使用 ADB 连接时，运行 `adb devices` 确认能看到设备，并且状态为 `device`。没有看到设备时，先运行 `adb connect <地址>`。[模拟器的端口][emulator-ports]可能与 profile 中的 `address` 不同，多开时每个模拟器的端口也不同。
-3. 使用 PlayCover 时，确认已经启用 MaaTools，并且 `address` 中的端口与游戏窗口标题栏中的相同。
+3. 使用 PlayCover 时，确认已经启用 MaaTools，并且 `address` 中的端口与游戏窗口标题栏中的相同。如果游戏窗口超出屏幕，PlayTools 可能无法提供画面。请调高 macOS 的分辨率，或者在 PlayCover 中调低游戏的分辨率。
 4. 将分辨率设置为 16:9，并且不低于 1280x720。日志中出现 `UnsupportedResolution` 说明分辨率不受支持。
 5. 使用 `-vv` 再次运行，或者查看 [MaaCore 的日志](usage.md#maacore-的日志)。
 
@@ -27,6 +27,10 @@ Profile 使用旧的 v1 格式，`maa fight` 等预定义任务只支持 v2。�
 ## 看不到任务的进度
 
 默认只输出警告和错误，加上 `-v` 输出进度，参见[日志](usage.md#日志)。
+
+## 任务失败
+
+`Stuck at …` 列出 MaaCore 在失败前等待的步骤。请在总结末尾的目录中查看对应时间的截图，结合 [MaaCore 的日志](usage.md#maacore-的日志) `asst.log` 排查识别和点击问题。
 
 ## 下载 MaaCore 或者资源失败
 

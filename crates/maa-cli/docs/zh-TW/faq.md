@@ -4,7 +4,7 @@
 
 1. 確認模擬器和遊戲已經啟動。除 `maa startup` 外的預先定義任務不會啟動遊戲。
 2. 使用 ADB 連線時，執行 `adb devices` 確認能看到裝置，並且狀態為 `device`。沒有看到裝置時，先執行 `adb connect <地址>`。[模擬器的連接埠][emulator-ports]可能與 profile 中的 `address` 不同，多開時每個模擬器的連接埠也不同。
-3. 使用 PlayCover 時，確認已經啟用 MaaTools，並且 `address` 中的連接埠與遊戲視窗標題列中的相同。
+3. 使用 PlayCover 時，確認已經啟用 MaaTools，並且 `address` 中的連接埠與遊戲視窗標題列中的相同。如果遊戲視窗超出螢幕，PlayTools 可能無法提供畫面。請調高 macOS 的解析度，或者在 PlayCover 中調低遊戲的解析度。
 4. 將解析度設定為 16:9，並且不低於 1280x720。日誌中出現 `UnsupportedResolution` 說明解析度不受支援。
 5. 使用 `-vv` 再次執行，或者查看 [MaaCore 的日誌](usage.md#maacore-的日誌)。
 
@@ -27,6 +27,10 @@ Profile 使用舊的 v1 格式，`maa fight` 等預先定義任務只支援 v2�
 ## 看不到任務的進度
 
 預設只輸出警告和錯誤，加上 `-v` 輸出進度，參見[日誌](usage.md#日誌)。
+
+## 任務失敗
+
+`Stuck at …` 列出 MaaCore 在失敗前等待的步驟。請在總結末尾的目錄中查看對應時間的截圖，搭配 [MaaCore 的日誌](usage.md#maacore-的日誌) `asst.log` 排查辨識和點選問題。
 
 ## 下載 MaaCore 或者資源失敗
 

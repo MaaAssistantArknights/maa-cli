@@ -4,7 +4,7 @@
 
 1. Check that the emulator and the game are running. Predefined tasks except `maa startup` do not start the game.
 2. With ADB, `adb devices` has to list the device with the status `device`. If it is missing, run `adb connect <address>` first. The [port of the emulator][emulator-ports] may differ from `address` in the profile, and each instance of an emulator has its own port.
-3. With PlayCover, check that MaaTools is enabled, and that the port in `address` is the one in the title bar of the game.
+3. With PlayCover, check that MaaTools is enabled, and that the port in `address` is the one in the title bar of the game. If the game window is too large for the screen, PlayTools may not provide an image. Increase the resolution of macOS or lower the game resolution in PlayCover.
 4. Use a resolution with an aspect ratio of 16:9 and at least 1280x720. `UnsupportedResolution` in the log means that the resolution is not supported.
 5. Run the command again with `-vv`, or read the [logs of MaaCore](usage.md#logs-of-maacore).
 
@@ -27,6 +27,10 @@ The condition `on_side_story` needs to know the events. Download them with `maa 
 ## No Progress Is Shown
 
 By default, only warnings and errors are printed. Add `-v` to print the progress, see [logs](usage.md#logs).
+
+## A Task Failed
+
+`Stuck at …` lists the steps MaaCore was waiting for. Check the screenshot taken at the time of the failure in the directory at the end of the summary. The [MaaCore log](usage.md#logs-of-maacore) `asst.log` shows what it recognized and where it clicked.
 
 ## Downloading MaaCore or the Resources Fails
 

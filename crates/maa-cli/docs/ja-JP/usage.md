@@ -179,7 +179,13 @@ Fight AP-5 4 times, drops:
 1. 購買資格証 × 41, 龍門幣 × 720
 2. 購買資格証 × 42, 龍門幣 × 720
 total drops: 購買資格証 × 83, 龍門幣 × 1440
+----------------------------------------
+[Recruit] 23:00:23 - 23:01:28 (1m 5s) Failed: Stuck at RecruitBegin
+----------------------------------------
+Screenshots of failed tasks: /home/alice/.local/state/maa/devices/127.0.0.1_5555/debug/interface
 ```
+
+失敗したタスクについて MaaCore がエラーを報告すると、`maa run` と `maa watch` は `Failed` の後にその内容を、実行結果の末尾にスクリーンショットの保存先を表示します。
 
 次のタスクでは、詳しい結果を出力します：
 

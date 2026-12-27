@@ -1,6 +1,7 @@
 //! The progress and the result of a run.
 
 use std::{
+    path::Path,
     pin::pin,
     sync::{
         Arc,
@@ -12,7 +13,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use log::{error, info, warn};
 use maa_daemon::{Daemon, Notification, RemoteRun, RunInfo, Submission, SubmittedRun, Waiting};
-use maa_executor::{Error, Outcome, Phase, RunStatus};
+use maa_executor::{Error, Outcome, Phase, RunStatus, TaskState, TaskStatus};
 use tokio::{select, time::sleep};
 
 use super::{super::interrupt_flag, messages};
@@ -155,10 +156,23 @@ impl Progress {
 }
 
 /// Converts the status at the end of a run to the result of the command.
-pub fn result(status: &RunStatus) -> Result<()> {
+pub fn result(status: &RunStatus, device_dir: &Path) -> Result<()> {
     match status.phase {
         Phase::Finished(Outcome::Succeeded) => Ok(()),
-        Phase::Finished(Outcome::Failed) => bail!("Some error occurred during running task!"),
+        Phase::Finished(Outcome::Failed) => {
+            let tasks: Vec<_> = status
+                .sessions
+                .iter()
+                .flat_map(|session| &session.tasks)
+                .filter(|task| task.state == TaskState::Failed)
+                .map(TaskStatus::display_name)
+                .collect();
+            if tasks.is_empty() {
+                let log = device_dir.join("debug").join("asst.log");
+                bail!("The run failed, see {}", log.display());
+            }
+            bail!("Failed tasks: {}", tasks.join(", "))
+        }
         Phase::Finished(Outcome::Cancelled) => bail!("Interrupted by user!"),
         _ => Err(Error::Interrupted.into()),
     }

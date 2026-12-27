@@ -179,7 +179,13 @@ Fight AP-5 4 times, drops:
 1. Purchase Certificate × 41, LMD × 720
 2. Purchase Certificate × 42, LMD × 720
 total drops: Purchase Certificate × 83, LMD × 1440
+----------------------------------------
+[Recruit] 23:00:23 - 23:01:28 (1m 5s) Failed: Stuck at RecruitBegin
+----------------------------------------
+Screenshots of failed tasks: /home/alice/.local/state/maa/devices/127.0.0.1_5555/debug/interface
 ```
+
+When MaaCore reports an error for a failed task, `maa run` and `maa watch` show it after `Failed` and list the device’s screenshot directory at the end of the summary.
 
 These tasks have detailed results:
 

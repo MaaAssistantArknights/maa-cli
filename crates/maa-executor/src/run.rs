@@ -397,7 +397,7 @@ impl Execution {
                 let at = plan.positions().collect::<Vec<_>>()[index];
                 let status = self.progress.status.borrow();
                 let task = &status.sessions[at.session].tasks[at.task];
-                let name = task.name.as_deref().unwrap_or(task.kind.to_str());
+                let name = task.display_name();
                 Err(Stop::Failed(format!(
                     "MaaCore did not accept the parameters of task {} ({name}) in session {}",
                     at.task + 1,

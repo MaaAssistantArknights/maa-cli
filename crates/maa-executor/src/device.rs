@@ -165,6 +165,11 @@ pub fn device_dir(state_dir: &Path, env: Option<&Env>, address: &str) -> PathBuf
         Some(Env::Waydroid) => "waydroid".to_owned(),
         _ => dir_name(address),
     };
+    device_dir_by_name(state_dir, &name)
+}
+
+/// Returns the directory of a device given its directory name instead of its address.
+pub fn device_dir_by_name(state_dir: &Path, name: &str) -> PathBuf {
     state_dir.join("devices").join(name)
 }
 

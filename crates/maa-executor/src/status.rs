@@ -2,6 +2,7 @@ use jiff::Timestamp;
 use maa_types::{MessageKind, TaskType};
 use maa_worker::CoreMessage;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{RunPlan, SessionPlan, TaskDetail};
 
@@ -40,6 +41,8 @@ pub struct TaskStatus {
     pub kind: TaskType,
     /// The current state of the task.
     pub state: TaskState,
+    /// The last error reported by MaaCore that the task has not recovered from.
+    pub error: Option<String>,
     /// The time when the task started for the first time, or `None` if it has not started.
     pub started_at: Option<Timestamp>,
     /// The time when the task ended, or `None` if it has not started or not ended.
@@ -167,9 +170,16 @@ impl RunStatus {
             Event::Phase(phase) => self.phase = *phase,
             Event::Task { at, state, time } => self.task_mut(*at).set_state(*state, *time),
             Event::Message { at, message } => {
-                if let Some(at) = at
-                    && let Some(detail) = &mut self.task_mut(*at).detail
-                {
+                let Some(at) = at else { return };
+                let task = self.task_mut(*at);
+                match message.kind {
+                    MessageKind::SubTaskStart => task.error = None,
+                    MessageKind::SubTaskError if !task.state.is_final() => {
+                        task.record_error(message.details.get());
+                    }
+                    _ => {}
+                }
+                if let Some(detail) = &mut task.detail {
                     detail.update(message);
                 }
             }
@@ -201,13 +211,49 @@ impl TaskStatus {
             name,
             kind,
             state: TaskState::Pending,
+            error: None,
             started_at: None,
             ended_at: None,
             detail: TaskDetail::new(kind),
         }
     }
 
+    /// Returns the name from the plan or the task type if the task has no name.
+    pub fn display_name(&self) -> &str {
+        self.name.as_deref().unwrap_or(self.kind.to_str())
+    }
+
+    fn record_error(&mut self, raw: &str) {
+        let message: Value = serde_json::from_str(raw).unwrap_or_default();
+        let text = |key: &str| message[key].as_str().filter(|s| !s.is_empty());
+        let subtask = text("subtask");
+        if let Some(why) = text("why") {
+            self.error = Some(match subtask {
+                Some(name) => format!("{name}: {why}"),
+                None => why.to_owned(),
+            });
+            return;
+        }
+        if let Some(first) = message["first"].as_array() {
+            let steps: Vec<_> = first
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !steps.is_empty() {
+                self.error = Some(format!("Stuck at {}", steps.join(", ")));
+                return;
+            }
+        }
+        if self.error.is_none() {
+            self.error = subtask.map(|name| format!("{name} failed"));
+        }
+    }
+
     fn set_state(&mut self, state: TaskState, time: Timestamp) {
+        if state != TaskState::Failed {
+            self.error = None;
+        }
         if state == TaskState::Running {
             self.started_at.get_or_insert(time);
         } else if self.state == TaskState::Running {
@@ -353,6 +399,52 @@ mod tests {
         );
         assert_eq!(detail(at(0, 0)), None);
         assert_eq!(detail(at(0, 2)), None);
+    }
+
+    #[test]
+    fn subtask_errors() -> serde_json::Result<()> {
+        use MessageKind::{SubTaskError, SubTaskStart};
+
+        let mut status = status();
+        let at = at(0, 0);
+        let state = |state| Event::Task {
+            at,
+            state,
+            time: time(1),
+        };
+        let message = |kind, details: Value| -> serde_json::Result<Event> {
+            Ok(Event::Message {
+                at: Some(at),
+                message: CoreMessage {
+                    kind,
+                    details: to_raw_value(&details)?,
+                },
+            })
+        };
+        let error = |details| message(SubTaskError, details);
+        let inner = error(json!({"subtask":"Inner","why":"","first":[]}))?;
+        let timeout = error(json!({"subtask":"Inner","first":["A"],"why":"timeout"}))?;
+        let steps = Some("Stuck at A, B");
+        for (event, expected) in [
+            (state(TaskState::Running), None),
+            (inner.clone(), Some("Inner failed")),
+            (error(json!({"first":["A","B"]}))?, steps),
+            (error(json!({"subtask":"Outer"}))?, steps),
+            (message(SubTaskStart, json!({}))?, None),
+            (timeout, Some("Inner: timeout")),
+        ] {
+            status.apply(&event);
+            assert_eq!(status.task_mut(at).error.as_deref(), expected);
+        }
+        let mut recovered = status.clone();
+        recovered.apply(&state(TaskState::Succeeded));
+        assert!(recovered.task_mut(at).error.is_none());
+        // Logging in again uses the position of the original login.
+        recovered.apply(&inner);
+        assert!(recovered.task_mut(at).error.is_none());
+        status.apply(&state(TaskState::Failed));
+        assert_eq!(status.task_mut(at).error.as_deref(), Some("Inner: timeout"));
+        Ok(())
     }
 
     #[test]

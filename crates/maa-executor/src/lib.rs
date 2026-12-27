@@ -33,7 +33,7 @@ pub use detail::{
     DetectedTags, Exploration, ExplorationOutcome, Facility, FightDetail, InfrastDetail,
     InfrastRoom, ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, TaskDetail,
 };
-pub use device::{Device, Executor, device_dir};
+pub use device::{Device, Executor, device_dir, device_dir_by_name};
 pub use env::EnvError;
 pub use error::{Error, Result};
 pub use maa_worker::{

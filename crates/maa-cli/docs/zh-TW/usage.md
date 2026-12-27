@@ -179,7 +179,13 @@ Fight AP-5 4 times, drops:
 1. 採購憑證 × 41, 龍門幣 × 720
 2. 採購憑證 × 42, 龍門幣 × 720
 total drops: 採購憑證 × 83, 龍門幣 × 1440
+----------------------------------------
+[Recruit] 23:00:23 - 23:01:28 (1m 5s) Failed: Stuck at RecruitBegin
+----------------------------------------
+Screenshots of failed tasks: /home/alice/.local/state/maa/devices/127.0.0.1_5555/debug/interface
 ```
+
+如果 MaaCore 回報了失敗原因，`maa run` 和 `maa watch` 會在 `Failed` 後顯示原因，並在總結末尾列出該裝置的截圖目錄。
 
 以下任務會輸出詳細的結果：
 

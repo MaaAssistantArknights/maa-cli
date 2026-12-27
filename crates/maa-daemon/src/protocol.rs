@@ -301,7 +301,7 @@ mod tests {
             "status": {
                 "phase": {"finished": "succeeded"}, "errors": [],
                 "sessions": [{"name": null, "tasks": [{
-                    "name": "battle", "type": "Fight", "state": "succeeded",
+                    "name": "battle", "type": "Fight", "state": "succeeded", "error": null,
                     "started_at": "2026-12-21T10:01:00Z", "ended_at": "2026-12-21T10:03:00Z",
                     "detail": {"Fight": {
                         "stage": "1-7", "times": 1, "series": 1, "medicine": 0,
