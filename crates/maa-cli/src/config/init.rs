@@ -156,10 +156,7 @@ fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()>
         return Ok(());
     }
     let lite = "enable ADB Lite (a lightweight ADB implementation)";
-    if device["type"] == "MuMu" || device["type"] == "LDPlayer" {
-        return Ok(());
-    }
-    if device["type"] == "AVD" {
+    if device["type"] == "MuMu" || device["type"] == "LDPlayer" || device["type"] == "AVD" {
         insert!(*device, "adb_lite" => confirm(resolver, lite, false)?);
         return Ok(());
     }
@@ -363,10 +360,10 @@ mod test {
                 }),
             );
             assert_profile(
-                &format!("1\n{choice}\n~/Emulator\n\nn\ny\nn\n\nn\n"),
+                &format!("1\n{choice}\n~/Emulator\n\nn\ny\ny\nn\n\nn\n"),
                 json!({
                     "version":2,"client_type":"Official",
-                    "device":{"type":kind,"path":"~/Emulator","index":0,"extras":false},
+                    "device":{"type":kind,"path":"~/Emulator","index":0,"extras":false,"adb_lite":true},
                     "behavior":{"deployment_with_pause":false},
                     "advanced":{"user_resource":false}
                 }),
