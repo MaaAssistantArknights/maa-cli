@@ -51,7 +51,7 @@ impl TaskDetail {
         let Some(step) = step.as_str() else { return };
 
         let result = match self {
-            Self::Fight(detail) => detail.update(step, details),
+            Self::Fight(detail) => detail.update(kind, step, details),
             Self::Recruit(detail) => detail.update(step, details),
             Self::Infrast(detail) => detail.update(step, details),
             Self::Roguelike(detail) => detail.update(step, details),
@@ -108,7 +108,7 @@ pub struct ItemDrop {
 }
 
 impl FightDetail {
-    fn update(&mut self, step: &str, details: &Value) -> Result<()> {
+    fn update(&mut self, kind: MessageKind, step: &str, details: &Value) -> Result<()> {
         #[derive(Deserialize)]
         struct FightTimes {
             /// Missing if MaaCore could not recognize it.
@@ -153,7 +153,7 @@ impl FightDetail {
             "StoneConfirm" => self.stone += 1,
             // This arrives after the game has confirmed it. If the game goes offline in between, it
             // does not count: otherwise the rest of the task might not use any.
-            "UseMedicine" => {
+            "UseMedicine" if kind == MessageKind::SubTaskExtraInfo => {
                 let used = UseMedicine::deserialize(details)?;
                 self.medicine += used.count;
                 if used.is_expiring {
@@ -714,6 +714,19 @@ mod tests {
              2. A × 1, C × 3\n\
              total drops: A × 2, B × 2, C × 3\n",
         );
+    }
+
+    #[test]
+    fn fight_counts_medicine_only_after_confirmation() -> Result<()> {
+        let mut detail = FightDetail::default();
+        let (kind, message) = step("UseMedicine");
+        detail.update(kind, "UseMedicine", &message["details"])?;
+        assert_eq!(detail.medicine, 0);
+
+        let (kind, message) = medicine(2, false);
+        detail.update(kind, "UseMedicine", &message["details"])?;
+        assert_eq!(detail.medicine, 2);
+        Ok(())
     }
 
     #[test]
