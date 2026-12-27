@@ -103,28 +103,22 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
     }
 
     if opts.clippy {
-        // Build first if we run clippy
-        Group::new("Build").run(|| {
-            let mut cmd = cargo();
-            cmd.args(["build", "--locked"]);
-            cmd.args(&package_flags);
-            if !opts.no_all_features {
-                cmd.arg("--all-features");
-            }
-            cmd.env_vars(&env_vars);
-            cmd.run()
-        })?;
-
         Group::new("Clippy").run(|| {
-            let mut cmd = cargo();
-            cmd.args(["clippy", "--all-targets"]);
-            cmd.args(&package_flags);
-            if !opts.no_all_features {
-                cmd.arg("--all-features");
+            let mut check = cargo();
+            check.args(["check", "--locked"]);
+            let mut clippy = cargo();
+            clippy.arg("clippy");
+
+            for cmd in [&mut check, &mut clippy] {
+                cmd.arg("--all-targets").args(&package_flags);
+                if !opts.no_all_features {
+                    cmd.arg("--all-features");
+                }
+                cmd.env_vars(&env_vars);
             }
-            cmd.args(["--", "-D", "warnings"]);
-            cmd.env_vars(&env_vars);
-            cmd.run()
+
+            check.env("CARGO_BUILD_WARNINGS", "deny").run()?;
+            clippy.args(["--", "-D", "clippy::all"]).run()
         })?;
     }
 

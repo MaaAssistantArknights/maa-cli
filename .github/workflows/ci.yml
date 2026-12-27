@@ -55,6 +55,7 @@ jobs:
               - "xtask/**"
               - "Cargo.toml"
               - "Cargo.lock"
+              - "clippy.toml"
               - "deny.toml"
               - "rustfmt.toml"
               - "codecov.yml"

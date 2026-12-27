@@ -96,6 +96,12 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   "cfg(coverage,coverage_nightly)",
 ] }
 
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+must_use_candidate = "allow"
+too_many_lines = "allow"
+
 [workspace.metadata.typos.files]
 extend-exclude = ["CHANGELOG.md"]
 
