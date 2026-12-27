@@ -67,6 +67,8 @@ stateDiagram-v2
 
 掉线由子任务 `OfflineConfirm` 或 `OfflineConfirmAfterBattle` 开始的消息判断。`StartUp` 会处理该提示并重新登录，其他任务则在此结束，而且 MaaCore 通常仍报告完成。因此检测到掉线后，不再采用 MaaCore 报告的结局。
 
+`TaskPlan` 用 `TaskParams` 将任务类型和参数保存在一起。向 Worker 提交任务时，执行器从同一个变体取得任务类型，并只将其中的参数对象序列化给 MaaCore。
+
 重新登录之前，先由任务的原始参数和 `TaskDetail` 计算剩余部分，没有剩余时不需要登录。MaaCore 每次开始任务都重新计数，因此从各项上限中减去 `TaskDetail` 的累计数量。`TaskDetail` 在多次执行之间持续累计，再次掉线时计算方法不变。
 
 只有能够确定剩余部分的任务才会继续，新的任务类型默认不继续。MaaCore 崩溃后不继续任何任务，因为最后的消息可能已经丢失，继续执行可能超额使用理智药或源石。

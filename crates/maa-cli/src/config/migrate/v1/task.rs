@@ -979,9 +979,10 @@ mod tests {
                 tasks.push((TaskType::StartUp, params));
             }
             for task in account.tasks {
-                if let TaskOutcome::Planned { mut params, .. } = task.outcome {
-                    params.remove("enable");
-                    tasks.push((task.kind, params.into()));
+                if let TaskOutcome::Planned { params, .. } = task.outcome {
+                    let mut params = serde_json::to_value(params.as_params()).unwrap();
+                    params.as_object_mut().unwrap().remove("enable");
+                    tasks.push((task.kind, params));
                 }
             }
         }

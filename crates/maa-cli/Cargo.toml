@@ -35,6 +35,7 @@ maa-question = { workspace = true }
 maa-service = { workspace = true }
 maa-snapshot = { workspace = true }
 maa-str-ext = { workspace = true }
+maa-task-params = { workspace = true }
 maa-task-params-v1 = { workspace = true }
 maa-types = { workspace = true, features = ["clap", "serde"] }
 maa-version = { workspace = true, features = ["clap"], optional = true }

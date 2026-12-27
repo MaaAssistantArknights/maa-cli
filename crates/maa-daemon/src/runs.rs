@@ -418,8 +418,7 @@ mod tests {
     fn info() -> RunInfo {
         let task = TaskPlan {
             name: None,
-            kind: TaskType::Fight,
-            params: Map::new(),
+            params: maa_executor::TaskParams::from_params(TaskType::Fight, Map::new()).unwrap(),
         };
         let plan = RunPlan {
             sessions: vec![SessionPlan {

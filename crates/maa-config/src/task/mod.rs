@@ -21,7 +21,6 @@
 
 mod condition;
 mod evaluate;
-pub(crate) mod params;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,14 +36,21 @@ use maa_types::TaskType;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::{Map, Value};
 
-use crate::{context::PROFILE_PARAMS, version::Version};
+use crate::{PROFILE_PARAMS, version::Version};
 
 /// A task file of config v2.
 ///
 /// Deserializing it checks all tasks and overrides, including those whose condition is not met.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(with = "RawTaskFile"))]
-#[cfg_attr(test, schemars(description = "A task file of maa-cli."))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(with = "RawTaskFile")
+)]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    schemars(description = "A task file of maa-cli.")
+)]
 #[serde(try_from = "RawTaskFile")]
 pub struct TaskFile {
     start_game: bool,
@@ -80,7 +86,7 @@ struct Override {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 enum OverrideStrategy {
     /// Apply the first override whose condition is met.
@@ -91,12 +97,15 @@ enum OverrideStrategy {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[cfg_attr(test, schemars(transform = crate::schema::require_tasks))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), schemars(transform = crate::schema::require_tasks))]
 #[serde(deny_unknown_fields)]
 struct RawTaskFile {
     #[serde(rename = "version")]
-    #[cfg_attr(test, schemars(schema_with = "crate::schema::version"))]
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(schema_with = "crate::schema::version")
+    )]
     _version: Version,
     /// Whether to start the game before the tasks of each session.
     #[serde(default = "default_true")]
@@ -104,10 +113,10 @@ struct RawTaskFile {
     /// Whether to close the game after the last session.
     #[serde(default = "default_true")]
     close_game: bool,
-    #[cfg_attr(test, schemars(length(min = 1)))]
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     tasks: Option<Vec<RawTask>>,
     /// The accounts to log in to one after another.
-    #[cfg_attr(test, schemars(length(min = 1)))]
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     sessions: Option<Vec<RawSession>>,
     /// The JSON Schema for editors, which maa-cli ignores.
     #[serde(rename = "$schema")]
@@ -115,27 +124,41 @@ struct RawTaskFile {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Session"))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(rename = "Session")
+)]
 #[serde(deny_unknown_fields)]
 struct RawSession {
-    #[cfg_attr(test, schemars(length(min = 1)))]
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     account: String,
     /// Answers to inputs by their `id`.
     #[serde(default, deserialize_with = "deserialize_answers")]
-    #[cfg_attr(test, schemars(schema_with = "crate::schema::answers"))]
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(schema_with = "crate::schema::answers")
+    )]
     set: BTreeMap<String, String>,
     /// Used instead of the `tasks` at the top level.
-    #[cfg_attr(test, schemars(length(min = 1)))]
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     tasks: Option<Vec<RawTask>>,
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Task"))]
-#[cfg_attr(test, schemars(transform = crate::schema::params_by_task_type))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(rename = "Task")
+)]
+#[cfg_attr(any(test, feature = "schema"), schemars(transform = crate::schema::params_by_task_type))]
 #[serde(deny_unknown_fields)]
 struct RawTask {
     #[serde(rename = "type")]
-    #[cfg_attr(test, schemars(schema_with = "crate::schema::task_type"))]
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(schema_with = "crate::schema::task_type")
+    )]
     kind: TaskType,
     /// Only for display.
     name: Option<String>,
@@ -144,14 +167,20 @@ struct RawTask {
     condition: Option<Condition>,
     /// The parameters of MaaCore, see <https://docs.maa.plus/en-us/protocol/integration.html>.
     #[serde(default)]
-    #[cfg_attr(test, schemars(schema_with = "crate::schema::params"))]
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(schema_with = "crate::schema::params")
+    )]
     params: Map<String, Value>,
     /// The parameters to ask for before the run.
     #[serde(default)]
-    #[cfg_attr(test, schemars(schema_with = "crate::schema::inputs"))]
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(schema_with = "crate::schema::inputs")
+    )]
     inputs: Map<String, Value>,
     /// Changes to `params` and `inputs` under a condition.
-    #[cfg_attr(test, schemars(length(min = 1)))]
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     overrides: Option<Vec<RawOverride>>,
     /// Which overrides to apply if the conditions of several are met.
     #[serde(default)]
@@ -159,16 +188,26 @@ struct RawTask {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Override"))]
-#[cfg_attr(test, schemars(transform = crate::schema::require_changes))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(rename = "Override")
+)]
+#[cfg_attr(any(test, feature = "schema"), schemars(transform = crate::schema::require_changes))]
 #[serde(deny_unknown_fields)]
 struct RawOverride {
     #[serde(rename = "if")]
     condition: Condition,
-    #[cfg_attr(test, schemars(default, schema_with = "crate::schema::params"))]
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(default, schema_with = "crate::schema::params")
+    )]
     params: Option<Map<String, Value>>,
     /// The fields to change in inputs of the task, or new inputs.
-    #[cfg_attr(test, schemars(default, schema_with = "crate::schema::changed_inputs"))]
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(default, schema_with = "crate::schema::changed_inputs")
+    )]
     inputs: Option<Map<String, Value>>,
 }
 
@@ -283,13 +322,13 @@ impl TryFrom<RawTask> for Task {
         let params = ParamsTemplate::default()
             .with_layer(&params_layer(raw.params, raw.inputs)?)
             .map_err(|error| error.to_string())?;
-        let mut unknown = BTreeSet::from_iter(params::check(kind, &params)?);
+        let mut unknown = BTreeSet::from_iter(maa_task_params::check(kind, &params)?);
         let check = |raw| {
             let item = Override::try_from(raw)?;
             let params = params
                 .with_layer(&item.params)
                 .map_err(|error| error.to_string())?;
-            unknown.extend(params::check(kind, &params)?);
+            unknown.extend(maa_task_params::check(kind, &params)?);
             Ok(item)
         };
         let overrides = raw
@@ -586,7 +625,7 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
         .unwrap();
         let task = Task::try_from(raw).unwrap();
         assert_eq!(
-            params::check(task.kind, &task.params),
+            maa_task_params::check(task.kind, &task.params),
             Ok(vec!["medicines".to_owned()])
         );
     }

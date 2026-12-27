@@ -1,8 +1,85 @@
-use std::{fmt, str::FromStr};
+use std::{fmt, marker::PhantomData, str::FromStr};
 
 use maa_question::{Confirm, Error, Inquiry, Resolver, Select};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{DeserializeOwned, Error as _},
+};
 use serde_json::{Map, Number, Value};
+
+use crate::{Kind, field::FieldType, template::input_fields};
+
+/// A parameter type for which the CLI can ask a question.
+pub trait InputSpec {
+    /// The type of the parameter receiving the answer.
+    const KIND: Kind;
+}
+
+macro_rules! input_types {
+    ($($ty:ty),*) => {
+        $(impl InputSpec for $ty {
+            const KIND: Kind = <$ty as FieldType>::KIND;
+        })*
+    };
+}
+
+input_types!(bool, i64, Number, String);
+
+/// The declaration of a question for `T`, or its partial override when `CHANGE` is true.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct InputFields<T: InputSpec, const CHANGE: bool> {
+    fields: Map<String, Value>,
+    #[serde(skip)]
+    answer: PhantomData<T>,
+}
+
+impl<T: InputSpec, const CHANGE: bool> InputFields<T, CHANGE> {
+    /// Returns the fields as written, without inferred defaults.
+    pub fn fields(&self) -> &Map<String, Value> {
+        &self.fields
+    }
+}
+
+impl<'de, T: InputSpec, const CHANGE: bool> Deserialize<'de> for InputFields<T, CHANGE> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let fields = input_fields(Value::deserialize(deserializer)?).map_err(D::Error::custom)?;
+        if CHANGE {
+            // An override can change just one field. Check the whole question after merging it.
+            for (key, value) in &fields {
+                if !is_change(T::KIND, key, value) {
+                    return Err(D::Error::custom(format!("invalid change to `{key}`")));
+                }
+            }
+        } else {
+            let input = Input::parse("", fields.clone()).map_err(D::Error::custom)?;
+            if !T::KIND.answers().contains(&input.answer_type()) {
+                return Err(D::Error::custom(format!("expected {}", T::KIND.describe())));
+            }
+        }
+        Ok(Self {
+            fields,
+            answer: PhantomData,
+        })
+    }
+}
+
+fn is_change(kind: Kind, key: &str, value: &Value) -> bool {
+    match key {
+        "type" => InputType::deserialize(value).is_ok_and(|ty| kind.answers().contains(&ty)),
+        "description" | "id" => value.is_string(),
+        "default" => kind.accepts(value),
+        "options" if kind != Kind::Bool => value.as_array().is_some_and(|options| {
+            !options.is_empty()
+                && options
+                    .iter()
+                    .all(|item| kind.accepts(item.get("value").unwrap_or(item)))
+        }),
+        "default_index" if kind != Kind::Bool => value.as_u64().is_some_and(|i| i > 0),
+        "allow_custom" if kind != Kind::Bool => value.is_boolean(),
+        _ => false,
+    }
+}
 
 /// A parameter that is asked for.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,7 +90,8 @@ pub struct Input {
 }
 
 /// The type of the answer to an input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum InputType {
     Bool,
     Int,

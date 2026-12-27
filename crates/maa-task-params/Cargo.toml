@@ -3,23 +3,26 @@ name = "maa-task-params"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "Task parameter templates for maa-cli config v2"
+description = "Typed MaaCore task parameters and optional maa-cli task templates"
 repository.workspace = true
 license.workspace = true
 
 [dependencies]
-indexmap = { workspace = true }
-maa-question = { workspace = true, features = ["serde"] }
+indexmap = { workspace = true, optional = true }
+maa-question = { workspace = true, features = ["serde"], optional = true }
+maa-types = { workspace = true }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true, features = ["preserve_order"] }
-thiserror = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 yaml_serde = { workspace = true }
 
 [features]
-schema = ["dep:schemars", "maa-question/schema"]
+default = []
+template = ["dep:indexmap", "dep:maa-question", "dep:thiserror", "serde_json/preserve_order"]
+schema = ["dep:schemars", "maa-question?/schema"]
 
 [lints]
 workspace = true

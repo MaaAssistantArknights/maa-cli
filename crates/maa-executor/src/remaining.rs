@@ -1,5 +1,4 @@
-use maa_types::TaskType;
-use serde_json::{Map, Value};
+use maa_task_params::{Fight, TaskParams};
 
 use crate::{RecruitAction, TaskDetail, TaskPlan};
 
@@ -23,44 +22,47 @@ pub(crate) enum Rest {
 /// limits look at the game to find out what is left.
 pub(crate) fn rest(task: &TaskPlan, done: Option<&TaskDetail>) -> Rest {
     let mut rest = task.clone();
-    let params = &mut rest.params;
-    let finished = match (task.kind, done) {
+    let finished = match (&mut rest.params, done) {
         // This always starts with the first stage again.
-        (TaskType::Fight, _) if reopens_event(params) => return Rest::Unknown,
-        (TaskType::Fight, Some(TaskDetail::Fight(done))) => {
-            lower(params, "medicine", done.medicine.into());
-            lower(params, "stone", done.stone.into());
-            let mut finished = lower(params, "times", done.times.into());
-            if let Some(Value::Object(drops)) = params.get_mut("drops") {
+        (TaskParams::Fight(params), _) if reopens_event(params) => return Rest::Unknown,
+        (TaskParams::Fight(params), Some(TaskDetail::Fight(done))) => {
+            lower(params.medicine.as_mut(), done.medicine.into());
+            lower(params.stone.as_mut(), done.stone.into());
+            let mut finished = lower(params.times.as_mut(), done.times.into());
+            if let Some(drops) = &mut params.drops {
                 for item in &done.total_drops {
-                    finished |= lower(drops, &item.id, item.count.into());
+                    finished |= lower(drops.get_mut(&item.id), item.count.into());
                 }
             }
             finished
         }
-        (TaskType::Recruit, Some(TaskDetail::Recruit(done))) => {
+        (TaskParams::Recruit(params), Some(TaskDetail::Recruit(done))) => {
             let recruited = done.count(RecruitAction::Recruited);
-            lower(params, "times", recruited as i64)
+            lower(params.times.as_mut(), recruited as i64)
         }
-        (TaskType::Roguelike, Some(TaskDetail::Roguelike(done))) => {
+        (TaskParams::Roguelike(params), Some(TaskDetail::Roguelike(done))) => {
             let explorations = &done.explorations;
             // The last one may be continued even if no other one can be started.
-            lower(params, "starts_count", explorations.len() as i64);
+            lower(params.starts_count.as_mut(), explorations.len() as i64);
             let invested = explorations.iter().filter_map(|e| e.invested).sum();
-            lower(params, "investments_count", invested)
+            lower(params.investments_count.as_mut(), invested)
         }
         // This would change the shifts again.
-        (TaskType::Infrast, _) if params.get("mode").is_some_and(|mode| *mode == ROTATION) => {
-            return Rest::Unknown;
-        }
-        (TaskType::Mall, _) => {
+        (TaskParams::Infrast(params), _) if params.mode == Some(ROTATION) => return Rest::Unknown,
+        (TaskParams::Mall(params), _) => {
             // The battle for credits may have been fought already.
-            if let Some(credit_fight) = params.get_mut("credit_fight") {
-                *credit_fight = false.into();
+            if let Some(credit_fight) = &mut params.credit_fight {
+                *credit_fight = false;
             }
             false
         }
-        (TaskType::Infrast | TaskType::Award | TaskType::Depot | TaskType::OperBox, _) => false,
+        (
+            TaskParams::Infrast(_)
+            | TaskParams::Award(_)
+            | TaskParams::Depot(_)
+            | TaskParams::OperBox(_),
+            _,
+        ) => false,
         _ => return Rest::Unknown,
     };
     if finished {
@@ -71,25 +73,24 @@ pub(crate) fn rest(task: &TaskPlan, done: Option<&TaskDetail>) -> Rest {
 }
 
 /// The mode of an `Infrast` task that uses the shifts prepared in the game.
-const ROTATION: i32 = 20000;
+const ROTATION: i64 = 20000;
 
 /// Returns whether a `Fight` task goes through all stages of an event that has been opened again.
-fn reopens_event(params: &Map<String, Value>) -> bool {
+fn reopens_event(params: &Fight) -> bool {
     const PREFIX: &str = "SSReopen-";
-    let stage = params.get("stage").and_then(Value::as_str);
+    let stage = params.stage.as_deref();
     let prefix = stage.and_then(|stage| stage.get(..PREFIX.len()));
     prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case(PREFIX))
 }
 
 /// Lowers a limit by what is done, and returns whether it has been reached. Does nothing if there
 /// is no such limit.
-fn lower(params: &mut Map<String, Value>, name: &str, done: i64) -> bool {
+fn lower(limit: Option<&mut i64>, done: i64) -> bool {
     if done > 0
-        && let Some(value) = params.get_mut(name)
-        && let Some(limit) = value.as_i64()
+        && let Some(limit) = limit
     {
-        *value = (limit - done).max(0).into();
-        return done >= limit;
+        *limit = limit.saturating_sub(done).max(0);
+        return *limit == 0;
     }
     false
 }
@@ -97,7 +98,8 @@ fn lower(params: &mut Map<String, Value>, name: &str, done: i64) -> bool {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use serde_json::json;
+    use maa_types::TaskType;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::{
@@ -111,8 +113,7 @@ mod tests {
         };
         let task = TaskPlan {
             name: None,
-            kind,
-            params,
+            params: TaskParams::from_params(kind, params).unwrap(),
         };
         rest(&task, done.as_ref())
     }
@@ -120,7 +121,7 @@ mod tests {
     #[track_caller]
     fn check(kind: TaskType, done: Option<TaskDetail>, params: Value, expected: Value) {
         match rest_of(kind, done, params) {
-            Rest::Task(task) => assert_eq!(Value::Object(task.params), expected),
+            Rest::Task(task) => assert_eq!(json!(task.params.as_params()), expected),
             rest => panic!("{rest:?}"),
         }
     }

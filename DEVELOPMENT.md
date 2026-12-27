@@ -110,6 +110,7 @@ graph TD
         TEST["x-test"]
         CHANNEL["x-channel"]
         PACKAGE["x-package"]
+        SCHEMA["x-schema"]
         TAG["x-tag"]
         X["x"]
     end
@@ -121,6 +122,7 @@ graph TD
     CLI --> DIRS
     CLI --> INSTALLER
     CLI --> TYPES
+    CLI --> PARAMS
     CLI --> PARAMS_V1
     CLI --> JSON
     CLI --> QUESTION
@@ -136,6 +138,7 @@ graph TD
     CONFIG --> TYPES
     CONFIG --> STREXT
 
+    EXECUTOR --> PARAMS
     EXECUTOR --> WORKER
     EXECUTOR --> TYPES
 
@@ -154,7 +157,8 @@ graph TD
     PARAMS_V1 --> STREXT
     PARAMS_V1 --> JSON
     JSON --> STREXT
-    PARAMS --> QUESTION
+    PARAMS --> TYPES
+    PARAMS -. template .-> QUESTION
     INSTALLER --> ATOMICFS
     SNAPSHOT --> ATOMICFS
     SERVICE --> ATOMICFS
@@ -165,12 +169,16 @@ graph TD
     TEST --> XLIB
     CHANNEL --> XLIB
     PACKAGE --> XLIB
+    SCHEMA --> XLIB
+    SCHEMA --> CONFIG
+    SCHEMA --> ATOMICFS
     TAG --> XLIB
     PACKAGE --> VERSION
     X -.shells out to.-> BUILD
     X -.shells out to.-> TEST
     X -.shells out to.-> CHANNEL
     X -.shells out to.-> PACKAGE
+    X -.shells out to.-> SCHEMA
     X -.shells out to.-> TAG
 ```
 
@@ -180,7 +188,7 @@ graph TD
 - `maa-core`：MaaCore 的安全 Rust 封装，提供 `Assistant`、错误类型和 callback 抽象。
 - `maa-worker`：在独立进程中运行 MaaCore，包括子进程本身和持有它的异步客户端。行为见 [SPEC.md](crates/maa-worker/SPEC.md)，实现见 [DESIGN.md](crates/maa-worker/DESIGN.md)。
 - `maa-executor`：在一台设备上按计划执行任务，记录每个任务的结果。行为见 [SPEC.md](crates/maa-executor/SPEC.md)，实现见 [DESIGN.md](crates/maa-executor/DESIGN.md)。
-- `maa-config`：解析 v2 的 profile 和任务文件，判断条件、收集回答，得到 `maa-executor` 的 `DeviceSpec` 和 `RunPlan`。`crates/maa-cli/schemas/v2` 中的 JSON Schema 由它的类型生成，修改格式后运行 `UPDATE_SCHEMAS=1 cargo test -p maa-config schema` 更新。
+- `maa-config`：解析 v2 的 profile 和任务文件，判断条件、收集回答，得到 `maa-executor` 的 `DeviceSpec` 和 `RunPlan`。修改配置格式或任务参数后运行 `cargo x schema` 更新 JSON Schema。
 - `maa-sys`：MaaCore 的原始 FFI bindings，只负责暴露 C API 和链接行为，不提供高层接口。
 - `maa-types`：共享类型定义层，包含任务类型、客户端类型、消息类型、Option key 等可被 CLI 和封装层共同使用的枚举与基础类型。
 - `maa-ffi-types`：最底层的 FFI primitive aliases，如 `AsstBool`、`AsstId`、`AsstSize` 等。
@@ -192,7 +200,7 @@ graph TD
 - `maa-json-ext`：为 `serde_json::Value` 提供 `object!` 和 `insert!` 宏，以及字段转换和递归合并。
 - `maa-task-params-v1`：处理 v1 配置的模板合并、条件参数和用户输入。`MAAValueTemplate::resolve()` 返回 `serde_json::Value`。
 - `maa-question`：带类型的提问，以及交互、默认值和预设答案等回答方式，供 CLI 命令和配置 v2 使用。凭据输入单独使用 `rpassword`。
-- `maa-task-params`：解析配置 v2 任务的 `params` 和 `inputs`，合并 `overrides`，再通过 `maa-question` 提问，生成 JSON 参数对象。
+- `maa-task-params`：在 `src/tasks.rs` 中声明 MaaCore 任务参数。普通字段可直接填写或通过 `inputs` 提问，`@no_input` 字段只能直接填写，`injected` 字段由调用方注入。默认只提供完整参数类型，`template` 启用配置 v2 的输入和覆盖，`schema` 启用已选择类型的 JSON Schema。
 - `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
 - `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
 - `maa-version`：版本号与 manifest 解析、比较逻辑。
@@ -201,6 +209,7 @@ graph TD
 - `x-test`：运行测试、准备 MaaCore 环境及收集覆盖率；默认 workspace 测试通过 `--exclude x --exclude 'x-*'` 排除全部工具包，仍可用 `--package <包名>` 单独指定。
 - `x-channel`：通过 SemVer 比较选择发布索引渠道。
 - `x-package`：打包发布产物并生成版本清单。
+- `x-schema`：从 Rust 类型生成 `crates/maa-cli/schemas/v2/` 中任务文件和 profile 的 JSON Schema。
 - `x-tag`：为 Stable 或 Beta 推送下一个版本 tag。
 - `x`：零依赖的启动器，将 `cargo x <command>` 转发到 `cargo run -p x-<command> -- ...`。GitHub Actions 中直接输出编译分组标记，各命令在入口调用 `x_lib::group::finish_prepare()` 结束该分组。
 

@@ -1,8 +1,104 @@
+use std::{borrow::Cow, marker::PhantomData};
+
 use maa_question::{Confirm, Inquiry, Select};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::{Map, Number, Value, json};
 
-use crate::InputType;
+use crate::{InputFields, InputSpec, InputType, field::Field};
+
+/// A section of a task template whose properties depend on the task type.
+#[derive(Clone, Copy, Debug)]
+pub enum Block {
+    Params,
+    Inputs,
+    ChangedInputs,
+}
+
+impl Block {
+    pub(crate) fn properties<P: JsonSchema, I: JsonSchema, C: JsonSchema>(
+        self,
+        fields: &[Field],
+        generator: &mut SchemaGenerator,
+    ) -> Schema {
+        // The caller supplies the common rules for unknown and reserved properties.
+        let mut schema = match self {
+            Self::Params => P::json_schema(generator),
+            Self::Inputs => I::json_schema(generator),
+            Self::ChangedInputs => C::json_schema(generator),
+        };
+        let mut properties = schema.remove("properties").unwrap_or_else(|| json!({}));
+        if !matches!(self, Self::Params) {
+            for field in fields.iter().filter(|field| !field.input) {
+                properties[field.name] = Value::Bool(false);
+            }
+        }
+        json_schema!({ "properties": properties })
+    }
+
+    /// Returns the schema for a property unknown to this version of maa-cli.
+    pub fn additional_schema(self, generator: &mut SchemaGenerator) -> Schema {
+        match self {
+            Self::Params => {
+                json_schema!({ "type": ["string", "number", "boolean", "array", "object"] })
+            }
+            Self::Inputs => additional_inputs::<false>(generator),
+            Self::ChangedInputs => additional_inputs::<true>(generator),
+        }
+    }
+}
+
+fn additional_inputs<const CHANGE: bool>(generator: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "anyOf": [
+            generator.subschema_for::<InputFields<bool, CHANGE>>(),
+            generator.subschema_for::<InputFields<Number, CHANGE>>(),
+            generator.subschema_for::<InputFields<String, CHANGE>>(),
+        ],
+    })
+}
+
+// A required, non-nullable field is inlined by schemars. Give its reusable question
+// definition a separate type so all fields of the same kind reference it.
+struct QuestionSchema<T, const CHANGE: bool>(PhantomData<T>);
+
+impl<T: InputSpec, const CHANGE: bool> JsonSchema for InputFields<T, CHANGE> {
+    fn schema_name() -> Cow<'static, str> {
+        format!("{}Field", QuestionSchema::<T, CHANGE>::schema_name()).into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        generator.subschema_for::<QuestionSchema<T, CHANGE>>()
+    }
+}
+
+impl<T: InputSpec, const CHANGE: bool> JsonSchema for QuestionSchema<T, CHANGE> {
+    fn schema_name() -> Cow<'static, str> {
+        let suffix = if CHANGE { "ChangedInputs" } else { "Inputs" };
+        format!("{:?}{suffix}", T::KIND).into()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let form = if CHANGE {
+            Form::Change
+        } else {
+            Form::Declaration
+        };
+        match T::KIND.answers() {
+            [answer] => answer.schema(form, generator),
+            answers => {
+                let schemas: Vec<_> = answers
+                    .iter()
+                    .map(|answer| answer.schema(form, generator))
+                    .collect();
+                json_schema!({ "anyOf": schemas })
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Form {

@@ -21,8 +21,15 @@ use crate::{Report, TaskContext, version::Version};
 ///
 /// Deserializing it rejects unknown fields, and settings that the client does not support.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(with = "RawProfile"))]
-#[cfg_attr(test, schemars(description = "A profile of maa-cli."))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(with = "RawProfile")
+)]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    schemars(description = "A profile of maa-cli.")
+)]
 #[serde(try_from = "RawProfile")]
 pub struct Profile {
     context: TaskContext,
@@ -144,18 +151,24 @@ impl Profile {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct RawProfile {
     #[serde(rename = "version")]
-    #[cfg_attr(test, schemars(schema_with = "crate::schema::version"))]
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(schema_with = "crate::schema::version")
+    )]
     _version: Version,
     /// The client of the game.
     #[serde(default)]
-    #[cfg_attr(test, schemars(schema_with = "crate::schema::client_type"))]
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(schema_with = "crate::schema::client_type")
+    )]
     client_type: ClientType,
     /// The account to log in to if the task file has no sessions.
-    #[cfg_attr(test, schemars(length(min = 1)))]
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     account: Option<String>,
     device: DeviceConfig,
     #[serde(default)]
@@ -171,7 +184,11 @@ struct RawProfile {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Behavior"))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(rename = "Behavior")
+)]
 #[serde(default, deny_unknown_fields)]
 struct RawBehavior {
     /// How often to log in again after the game went offline.
@@ -191,7 +208,10 @@ impl Default for RawBehavior {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(serde::Serialize, schemars::JsonSchema))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(serde::Serialize, schemars::JsonSchema)
+)]
 #[serde(remote = "AutoReconnect", rename_all = "lowercase")]
 enum AutoReconnectDef {
     Never,
@@ -200,7 +220,7 @@ enum AutoReconnectDef {
 }
 
 #[derive(Default, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 struct Advanced {
     /// What recognizes text: `cpu`, or a GPU such as `webgpu:0`.
@@ -210,7 +230,7 @@ struct Advanced {
 }
 
 #[derive(Default, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 struct Reports {
     penguin: Option<RawReport>,
@@ -218,7 +238,11 @@ struct Reports {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Report"))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(rename = "Report")
+)]
 #[serde(deny_unknown_fields)]
 struct RawReport {
     enable: bool,

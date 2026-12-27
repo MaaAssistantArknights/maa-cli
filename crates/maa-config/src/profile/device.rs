@@ -19,7 +19,11 @@ const MUMU_PRO_ADB: &str =
 
 /// The type of the device, and how to start and connect to it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "Device"))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(rename = "Device")
+)]
 #[serde(tag = "type")]
 pub(super) enum DeviceConfig {
     #[serde(rename = "ADB")]
@@ -33,7 +37,7 @@ pub(super) enum DeviceConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct AdbConfig {
     /// The serial number or network address of the device.
@@ -43,7 +47,7 @@ pub(super) struct AdbConfig {
     /// How MaaCore touches the screen.
     #[serde(default = "default_touch_mode")]
     #[cfg_attr(
-        test,
+        any(test, feature = "schema"),
         schemars(
             default = "crate::schema::default_touch_mode",
             schema_with = "crate::schema::touch_mode"
@@ -58,7 +62,7 @@ pub(super) struct AdbConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct AvdConfig {
     /// The serial number or network address of the emulator.
@@ -66,7 +70,7 @@ pub(super) struct AvdConfig {
     /// The Android SDK containing platform-tools/adb and emulator/emulator.
     sdk_path: Option<PathBuf>,
     /// The name of the AVD to start and stop. Without it, only connect to a running device.
-    #[cfg_attr(test, schemars(length(min = 1)))]
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     avd_name: Option<String>,
     /// Who starts and stops the named AVD.
     lifecycle: Option<Lifecycle>,
@@ -83,7 +87,7 @@ pub(super) struct AvdConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct WaydroidConfig {
     /// The path of the ADB executable.
@@ -91,7 +95,7 @@ pub(super) struct WaydroidConfig {
     /// How MaaCore touches the screen.
     #[serde(default = "default_touch_mode")]
     #[cfg_attr(
-        test,
+        any(test, feature = "schema"),
         schemars(
             default = "crate::schema::default_touch_mode",
             schema_with = "crate::schema::touch_mode"
@@ -108,7 +112,7 @@ pub(super) struct WaydroidConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct PlayCoverConfig {
     /// The address of PlayTools.
@@ -123,7 +127,7 @@ fn default_touch_mode() -> TouchMode {
 
 /// Who starts and stops the environment that the game runs in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Lifecycle {
     /// Start it, and stop it only if this run has started it.
@@ -137,7 +141,7 @@ pub(super) enum Lifecycle {
 
 /// The method that PlayCover uses to take screenshots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 pub(super) enum ScreencapMode {
     #[default]
     Default,

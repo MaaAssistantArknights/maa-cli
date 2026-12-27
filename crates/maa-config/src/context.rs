@@ -1,5 +1,5 @@
-use maa_types::{ClientType, TaskType};
-use serde_json::{Map, Value};
+use maa_task_params::TaskParams;
+use maa_types::ClientType;
 
 /// The settings of a profile that become parameters of tasks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -21,44 +21,35 @@ pub struct Report {
     pub id: Option<String>,
 }
 
-/// The parameters that [`TaskContext::fill`] sets. They cannot be written in a task file.
-pub const PROFILE_PARAMS: [&str; 6] = [
-    "client_type",
-    "server",
-    "report_to_penguin",
-    "penguin_id",
-    "report_to_yituliu",
-    "yituliu_id",
-];
-
 impl TaskContext {
     /// Sets the parameters that a type of task takes from the profile.
     ///
     /// Reports are left out if the client has no server to report for. MaaCore would otherwise
     /// report them as results of the CN server.
-    pub fn fill(&self, kind: TaskType, params: &mut Map<String, Value>) {
-        let mut set = |name: &str, value: Value| {
-            params.insert(name.to_owned(), value);
-        };
-
-        if kind == TaskType::Fight {
-            set("client_type", self.client_type.to_str().into());
-        }
-        if let (TaskType::Fight | TaskType::Recruit, Some(server)) =
-            (kind, self.client_type.server_report())
-        {
-            set("server", server.into());
-            for (report, switch, id_name) in [
-                (&self.penguin, "report_to_penguin", "penguin_id"),
-                (&self.yituliu, "report_to_yituliu", "yituliu_id"),
-            ] {
-                if let Some(Report { id }) = report {
-                    set(switch, true.into());
-                    if let Some(id) = id {
-                        set(id_name, id.as_str().into());
+    pub fn fill(&self, params: &mut TaskParams) {
+        macro_rules! set_reports {
+            ($task:ident) => {
+                if let Some(server) = self.client_type.server_report() {
+                    $task.server = Some(server.to_owned());
+                    if let Some(report) = &self.penguin {
+                        $task.report_to_penguin = Some(true);
+                        $task.penguin_id.clone_from(&report.id);
+                    }
+                    if let Some(report) = &self.yituliu {
+                        $task.report_to_yituliu = Some(true);
+                        $task.yituliu_id.clone_from(&report.id);
                     }
                 }
+            };
+        }
+
+        match params {
+            TaskParams::Fight(task) => {
+                task.client_type = Some(self.client_type.to_str().to_owned());
+                set_reports!(task);
             }
+            TaskParams::Recruit(task) => set_reports!(task),
+            _ => {}
         }
     }
 }
@@ -66,7 +57,9 @@ impl TaskContext {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use serde_json::json;
+    use maa_task_params::PROFILE_PARAMS;
+    use maa_types::TaskType;
+    use serde_json::{Map, Value, json};
 
     use super::*;
 
@@ -82,9 +75,9 @@ mod tests {
     }
 
     fn filled(context: &TaskContext, task_type: TaskType) -> Value {
-        let mut params = Map::new();
-        context.fill(task_type, &mut params);
-        params.into()
+        let mut params = TaskParams::from_params(task_type, Map::new()).unwrap();
+        context.fill(&mut params);
+        json!(params.as_params())
     }
 
     #[test]
@@ -141,8 +134,9 @@ mod tests {
         let context = context(ClientType::Official);
         let mut context_with_ids = context.clone();
         context_with_ids.yituliu = context.penguin.clone();
-        let mut params = Map::new();
-        context_with_ids.fill(TaskType::Fight, &mut params);
+        let Value::Object(params) = filled(&context_with_ids, TaskType::Fight) else {
+            panic!("expected task parameters");
+        };
         let mut filled: Vec<_> = params.keys().map(String::as_str).collect();
         let mut reserved = PROFILE_PARAMS.to_vec();
         filled.sort_unstable();

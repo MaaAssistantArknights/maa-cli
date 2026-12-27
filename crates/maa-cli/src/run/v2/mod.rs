@@ -27,6 +27,7 @@ use maa_executor::{
 };
 use maa_question::Resolver;
 use maa_snapshot::Snapshot;
+use maa_task_params::Task;
 use maa_types::{ClientType, TaskType};
 use tokio::select;
 
@@ -166,26 +167,23 @@ impl<'a> Runner<'a> {
 
     /// Runs the task of a preset command in the game as it is.
     pub async fn run_preset<P: Preset>(&self, preset: P) -> Result<()> {
-        self.check_overlay(P::KIND)?;
+        let kind = P::Params::KIND;
+        self.check_overlay(kind)?;
         self.update_resources().await?;
         let files = self.files()?;
         let cx = PresetContext {
             app: self.app,
             resources: &files.resources,
         };
-        let mut params = preset.into_params(&cx).await?;
-        self.profile.task_context().fill(P::KIND, &mut params);
+        let mut params = preset.into_params(&cx).await?.into();
+        self.profile.task_context().fill(&mut params);
         let session = SessionPlan {
             name: None,
             login: None,
-            tasks: vec![TaskPlan {
-                name: None,
-                kind: P::KIND,
-                params,
-            }],
+            tasks: vec![TaskPlan { name: None, params }],
         };
         let plan = self.profile.run_plan(vec![session], false, false);
-        self.run(P::KIND.to_str().to_lowercase(), &files, None, plan)
+        self.run(kind.to_str().to_lowercase(), &files, None, plan)
             .await
     }
 

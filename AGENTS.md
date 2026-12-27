@@ -50,6 +50,7 @@ graph TD
         TEST["x-test"]
         CHANNEL["x-channel"]
         PACKAGE["x-package"]
+        SCHEMA["x-schema"]
         TAG["x-tag"]
         X["x"]
     end
@@ -62,6 +63,7 @@ graph TD
     CLI --> DIRS
     CLI --> INSTALLER
     CLI --> TYPES
+    CLI --> PARAMS
     CLI --> PARAMS_V1
     CLI --> JSON
     CLI --> QUESTION
@@ -80,6 +82,7 @@ graph TD
     DAEMON --> EXECUTOR
     DAEMON --> WORKER
 
+    EXECUTOR --> PARAMS
     EXECUTOR --> WORKER
     EXECUTOR --> TYPES
 
@@ -98,7 +101,8 @@ graph TD
     PARAMS_V1 --> STREXT
     PARAMS_V1 --> JSON
     JSON --> STREXT
-    PARAMS --> QUESTION
+    PARAMS --> TYPES
+    PARAMS -. template .-> QUESTION
     INSTALLER --> ATOMICFS
     SNAPSHOT --> ATOMICFS
     SERVICE --> ATOMICFS
@@ -109,12 +113,16 @@ graph TD
     TEST --> XLIB
     CHANNEL --> XLIB
     PACKAGE --> XLIB
+    SCHEMA --> XLIB
+    SCHEMA --> CONFIG
+    SCHEMA --> ATOMICFS
     TAG --> XLIB
     PACKAGE --> VERSION
     X -.shells out to.-> BUILD
     X -.shells out to.-> TEST
     X -.shells out to.-> CHANNEL
     X -.shells out to.-> PACKAGE
+    X -.shells out to.-> SCHEMA
     X -.shells out to.-> TAG
 ```
 
@@ -138,8 +146,8 @@ graph TD
 - `maa-version`: Version manifest parsing and comparison. **Use when**: Handling version checks or update logic.
 - `maa-question`: Typed questions and the resolvers that answer them, for CLI commands and config v2. **Use when**: Changing how a command or a v2 input is asked or answered.
 - `maa-task-params-v1`: Config v1 task parameter templates. **Use when**: Handling v1 inputs, `deps` conditions, and merging and resolving v1 templates.
-- `maa-task-params`: Config v2 task parameter templates. **Use when**: Parsing `params` and `inputs` of a task, applying its overrides or resolving them to JSON.
-- `maa-config`: Config v2: turns a profile into a `DeviceSpec` and a task file into the sessions of a `RunPlan`. **Use when**: Changing the format of v2 files, their conditions or what comes from the profile. After changing the format, run `UPDATE_SCHEMAS=1 cargo test -p maa-config schema` to update the JSON Schemas in `crates/maa-cli/schemas/v2`.
+- `maa-task-params`: Typed MaaCore task parameters. Edit `src/tasks.rs` to change the fields of a task. The `template` feature adds v2 inputs and overrides.
+- `maa-config`: Config v2: turns a profile into a `DeviceSpec` and a task file into the sessions of a `RunPlan`. **Use when**: Changing the format of v2 files, their conditions or what comes from the profile. After changing the format or task parameters, run `cargo x schema` to regenerate the editor schemas.
 - `maa-executor`: Executes a run plan on a device and keeps its status. See its [SPEC.md](crates/maa-executor/SPEC.md) and [DESIGN.md](crates/maa-executor/DESIGN.md). **Use when**: Changing what a run does, how it recovers from failures, or which results it collects.
 - `maa-daemon`: Lets several programs share devices: a queue per device, the devices that are kept open, and the status of all runs. See its [SPEC.md](crates/maa-daemon/SPEC.md) and [DESIGN.md](crates/maa-daemon/DESIGN.md). **Use when**: Changing how runs wait for a device, how they are cancelled, or what other programs see of them.
 
@@ -158,6 +166,7 @@ graph TD
 - `x-test`: Test automation. **Use when**: Changing workspace test orchestration.
 - `x-channel`: Release index channel selection using SemVer. **Use when**: Changing channel promotion rules.
 - `x-package`: Release artifact packaging and manifest generation. **Use when**: Changing release archives or manifests.
+- `x-schema`: Generates the editor schemas for v2 task files and profiles.
 - `x-tag`: Pushes the next Stable or Beta version tag. **Use when**: Changing how maintainers create release tags.
 - `x`: Dependency-free launcher for the xtask crates. **Use when**: Adjusting `cargo x ...` forwarding behavior.
 

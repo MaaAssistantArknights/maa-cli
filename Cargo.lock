@@ -2258,6 +2258,7 @@ dependencies = [
  "maa-service",
  "maa-snapshot",
  "maa-str-ext",
+ "maa-task-params",
  "maa-task-params-v1",
  "maa-types",
  "maa-version",
@@ -2363,6 +2364,7 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "log",
+ "maa-task-params",
  "maa-types",
  "maa-worker",
  "reqwest",
@@ -2468,6 +2470,7 @@ version = "0.1.0"
 dependencies = [
  "indexmap",
  "maa-question",
+ "maa-types",
  "schemars",
  "serde",
  "serde_json",
@@ -4156,6 +4159,17 @@ dependencies = [
  "tempfile",
  "x-lib",
  "zip",
+]
+
+[[package]]
+name = "x-schema"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "maa-atomic-fs",
+ "maa-config",
+ "serde_json",
+ "x-lib",
 ]
 
 [[package]]

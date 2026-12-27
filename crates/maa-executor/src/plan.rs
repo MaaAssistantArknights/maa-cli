@@ -1,6 +1,6 @@
-use maa_types::{ClientType, TaskType};
+use maa_task_params::{StartUp, TaskParams};
+use maa_types::ClientType;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
 use crate::TaskPosition;
 
@@ -60,16 +60,15 @@ pub struct Login {
 impl Login {
     /// Returns the task that starts the game of this client and logs in.
     pub(crate) fn task(&self, client_type: ClientType) -> TaskPlan {
-        let mut params = Map::new();
-        params.insert("start_game_enabled".to_owned(), true.into());
-        params.insert("client_type".to_owned(), client_type.to_str().into());
-        if let Some(account) = &self.account {
-            params.insert("account_name".to_owned(), account.as_str().into());
-        }
         TaskPlan {
             name: None,
-            kind: TaskType::StartUp,
-            params,
+            params: StartUp {
+                start_game_enabled: Some(true),
+                client_type: Some(client_type.to_str().to_owned()),
+                account_name: self.account.clone(),
+                ..Default::default()
+            }
+            .into(),
         }
     }
 }
@@ -80,12 +79,9 @@ impl Login {
 pub struct TaskPlan {
     /// The name to display.
     pub name: Option<String>,
-    /// The type of the task.
-    #[serde(rename = "type")]
-    pub kind: TaskType,
-    /// The parameters, which are passed to MaaCore unchanged unless the task is continued after
-    /// the game has gone offline.
-    pub params: Map<String, Value>,
+    /// The task type and its parameters. Only an interrupted task can have its limits lowered.
+    #[serde(flatten)]
+    pub params: TaskParams,
 }
 
 /// The settings of a run, which can change without preparing the device again.
@@ -137,4 +133,29 @@ pub enum StopEnv {
     IfStarted,
     /// It is stopped, no matter who has started it.
     Always,
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use serde_json::{from_value, json};
+
+    use super::*;
+
+    #[test]
+    fn task_wire_format() {
+        let raw = json!({
+            "name": "daily", "type": "Fight",
+            "params": { "times": 2, "DrGrandet": true, "future": {"count": 1} },
+        });
+        let task: TaskPlan = from_value(raw.clone()).unwrap();
+        assert_eq!(json!(task), raw);
+        assert!(matches!(task.params, TaskParams::Fight(p) if p.times == Some(2)));
+        let mut bad = raw.clone();
+        bad["times"] = json!(4);
+        assert!(from_value::<TaskPlan>(bad).is_err());
+        let mut bad = raw;
+        bad["params"]["times"] = json!("2");
+        assert!(from_value::<TaskPlan>(bad).is_err());
+    }
 }

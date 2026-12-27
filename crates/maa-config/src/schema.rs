@@ -1,29 +1,23 @@
-//! The JSON Schemas in `crates/maa-cli/schemas/v2`, which let editors complete and check profiles
-//! and task files.
+//! Editor schemas for version 2 profiles and task files.
 //!
 //! They are generated from the types that parse the files. Rules that depend on several settings,
 //! such as which clients support reports, are only checked by the parser.
 
-use std::{env, fs, path::Path};
-
+#[cfg(test)]
 use boon::{Compiler, SchemaIndex, Schemas};
-use maa_task_params::InputType;
+use maa_task_params::Block;
+#[cfg(test)]
+use maa_task_params::{Kind, known};
 use maa_types::{ClientType, TaskType};
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
     transform::RecursiveTransform,
 };
+#[cfg(test)]
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 
-use crate::{
-    PROFILE_PARAMS,
-    profile::Profile,
-    task::{
-        TaskFile,
-        params::{Kind, known},
-    },
-};
+use crate::{PROFILE_PARAMS, profile::Profile, task::TaskFile};
 
 pub const TIME: &str = r"^\d{1,2}:\d{1,2}(:\d{1,2})?$";
 pub const DATE: &str = r"^\d{4}-\d{1,2}-\d{1,2}T\d{1,2}:\d{1,2}(:\d{1,2})?$";
@@ -119,25 +113,16 @@ pub fn require_changes(schema: &mut Schema) {
     schema.insert("anyOf".to_owned(), required(&["params", "inputs"]).into());
 }
 
-/// The objects of a task whose fields are parameters.
-#[derive(Clone, Copy, Debug)]
-enum Block {
-    Params,
-    Inputs,
-    /// The `inputs` of an override.
-    ChangedInputs,
-}
-
 pub fn params(generator: &mut SchemaGenerator) -> Schema {
-    Block::Params.schema(generator)
+    block_schema(Block::Params, generator)
 }
 
 pub fn inputs(generator: &mut SchemaGenerator) -> Schema {
-    Block::Inputs.schema(generator)
+    block_schema(Block::Inputs, generator)
 }
 
 pub fn changed_inputs(generator: &mut SchemaGenerator) -> Schema {
-    Block::ChangedInputs.schema(generator)
+    block_schema(Block::ChangedInputs, generator)
 }
 
 /// Restricts the parameters of a task and its overrides to those of its type.
@@ -162,74 +147,20 @@ pub fn params_by_task_type(schema: &mut Schema) {
     schema.insert("allOf".to_owned(), types.collect::<Vec<_>>().into());
 }
 
-impl Block {
-    /// Returns the schema for all types of tasks.
-    ///
-    /// This also defines the schemas that [`params_by_task_type`] refers to.
-    fn schema(self, generator: &mut SchemaGenerator) -> Schema {
-        for kind in task_types() {
-            let properties: Map<_, _> = known(kind)
-                .map(|(name, kind)| (name.to_owned(), self.param(Some(kind), generator)))
-                .collect();
-            let definitions = generator.definitions_mut();
-            definitions.insert(
-                format!("{kind}{self:?}"),
-                json!({ "properties": properties }),
-            );
-        }
-        let reserved = PROFILE_PARAMS.map(|name| (name.to_owned(), json!(false)));
-        json_schema!({
-            "type": "object",
-            "properties": Map::from_iter(reserved),
-            "additionalProperties": self.param(None, generator),
-        })
+/// Registers the restrictions for each task and returns the rules for all other fields.
+fn block_schema(block: Block, generator: &mut SchemaGenerator) -> Schema {
+    for kind in task_types() {
+        let schema = block.schema_for(kind, generator);
+        generator
+            .definitions_mut()
+            .insert(format!("{kind}{block:?}"), schema.to_value());
     }
-
-    /// Returns the schema of a parameter, whose type is not always known.
-    fn param(self, kind: Option<Kind>, generator: &mut SchemaGenerator) -> Value {
-        let schema_of = match self {
-            Self::Params => return kind.map_or_else(any_value, value),
-            Self::Inputs => InputType::declaration_schema,
-            Self::ChangedInputs => InputType::change_schema,
-        };
-        const ALL: &[InputType] = &[
-            InputType::Bool,
-            InputType::Int,
-            InputType::Float,
-            InputType::String,
-        ];
-        let types = kind.map_or(ALL, Kind::answers);
-        let mut references = Vec::new();
-        for answer in types {
-            let name = format!("{answer:?}{self:?}");
-            let schema = schema_of(*answer, generator).to_value();
-            generator.definitions_mut().insert(name.clone(), schema);
-            references.push(json!({ "$ref": format!("#/definitions/{name}") }));
-        }
-        match references.len() {
-            0 => json!(false),
-            1 => references.remove(0),
-            _ => json!({ "anyOf": references }),
-        }
-    }
-}
-
-fn any_value() -> Value {
-    json!({ "type": ["string", "number", "boolean", "array", "object"] })
-}
-
-fn value(kind: Kind) -> Value {
-    match kind {
-        Kind::Bool => json!({ "type": "boolean" }),
-        Kind::Int => json!({ "type": "integer" }),
-        Kind::Number => json!({ "type": "number" }),
-        Kind::String => json!({ "type": "string" }),
-        Kind::Ints => json!({ "type": "array", "items": value(Kind::Int) }),
-        Kind::Strings => json!({ "type": "array", "items": value(Kind::String) }),
-        Kind::IntMap => json!({ "type": "object", "additionalProperties": value(Kind::Int) }),
-        Kind::Array => json!({ "type": "array" }),
-        Kind::Object => json!({ "type": "object" }),
-    }
+    let reserved = PROFILE_PARAMS.map(|name| (name.to_owned(), json!(false)));
+    json_schema!({
+        "type": "object",
+        "properties": Map::from_iter(reserved),
+        "additionalProperties": block.additional_schema(generator),
+    })
 }
 
 /// An optional setting should be left out instead of being `null`.
@@ -258,32 +189,33 @@ fn generate<T: JsonSchema>() -> Value {
     schema.to_value()
 }
 
+/// Generates the JSON Schemas and their paths relative to the schema directory.
+pub fn schemas() -> [(&'static str, Value); 2] {
+    [
+        ("v2/profile.schema.json", generate::<Profile>()),
+        ("v2/task.schema.json", generate::<TaskFile>()),
+    ]
+}
+
 #[test]
 fn files_are_up_to_date() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../maa-cli/schemas/v2");
-    for (name, schema) in [
-        ("profile.schema.json", generate::<Profile>()),
-        ("task.schema.json", generate::<TaskFile>()),
-    ] {
-        let path = dir.join(name);
-        if env::var_os("UPDATE_SCHEMAS").is_some() {
-            let json = serde_json::to_string_pretty(&schema).unwrap();
-            fs::create_dir_all(&dir).unwrap();
-            fs::write(&path, json + "\n").unwrap();
-        }
-        let file = fs::read_to_string(&path).unwrap_or_default();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../maa-cli/schemas");
+    for (name, schema) in schemas() {
+        let file = std::fs::read(dir.join(name)).unwrap_or_default();
         assert!(
-            serde_json::from_str(&file).is_ok_and(|file: Value| file == schema),
-            "{name} is outdated, run `UPDATE_SCHEMAS=1 cargo test -p maa-config schema`",
+            serde_json::from_slice(&file).is_ok_and(|file: Value| file == schema),
+            "{name} is outdated, run `cargo x schema`",
         );
     }
 }
 
+#[cfg(test)]
 struct Validator {
     schemas: Schemas,
     index: SchemaIndex,
 }
 
+#[cfg(test)]
 impl Validator {
     fn new<T: JsonSchema>() -> Self {
         let mut compiler = Compiler::new();
@@ -301,6 +233,7 @@ impl Validator {
 }
 
 /// Checks whether the schema and the parser accept each of the files in YAML.
+#[cfg(test)]
 #[track_caller]
 fn assert_accepted<T: JsonSchema + DeserializeOwned>(
     files: impl IntoIterator<Item = impl AsRef<str>>,
