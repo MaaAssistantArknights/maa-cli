@@ -3,7 +3,7 @@ use std::fmt;
 use maa_config::task::{
     AccountTasks, Answer, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome,
 };
-use maa_executor::{Login, RunPlan, StopEnv, mask};
+use maa_run_types::{Login, RunPlan, StopEnv, mask};
 use maa_task_params::TaskParams;
 use maa_types::TaskType;
 use serde_json::Value;

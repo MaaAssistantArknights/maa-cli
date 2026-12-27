@@ -145,7 +145,7 @@ maa watch
 
 The exit status of the command then only tells whether the run was submitted. Stopping the daemon also cancels the runs in the background.
 
-The daemon only supports v2 profiles. After an update, the next task or device command automatically restarts the service if it is idle. Restart a daemon running in a terminal manually. Without the daemon, `maa run` also waits for other commands to finish, but the order is not guaranteed.
+The daemon only supports v2 profiles. After an update, the next task or device command automatically restarts the service if it is idle. Restart a daemon running in a terminal manually. Without the daemon, `maa run` also waits for other commands to finish, but the order is not guaranteed. If the protocol versions are incompatible, wait for active runs to finish before restarting the daemon.
 
 ### Start at Login
 
@@ -190,6 +190,8 @@ These tasks have detailed results:
 ## Logs
 
 By default, only warnings and errors are printed. `-v` prints the progress, and each further `v` prints more details, such as `-vv`. `-q` does the opposite. The environment variable `MAA_LOG` also sets the level, which is `Error`, `Warn`, `Info`, `Debug` or `Trace`.
+
+With a v2 profile, the command and `maa watch` display the same kinds of task events. Account names are masked when switching accounts. Even at `Trace`, maa-cli omits raw MaaCore callbacks and report requests.
 
 Logs go to the terminal by default. `--log-file` writes them to a file named after the current time in the log directory, and `--log-file=<path>` writes them to the given file. `maa dir log` prints the log directory.
 

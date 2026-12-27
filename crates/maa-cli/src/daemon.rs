@@ -5,8 +5,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use jiff::{Timestamp, tz::TimeZone};
 use log::{error, warn};
-use maa_daemon::{Client, ClientError, Daemon, Listener, RunId, RunInfo, Waiting};
-use maa_executor::{Executor, Outcome, Phase, TaskState};
+use maa_daemon::{Client, ClientError, Daemon, Listener};
+use maa_executor::Executor;
+use maa_run_types::{Outcome, Phase, RunId, RunInfo, TaskState, Waiting};
 use prettytable::{Table, format, row};
 use tokio::{
     select,
@@ -91,10 +92,10 @@ const RESTART: &str = "run `maa daemon restart` or restart `maa daemon serve`";
 /// Connects to the daemon, or returns `None` if there is none.
 ///
 /// If it does not use the installed program any more, it is asked to restart first. This is known
-/// from its version, or because the program has just been `updated`.
+/// from its version, an incompatible protocol, or because the program has just been `updated`.
 pub async fn connect(app: &AppContext, updated: bool) -> Result<Option<Client>> {
     let mut client = match Client::connect(app.dirs().state(), NAME).await {
-        Ok(Some(client)) if updated || client.server() != NAME => client,
+        Ok(Some(client)) if updated || client.server() != NAME || !client.is_compatible() => client,
         Err(ClientError::Restarting) => return wait_for_restart(app).await,
         result => return result.context("Failed to connect to the daemon"),
     };
@@ -141,7 +142,7 @@ async fn connect_to_any(app: &AppContext) -> Result<Client> {
     let client = Client::connect(app.dirs().state(), NAME)
         .await?
         .context("There is no daemon, start it with `maa daemon serve`")?;
-    if client.server() != NAME {
+    if client.server() != NAME || !client.is_compatible() {
         warn!(
             "The daemon belongs to {}, {RESTART} to use {NAME}",
             client.server()
@@ -289,7 +290,7 @@ fn state(run: &RunInfo) -> String {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_executor::{RunStatus, SessionStatus, TaskStatus};
+    use maa_run_types::{RunStatus, SessionStatus, TaskStatus};
     use maa_types::TaskType;
 
     use super::*;

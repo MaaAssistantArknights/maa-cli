@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, fmt, path::Path};
 
 use jiff::{Timestamp, tz};
-use maa_executor::{Login, SessionPlan, TaskPlan, mask};
 use maa_question::Resolver;
+use maa_run_types::{Login, SessionPlan, TaskPlan, mask};
 use maa_str_ext::ToUtf8String;
 use maa_task_params::{ParamsTemplate, ParseError, TaskParams};
 use maa_types::{ClientType, TaskType};
@@ -242,7 +242,7 @@ impl TaskFile {
     }
 }
 
-/// Returns the sessions of a [`RunPlan`](maa_executor::RunPlan), which are empty if all tasks are
+/// Returns the sessions of a [`RunPlan`](maa_run_types::RunPlan), which are empty if all tasks are
 /// skipped.
 pub fn sessions(accounts: &[AccountTasks]) -> Vec<SessionPlan> {
     let sessions = accounts.iter().map(|account| SessionPlan {

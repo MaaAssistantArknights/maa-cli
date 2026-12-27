@@ -6,7 +6,7 @@ use std::{
     path::{self, Path, PathBuf},
 };
 
-use maa_executor::{Connection, Env, EnvPlan, StopEnv};
+use maa_run_types::{Connection, Env, EnvPlan, StopEnv};
 use maa_str_ext::ToUtf8String;
 use maa_types::{ClientType, TouchMode};
 use serde::Deserialize;

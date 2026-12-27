@@ -2255,6 +2255,7 @@ dependencies = [
  "maa-installer",
  "maa-json-ext",
  "maa-question",
+ "maa-run-types",
  "maa-service",
  "maa-snapshot",
  "maa-str-ext",
@@ -2295,8 +2296,8 @@ dependencies = [
  "jiff",
  "log",
  "maa-dirs",
- "maa-executor",
  "maa-question",
+ "maa-run-types",
  "maa-str-ext",
  "maa-task-params",
  "maa-types",
@@ -2334,6 +2335,7 @@ dependencies = [
  "jiff",
  "log",
  "maa-executor",
+ "maa-run-types",
  "maa-types",
  "maa-worker",
  "reqwest",
@@ -2365,11 +2367,11 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "log",
+ "maa-run-types",
  "maa-task-params",
  "maa-types",
  "maa-worker",
  "reqwest",
- "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
@@ -2426,6 +2428,17 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "maa-run-types"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "maa-task-params",
+ "maa-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2526,6 +2539,7 @@ dependencies = [
  "log",
  "maa-core",
  "maa-dirs",
+ "maa-run-types",
  "maa-types",
  "rustix",
  "serde",

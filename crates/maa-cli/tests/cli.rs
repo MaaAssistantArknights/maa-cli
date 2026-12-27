@@ -585,6 +585,7 @@ fn device_of_another_program() {
 fn daemon_of_another_version() {
     use std::os::unix::net::UnixListener;
 
+    use maa_daemon::PROTOCOL;
     use serde_json::json;
 
     let sandbox = Sandbox::new();
@@ -599,19 +600,25 @@ fn daemon_of_another_version() {
         let restarting = json!({"error":{"message":"try later", "data":"restarting"}});
         let ok = json!({"result": {}});
         for (protocol, replies) in [
-            (1, vec![
+            (PROTOCOL, vec![
                 ("daemon.restart", refused.clone()),
                 ("run.submit", submitted),
             ]),
-            (1, vec![("run.list", json!({"result": []}))]),
-            (2, vec![("daemon.restart", refused)]),
-            (2, vec![("daemon.restart", ok.clone())]),
-            (1, vec![("device.click", restarting)]),
-            (1, vec![("device.click", ok)]),
+            (PROTOCOL, vec![("run.list", json!({"result": []}))]),
+            (1, vec![("daemon.restart", refused)]),
+            (1, vec![("daemon.restart", ok.clone())]),
+            (PROTOCOL, vec![("device.click", restarting)]),
+            (PROTOCOL, vec![("device.click", ok)]),
         ] {
             let (mut client, _) = listener.accept().unwrap();
             let mut requests = BufReader::new(client.try_clone().unwrap()).lines();
-            let hello = json!({"result":{"protocol":protocol, "server":"maa-cli/0.0.0"}});
+            // Even a build with the same program version may use the old protocol.
+            let server = if protocol == PROTOCOL {
+                "maa-cli/0.0.0"
+            } else {
+                concat!("maa-cli/", env!("MAA_VERSION"))
+            };
+            let hello = json!({"result":{"protocol":protocol, "server":server}});
             for (method, mut answer) in std::iter::once(("hello", hello)).chain(replies) {
                 let line = requests.next().unwrap().unwrap();
                 let request: serde_json::Value = serde_json::from_str(&line).unwrap();

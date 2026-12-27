@@ -1,7 +1,7 @@
 use std::{io, path::Path, sync::Arc, time::Duration};
 
 use base64::prelude::{BASE64_STANDARD, Engine as _};
-use maa_executor::DeviceSpec;
+use maa_run_types::DeviceSpec;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::value::RawValue;
 use tokio::{
@@ -93,6 +93,11 @@ impl Client {
         &self.server
     }
 
+    /// Returns whether this client and the daemon use the same protocol version.
+    pub fn is_compatible(&self) -> bool {
+        self.protocol == PROTOCOL
+    }
+
     /// Asks the daemon to exit so the service manager can start the updated program.
     ///
     /// # Errors
@@ -170,7 +175,7 @@ impl Client {
         method: &str,
         params: &impl Serialize,
     ) -> Result<T> {
-        if self.protocol != PROTOCOL && method != "daemon.restart" {
+        if !self.is_compatible() && method != "daemon.restart" {
             return Err(ClientError::OtherVersion(self.server.clone()));
         }
         self.send(method, params).await?;
@@ -282,7 +287,7 @@ async fn in_time<T>(answer: impl Future<Output = Result<T>>) -> Result<T> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_executor::{Outcome, Phase};
+    use maa_run_types::{Outcome, Phase};
 
     use super::*;
     use crate::{
@@ -396,13 +401,13 @@ mod tests {
         let daemon = async {
             let mut stream = BufReader::new(listener.accept().await.unwrap());
             stream.read_line(&mut String::new()).await.unwrap();
-            let answer = r#"{"jsonrpc":"2.0","id":1,"result":{"protocol":2,"server":"new/1.0"}}"#;
+            let answer = r#"{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"server":"old/1.0"}}"#;
             stream.write_all(answer.as_bytes()).await.unwrap();
             stream.write_all(b"\n").await.unwrap();
             stream
         };
         let (_stream, client) = tokio::join!(daemon, Client::connect(dir.path(), "test/1.0"));
         let error = client.unwrap().unwrap().runs().await.unwrap_err();
-        assert!(matches!(&error, ClientError::OtherVersion(server) if server == "new/1.0"));
+        assert!(matches!(&error, ClientError::OtherVersion(server) if server == "old/1.0"));
     }
 }

@@ -7,14 +7,13 @@ use std::{
 };
 
 use maa_core::Assistant;
-use maa_types::MessageKind;
-use serde_json::value::{RawValue, to_raw_value};
 
 use crate::{
-    CoreMessage, Rejected, lock,
+    Rejected, lock,
     protocol::{self, Greeting, Launch, PROTOCOL_VERSION, Response, Value},
 };
 
+mod callback;
 mod core;
 mod server;
 mod stdio;
@@ -80,7 +79,7 @@ fn load<C: Core>(launch: &Launch, inputs: Sender<Input>) -> Result<(String, Opti
             let version = C::load(&core.library)?;
             let core = C::init(core, user_dir, move |kind, details| {
                 // This only fails while the instance is being destroyed.
-                let _ = inputs.send(Input::Message(message(kind, details)));
+                let _ = inputs.send(Input::Message(kind, details.unwrap_or_default().to_owned()));
             })?;
             Ok((version, Some(core)))
         }
@@ -97,18 +96,6 @@ fn read_requests(launch: &Sender<Launch>, requests: &Sender<Input>) -> io::Resul
     }
 }
 
-fn message(kind: MessageKind, details: Option<&str>) -> CoreMessage {
-    let details = details.map_or_else(
-        || RawValue::NULL.to_owned(),
-        |details| {
-            RawValue::from_string(details.to_owned())
-                .or_else(|_| to_raw_value(details))
-                .unwrap_or_else(|_| RawValue::NULL.to_owned())
-        },
-    );
-    CoreMessage { kind, details }
-}
-
 /// Ends this process immediately.
 ///
 /// A regular exit would run the destructors of MaaCore while its threads are still working, which
@@ -123,23 +110,4 @@ fn kill_this_process() -> ! {
         unsafe { TerminateProcess(GetCurrentProcess(), 1) };
     }
     std::process::abort()
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn message_details_are_valid_json() {
-        let details = |text| {
-            message(MessageKind::InternalError, text)
-                .details
-                .get()
-                .to_owned()
-        };
-        assert_eq!(details(Some(r#"{"b": 1.0}"#)), r#"{"b": 1.0}"#);
-        assert_eq!(details(Some(r#"not "JSON""#)), r#""not \"JSON\"""#);
-        assert_eq!(details(None), "null");
-    }
 }

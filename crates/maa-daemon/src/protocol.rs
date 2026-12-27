@@ -1,13 +1,13 @@
 //! The messages between clients and the daemon, which are JSON-RPC 2.0 with one message per line.
 
-use maa_executor::DeviceSpec;
+use maa_run_types::DeviceSpec;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, value::RawValue};
 
-use crate::{Error, RunId, RunMessage};
+use crate::{Error, RunId};
 
 /// The version of the protocol. It increases with every incompatible change.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// The maximum length of a message in bytes, including the line break.
 pub(crate) const MAX_LENGTH: u64 = 32 * 1024 * 1024;
@@ -105,14 +105,6 @@ pub(crate) struct Click {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Empty {}
-
-/// The parameters of `run.message`.
-#[derive(Serialize)]
-pub(crate) struct Message<'a> {
-    pub id: RunId,
-    #[serde(flatten)]
-    pub message: &'a RunMessage,
-}
 
 /// The parameters of `run.lagged`.
 #[derive(Serialize, Deserialize)]
@@ -215,7 +207,7 @@ pub(crate) fn notification(id: RunId, notification: &crate::Notification) -> Str
 
     match notification {
         crate::Notification::Updated(info) => encode("run.updated", info),
-        crate::Notification::Message(message) => encode("run.message", Message { id, message }),
+        crate::Notification::Message(message) => encode("run.message", message),
         &crate::Notification::Lagged(count) => encode("run.lagged", Lagged { id, count }),
     }
 }

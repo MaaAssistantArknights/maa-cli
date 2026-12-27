@@ -125,12 +125,12 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use maa_types::{MessageKind, TaskType, TouchMode};
+    use maa_types::{TaskType, TouchMode};
     use serde_json::json;
     use tokio::time::{sleep, timeout};
 
     use crate::{
-        Connection, CoreMessage, CoreSpec, Error, Event, Events, Rejected, Task, Worker, testing,
+        Connection, CoreEvent, CoreSpec, Error, Event, Events, Rejected, Task, Worker, testing,
     };
 
     const DEVICE: &str = r#"case "$*" in
@@ -158,7 +158,7 @@ esac
         };
         let launcher = testing::launcher("real");
         let version = launcher.core_version(&core.library).await.unwrap();
-        let (worker, events) = launcher.launch(&core, dir).await.unwrap();
+        let (worker, events) = launcher.launch(&core, dir, drop).await.unwrap();
         assert!(version.starts_with('v'), "{version}");
         assert_eq!(worker.version(), version);
         (worker, events)
@@ -228,10 +228,10 @@ esac
 
         for _ in 0..2 {
             worker.start(&valid).await.unwrap();
-            while !matches!(
-                next(&mut events).await,
-                Event::Message(CoreMessage { kind, .. }) if kind == MessageKind::TaskChainStart
-            ) {}
+            while !matches!(next(&mut events).await, Event::Message {
+                message: CoreEvent::TaskStarted(_),
+                ..
+            }) {}
             worker.stop().await.unwrap();
             while !matches!(next(&mut events).await, Event::Finished { connected: true }) {}
         }

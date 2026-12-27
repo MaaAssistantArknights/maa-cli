@@ -52,6 +52,8 @@ flowchart LR
 
 ## 4. 通知
 
+`Queue` 按顺序将完整的 `RunEvent` 应用到 `RunStatus`。`Runs` 发布包含最新状态的 `RunInfo`，并将 `RunEvent::Message` 中的任务位置和 `CoreEvent` 连同运行编号组成 `RunMessage`。本地调用和跨进程订阅共用这些类型。
+
 每个未结束的运行有两个通道：
 
 | 通道 | 内容 | 读取缓慢时 |

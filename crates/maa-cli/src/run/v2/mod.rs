@@ -21,11 +21,12 @@ use maa_config::{
     profile::{Installation, Overrides, Profile},
     task::{AccountTasks, EvaluateArgs, TaskFile, sessions},
 };
-use maa_daemon::{Daemon, RunInfo, Submission, WhenBusy};
-use maa_executor::{
-    AutoReconnect, DeviceSpec, Env, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan, mask,
-};
+use maa_daemon::{Daemon, Submission, WhenBusy};
 use maa_question::Resolver;
+use maa_run_types::{
+    AutoReconnect, DeviceSpec, Env, EnvPlan, Login, RunInfo, RunPlan, SessionPlan, StopEnv,
+    TaskPlan, mask,
+};
 use maa_snapshot::Snapshot;
 use maa_task_params::Task;
 use maa_types::{ClientType, TaskType};

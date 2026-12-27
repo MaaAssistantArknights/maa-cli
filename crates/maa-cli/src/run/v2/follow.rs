@@ -11,8 +11,9 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use log::{error, info, warn};
-use maa_daemon::{Daemon, Notification, RemoteRun, RunInfo, Submission, SubmittedRun, Waiting};
-use maa_executor::{Error, Outcome, Phase, RunStatus};
+use maa_daemon::{Daemon, Notification, RemoteRun, Submission, SubmittedRun};
+use maa_executor::Error;
+use maa_run_types::{Outcome, Phase, RunInfo, RunStatus, Waiting};
 use tokio::{select, time::sleep};
 
 use super::{super::interrupt_flag, messages};

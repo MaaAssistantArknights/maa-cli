@@ -7,7 +7,7 @@ use std::{
 
 use log::warn;
 use maa_worker::{
-    Connection, CoreMessage, Error as WorkerError, Event, Events, Launcher, Rejected, Task, Worker,
+    Connection, CoreEvent, Error as WorkerError, Event, Events, Launcher, Rejected, Task, Worker,
 };
 use tokio::time::timeout;
 
@@ -64,7 +64,7 @@ pub(crate) enum State {
     Broken,
 }
 
-pub(crate) type OnMessage<'a> = &'a mut (dyn FnMut(CoreMessage) + Send);
+pub(crate) type OnMessage<'a> = &'a mut (dyn FnMut(CoreEvent) + Send);
 type Call<'a, T> = Pin<Box<dyn Future<Output = maa_worker::Result<T>> + Send + 'a>>;
 
 /// The lock of a device, which proves that nobody else controls it.
@@ -300,7 +300,7 @@ impl Control {
             loaded => {
                 let (worker, events) = self
                     .launcher
-                    .launch(&self.spec.core, &self.user_dir)
+                    .launch(&self.spec.core, &self.user_dir, self.reporter.handler())
                     .await?;
                 Ok(loaded.insert(Loaded {
                     worker,
@@ -338,7 +338,7 @@ async fn listen<T>(
         tokio::select! {
             // What belongs to the operation arrives before its result.
             biased;
-            Some(event) = events.recv() => if let Event::Message(message) = event {
+            Some(event) = events.recv() => if let Event::Message {message,..} = event {
                 on_message(message);
             },
             result = &mut operation => return result,

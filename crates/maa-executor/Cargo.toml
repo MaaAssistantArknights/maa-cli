@@ -8,14 +8,14 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
-jiff = { workspace = true, features = ["serde"] }
+jiff = { workspace = true }
 log = { workspace = true }
+maa-run-types = { workspace = true, features = ["plan"] }
 maa-task-params = { workspace = true }
-maa-types = { workspace = true, features = ["serde"] }
+maa-types = { workspace = true }
 maa-worker = { workspace = true }
 reqwest = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true, features = ["raw_value"] }
+serde_json = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = [

@@ -454,8 +454,12 @@ mod tests {
             .iter()
             .find(|notification| notification["method"] == "run.message")
             .unwrap();
-        assert_eq!(message["params"]["id"], 1);
-        assert!(message["params"]["message"].is_object());
+        assert_eq!(
+            message["params"],
+            json!({
+                "id": 1, "at": {"session": 0, "task": 0}, "message": {"task_started": "Custom"}
+            })
+        );
 
         // Another client can see it, but receives no more notifications.
         let mut other = server.client().await;

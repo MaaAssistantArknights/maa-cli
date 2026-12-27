@@ -32,7 +32,7 @@ MaaCore 子进程
 
 ## 3. 输入
 
-`DeviceSpec` 指定 MaaCore 和设备，`RunPlan` 指定要执行的任务。两者只包含最终值，执行层不读取配置。登录和关闭游戏使用的 `StartUp` 和 `CloseDown` 由执行层生成，客户端类型取自 `connection`。
+`DeviceSpec` 指定 MaaCore 和设备，`RunPlan` 指定要执行的任务。两者由 [maa-run-types](../maa-run-types/SPEC.md) 的 `plan` 功能提供，`maa-executor` 也导出这些类型。两者只包含最终值，执行层不读取配置。登录和关闭游戏使用的 `StartUp` 和 `CloseDown` 由执行层生成，客户端类型取自 `connection`。
 
 ```rust
 struct DeviceSpec {
@@ -109,7 +109,7 @@ Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指�
 | `state_dir` | 状态目录，存放设备锁和 MaaCore 的日志，见第 8 节 |
 | `agent` | 发送上报的 HTTP 客户端 |
 
-`open(spec)` 检查 `DeviceSpec`，获取设备锁并返回 `Device`。设备被占用时立即返回 `InUse`。MaaCore 在首次使用时加载。
+`check_device(&spec)` 检查设备设置和当前平台是否支持指定环境。`open(spec)` 执行相同的检查，获取设备锁并返回 `Device`。设备被占用时立即返回 `InUse`。MaaCore 在首次使用时加载。
 
 ### Device
 
@@ -228,7 +228,7 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 
 ## 6. 状态和事件
 
-`RunStatus` 完全由计划和事件决定：以 `RunStatus::new(&plan)` 为初始状态，依次对每个事件调用 `apply`。会话有 `login` 时，它的第一个任务是登录，类型为 `StartUp`。运行期间它表示当前进度，结束后表示最终结果。`RunStatus` 不包含任务参数，因为参数中可能有账号和上报 ID。
+`Event` 是 [maa-run-types](../maa-run-types/SPEC.md) 的 `RunEvent`。以 `RunStatus::new(&plan)` 为初始状态，依次对每个事件调用 `apply` 即可重现运行状态。会话有 `login` 时，它的第一个任务是登录，类型为 `StartUp`。运行期间它表示当前进度，结束后表示最终结果。`RunStatus` 不包含任务参数，因为参数中可能有账号和上报 ID。
 
 ### 结局
 
@@ -252,13 +252,13 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 
 ### MaaCore 的消息
 
-消息原文随所属任务的位置一起转发。没有位置的消息不属于特定任务，只能用于显示。
+`RunEvent::Message` 带有 Worker 生成的 `CoreEvent` 和所属任务的位置。没有位置的消息不属于特定任务，只能用于显示。
 
-消息中不包含账号和用户 ID：切换账号的消息只保留账号的首尾两个字符，不足三个字符时全部隐藏，`ReportRequest` 不转发。
+Worker 在生成事件时已隐藏账号。上报请求不进入运行事件和状态。
 
 ### 上报
 
-收到 `ReportRequest` 后，上报在后台发送。发送失败时记录警告，不重试，不影响运行结果。`close` 最多等待 10 秒，以发送剩余的上报。
+Worker 单独交付 `ReportRequest`，由执行器在后台发送。发送失败时记录警告，不重试，不影响运行结果。`close` 最多等待 10 秒，以发送剩余的上报。
 
 ## 7. 上层的责任
 

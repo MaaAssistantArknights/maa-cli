@@ -1,66 +1,10 @@
-use std::path::PathBuf;
+use std::collections::BTreeMap;
 
-use maa_types::{ClientType, MessageKind, TaskType, TouchMode};
+use maa_types::{TaskType, primitive::AsstTaskId};
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 
-/// The MaaCore library and resources that a worker loads.
-///
-/// MaaCore cannot unload any of them, so a change requires a new worker.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CoreSpec {
-    /// The path of the MaaCore shared library.
-    pub library: PathBuf,
-    /// The device that runs the OCR, or `None` to let MaaCore choose.
-    pub ocr: Option<OcrDevice>,
-    /// The directories to load resources from, in this order.
-    ///
-    /// Each of them contains a `resource` directory.
-    pub resources: Vec<PathBuf>,
-    /// The files on which the worker holds a shared lock until its process ends, so that the
-    /// library and the resources are not removed while they are in use.
-    ///
-    /// The files must exist. The caller should hold a shared lock on them until the launch has
-    /// finished, because they could otherwise be removed just before the worker locks them. An
-    /// exclusive lock keeps the worker out.
-    pub locks: Vec<PathBuf>,
-}
-
-/// A device that can run the OCR.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OcrDevice {
-    /// The CPU.
-    Cpu,
-    /// The GPU with this selector, for example `0`. It is passed to MaaCore unchanged.
-    Gpu(String),
-}
-
-/// The settings for connecting to a device.
-///
-/// A change takes effect with the next [`Worker::connect`](crate::Worker::connect).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Connection {
-    /// The path or name of the adb executable.
-    pub adb_path: String,
-    /// The address of the device, for example `127.0.0.1:5555`.
-    pub address: String,
-    /// The name of the connection configuration in the resources of MaaCore, for example
-    /// `General`.
-    pub config: String,
-    /// Additional settings of MaaCore for `config`, which it keeps until the worker ends.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extras: Option<serde_json::Map<String, serde_json::Value>>,
-    /// The client of the game that runs on the device.
-    pub client_type: ClientType,
-    /// The method that MaaCore uses to send touch input.
-    pub touch_mode: TouchMode,
-    /// Whether MaaCore uses its built-in adb client, which avoids starting the adb executable for
-    /// every command.
-    pub adb_lite: bool,
-}
+use crate::CoreEvent;
 
 /// A task for MaaCore.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -87,10 +31,15 @@ impl Task {
 }
 
 /// An event reported by a worker.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Event {
-    /// MaaCore sent a message.
-    Message(CoreMessage),
+    /// A public observation, optionally attributed to the running task.
+    Message {
+        /// The verified task ID, or `None` for an unassigned message.
+        task_id: Option<AsstTaskId>,
+        /// The information that can be shared with observers.
+        message: CoreEvent,
+    },
     /// The running task has ended. No further message belongs to it.
     Finished {
         /// Whether the device is still connected as far as MaaCore knows.
@@ -101,18 +50,26 @@ pub enum Event {
     },
 }
 
-/// A message sent by MaaCore.
-///
-/// It belongs to the running task if it has a `taskid` other than zero. Any other message cannot be
-/// attributed to a task.
-///
-/// A [`ReportRequest`](MessageKind::ReportRequest) contains user IDs and must not be logged.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CoreMessage {
-    /// The type of the message.
-    pub kind: MessageKind,
-    /// The content of the message as the original JSON text.
-    pub details: Box<RawValue>,
+/// A private request for the owner's report sender. Its contents must never be logged.
+#[derive(Serialize, Deserialize)]
+pub struct ReportRequest {
+    /// The statistics service.
+    pub subtask: ReportTarget,
+    /// The destination URL.
+    pub url: String,
+    /// Additional HTTP headers, which may include credentials.
+    pub headers: BTreeMap<String, String>,
+    /// The request body, which may contain user IDs.
+    pub body: String,
+}
+
+/// The service for which MaaCore prepared a report.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum ReportTarget {
+    #[serde(rename = "ReportToPenguinStats")]
+    PenguinStats,
+    #[serde(rename = "ReportToYituliu")]
+    Yituliu,
 }
 
 /// A screenshot encoded as PNG.

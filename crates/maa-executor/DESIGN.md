@@ -16,11 +16,11 @@ flowchart LR
 
 `Control` 包含控制设备所需的全部内容：设备锁、环境、Worker 和上报队列。它始终只有一个所有者，空闲时是 `Device`，运行期间是运行任务，因此两者不会同时操作设备。
 
-每份上报由独立的 Tokio 任务发送。任务持有通道的发送端，关闭设备时等待所有发送端释放。等待超时后，仍在运行的任务可以继续发送，直到运行时退出。
+加载 Worker 时注册 `Reporter` 的处理函数。它为每份上报启动独立的 Tokio 任务。处理函数和任务各自持有通道的发送端，关闭设备时等待所有发送端释放。等待超时后，仍在运行的任务可以继续发送，直到运行时退出。
 
 每次运行是一个独立的 Tokio 任务，不由调用方读取事件来推动。使用多线程运行时的调用方阻塞时，例如 `maa run | less` 停留在某一页，后续任务和停止任务的时限仍然有效。
 
-所有进度都经过 `Progress::emit`：先用事件更新 `RunStatus`，再发送同一个事件，因此状态和事件始终一致。
+所有进度都经过 `Progress::emit`。它先调用 `maa-run-types` 的 `RunStatus::apply`，再发送同一个 `RunEvent`。执行器、Daemon 和重放完整事件流的客户端使用同一套归并逻辑。
 
 ## 2. 一次运行
 
@@ -71,7 +71,7 @@ stateDiagram-v2
 
 ## 4. 掉线后继续
 
-掉线由子任务 `OfflineConfirm` 或 `OfflineConfirmAfterBattle` 开始的消息判断。`StartUp` 会处理该提示并重新登录，其他任务则在此结束，而且 MaaCore 通常仍报告完成。因此检测到掉线后，不再采用 MaaCore 报告的结局。
+Worker 将两种掉线提示都转换为 `CoreEvent::GameOffline`，并标明是否正在登录。`StartUp` 会处理该提示并重新登录，其他任务则在此结束，而且 MaaCore 通常仍报告完成。因此检测到掉线后，不再采用 MaaCore 报告的结局。
 
 `TaskPlan` 用 `TaskParams` 将任务类型和参数保存在一起。向 Worker 提交任务时，执行器从同一个变体取得任务类型，并只将其中的参数对象序列化给 MaaCore。
 

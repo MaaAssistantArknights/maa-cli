@@ -1,10 +1,9 @@
 use std::{sync::Arc, time::Duration};
 
 use jiff::Timestamp;
-use maa_task_params::CloseDown;
-use maa_types::{MessageKind, TaskType};
-use maa_worker::{CoreMessage, Error as WorkerError, Rejected, Task};
-use serde_json::{Value, value::to_raw_value};
+use maa_task_params::{CloseDown, StartUp};
+use maa_types::ClientType;
+use maa_worker::{CoreEvent, Error as WorkerError, Rejected, Task};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     task::AbortHandle,
@@ -12,12 +11,11 @@ use tokio::{
 };
 
 use crate::{
-    AutoReconnect, EnvPlan, Event, Outcome, Phase, RunPlan, RunStatus, SessionPlan, StopEnv,
+    AutoReconnect, EnvPlan, Event, Login, Outcome, Phase, RunPlan, RunStatus, SessionPlan, StopEnv,
     TaskPlan, TaskPosition, TaskState,
     control::{Control, Loaded, State},
     env::MayStart,
     error::{Error, Result, describe},
-    mask::mask,
     remaining::{Rest, rest},
 };
 
@@ -157,7 +155,7 @@ impl Progress {
         let _ = self.events.send(event);
     }
 
-    fn message(&self, at: Option<TaskPosition>, message: CoreMessage) {
+    fn message(&self, at: Option<TaskPosition>, message: CoreEvent) {
         self.emit(Event::Message { at, message });
     }
 
@@ -294,7 +292,10 @@ impl Execution {
             task,
         };
         let client_type = self.control.spec.connection.client_type;
-        let login = session.login.as_ref().map(|login| login.task(client_type));
+        let login = session
+            .login
+            .as_ref()
+            .map(|login| login_task(login, client_type));
         if let Some(login) = &login
             && self.task(plan, Some(at(0)), login).await? != End::Succeeded
         {
@@ -381,7 +382,7 @@ impl Execution {
         let mut core_tasks = Vec::new();
         for session in &plan.sessions {
             if let Some(login) = &session.login {
-                core_tasks.push(core_task(&login.task(client_type))?);
+                core_tasks.push(core_task(&login_task(login, client_type))?);
             }
             for task in &session.tasks {
                 core_tasks.push(core_task(task)?);
@@ -495,7 +496,9 @@ impl Execution {
             }
             tokio::select! {
                 event = loaded.events.recv() => match event {
-                    Some(maa_worker::Event::Message(message)) => self.message(&mut attempt, message),
+                    Some(maa_worker::Event::Message { task_id, message }) => {
+                        self.message(&mut attempt, task_id.is_some(), message);
+                    }
                     Some(maa_worker::Event::Finished { connected }) => {
                         if attempt.state == TaskState::Pending {
                             // MaaCore does not report a task that was stopped before it began.
@@ -551,32 +554,32 @@ impl Execution {
         }
     }
 
-    /// Records a message of MaaCore, or sends the report that it requests.
-    fn message(&self, attempt: &mut Attempt, mut message: CoreMessage) {
-        let kind = message.kind;
-        if kind == MessageKind::ReportRequest {
-            // It contains user IDs, so nobody else gets it.
-            self.control.reporter.report(&message);
-            return;
-        }
-        let mut details: Value = serde_json::from_str(message.details.get()).unwrap_or_default();
-        if details["what"] == "AccountSwitch"
-            && let Value::String(account) = &mut details["details"]["account_name"]
-        {
-            // This is the only message with an account.
-            *account = mask(account);
-            message.details = to_raw_value(&details).unwrap_or_default();
-        }
-        // Those without an ID do not belong to a particular task.
-        let of_task = details["taskid"].as_i64().is_some_and(|id| id != 0);
+    /// Publishes the observation before any resulting change of task state.
+    fn message(&self, attempt: &mut Attempt, of_task: bool, message: CoreEvent) {
+        let state = match &message {
+            CoreEvent::TaskStarted(_) => Some(TaskState::Running),
+            CoreEvent::TaskCompleted(_) => Some(TaskState::Succeeded),
+            CoreEvent::TaskFailed(_) => Some(TaskState::Failed),
+            CoreEvent::TaskStopped(_) => Some(TaskState::Stopped),
+            CoreEvent::GameOffline {
+                during_login: false,
+                ..
+            } => {
+                attempt.offline = true;
+                None
+            }
+            CoreEvent::Connection(event) => {
+                attempt.disconnected |= event.lost();
+                None
+            }
+            _ => None,
+        };
         self.progress
             .message(attempt.at.filter(|_| of_task), message);
-        attempt.offline |= is_game_offline(kind, &details);
-        attempt.disconnected |= is_connection_lost(kind, &details);
         // MaaCore reports a task as completed even if the game has gone offline.
         if of_task
             && !attempt.offline
-            && let Some(state) = TaskState::after(kind)
+            && let Some(state) = state
         {
             attempt.set(&self.progress, state);
         }
@@ -651,28 +654,23 @@ impl Attempt {
     }
 }
 
+/// Returns the task that starts the game of this client and logs in.
+fn login_task(login: &Login, client_type: ClientType) -> TaskPlan {
+    TaskPlan {
+        name: None,
+        params: StartUp {
+            start_game_enabled: Some(true),
+            client_type: Some(client_type.to_str().to_owned()),
+            account_name: login.account.clone(),
+            ..Default::default()
+        }
+        .into(),
+    }
+}
+
 fn core_task(task: &TaskPlan) -> Result<Task, Stop> {
     Task::new(task.params.kind(), &task.params.as_params())
         .map_err(|error| Stop::Failed(error.to_string()))
-}
-
-/// Returns whether the game has lost its connection to the server and shows a message about it.
-///
-/// A `StartUp` confirms it and logs in again, but every other task ends there.
-fn is_game_offline(kind: MessageKind, details: &Value) -> bool {
-    let step = details["details"]["task"].as_str();
-    kind == MessageKind::SubTaskStart
-        && matches!(step, Some("OfflineConfirm" | "OfflineConfirmAfterBattle"))
-        && details["taskchain"] != TaskType::StartUp.to_str()
-}
-
-/// Returns whether MaaCore has lost the connection to the device. The task is stopped then.
-fn is_connection_lost(kind: MessageKind, details: &Value) -> bool {
-    kind == MessageKind::ConnectionInfo
-        && matches!(
-            details["what"].as_str(),
-            Some("Disconnect" | "ResolutionChanged")
-        )
 }
 
 /// Waits for an operation, but drops it if the run is cancelled.
@@ -697,8 +695,7 @@ async fn cancellation(cancelled: &mut watch::Receiver<bool>) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_types::{ClientType, MessageKind, TouchMode};
-    use serde_json::json;
+    use maa_types::{TaskType, TouchMode};
 
     use super::{TaskState::*, *};
     use crate::testing::{
@@ -843,10 +840,10 @@ mod tests {
         let (run, mut events) = device.run(invalid).unwrap();
         let mut explained = false;
         while let Some(event) = events.recv().await {
-            explained |= matches!(
-                event,
-                Event::Message { at: None, message } if message.kind == MessageKind::SubTaskError
-            );
+            explained |= matches!(event, Event::Message {
+                at: None,
+                message: CoreEvent::CopilotFileReadError
+            });
         }
         assert!(explained);
         let status = run.wait().await.unwrap();
@@ -1080,8 +1077,10 @@ mod tests {
         let (run, mut events) = device.run(plan).unwrap();
         let mut started = Vec::new();
         while let Some(event) = events.recv().await {
-            if let Event::Message { at, message } = event
-                && message.kind == MessageKind::TaskChainStart
+            if let Event::Message {
+                at,
+                message: CoreEvent::TaskStarted(_),
+            } = event
             {
                 started.push(at.unwrap().task);
             }
@@ -1208,10 +1207,10 @@ mod tests {
         plan.behavior.auto_reconnect = AutoReconnect::Always;
         let (run, mut events) = device.run(plan).unwrap();
         wait_for_task(&mut events, 1).await;
-        while !matches!(
-            events.recv().await.unwrap(),
-            Event::Message { message, .. } if message.details.get().contains("OfflineConfirm")
-        ) {}
+        while !matches!(events.recv().await.unwrap(), Event::Message {
+            message: CoreEvent::GameOffline { .. },
+            ..
+        }) {}
         let status = cancel(&run).await;
         assert_eq!(outcome(&status), Outcome::Cancelled);
         assert_eq!(states(&status), [[Succeeded, Failed, Skipped]]);
@@ -1225,33 +1224,16 @@ mod tests {
         let (_, mut events) = device.run(plan(&[("login", &[])])).unwrap();
         let mut accounts = Vec::new();
         while let Some(event) = events.recv().await {
-            if let Event::Message { message, .. } = event {
-                let details: Value = serde_json::from_str(message.details.get()).unwrap();
-                let account = &details["details"]["account_name"];
-                accounts.extend(account.as_str().map(ToOwned::to_owned));
+            if let Event::Message {
+                message: CoreEvent::AccountSwitched(account),
+                ..
+            } = event
+            {
+                accounts.push(account);
             }
         }
         assert_eq!(accounts, ["l***n"]);
         device.close().await;
-    }
-
-    #[test]
-    fn offline_message() {
-        let message = |chain: &str, step: &str| {
-            json!({
-                "taskchain": chain, "taskid": 1, "subtask": "ProcessTask",
-                "details": { "task": step },
-            })
-        };
-        let start = MessageKind::SubTaskStart;
-        for step in ["OfflineConfirm", "OfflineConfirmAfterBattle"] {
-            assert!(is_game_offline(start, &message("Fight", step)));
-            assert!(!is_game_offline(start, &message("StartUp", step)));
-            let completed = MessageKind::SubTaskCompleted;
-            assert!(!is_game_offline(completed, &message("Fight", step)));
-        }
-        assert!(!is_game_offline(start, &message("Fight", "StartButton1")));
-        assert!(!is_game_offline(start, &Value::Null));
     }
 
     #[tokio::test]
@@ -1269,14 +1251,21 @@ mod tests {
         plan.sessions[0].tasks.push(report);
         let (_, mut events) = device.run(plan).unwrap();
         while let Some(event) = events.recv().await {
-            assert!(!matches!(
-                event,
-                Event::Message { message, .. } if message.kind == MessageKind::ReportRequest
-            ));
+            if let Event::Message { message, .. } = event {
+                assert!(matches!(
+                    message,
+                    CoreEvent::TaskStarted(_)
+                        | CoreEvent::TaskCompleted(_)
+                        | CoreEvent::AllTasksCompleted
+                ));
+            }
         }
 
         let answer = std::thread::spawn(move || {
-            let request = server.recv().unwrap();
+            let request = server
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+                .unwrap();
             std::thread::sleep(Duration::from_millis(200));
             let answered = Instant::now();
             request.respond(tiny_http::Response::empty(200)).unwrap();

@@ -6,7 +6,8 @@ use std::{
 };
 
 use jiff::Timestamp;
-use maa_executor::{DeviceSpec, Env, Executor, RunPlan, RunStatus, device_dir};
+use maa_executor::{Executor, device_dir};
+use maa_run_types::{DeviceSpec, Env, RunPlan, RunStatus};
 use serde::{Deserialize, Serialize};
 use tokio::{
     sync::{Notify, mpsc, oneshot},
@@ -276,7 +277,7 @@ impl Daemon {
         prepare: impl FnOnce(&str, oneshot::Sender<Result<T>>) -> Result<Action>,
     ) -> Result<oneshot::Receiver<Result<T>>> {
         check(&spec)?;
-        let locks = spec.core.lock_shared()?;
+        let locks = maa_worker::lock_shared(&spec.core)?;
         let dir = device_dir(
             &self.executor.state_dir,
             spec.environment.as_ref(),
@@ -368,7 +369,7 @@ async fn answer<T>(queued: Result<oneshot::Receiver<Result<T>>>) -> Result<T> {
 
 fn check(spec: &DeviceSpec) -> Result<()> {
     let invalid = |error: maa_executor::Error| Error::InvalidSpec(error.to_string());
-    spec.check().map_err(invalid)?;
+    maa_executor::check_device(spec).map_err(invalid)?;
 
     let core = &spec.core;
     let adb = Path::new(&spec.connection.adb_path);
@@ -400,7 +401,8 @@ fn check(spec: &DeviceSpec) -> Result<()> {
 mod tests {
     use std::fs;
 
-    use maa_executor::{Error as DeviceError, Outcome, TaskState};
+    use maa_executor::Error as DeviceError;
+    use maa_run_types::{Outcome, TaskState};
     use tokio::time::sleep;
 
     use super::*;

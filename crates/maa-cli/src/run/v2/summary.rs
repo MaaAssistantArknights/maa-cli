@@ -1,7 +1,7 @@
 use std::fmt;
 
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
-use maa_executor::{RunStatus, TaskState, TaskStatus};
+use maa_run_types::{RunStatus, TaskState, TaskStatus};
 
 const LINE_SEP: &str = "----------------------------------------";
 
@@ -72,7 +72,7 @@ impl fmt::Display for Summary<'_> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_executor::{Phase, SessionStatus};
+    use maa_run_types::{Phase, SessionStatus};
     use maa_types::TaskType;
 
     use super::*;
