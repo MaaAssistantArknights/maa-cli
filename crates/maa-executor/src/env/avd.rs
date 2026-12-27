@@ -100,6 +100,12 @@ impl Avd {
             info!("Starting AVD {}", self.name);
             let mut command = (self.programs)(&self.emulator);
             command.args(["-avd", &self.name, "-port", &self.port.to_string()]);
+            if !self.args.iter().any(|arg| arg == "-gpu") {
+                // Without a window, auto uses software, but host hangs on Linux without X.
+                let no_display = cfg!(target_os = "linux")
+                    && std::env::var_os("DISPLAY").is_none_or(|s| s.is_empty());
+                command.args(["-gpu", if no_display { "auto" } else { "host" }]);
+            }
             command.args(&self.args);
             process = Some(Process::spawn(command)?);
             *started = true;
@@ -244,7 +250,12 @@ esac
         server?;
         let calls = fs::read_to_string(dir.join("calls"))?;
         assert_eq!(calls.matches("emulator -avd").count(), 1);
-        assert!(calls.contains(&format!("emulator -avd demo -port {port} -no-window\n")));
+        let gpu = match std::env::consts::OS {
+            "linux" if std::env::var_os("DISPLAY").unwrap_or_default().is_empty() => "auto",
+            _ => "host",
+        };
+        let start = format!("emulator -avd demo -port {port} -gpu {gpu} -no-window\n");
+        assert!(calls.contains(&start));
         assert!(calls.ends_with(&format!("adb -s emulator-{port} emu kill\n")));
         Ok(())
     }
@@ -252,7 +263,8 @@ esac
     #[tokio::test]
     async fn failed_start() -> TestResult {
         let dir = tempfile::tempdir()?;
-        let avd = fake(dir.path(), 20556);
+        let mut avd = fake(dir.path(), 20556);
+        avd.args.extend(["-gpu".to_owned(), "software".to_owned()]);
         fs::write(dir.path().join("fail"), [])?;
         let mut started = false;
         let result = timeout(
@@ -264,6 +276,9 @@ esac
             matches!(result, Err(EnvError::Failed { output, .. }) if output == "already running")
         );
         assert!(!started);
+        let calls = fs::read_to_string(dir.path().join("calls"))?;
+        assert_eq!(calls.matches("-gpu").count(), 1);
+        assert!(calls.contains("-gpu software\n"));
         Ok(())
     }
 }

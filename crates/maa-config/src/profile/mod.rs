@@ -455,13 +455,13 @@ mod tests {
     #[test]
     fn arguments_of_the_emulator() {
         for (options, expected) in [
-            ("", &["-gpu", "host", "-no-window"][..]),
+            ("", &["-no-window"][..]),
             ("window = false, gpu = 'auto'", &[
                 "-gpu",
                 "auto",
                 "-no-window",
             ]),
-            ("window = true", &["-gpu", "host"]),
+            ("window = true", &[]),
         ] {
             let profile = with_device(&format!("{{ type = 'AVD', avd_name = 'demo', {options} }}"));
             let (_root, installation) = installation(&[]);
@@ -492,7 +492,7 @@ mod tests {
                     .join(format!("emulator{exe}"))
                     .display()
                     .to_string(),
-                args: ["-gpu", "host", "-no-window"].map(str::to_owned).to_vec(),
+                args: vec!["-no-window".to_owned()],
             })
         );
         Ok(())

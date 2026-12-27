@@ -72,7 +72,8 @@ pub(super) struct AvdConfig {
     lifecycle: Option<Lifecycle>,
     /// Whether the emulator shows a window. The default is `false`.
     window: Option<bool>,
-    /// The option `-gpu` of the emulator. The default is `host`, which uses the graphics card.
+    /// The emulator's `-gpu` option. Defaults to `host` (the graphics card), or `auto` on Linux
+    /// if `DISPLAY` is unset or empty in the process that starts the emulator.
     gpu: Option<String>,
     /// Whether to use the ADB client of MaaCore instead of the executable where possible.
     #[serde(default)]
@@ -251,8 +252,10 @@ impl DeviceConfig {
                 };
                 let adb_path = program("platform-tools", "adb")?;
                 let address = if let Some(name) = &config.avd_name {
-                    // By default, the emulator only uses the graphics card if it shows a window.
-                    let mut args = vec!["-gpu".to_owned(), or(&config.gpu, "host")];
+                    let mut args = Vec::new();
+                    if let Some(gpu) = &config.gpu {
+                        args.extend(["-gpu".to_owned(), gpu.clone()]);
+                    }
                     if config.window != Some(true) {
                         args.push("-no-window".to_owned());
                     }

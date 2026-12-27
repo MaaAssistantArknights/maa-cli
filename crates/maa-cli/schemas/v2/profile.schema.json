@@ -129,7 +129,7 @@
             },
             "gpu": {
               "type": "string",
-              "description": "The option `-gpu` of the emulator. The default is `host`, which uses the graphics card."
+              "description": "The emulator's `-gpu` option. Defaults to `host` (the graphics card), or `auto` on Linux\nif `DISPLAY` is unset or empty in the process that starts the emulator."
             },
             "adb_lite": {
               "type": "boolean",

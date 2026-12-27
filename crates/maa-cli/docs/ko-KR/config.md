@@ -132,7 +132,7 @@ extras = "~/modavd"
 | `address` | 위 표 참조 | `emulator-` 뒤에 콘솔 포트. `avd_name`을 지정하면 이 포트로 시작합니다 |
 | `lifecycle` | `auto` | 에뮬레이터를 시작하고 중지할지 여부. 값은 [Waydroid](#waydroid)와 같습니다. `avd_name`이 필요합니다 |
 | `window` | `false` | maa-cli가 시작할 때 에뮬레이터 창을 표시할지 여부 |
-| `gpu` | `host` | maa-cli가 시작할 때의 렌더링 방식으로, 에뮬레이터의 `-gpu` 옵션에 전달됩니다. `host`는 그래픽 카드를 사용합니다. 그래픽 카드나 드라이버가 지원하지 않으면 `software`를 사용하세요. 가상 기기 자체의 설정보다 우선합니다 |
+| `gpu` | `host` | maa-cli가 시작할 때의 렌더링 방식으로, 에뮬레이터의 `-gpu` 옵션에 전달됩니다. `host`는 그래픽 카드를 사용합니다. 그래픽 카드나 드라이버가 지원하지 않으면 `software`를 사용하세요. `DISPLAY`가 없는 Linux에서는 기본값이 `auto`입니다. 가상 기기 자체의 설정보다 우선합니다 |
 | `sdk_path` | 자동 감지 | Android SDK 디렉터리. 기본적으로 `ANDROID_HOME`, Android Studio의 기본 디렉터리, `PATH`의 `adb`와 `emulator` 순으로 사용합니다. ModAVD에서는 루트 디렉터리의 `sdk`를 지정합니다 |
 | `extras` | | ModAVD의 루트 디렉터리 또는 `extras/`가 있는 디렉터리. 아래 참조 |
 | `adb_lite` | `false` | `adb` 대신 MaaCore에 내장된 ADB 클라이언트를 사용 |
@@ -140,6 +140,8 @@ extras = "~/modavd"
 `maa device start`와 `maa device stop`으로도 `avd_name`을 지정한 에뮬레이터를 시작하고 중지할 수 있습니다.
 
 `window`와 `gpu`에도 `avd_name`이 필요합니다. 에뮬레이터가 이미 실행 중이면 maa-cli는 그대로 사용합니다. 게임에 처음 로그인할 때처럼 창이 필요하면 먼저 직접 에뮬레이터를 시작하세요.
+
+데스크톱 환경이 없는 Linux에서 `auto`는 소프트웨어 렌더링을 사용하므로 CPU 사용량이 높습니다. 그래픽 카드를 사용하려면 `GALLIUM_DRIVER=zink xvfb-run -a`로 maa를 실행하세요. Xvfb와 그래픽 카드용 Mesa 드라이버가 필요합니다.
 
 `extras`를 지정하면 MaaCore(v6.23.0 이상)가 에뮬레이터의 화면을 직접 읽고 콘솔을 통해 터치합니다. ADB 스크린샷보다 훨씬 빠릅니다. ModAVD에는 필요한 라이브러리가 포함되어 있습니다. 공식 에뮬레이터를 사용하는 경우 [ModAVDExtras 릴리스][modavd]에서 시스템에 맞는 라이브러리를 내려받아 이 디렉터리의 `extras/`에 넣으세요. macOS용은 Apple Silicon만 지원하며, Linux용은 제작자의 CI에서만 테스트되었습니다. 라이브러리를 찾지 못하면 명령이 실패합니다.
 

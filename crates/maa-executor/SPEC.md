@@ -85,6 +85,8 @@ enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 
 Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connection.address` 必须为空。其他情况下不能为空。`Env::Avd` 的 `name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。
 
+若 `args` 中没有 `-gpu`，执行层在启动模拟器时默认使用 `-gpu host`，仅在 Linux 上 `DISPLAY` 未设置或为空时使用 `-gpu auto`。不显示窗口时，`auto` 使用软件渲染，而在没有 X 显示服务器的 Linux 上，`host` 会导致模拟器在启动时挂起。
+
 `connection.touch_mode` 为 `MacPlayTools` 时，设备是 PlayCover 中的游戏。它没有环境，见第 8 节。
 
 ## 4. 操作
