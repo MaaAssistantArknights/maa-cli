@@ -1,7 +1,4 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::path::{Path, PathBuf};
 
 use maa_worker::{Frame, Launcher};
 use tokio::sync::oneshot::error::TryRecvError;
@@ -9,7 +6,7 @@ use tokio::sync::oneshot::error::TryRecvError;
 use crate::{
     DeviceSpec, Env, Events, Run, RunPlan,
     control::{Control, DeviceLock},
-    env::Environment,
+    env::{Environment, ldplayer_address},
     error::{Error, Result},
     report::Reporter,
     run::{self, Running},
@@ -34,6 +31,8 @@ impl Executor {
     /// Opens a device and locks it, so that no other program can control it.
     ///
     /// This returns immediately. MaaCore is loaded when it is needed for the first time.
+    /// For MuMu, the ADB address is locked once the manager reports it. An operation can
+    /// still fail with [`Error::InUse`] if another program already controls that address.
     ///
     /// # Errors
     ///
@@ -54,11 +53,12 @@ impl Executor {
 
         let control = Control {
             spec,
-            env: Arc::new(env),
+            env,
             launcher: self.launcher.clone(),
             user_dir,
             reporter: Reporter::new(self.agent.clone()),
             loaded: None,
+            adb_lock: None,
             _lock: lock,
         };
         Ok(Device {
@@ -159,9 +159,12 @@ impl Device {
 
 /// Returns the directory of a device in the directory for the state of all devices.
 ///
-/// The address is ignored for [`Env::Waydroid`].
+/// Waydroid and MuMu use the session or instance as their address can change. LDPlayer
+/// shares its directory with the ADB serial number of the instance.
 pub fn device_dir(state_dir: &Path, env: Option<&Env>, address: &str) -> PathBuf {
     let name = match env {
+        Some(Env::MuMu { index, .. }) => format!("mumu-{index}"),
+        Some(Env::LdPlayer { index, .. }) => dir_name(&ldplayer_address(*index)),
         Some(Env::Waydroid) => "waydroid".to_owned(),
         _ => dir_name(address),
     };
@@ -173,7 +176,7 @@ pub fn device_dir(state_dir: &Path, env: Option<&Env>, address: &str) -> PathBuf
 /// The name is the same for the same device as far as the address tells. Nothing else is part of
 /// it, because two programs that use different settings must not control the device at the same
 /// time.
-fn dir_name(address: &str) -> String {
+pub(crate) fn dir_name(address: &str) -> String {
     // adb lists an emulator by the port of its console, which is followed by the one for adb.
     let console = address.strip_prefix("emulator-");
     let port = console.and_then(|port| port.parse::<u16>().ok()?.checked_add(1));
@@ -210,6 +213,30 @@ mod tests {
             ("../a b", ".._a_b"),
         ] {
             assert_eq!(dir_name(address), name);
+        }
+    }
+
+    #[test]
+    fn windows_emulator_locks() {
+        let root = Path::new("state");
+        let env = Env::MuMu {
+            manager: "MuMuManager.exe".to_owned(),
+            index: 3,
+        };
+        let dir = device_dir(root, Some(&env), "");
+        assert_eq!(dir, root.join("devices/mumu-3"));
+        let ld = Env::LdPlayer {
+            manager: "ldconsole.exe".to_owned(),
+            index: 1,
+        };
+        assert_eq!(
+            device_dir(root, Some(&ld), ""),
+            device_dir(root, None, "127.0.0.1:5557")
+        );
+        for environment in [env, ld] {
+            let mut spec = spec("emulator-5554");
+            spec.environment = Some(environment);
+            assert!(matches!(spec.check(), Err(Error::InvalidSpec(_))));
         }
     }
 

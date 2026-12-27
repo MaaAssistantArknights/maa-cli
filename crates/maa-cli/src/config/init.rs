@@ -47,23 +47,77 @@ fn override_value(
     Ok((value != default).then_some(value))
 }
 
+#[cfg(windows)]
+fn emulator_path(kind: &str) -> Option<String> {
+    use winreg::enums::{KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
+
+    let (keys, managers): (&[&str], &[&str]) = match kind {
+        "MuMu" => (&["MuMuPlayer", "MuMuPlayer-12.0"], &[
+            "nx_main/MuMuManager.exe",
+            "shell/MuMuManager.exe",
+        ]),
+        "LDPlayer" => (&["leidian14", "leidian9"], &["ldconsole.exe"]),
+        _ => return None,
+    };
+    for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+        for key in keys {
+            let name = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{key}");
+            let Ok(command) = winreg::HKLM
+                .open_subkey_with_flags(name, KEY_READ | view)
+                .and_then(|key| key.get_value::<String, _>("UninstallString"))
+            else {
+                continue;
+            };
+            let exe = command
+                .strip_prefix('"')
+                .and_then(|s| s.split_once('"'))
+                .map_or(command.as_str(), |(exe, _)| exe);
+            if let Some(root) = Path::new(exe).parent()
+                && root.is_absolute()
+                && managers.iter().any(|manager| root.join(manager).is_file())
+            {
+                return Some(root.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
+}
+
 fn device(resolver: &mut Resolver<'_>) -> Result<Value> {
     let kind = select(
         resolver,
         "device type",
         &[
-            ("MuMuPro", ""),
+            ("MuMuPro", "macOS"),
             ("PlayCover", "macOS"),
             ("Waydroid", "Linux"),
             ("Androws", "Windows, Tencent Androws emulator"),
             ("ADB", ""),
             ("AVD", "Android Emulator or ModAVD"),
+            ("MuMu", "Windows"),
+            ("LDPlayer", "Windows"),
         ],
         5,
     )?;
     let mut device = object!("type" => kind.as_str());
     if kind == "ADB" {
         insert!(device, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
+    }
+    if matches!(kind.as_str(), "MuMu" | "LDPlayer") {
+        let path = Inquiry::<String>::new().with_description("emulator installation directory");
+        #[cfg(windows)]
+        let path = match emulator_path(&kind) {
+            Some(default) => path.with_default(default),
+            None => path,
+        };
+        let path = path.resolve(resolver)?;
+        let index = Inquiry::new()
+            .with_description("instance index")
+            .with_default(0u16)
+            .resolve(resolver)?;
+        let extras = confirm(resolver, "enable fast screenshots", true)?;
+        insert!(device, "path" => path, "index" => index, "extras" => extras);
+        return Ok(device);
     }
     if kind == "AVD" {
         insert!(device,
@@ -102,7 +156,7 @@ fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()>
         return Ok(());
     }
     let lite = "enable ADB Lite (a lightweight ADB implementation)";
-    if device["type"] == "AVD" {
+    if device["type"] == "MuMu" || device["type"] == "LDPlayer" || device["type"] == "AVD" {
         insert!(*device, "adb_lite" => confirm(resolver, lite, false)?);
         return Ok(());
     }
@@ -298,6 +352,23 @@ mod test {
 
     #[test]
     fn answers() {
+        for (choice, kind) in [(7, "MuMu"), (8, "LDPlayer")] {
+            assert_profile(
+                &format!("1\n{choice}\n~/Emulator\n2\n\nn\n"),
+                json!({
+                    "version":2,"client_type":"Official","device":{"type":kind,"path":"~/Emulator","index":2,"extras":true}
+                }),
+            );
+            assert_profile(
+                &format!("1\n{choice}\n~/Emulator\n\nn\ny\ny\nn\n\nn\n"),
+                json!({
+                    "version":2,"client_type":"Official",
+                    "device":{"type":kind,"path":"~/Emulator","index":0,"extras":false,"adb_lite":true},
+                    "behavior":{"deployment_with_pause":false},
+                    "advanced":{"user_resource":false}
+                }),
+            );
+        }
         assert_profile(
             "1\n6\ndemo\n~/sdk\n~/modavd\nemulator-5582\ny\ny\nn\n\nn\n",
             json!({

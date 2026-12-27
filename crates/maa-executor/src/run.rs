@@ -588,7 +588,6 @@ impl Execution {
         let Some(prepared) = self.prepared else {
             return Ok(());
         };
-        let env = self.control.env.clone();
         let stop_env = match plan.environment.stop {
             StopEnv::Never => false,
             StopEnv::IfStarted => self.started_env,
@@ -596,10 +595,7 @@ impl Execution {
         };
         if stop_env {
             self.progress.emit(Event::Phase(Phase::Finishing));
-            self.control.disconnect();
-            until_cancelled(&mut self.cancelled, env.stop())
-                .await?
-                .map_err(Error::from)?;
+            until_cancelled(&mut self.cancelled, self.control.stop_env()).await??;
             return Ok(());
         }
 
@@ -607,8 +603,7 @@ impl Execution {
         if !plan.close_game || !prepared {
             return Ok(());
         }
-        let running = until_cancelled(&mut self.cancelled, env.is_running()).await?;
-        if !running.map_err(Error::from)? {
+        if !until_cancelled(&mut self.cancelled, self.control.refresh_environment()).await?? {
             return Ok(());
         }
         self.progress.emit(Event::Phase(Phase::Finishing));

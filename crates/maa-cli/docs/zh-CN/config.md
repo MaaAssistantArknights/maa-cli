@@ -76,6 +76,8 @@ Profile 位于 `$MAA_CONFIG_DIR/profiles` 目录中。默认使用 `default`，�
 | --- | --- | --- |
 | `ADB` | 可以通过 ADB 连接的任意模拟器或者真机 | 唯一在线的设备 |
 | `AVD` | Android Emulator 或 ModAVD | 指定 `avd_name` 时为 `emulator-5554`，否则为唯一在线的设备 |
+| `MuMu` | MuMu (Windows) | 由 MuMuManager 获取，不能设置 |
+| `LDPlayer` | 雷电模拟器 (Windows) | 根据 `index` 确定，不能设置 |
 | `MuMuPro` | macOS 上的 MuMu 模拟器 Pro | `127.0.0.1:16384` |
 | `Androws` | Windows 上的腾讯应用宝 | `127.0.0.1:5555` |
 | `Waydroid` | Linux 上的 Waydroid | 自动获取，不能设置 |
@@ -112,6 +114,27 @@ type = "MuMuPro"
 | `touch_mode` | `MaaTouch` | [触控模式][touch-modes]，可选值为 `MaaTouch`、`MiniTouch`、`ADB` 和 `MaaFwAdb` |
 | `adb_lite` | `false` | 使用 MaaCore 自带的 ADB 客户端代替 `adb` |
 | `config` | 由设备类型和系统决定 | MaaCore 的连接配置，通常不需要设置。可选值为 MaaCore 资源中 `config.json` 的 `configName` |
+
+#### MuMu / 雷电模拟器 (Windows)
+
+`maa init` 会尝试从 Windows 注册表检测安装目录。按回车接受检测结果，或输入其他目录。选择实例编号和是否启用快速截图即可，无需填写 ADB 地址。
+
+```toml
+version = 2
+
+[device]
+type = "MuMu"
+path = 'C:\Program Files\Netease\MuMu'
+index = 0
+lifecycle = "auto"
+extras = true
+```
+
+将 `path` 设为模拟器安装目录，`index` 设为实例编号（默认为 0）。使用雷电时，改为 `type = "LDPlayer"`，并将 `path` 指向包含 `ldconsole.exe` 的目录。请开启本地 ADB 调试。
+
+MuMu 和雷电都不接受 `address`。MuMu 由管理器提供 ADB 地址。雷电使用 `emulator-` 加上 `5554 + 2 × index`，例如 1 号实例使用 `emulator-5556`。雷电 9 和 14 的同号实例会使用同一端口，请勿同时启动。
+
+启动游戏的任务按 [Waydroid](#waydroid) 的 `lifecycle` 规则启动和停止模拟器。`extras` 默认为 `true`，允许 MaaCore 测试模拟器的快速截图接口并选择最快的方式。设为 `false` 可禁用截图增强，不影响自动启动。`adb_lite` 默认为 `false`。
 
 #### Android Emulator
 

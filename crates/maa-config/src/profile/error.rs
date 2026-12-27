@@ -3,6 +3,10 @@ use std::{io, path::PathBuf};
 /// An error that prevents a valid profile from being used.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("failed to resolve the emulator installation directory")]
+    EmulatorRoot(#[source] io::Error),
+    #[error("the emulator path is not UTF-8")]
+    EmulatorPathEncoding(#[source] maa_str_ext::Error),
     #[error("failed to resolve `device.extras`")]
     AvdRoot(#[source] io::Error),
     #[error("the AVD path is not UTF-8")]

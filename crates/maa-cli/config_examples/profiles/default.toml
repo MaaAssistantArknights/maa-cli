@@ -9,7 +9,7 @@ client_type = "Official"
 # account = "1234"
 
 [device]
-# "ADB", "AVD", "MuMuPro" (macOS), "Androws" (Windows), "Waydroid" (Linux) or "PlayCover" (macOS)
+# "ADB", "AVD", "MuMuPro" (macOS), "MuMu", "LDPlayer", "Androws" (Windows), "Waydroid" (Linux) or "PlayCover" (macOS)
 type = "ADB"
 # Serial number or network address of the device.
 # For "ADB" and unnamed "AVD", exactly one device must be online if the address is omitted.
@@ -21,6 +21,14 @@ touch_mode = "MaaTouch"
 adb_lite = false
 # Name of a connection config of MaaCore, selected automatically if left out
 # config = "General"
+
+# On Windows, replace [device] above with the following for MuMu or LDPlayer.
+# [device]
+# type = "MuMu" # or "LDPlayer"
+# path = 'C:\Program Files\Netease\MuMu' # installation directory
+# index = 0
+# lifecycle = "auto" # "auto", "keep" or "manual"
+# extras = true # use fast screenshots when supported
 
 # For the Android Emulator, replace [device] above with the following.
 # [device]

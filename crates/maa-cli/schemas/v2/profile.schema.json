@@ -151,6 +151,96 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "MuMu"
+            },
+            "path": {
+              "type": "string",
+              "description": "The installation directory of MuMu or LDPlayer.",
+              "minLength": 1
+            },
+            "index": {
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0,
+              "maximum": 65535,
+              "description": "The instance number in the emulator manager.",
+              "default": 0
+            },
+            "lifecycle": {
+              "description": "Who starts and stops this instance.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Lifecycle"
+                }
+              ]
+            },
+            "extras": {
+              "type": "boolean",
+              "description": "Whether MaaCore can use the emulator's screenshot library.",
+              "default": true
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Whether to use the ADB client of MaaCore.",
+              "default": false
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "LDPlayer"
+            },
+            "path": {
+              "type": "string",
+              "description": "The installation directory of MuMu or LDPlayer.",
+              "minLength": 1
+            },
+            "index": {
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0,
+              "maximum": 65535,
+              "description": "The instance number in the emulator manager.",
+              "default": 0
+            },
+            "lifecycle": {
+              "description": "Who starts and stops this instance.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Lifecycle"
+                }
+              ]
+            },
+            "extras": {
+              "type": "boolean",
+              "description": "Whether MaaCore can use the emulator's screenshot library.",
+              "default": true
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Whether to use the ADB client of MaaCore.",
+              "default": false
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "MuMuPro"
             },
             "address": {
