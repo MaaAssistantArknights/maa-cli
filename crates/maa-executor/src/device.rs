@@ -159,9 +159,10 @@ impl Device {
 
 /// Returns the directory of a device in the directory for the state of all devices.
 ///
-/// The address is ignored for [`Env::Waydroid`].
+/// Waydroid and MuMu use the session or instance as their address can change.
 pub fn device_dir(state_dir: &Path, env: Option<&Env>, address: &str) -> PathBuf {
     let name = match env {
+        Some(Env::MuMu { index, .. }) => format!("mumu-{index}"),
         Some(Env::Waydroid) => "waydroid".to_owned(),
         _ => dir_name(address),
     };
@@ -211,6 +212,18 @@ mod tests {
         ] {
             assert_eq!(dir_name(address), name);
         }
+    }
+
+    #[test]
+    fn mumu_uses_the_instance_for_locking() {
+        let root = Path::new("state");
+        let env = Env::MuMu {
+            manager: "MuMuManager.exe".to_owned(),
+            index: 3,
+        };
+        let dir = device_dir(root, Some(&env), "");
+        assert_eq!(dir, root.join("devices/mumu-3"));
+        assert_eq!(dir, device_dir(root, Some(&env), "127.0.0.1:16480"));
     }
 
     #[test]

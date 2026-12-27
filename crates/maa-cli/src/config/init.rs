@@ -52,18 +52,30 @@ fn device(resolver: &mut Resolver<'_>) -> Result<Value> {
         resolver,
         "device type",
         &[
-            ("MuMuPro", ""),
+            ("MuMuPro", "macOS"),
             ("PlayCover", "macOS"),
             ("Waydroid", "Linux"),
             ("Androws", "Windows, Tencent Androws emulator"),
             ("ADB", ""),
             ("AVD", "Android Emulator or ModAVD"),
+            ("MuMu", "Windows"),
+            ("LDPlayer", "Windows"),
         ],
         5,
     )?;
     let mut device = object!("type" => kind.as_str());
     if kind == "ADB" {
         insert!(device, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
+    }
+    if matches!(kind.as_str(), "MuMu" | "LDPlayer") {
+        let path: String = Inquiry::new()
+            .with_description("emulator installation directory")
+            .resolve(resolver)?;
+        let index = Inquiry::new()
+            .with_description("instance index")
+            .with_default(0u16)
+            .resolve(resolver)?;
+        insert!(device, "path" => path, "index" => index);
     }
     if kind == "AVD" {
         insert!(device,
@@ -102,6 +114,14 @@ fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()>
         return Ok(());
     }
     let lite = "enable ADB Lite (a lightweight ADB implementation)";
+    if device["type"] == "MuMu" || device["type"] == "LDPlayer" {
+        insert!(
+            *device,
+            "extras" => confirm(resolver, "enable fast screenshots", true)?,
+            "adb_lite" => confirm(resolver, lite, false)?,
+        );
+        return Ok(());
+    }
     if device["type"] == "AVD" {
         insert!(*device, "adb_lite" => confirm(resolver, lite, false)?);
         return Ok(());
@@ -298,6 +318,14 @@ mod test {
 
     #[test]
     fn answers() {
+        for (choice, kind) in [(7, "MuMu"), (8, "LDPlayer")] {
+            assert_profile(
+                &format!("1\n{choice}\n~/Emulator\n2\n\nn\n"),
+                json!({
+                    "version":2,"client_type":"Official","device":{"type":kind,"path":"~/Emulator","index":2}
+                }),
+            );
+        }
         assert_profile(
             "1\n6\ndemo\n~/sdk\n~/modavd\nemulator-5582\ny\ny\nn\n\nn\n",
             json!({

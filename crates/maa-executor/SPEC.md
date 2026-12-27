@@ -41,7 +41,12 @@ struct DeviceSpec {
     environment: Option<Env>,     // 可以启动和停止的环境，None 表示没有
 }
 
-enum Env { Waydroid, Avd { name: String, emulator: String, args: Vec<String> } }
+enum Env {
+    Waydroid,
+    Avd { name: String, emulator: String, args: Vec<String> },
+    MuMu { manager: String, index: u16 },
+    LdPlayer { manager: String, index: u16 },
+}
 
 struct RunPlan {
     sessions: Vec<SessionPlan>,   // 依次执行
@@ -84,7 +89,9 @@ enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 
 `CoreSpec` 的定义见 `maa-worker` 的 [SPEC.md](../maa-worker/SPEC.md) 第 3 节，`Connection` 的定义见其 Rustdoc。
 
-Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connection.address` 必须为空。其他情况下不能为空。`Env::Avd` 的 `name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。
+Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connection.address` 必须为空。MuMu 可以留空，由 MuMuManager 返回实例的 ADB 地址。其他情况下不能为空。`Env::Avd` 的 `name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。
+
+Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指定实例。启动时等待 Android 就绪。启用雷电截图增强时，连接前从 `ldconsole list2` 取得该实例的进程 ID，进程变化后重新连接。
 
 若 `args` 中没有 `-gpu`，执行层在启动模拟器时默认使用 `-gpu host`，仅在 Linux 上 `DISPLAY` 未设置或为空时使用 `-gpu auto`。不显示窗口时，`auto` 使用软件渲染，而在没有 X 显示服务器的 Linux 上，`host` 会导致模拟器在启动时挂起。
 

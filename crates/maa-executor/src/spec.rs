@@ -18,8 +18,8 @@ pub struct DeviceSpec {
     /// The settings for connecting to the device.
     ///
     /// The address must be empty for [`Env::Waydroid`], which only has one while it is running. It
-    /// must not be empty otherwise. [`Env::Avd`] needs `emulator-N`, where `N` is the port of its
-    /// console, which is an even number.
+    /// may be empty for MuMu to use the address reported by its manager. [`Env::Avd`] needs
+    /// `emulator-N`, where `N` is the port of its console, which is an even number.
     ///
     /// With [`TouchMode::MacPlayTools`](maa_types::TouchMode::MacPlayTools), the device is a game
     /// of PlayCover, which is started as an app before the login.
@@ -44,7 +44,7 @@ impl DeviceSpec {
                     "Waydroid chooses the address, so it cannot be set",
                 ));
             }
-            (None, true) => {
+            (None | Some(Env::LdPlayer { .. }), true) => {
                 return Err(Error::InvalidSpec("the address is missing"));
             }
             _ => {}
@@ -58,6 +58,11 @@ impl DeviceSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Env {
+    /// A Windows MuMu instance controlled by MuMuManager.exe.
+    MuMu { manager: String, index: u16 },
+    /// An LDPlayer instance controlled by ldconsole.exe.
+    #[serde(rename = "LDPlayer")]
+    LdPlayer { manager: String, index: u16 },
     /// A Waydroid session, which only exists on Linux.
     Waydroid,
     /// An Android Virtual Device at a fixed emulator console port.

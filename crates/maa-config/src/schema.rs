@@ -211,6 +211,8 @@ fn profiles() {
     let example: Value = toml::from_str(example).unwrap();
     let mut valid = profiles(&[
         "device: { type: ADB }",
+        "device: { type: MuMu, path: ~/MuMu, index: 2, lifecycle: keep }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, extras: false, address: emulator-5554 }",
         "device: { type: AVD }",
         "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, adb_lite: true, extras: ~/modavd }",
         "\
@@ -243,6 +245,8 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "device: { address: emulator-5554 }",
         "device: { type: Emulator }",
         "device: { type: ADB, lifecycle: auto }",
+        "device: { type: MuMu }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, index: -1 }",
         "device: { type: ADB, extras: ~/modavd }",
         "device: { type: AVD, config: General }",
         "device: { type: AVD, adb_path: adb }",

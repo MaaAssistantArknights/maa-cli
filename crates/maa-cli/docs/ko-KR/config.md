@@ -76,6 +76,8 @@ Profile은 `$MAA_CONFIG_DIR/profiles` 디렉터리에 있습니다. 기본적으
 | --- | --- | --- |
 | `ADB` | ADB로 연결할 수 있는 모든 에뮬레이터와 실제 기기 | 유일한 온라인 기기 |
 | `AVD` | Android Emulator 또는 ModAVD | `avd_name` 지정 시 `emulator-5554`, 생략 시 유일한 온라인 기기 |
+| `MuMu` | MuMu (Windows) | MuMuManager에서 가져옴 |
+| `LDPlayer` | LDPlayer (Windows) | `emulator-5554` (`index = 0`) |
 | `MuMuPro` | macOS의 MuMu Player Pro | `127.0.0.1:16384` |
 | `Androws` | Windows의 Tencent Androws | `127.0.0.1:5555` |
 | `Waydroid` | Linux의 Waydroid | 자동으로 가져오며 설정할 수 없음 |
@@ -112,6 +114,23 @@ type = "MuMuPro"
 | `touch_mode` | `MaaTouch` | [터치 모드][touch-modes]. `MaaTouch`, `MiniTouch`, `ADB`, `MaaFwAdb` 중 하나 |
 | `adb_lite` | `false` | `adb` 대신 MaaCore에 내장된 ADB 클라이언트를 사용 |
 | `config` | 기기 종류와 시스템에 따라 결정 | MaaCore의 연결 설정. 보통은 설정할 필요가 없음. MaaCore 리소스의 `config.json`에 있는 `configName`을 지정 |
+
+#### MuMu / LDPlayer (Windows)
+
+```toml
+version = 2
+
+[device]
+type = "MuMu"
+path = 'C:\Program Files\Netease\MuMu'
+index = 0
+lifecycle = "auto"
+extras = true
+```
+
+`path`는 설치 폴더이고 `index`는 인스턴스 번호입니다(기본값 0). LDPlayer에서는 `type = "LDPlayer"`로 설정하고 `ldconsole.exe`가 있는 폴더를 `path`로 지정하세요. 로컬 ADB 디버깅을 켜세요. LDPlayer의 기본 주소는 `emulator-` 뒤에 `5554 + 2 × index`를 붙인 값입니다. `address`로 주소를 직접 지정할 수 있습니다.
+
+게임을 시작하는 작업은 [Waydroid](#waydroid)와 같은 `lifecycle` 규칙을 따릅니다. 기본값인 `extras = true`에서는 MaaCore가 에뮬레이터의 고속 캡처와 ADB를 비교해 가장 빠른 방식을 선택합니다. `false`로 설정해도 자동 시작에는 영향을 주지 않습니다. `adb_lite`의 기본값은 `false`입니다.
 
 #### Android Emulator
 

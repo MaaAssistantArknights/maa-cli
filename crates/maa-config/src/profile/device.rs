@@ -30,6 +30,9 @@ pub(super) enum DeviceConfig {
     Adb(AdbConfig),
     #[serde(rename = "AVD")]
     Avd(AvdConfig),
+    MuMu(WindowsEmulatorConfig),
+    #[serde(rename = "LDPlayer")]
+    LdPlayer(WindowsEmulatorConfig),
     MuMuPro(AdbConfig),
     Androws(AdbConfig),
     Waydroid(WaydroidConfig),
@@ -59,6 +62,33 @@ pub(super) struct AdbConfig {
     adb_lite: bool,
     /// The name of a connection config of MaaCore.
     config: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub(super) struct WindowsEmulatorConfig {
+    /// The installation directory of MuMu or LDPlayer.
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
+    path: PathBuf,
+    /// The instance number in the emulator manager.
+    #[serde(default)]
+    index: u16,
+    /// The ADB address of this instance.
+    address: Option<String>,
+    /// Who starts and stops this instance.
+    #[serde(default)]
+    lifecycle: Lifecycle,
+    /// Whether MaaCore can use the emulator's screenshot library.
+    #[serde(default = "enable_extras")]
+    extras: bool,
+    /// Whether to use the ADB client of MaaCore.
+    #[serde(default)]
+    adb_lite: bool,
+}
+
+fn enable_extras() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -154,6 +184,7 @@ pub(super) enum ScreencapMode {
 impl DeviceConfig {
     pub(super) fn lifecycle(&self) -> Option<Lifecycle> {
         match self {
+            Self::MuMu(config) | Self::LdPlayer(config) => Some(config.lifecycle),
             Self::Waydroid(config) => Some(config.lifecycle),
             Self::Avd(config) if config.avd_name.is_some() => {
                 Some(config.lifecycle.unwrap_or_default())
@@ -163,6 +194,11 @@ impl DeviceConfig {
     }
 
     pub(super) fn validate(&self) -> Result<(), String> {
+        if let Self::MuMu(config) | Self::LdPlayer(config) = self
+            && config.path.as_os_str().is_empty()
+        {
+            return Err("the emulator installation directory cannot be empty".to_owned());
+        }
         if let Self::Avd(config) = self {
             match config.avd_name.as_deref() {
                 None if config.lifecycle.is_some()
@@ -266,6 +302,60 @@ impl DeviceConfig {
                     client_type,
                     touch_mode: TouchMode::ModAvdExtras,
                     adb_lite: config.adb_lite,
+                }
+            }
+            Self::MuMu(options) | Self::LdPlayer(options) => {
+                let index = options.index;
+                let root = path::absolute(maa_dirs::expand_tilde(&options.path))
+                    .map_err(Error::EmulatorRoot)?;
+                let mumu = matches!(self, Self::MuMu(_));
+                let (bin, config, default_address) = if mumu {
+                    let bin = if root.join("shell/MuMuManager.exe").is_file() {
+                        root.join("shell")
+                    } else {
+                        root.join("nx_main")
+                    };
+                    (bin, "MuMuEmulator12", String::new())
+                } else {
+                    (
+                        root.clone(),
+                        "LDPlayer",
+                        format!("emulator-{}", 5554 + 2 * u32::from(index)),
+                    )
+                };
+                let program = |name: &str| {
+                    bin.join(name)
+                        .to_utf8_string()
+                        .map_err(Error::EmulatorPathEncoding)
+                };
+                environment = Some(if mumu {
+                    Env::MuMu {
+                        manager: program("MuMuManager.exe")?,
+                        index,
+                    }
+                } else {
+                    Env::LdPlayer {
+                        manager: program("ldconsole.exe")?,
+                        index,
+                    }
+                });
+                let extras = if options.extras {
+                    let path = root.to_utf8_string().map_err(Error::EmulatorPathEncoding)?;
+                    Some(Map::from_iter([
+                        ("path".to_owned(), Value::String(path)),
+                        ("index".to_owned(), index.into()),
+                    ]))
+                } else {
+                    None
+                };
+                Connection {
+                    adb_path: program("adb.exe")?,
+                    address: or(&options.address, &default_address),
+                    config: config.to_owned(),
+                    extras,
+                    client_type,
+                    touch_mode: TouchMode::MaaTouch,
+                    adb_lite: options.adb_lite,
                 }
             }
             Self::MuMuPro(config) => connection(
@@ -378,6 +468,41 @@ mod tests {
             touch_mode: TouchMode::MaaTouch,
             adb_lite: false,
         }
+    }
+
+    #[test]
+    fn windows_emulators() -> Result<(), Box<dyn std::error::Error>> {
+        let root = tempfile::tempdir()?;
+        let path = root.path();
+        for (kind, config, adb, addr) in [
+            ("MuMu", "MuMuEmulator12", "nx_main/adb.exe", ""),
+            ("LDPlayer", "LDPlayer", "adb.exe", "emulator-5558"),
+        ] {
+            let toml = format!("type = '{kind}'\npath = {path:?}\nindex = 2");
+            let device: DeviceConfig = toml::from_str(&toml)?;
+            let (conn, env) = device.resolve(ClientType::Official, |_| unreachable!())?;
+            assert_eq!(conn.config, config);
+            assert_eq!(Path::new(&conn.adb_path), path.join(adb));
+            assert_eq!(conn.address, addr);
+            assert_eq!(
+                serde_json::json!(conn.extras),
+                serde_json::json!({"path":path,"index":2})
+            );
+            assert!(matches!(
+                env,
+                Some(Env::MuMu { index: 2, .. } | Env::LdPlayer { index: 2, .. })
+            ));
+            assert_eq!(device.env_plan(true, true).stop, StopEnv::IfStarted);
+            assert!(!device.env_plan(false, true).start);
+            let manual: DeviceConfig = toml::from_str(&format!(
+                "{toml}\nlifecycle = 'manual'\nextras = false\naddress = 'other'"
+            ))?;
+            assert!(!manual.env_plan(true, true).start);
+            let (conn, _) = manual.resolve(ClientType::Official, |_| unreachable!())?;
+            assert_eq!(conn.address, "other");
+            assert_eq!(conn.extras, None);
+        }
+        Ok(())
     }
 
     #[test]

@@ -76,6 +76,8 @@ All fields except `version` and `device` are optional.
 | --- | --- | --- |
 | `ADB` | Any emulator or phone that is available through ADB | The only online device |
 | `AVD` | Android Emulator or ModAVD | `emulator-5554` with `avd_name`, otherwise the only online device |
+| `MuMu` | MuMu (Windows) | From MuMuManager |
+| `LDPlayer` | LDPlayer (Windows) | `emulator-5554` (`index = 0`) |
 | `MuMuPro` | MuMu Player Pro on macOS | `127.0.0.1:16384` |
 | `Androws` | Tencent Androws on Windows | `127.0.0.1:5555` |
 | `Waydroid` | Waydroid on Linux | Detected automatically, cannot be set |
@@ -112,6 +114,23 @@ type = "MuMuPro"
 | `touch_mode` | `MaaTouch` | The [touch mode][touch-modes]: `MaaTouch`, `MiniTouch`, `ADB` or `MaaFwAdb` |
 | `adb_lite` | `false` | Use the ADB client of MaaCore instead of `adb` |
 | `config` | Depends on the type and the system | The connection config of MaaCore, which you usually do not need to set. It is a `configName` in `config.json` of its resources |
+
+#### MuMu / LDPlayer (Windows)
+
+```toml
+version = 2
+
+[device]
+type = "MuMu"
+path = 'C:\Program Files\Netease\MuMu'
+index = 0
+lifecycle = "auto"
+extras = true
+```
+
+Set `path` to the installation directory and `index` to the instance number (default 0). For LDPlayer, set `type = "LDPlayer"` and point `path` at the directory containing `ldconsole.exe`. Enable local ADB debugging. LDPlayer defaults to `emulator-` followed by `5554 + 2 × index`. Use `address` to override the ADB address of the selected instance.
+
+Runs that start the game follow the same `lifecycle` rules as [Waydroid](#waydroid). By default, `extras = true` lets MaaCore benchmark the emulator screenshot API alongside ADB and use the fastest method. Set it to `false` to disable fast screenshots independently of startup. `adb_lite` defaults to `false`.
 
 #### Android Emulator
 

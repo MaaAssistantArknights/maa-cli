@@ -56,8 +56,8 @@ pub(crate) struct Loaded {
 pub(crate) enum State {
     /// The worker has not been connected yet.
     New,
-    /// The worker is connected to the device with this address.
-    Connected(String),
+    /// The worker is connected to the device with this address and optional LDPlayer PID.
+    Connected(String, Option<u32>),
     /// The worker is only kept to be shut down properly.
     Broken,
 }
@@ -117,14 +117,14 @@ impl Control {
         Ok(result?)
     }
 
-    /// Makes sure that MaaCore can connect, and returns the address.
+    /// Makes sure that MaaCore can connect, and returns the address and optional LDPlayer PID.
     ///
     /// `started_env` is set if this starts the environment, even if something else fails.
     pub async fn ensure_running(
         &mut self,
         may_start: MayStart,
         started_env: &mut bool,
-    ) -> Result<String> {
+    ) -> Result<(String, Option<u32>)> {
         let mut started = false;
         let address = self.env.ensure_running(may_start, &mut started).await;
         *started_env |= started && self.env.exists();
@@ -143,12 +143,12 @@ impl Control {
         started_env: &mut bool,
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
-        let address = self.ensure_running(may_start, started_env).await?;
+        let (address, pid) = self.ensure_running(may_start, started_env).await?;
 
         if let Some(loaded) = self.connected() {
             let screenshot = loaded.worker.screenshot();
             // The device may be gone by now.
-            if loaded.state != State::Connected(address.clone())
+            if loaded.state != State::Connected(address.clone(), pid)
                 || listen(&mut loaded.events, on_message, screenshot)
                     .await
                     .is_err()
@@ -156,16 +156,19 @@ impl Control {
                 loaded.state = State::Broken;
             }
         }
-        let connection = Connection {
+        let mut connection = Connection {
             address: address.clone(),
             ..self.spec.connection.clone()
         };
+        if let (Some(pid), Some(extras)) = (pid, &mut connection.extras) {
+            extras.insert("pid".to_owned(), pid.into());
+        }
         let loaded = self.load().await?;
         if loaded.state == State::New {
             loaded.state = State::Broken;
             let connect = loaded.worker.connect(&connection);
             listen(&mut loaded.events, on_message, connect).await?;
-            loaded.state = State::Connected(address);
+            loaded.state = State::Connected(address, pid);
         }
         Ok(loaded)
     }
@@ -251,7 +254,7 @@ impl Control {
 
 impl Loaded {
     fn is_connected(&self) -> bool {
-        matches!(self.state, State::Connected(_)) && !self.worker.is_lost()
+        matches!(self.state, State::Connected(..)) && !self.worker.is_lost()
     }
 
     async fn shutdown(&mut self) {

@@ -377,6 +377,7 @@ fn check(spec: &DeviceSpec) -> Result<()> {
     // The system searches for the library if it is only a name.
     let library = Some(&*core.library).filter(|path| path.parent() != Some(Path::new("")));
     let emulator = match &spec.environment {
+        Some(Env::MuMu { manager, .. } | Env::LdPlayer { manager, .. }) => Some(Path::new(manager)),
         Some(Env::Avd { emulator, .. }) => Some(Path::new(emulator)),
         _ => None,
     };
