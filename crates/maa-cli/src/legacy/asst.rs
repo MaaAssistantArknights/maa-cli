@@ -68,11 +68,6 @@ impl ConnectionConfig {
         self.preset
     }
 
-    pub fn set_address(&mut self, address: impl Into<String>) -> &mut Self {
-        self.address = Some(address.into());
-        self
-    }
-
     pub fn connect_args(&self) -> (Cow<'static, str>, Cow<'_, str>, &str) {
         let adb_path: Cow<'static, str> = self
             .adb_path
@@ -842,16 +837,6 @@ mod tests {
                 }
                 .preset(),
                 Preset::MuMuPro
-            );
-        }
-
-        #[test]
-        fn set_address() {
-            let mut config = ConnectionConfig::default();
-            assert_eq!(config.address, None);
-            assert_eq!(
-                config.set_address("127.0.0.1:12345").address,
-                Some("127.0.0.1:12345".to_owned())
             );
         }
 

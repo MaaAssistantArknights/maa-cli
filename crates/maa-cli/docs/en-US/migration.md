@@ -9,6 +9,7 @@
 | The prebuilt binaries for Linux need glibc 2.39 or newer | [Build from source](install.md#build-from-source) on older systems |
 | [Predefined tasks](usage.md#predefined-tasks) such as `maa fight` need a profile of v2 | Create one with `maa init`, or [migrate](#migrate-config-v1) yours |
 | `maa startup`, `maa closedown` and `maa fight` have no options for the client, the account and the reports any more | Set them in the [profile](config.md#profile) |
+| Both v1 and v2 reject `-a` and `--addr` | Set `connection.address` (v1) or `device.address` (v2) in the profile. Use `-p <name>` to select it in scripts and scheduled tasks |
 | Files in `overlays/` are not read any more, and a predefined task fails if there is one for it | Move the parameters to the command line or to a [custom task](tasks.md), and delete the file |
 | `maa init` creates a profile of v2, in TOML format by default | If you have task files of v1, choose another name with `--name`, or migrate them first |
 | `maa migrate wpf` creates task files of v2 | Use them with a profile of v2 |

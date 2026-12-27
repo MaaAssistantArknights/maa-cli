@@ -148,20 +148,6 @@ pub(super) enum ScreencapMode {
 }
 
 impl DeviceConfig {
-    pub(super) fn set_address(&mut self, new: String) -> Result<(), Error> {
-        match self {
-            Self::Adb(AdbConfig { address, .. })
-            | Self::Avd(AvdConfig { address, .. })
-            | Self::MuMuPro(AdbConfig { address, .. })
-            | Self::Androws(AdbConfig { address, .. })
-            | Self::PlayCover(PlayCoverConfig { address, .. }) => {
-                *address = Some(new);
-                Ok(())
-            }
-            Self::Waydroid(_) => Err(Error::WaydroidAddress(new)),
-        }
-    }
-
     pub(super) fn lifecycle(&self) -> Option<Lifecycle> {
         match self {
             Self::Waydroid(config) => Some(config.lifecycle),

@@ -767,28 +767,12 @@ mod test {
                 .is_err()
         );
 
-        assert!(matches!(
-            parse_from(["maa", "run", "task", "-a", "addr"]).command,
-            Command::Run {
-                task,
-                common: run::CommonArgs {
-                    addr: Some(addr),
-                    ..
-                },
-                ..
-            } if task == "task" && addr == "addr"
-        ));
-        assert!(matches!(
-            parse_from(["maa", "run", "task", "--addr", "addr"]).command,
-            Command::Run {
-                task,
-                common: run::CommonArgs {
-                    addr: Some(addr),
-                    ..
-                },
-                ..
-            } if task == "task" && addr == "addr"
-        ));
+        for flag in ["-a", "--addr"] {
+            assert_matches!(
+                Cli::try_parse_from(["maa", "run", "task", flag, "emulator-5554"]),
+                Err(error) if error.kind() == clap::error::ErrorKind::UnknownArgument
+            );
+        }
 
         assert!(matches!(
             parse_from(["maa", "run", "task", "--user-resource"]).command,

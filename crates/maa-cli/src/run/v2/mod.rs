@@ -89,17 +89,12 @@ impl<'a> Runner<'a> {
             return Ok(None);
         }
 
-        let load = || {
-            let mut profile = Profile::from_file(&path)?;
-            profile.apply(Overrides {
-                address: args.addr.clone(),
-                user_resource: args.user_resource,
-                auto_reconnect: args.no_auto_reconnect.then_some(AutoReconnect::Never),
-            })?;
-            anyhow::Ok(profile)
-        };
-        let profile =
-            load().with_context(|| format!("Failed to load profile {}", path.display()))?;
+        let mut profile = Profile::from_file(&path)
+            .with_context(|| format!("Failed to load profile {}", path.display()))?;
+        profile.apply(Overrides {
+            user_resource: args.user_resource,
+            auto_reconnect: args.no_auto_reconnect.then_some(AutoReconnect::Never),
+        });
         Ok(Some(Self { app, args, profile }))
     }
 

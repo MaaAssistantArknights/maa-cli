@@ -98,7 +98,6 @@ Close the game
 | 選項 | 作用 |
 | --- | --- |
 | `-p <名字>` | 使用 `profiles` 目錄中的其他 profile，預設為 `default` |
-| `-a <地址>` | 使用其他裝置地址，覆蓋 profile 中的 `address` |
 | `--dry-run` | 只預覽將要執行的任務 |
 | `--batch` | 不提示輸入，全部使用預設值 |
 | `--no-auto-reconnect` | 遊戲斷線後不重新登入 |

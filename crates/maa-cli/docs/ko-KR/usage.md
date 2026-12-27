@@ -98,7 +98,6 @@ Close the game
 | 옵션 | 동작 |
 | --- | --- |
 | `-p <이름>` | `profiles` 디렉터리의 다른 profile을 사용. 기본값은 `default` |
-| `-a <주소>` | profile의 `address` 대신 다른 기기 주소를 사용 |
 | `--dry-run` | 실행할 작업을 미리보기만 표시 |
 | `--batch` | 입력을 요청하지 않고 모두 기본값을 사용 |
 | `--no-auto-reconnect` | 게임 연결이 끊어져도 다시 로그인하지 않음 |
