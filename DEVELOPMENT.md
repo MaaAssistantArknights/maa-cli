@@ -1,229 +1,57 @@
-# maa-cli 开发文档
+# maa-cli 开发指南
 
-## 许可证
+开始贡献前请阅读[贡献指南](CONTRIBUTING.md)，了解哪些改动需要先在 issue 里讨论。项目和贡献均采用 [AGPL-3.0-only](LICENSE) 许可证。
 
-本项目采用 AGPL-3.0-only 许可证。您的所有贡献都将被纳入本项目，并遵循相同的许可证。
+## 运行项目
 
-## 贡献指南
+需要 Rust 工具链、C 编译器和链接器。Rust 最低版本见工作区 [Cargo.toml](Cargo.toml) 的 `rust-version`。使用 rustup 时，用 `rustup component add rustfmt --toolchain nightly` 安装项目使用的格式化工具。
 
-### 贡献流程
-
-1. **Fork 本仓库**：在 GitHub 上 fork 本项目到你的个人账户。
-
-2. **创建分支**：从主分支（`main` 或 `master`）拉取最新代码，并基于此创建分支（如 `feature/xxx`、`fix/xxx`）。
-
-3. **开发与提交**：按照[代码规范](#代码规范)进行开发，确保代码格式、质量和测试覆盖率达标。建议每次提交前运行 `cargo +nightly fmt` 和 `cargo clippy`。
-
-4. **推送分支并发起 PR**：将你的分支推送到 fork 仓库，并发起 Pull Request（PR）。PR 标题和描述需遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/) 规范，简明扼要说明变更内容和动机，并在 PR 中关联相关 Issue。
-
-5. **代码评审与修改**：项目维护者会尽快进行代码评审，并提出修改建议。
-
-6. **合并与发布**：通过评审后，PR 会以 squash 方式合并。git-cliff 根据合并后的提交信息生成更新日志。
-
-### 注意事项
-
-- 避免直接向主分支提交代码，始终通过 PR 进行贡献。
-- 提交 PR 前，确保自己的分支已经与主分支同步，避免合并冲突。
-- 如果改动对 maa-cli 用户没有可见影响，请在提交和 PR 标题末尾添加 `[no changelog]`，例如 `refactor(core): simplify callback dispatch [no changelog]`。作用域仍用于标明相关模块，跨模块改动可以省略；破坏性变更仍会列入更新日志。
-- 新功能、新命令、新配置项或影响范围广的变更，请先在 Issue 中讨论方案。
-- PR 的范围和使用 AI 工具的要求见 [贡献指南](CONTRIBUTING.md)。
-- 如对现有代码有任何疑问，可以在 Issue 中提出，以获得帮助和反馈。
-- 欢迎任何形式的贡献，包括文档、测试、CI 配置等。
-
-## 开发环境
-
-### 环境要求
-
-- **Rust 工具链**：需要 1.95 版本或更高。推荐使用 [rustup](https://rustup.rs/) 安装。
-  - 安装 nightly 版本的 `rustfmt`：`rustup component add rustfmt --toolchain nightly`
-- **C 编译器**：TLS 实现 `aws-lc-rs` 需要编译 C 代码。
-
-### Nix（可选）
-
-仓库提供了 `flake.nix`，`nix develop` 会进入不依赖 rustup 的开发环境，包含 stable Rust（含 clippy 和 llvm-tools）、nightly rustfmt、cargo-deny、cargo-llvm-cov、typos 以及 markdownlint-cli2。环境中没有 `+nightly` 工具链，格式化直接运行 `cargo fmt` 即可（会使用 nightly rustfmt）；环境变量 `MAA_LLVM_COV_NIGHTLY` 被设为 `false`，`cargo x test --coverage` 因此在 stable 上运行覆盖率。已有 Rust 环境时，也可以用 `nix profile add .` 只安装 cargo-deny 等工具。
-
-### 构建项目
-
-```bash
-# 调试构建
-cargo build
-
-# 发布构建
-cargo build --release
-
-# 构建特定 crate
-cargo build -p maa-cli
+```sh
+cargo run -- --help
 ```
 
-### 运行测试
+工作区默认只构建 `maa-cli`。修改其他 crate 时，用 `-p` 指定包名。依赖关系可以直接查看各包的 `Cargo.toml`，也可以用 `cargo tree -i maa-config --workspace` 查看哪些包依赖 `maa-config`。
 
-```bash
-# 运行所有测试
-cargo test
+使用 Nix 时，运行 `nix develop` 即可进入开发环境。环境已提供 nightly rustfmt，直接运行 `cargo fmt`。
 
-# 运行特定 crate 的测试
-cargo test -p maa-cli
+## 工程约定
 
-# 运行特定测试
-cargo test <测试名称>
-```
+CLI 用 `anyhow` 给错误补充操作上下文，库用 `thiserror` 等方式定义调用方可以匹配的错误。使用 `unwrap`、`expect` 或 `unsafe` 时说明安全依据。格式字符串直接引用变量名。
 
-## Workspace 架构
+`maa-sys` 提供 MaaCore 的原始 FFI 绑定，`maa-core` 封装调用这些绑定所需的 `unsafe` 代码，其他 crate 通过 `maa-core` 的安全接口调用 MaaCore。与 C 接口交换字符串时使用 `maa-ffi-string`。
 
-### 分层概览
+目录通过 `maa-dirs` 解析，以尊重用户的环境变量设置。路径与 UTF-8 字符串之间的转换使用 `maa-str-ext`，处理非 UTF-8 路径的转换错误。替换其他进程可能正在读取的文件时使用 `maa-atomic-fs`。它只保证单个文件的原子替换，不提供锁或跨文件事务。
 
-```mermaid
-graph TD
-    CLI["maa-cli"]
+配置 v1 在 0.9 移除前只接受缺陷修复。新配置功能在 v2 中实现。
 
-    subgraph Domain
-        DIRS["maa-dirs"]
-        VERSION["maa-version"]
-        INSTALLER["maa-installer"]
-        PARAMS_V1["maa-task-params-v1"]
-        QUESTION["maa-question"]
-        PARAMS["maa-task-params"]
-        CONFIG["maa-config"]
-        EXECUTOR["maa-executor"]
-    end
+新增依赖时优先选择维护活跃的库，并在 PR 中说明用途。
 
-    subgraph Core["Core / FFI"]
-        WORKER["maa-worker"]
-        CORE["maa-core"]
-        SYS["maa-sys"]
-        FFISTR["maa-ffi-string"]
-        TYPES["maa-types"]
-        FFITYPES["maa-ffi-types"]
-    end
+## 验证改动
 
-    subgraph Utils
-        JSON["maa-json-ext"]
-        STREXT["maa-str-ext"]
-        ATOMICFS["maa-atomic-fs"]
-        SNAPSHOT["maa-snapshot"]
-        SERVICE["maa-service"]
-    end
-    
-    subgraph Xtask
-        XLIB["x-lib"]
-        BUILD["x-build"]
-        TEST["x-test"]
-        CHANNEL["x-channel"]
-        PACKAGE["x-package"]
-        TAG["x-tag"]
-        X["x"]
-    end
+代码改动应有测试覆盖，优先使用单元测试。修复缺陷时添加能复现原问题的回归测试。涉及 MaaCore FFI 或外部网络的部分可以省略自动化测试，修改 FFI 时应使用真实的 MaaCore 验证调用。
 
-    CLI --> CONFIG
-    CLI --> EXECUTOR
-    CLI --> WORKER
-    CLI --> CORE
-    CLI --> DIRS
-    CLI --> INSTALLER
-    CLI --> TYPES
-    CLI --> PARAMS_V1
-    CLI --> JSON
-    CLI --> QUESTION
-    CLI --> VERSION
-    CLI --> ATOMICFS
-    CLI --> SNAPSHOT
-    CLI --> SERVICE
+只有访问外部网络或读写真实系统目录、用户目录的测试才标记 `#[ignore]`。使用本地测试服务器或临时目录的测试应正常运行。
 
-    CONFIG --> EXECUTOR
-    CONFIG --> PARAMS
-    CONFIG --> QUESTION
-    CONFIG --> DIRS
-    CONFIG --> TYPES
-    CONFIG --> STREXT
+在仓库根目录运行 `cargo test` 只测试默认包。`cargo test -p <crate> <filter>` 按包和测试名筛选。`cargo x test` 执行项目的构建和测试流程，`--no-core-tests` 跳过依赖 MaaCore 的测试，`--install-core` 会安装 Beta 版 MaaCore。各平台的测试组合见 [CI 配置](.github/workflows/ci.yml)。
 
-    EXECUTOR --> WORKER
-    EXECUTOR --> TYPES
-
-    WORKER --> CORE
-    WORKER --> TYPES
-
-    CORE --> SYS
-    CORE --> TYPES
-    CORE --> FFISTR
-    CORE --> FFITYPES
-
-    SYS --> FFITYPES
-    TYPES --> FFISTR
-
-    FFISTR --> STREXT
-    PARAMS_V1 --> STREXT
-    PARAMS_V1 --> JSON
-    JSON --> STREXT
-    PARAMS --> QUESTION
-    INSTALLER --> ATOMICFS
-    SNAPSHOT --> ATOMICFS
-    SERVICE --> ATOMICFS
-    SERVICE --> DIRS
-    SERVICE --> STREXT
-    
-    BUILD --> XLIB
-    TEST --> XLIB
-    CHANNEL --> XLIB
-    PACKAGE --> XLIB
-    TAG --> XLIB
-    PACKAGE --> VERSION
-    X -.shells out to.-> BUILD
-    X -.shells out to.-> TEST
-    X -.shells out to.-> CHANNEL
-    X -.shells out to.-> PACKAGE
-    X -.shells out to.-> TAG
-```
-
-### 各 crate 的职责
-
-- `maa-cli`：最终的 CLI 应用，负责命令解析、任务编排、配置加载、安装更新入口，以及把各个库拼装成面向用户的行为。
-- `maa-core`：MaaCore 的安全 Rust 封装，提供 `Assistant`、错误类型和 callback 抽象。
-- `maa-worker`：在独立进程中运行 MaaCore，包括子进程本身和持有它的异步客户端。行为见 [SPEC.md](crates/maa-worker/SPEC.md)，实现见 [DESIGN.md](crates/maa-worker/DESIGN.md)。
-- `maa-executor`：在一台设备上按计划执行任务，记录每个任务的结果。行为见 [SPEC.md](crates/maa-executor/SPEC.md)，实现见 [DESIGN.md](crates/maa-executor/DESIGN.md)。
-- `maa-config`：解析 v2 的 profile 和任务文件，判断条件、收集回答，得到 `maa-executor` 的 `DeviceSpec` 和 `RunPlan`。`crates/maa-cli/schemas/v2` 中的 JSON Schema 由它的类型生成，修改格式后运行 `UPDATE_SCHEMAS=1 cargo test -p maa-config schema` 更新。
-- `maa-sys`：MaaCore 的原始 FFI bindings，只负责暴露 C API 和链接行为，不提供高层接口。
-- `maa-types`：共享类型定义层，包含任务类型、客户端类型、消息类型、Option key 等可被 CLI 和封装层共同使用的枚举与基础类型。
-- `maa-ffi-types`：最底层的 FFI primitive aliases，如 `AsstBool`、`AsstId`、`AsstSize` 等。
-- `maa-ffi-string`：面向 MaaCore FFI 的字符串转换层，把 Rust 字符串安全地转成 `CString`。
-- `maa-str-ext`：通用 UTF-8 / `OsStr` / `Path` 字符串工具 crate，属于基础工具层。
-- `maa-atomic-fs`：单文件原子替换工具（同目录暂存、fsync 后 rename），供 CLI、安装器和 xtask 写入配置、缓存与发布元数据。
-- `maa-snapshot`：保存一个目录的多个版本。更新时写入新的版本并切换，正在使用的旧版本不会被修改或删除，用于 MaaCore 和 MaaResource。
-- `maa-service`：通过 launchd、systemd 或任务计划程序管理当前用户登录时启动的服务和每天定时执行的命令。
-- `maa-json-ext`：为 `serde_json::Value` 提供 `object!` 和 `insert!` 宏，以及字段转换和递归合并。
-- `maa-task-params-v1`：处理 v1 配置的模板合并、条件参数和用户输入。`MAAValueTemplate::resolve()` 返回 `serde_json::Value`。
-- `maa-question`：带类型的提问，以及交互、默认值和预设答案等回答方式，供 CLI 命令和配置 v2 使用。凭据输入单独使用 `rpassword`。
-- `maa-task-params`：解析配置 v2 任务的 `params` 和 `inputs`，合并 `overrides`，再通过 `maa-question` 提问，生成 JSON 参数对象。
-- `maa-dirs`：路径定位层，负责配置目录、缓存目录、资源目录、MaaCore 库目录等平台相关路径逻辑。
-- `maa-installer`：下载、解压、校验、安装等通用能力，主要服务于 CLI 的安装与更新流程。
-- `maa-version`：版本号与 manifest 解析、比较逻辑。
-- `x-lib`：共享的环境变量、命令执行、日志分组和工作区路径工具。
-- `x-build`：构建二进制并生成许可证到指定目录。
-- `x-test`：运行测试、准备 MaaCore 环境及收集覆盖率；默认 workspace 测试通过 `--exclude x --exclude 'x-*'` 排除全部工具包，仍可用 `--package <包名>` 单独指定。
-- `x-channel`：通过 SemVer 比较选择发布索引渠道。
-- `x-package`：打包发布产物并生成版本清单。
-- `x-tag`：为 Stable 或 Beta 推送下一个版本 tag。
-- `x`：零依赖的启动器，将 `cargo x <command>` 转发到 `cargo run -p x-<command> -- ...`。GitHub Actions 中直接输出编译分组标记，各命令在入口调用 `x_lib::group::finish_prepare()` 结束该分组。
-
-## 代码规范
-
-- **格式化**：使用 nightly 版 `rustfmt` 格式化代码。提交前请运行 `cargo +nightly fmt` 保证格式一致。
-- **质量检查**：使用 `cargo clippy` 检查代码质量。任何警告都会导致 CI 失败。不可避免的警告请用 `#[allow]` 或 `#[expect]` 注明原因。
-- **Unsafe**：尽量避免 `unsafe`。如必须使用，请添加注释解释原因。
-- **错误处理**：
-  - `maa-cli` 使用 `anyhow`。
-  - 其他组件使用 `thiserror` 或者自行编写错误类型来处理错误。
-  - 避免 `unwrap` 和 `expect`，如必须使用请注释说明原因。
-- **测试规范**：
-  - 新代码应尽量编写测试，修复旧代码时请添加相关 bug 测试。
-  - MaaCore FFI 功能可省略测试，但需本地实际运行验证。
-  - 需网络或读写系统/用户文件的测试请用 `#[ignore]` 标记，避免在本地和沙盒环境运行。可用 `cargo test -- --ignored` 运行这些测试。
-  - 项目用 `cargo llvm-cov` 生成测试覆盖率报告，并通过 `codecov` 跟踪。PR 会自动生成覆盖率报告，不建议本地运行。
-- **依赖管理**：如需新增依赖，请优先考虑社区活跃、维护良好的库，并在 PR 说明中注明用途。
+使用 rustup 时运行 `cargo +nightly fmt` 格式化。CI 通过 `cargo x test --clippy` 将 rustc 警告和 Clippy 默认规则的诊断视为错误。额外开启的 `pedantic` 等规则默认只提示。用 `#[expect]` 或 `#[allow]` 时简短说明原因。
 
 ## 文档规范
 
-- 命令及配置的新增或修改需同步更新文档。
-- 文档以简体中文为主，英文为辅，其他语言（繁体、韩文、日文）尽量翻译，无法翻译时可用简体中文占位。
-- 所有文档为 Markdown 格式，使用 [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2) 检查。
-- `SPEC.md`、`DESIGN.md` 和 Rust 代码文档的写法见 [AGENTS.md](AGENTS.md#documentation-rules)。
-- 段落内不换行，每段仅一行，段落间空行分隔。非段落换行请用 `<br>`，不要用尾随空格。
+修改命令或配置行为时同步更新用户文档，修改配置格式时一并更新相应的 JSON Schema。文档以简体中文为主，英文为辅。其他语言尽量同步翻译，暂时无法翻译时可用简体中文占位。Markdown 每段写在一行，段内换行用 `<br>`，避免行尾空格。使用 `markdownlint-cli2` 检查。
+
+### 契约与设计
+
+复杂 crate 的 `SPEC.md` 记录对调用方的保证和要求，替换实现后这些约定仍应成立。修改契约前先与维护者达成一致。`DESIGN.md` 解释整体实现机制和选型理由。改动代码时同步更新相关文档，每项内容只在一处维护。局部细节写在相关代码旁。
+
+标题用名词短语，同一概念使用统一术语。先说明机制，再解释原因。省略对话、问答、讨论中未采用的方案和写作进度。
+
+### Rust API 文档
+
+首行独立概括用途，空一行后再展开。函数用第三人称单数动词开头，说明它做什么。返回 `None` 或失败的条件放在后文。
+
+按需在 `# Errors`、`# Panics` 和 `# Cancel safety` 中说明出错、触发 panic 的条件和丢弃 future 的影响。公开类型的成员应逐一说明。如果所有成员的名称都能表明用途，可以全部省略。`thiserror` 枚举的变体已有 `#[error]` 说明，触发条件写在返回该错误的函数上。
+
+## 提交改动
+
+提交和 PR 标题遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。作用域标明受影响的模块，跨模块改动可以省略作用域。项目使用 squash 合并，git-cliff 根据合并后的提交生成更新日志。对 maa-cli 用户没有可见影响的改动，在提交和 PR 标题末尾加上 `[no changelog]`。破坏性变更仍会列入更新日志。
