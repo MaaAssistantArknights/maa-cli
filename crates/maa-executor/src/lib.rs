@@ -36,6 +36,7 @@ pub use detail::{
 pub use device::{Device, Executor, device_dir};
 pub use env::EnvError;
 pub use error::{Error, Result};
+pub use maa_task_params::TaskParams;
 pub use maa_worker::{
     Connection, CoreMessage, CoreSpec, Error as WorkerError, Frame, Launcher, Lost, OcrDevice,
     Rejected,

@@ -1,3 +1,65 @@
+//! Parameters of a task, some of which are asked for when it runs.
+//!
+//! `params` are passed to MaaCore as they are. `inputs` declare a question for each parameter that
+//! is asked for. A parameter cannot be in both.
+//!
+//! ```yaml
+//! params:
+//!   series: 0
+//!   drops: { "30012": 30 }
+//! inputs:
+//!   stage:
+//!     id: stage                 # answered by a preset with the same id
+//!     description: a stage to fight
+//!     options:
+//!       - CE-5
+//!       - { value: CE-6, description: LMB }
+//!     default_index: 2          # CE-6
+//!     allow_custom: true
+//!   medicine: { type: int }     # asked again until answered, an error in batch mode
+//! ```
+//!
+//! `type` is `bool`, `int`, `float` or `string`. It can be omitted if `default` or `options` tells
+//! the type. Integers are `i64`, and a float can be any JSON number. Neither a parameter nor a
+//! field of an input can be `null`.
+//!
+//! Use `default` for a plain input. With `options`, use `default_index` instead. It counts
+//! from 1 and must refer to a listed option. Reordering options can change the default.
+//! Omitting the default makes an answer required.
+//!
+//! Presets always use the value directly. The value must match a listed option unless
+//! `allow_custom: true` is set. In the terminal, choose Other to enter a custom value
+//! that looks like a menu index. Other cannot be the default.
+//!
+//! An override has its own `params` and `inputs`, which are applied before any question is asked:
+//!
+//! - `params` fix a parameter. If it was an input, it is not asked for and presets do not change
+//!   it.
+//! - `inputs` change the given fields of an input, such as only its `default`. The type stays the
+//!   same unless it is changed too. For a parameter that was not an input, they declare a new one.
+//!
+//! ```
+//! use maa_question::Resolver;
+//! use maa_task_params::{ParamsLayer, ParamsTemplate};
+//! use serde_json::{Map, Value, json};
+//!
+//! fn layer(params: Value, inputs: Value) -> Result<ParamsLayer, Box<dyn std::error::Error>> {
+//!     let params = serde_json::from_value(params)?;
+//!     let inputs = serde_json::from_value(inputs)?;
+//!     Ok(ParamsLayer::new(params, inputs)?)
+//! }
+//!
+//! let task = ParamsTemplate::default().with_layer(&layer(
+//!     json!({ "series": 0 }),
+//!     json!({ "medicine": { "id": "medicine", "default": 0 } }),
+//! )?)?;
+//! let weekend = task.with_layer(&layer(json!({}), json!({ "medicine": { "default": 3 } }))?)?;
+//!
+//! let params: Map<String, Value> = weekend.resolve(&mut Resolver::batch())?;
+//! assert_eq!(params["medicine"], 3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
 use indexmap::IndexMap;
 use maa_question::{Error, Resolver};
 use serde_json::{Map, Value};
@@ -36,6 +98,10 @@ impl ParseError {
             message: message.into(),
         }
     }
+
+    fn conflict(param: &str) -> Self {
+        Self::new(param, "a parameter cannot be in both `params` and `inputs`")
+    }
 }
 
 impl ParamsLayer {
@@ -43,8 +109,7 @@ impl ParamsLayer {
     /// it leaves out are.
     pub fn new(params: Map<String, Value>, inputs: Map<String, Value>) -> Result<Self, ParseError> {
         if let Some(name) = params.keys().find(|name| inputs.contains_key(*name)) {
-            let message = "a parameter cannot be in both `params` and `inputs`";
-            return Err(ParseError::new(name, message));
+            return Err(ParseError::conflict(name));
         }
         if let Some((name, _)) = params.iter().find(|(_, value)| value.is_null()) {
             return Err(ParseError::new(name, "null is not supported"));
@@ -68,6 +133,25 @@ impl ParamsLayer {
 }
 
 impl ParamsTemplate {
+    /// Builds a template from the declared questions, in the order they appear in the file.
+    pub fn from_inputs(
+        params: Map<String, Value>,
+        inputs: impl IntoIterator<Item = (String, Input)>,
+    ) -> Result<Self, ParseError> {
+        let mut questions = IndexMap::new();
+        for (name, mut input) in inputs {
+            if params.contains_key(&name) {
+                return Err(ParseError::conflict(&name));
+            }
+            input.set_default_description(&name);
+            questions.insert(name, input);
+        }
+        Ok(Self {
+            params,
+            inputs: questions,
+        })
+    }
+
     /// Returns the template with the parameters of a layer added.
     ///
     /// Objects in `params` are merged recursively, and an input that exists already keeps the
@@ -128,7 +212,7 @@ impl ParamsTemplate {
     }
 }
 
-fn input_fields(input: Value) -> Result<Map<String, Value>, String> {
+pub(crate) fn input_fields(input: Value) -> Result<Map<String, Value>, String> {
     let Value::Object(fields) = input else {
         return Err("an input must be an object, such as `{ default: 1 }`".to_owned());
     };

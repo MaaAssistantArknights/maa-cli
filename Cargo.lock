@@ -2258,6 +2258,7 @@ dependencies = [
  "maa-service",
  "maa-snapshot",
  "maa-str-ext",
+ "maa-task-params",
  "maa-task-params-v1",
  "maa-types",
  "maa-version",
@@ -2302,6 +2303,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
@@ -2363,6 +2365,7 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "log",
+ "maa-task-params",
  "maa-types",
  "maa-worker",
  "reqwest",
@@ -2468,9 +2471,11 @@ version = "0.1.0"
 dependencies = [
  "indexmap",
  "maa-question",
+ "maa-types",
  "schemars",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "thiserror 2.0.21",
  "yaml_serde",
 ]
@@ -3281,6 +3286,17 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "serde_path_to_error"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
+dependencies = [
+ "itoa",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -4156,6 +4172,17 @@ dependencies = [
  "tempfile",
  "x-lib",
  "zip",
+]
+
+[[package]]
+name = "x-schema"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "maa-atomic-fs",
+ "maa-config",
+ "serde_json",
+ "x-lib",
 ]
 
 [[package]]

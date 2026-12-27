@@ -12,10 +12,13 @@
 
 mod context;
 pub mod profile;
-#[cfg(test)]
+#[cfg(any(test, feature = "schema"))]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod schema;
 pub mod task;
 mod version;
 
-pub use context::{PROFILE_PARAMS, Report, TaskContext};
+pub use context::{Report, TaskContext};
+pub use maa_task_params::PROFILE_PARAMS;
+#[cfg(feature = "schema")]
+pub use schema::schemas;

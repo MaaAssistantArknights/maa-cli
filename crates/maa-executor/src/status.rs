@@ -187,7 +187,7 @@ impl SessionStatus {
         let login = plan.login.iter();
         let login = login.map(|_| TaskStatus::new(None, TaskType::StartUp));
         let tasks = plan.tasks.iter();
-        let tasks = tasks.map(|task| TaskStatus::new(task.name.clone(), task.kind));
+        let tasks = tasks.map(|task| TaskStatus::new(task.name.clone(), task.params.kind()));
         Self {
             name: plan.name.clone(),
             tasks: login.chain(tasks).collect(),
@@ -228,8 +228,7 @@ mod tests {
     fn task(kind: TaskType) -> TaskPlan {
         TaskPlan {
             name: Some(format!("my {kind}")),
-            kind,
-            params: Map::new(),
+            params: crate::TaskParams::from_params(kind, Map::new()).unwrap(),
         }
     }
 

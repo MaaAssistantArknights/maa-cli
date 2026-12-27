@@ -1,6 +1,5 @@
 use color_print::cstr;
-use maa_json_ext::{Map, Value, insert};
-use maa_types::TaskType;
+use maa_task_params::Reclamation;
 
 #[repr(u8)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -67,22 +66,18 @@ pub struct ReclamationParams {
 }
 
 impl super::Preset for ReclamationParams {
-    const KIND: TaskType = TaskType::Reclamation;
+    type Params = Reclamation;
 
-    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
-        let mut params = Map::new();
-        insert!(params, "theme" => self.theme.to_str(), "mode" => self.mode);
-
-        if self.mode == 1 {
-            insert!(
-                params,
-                "tools_to_craft" => self.tools_to_craft,
-                "increment_mode" => self.increment_mode,
-                "num_craft_batches" => self.num_craft_batches,
-            );
-        }
-
-        Ok(params)
+    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Reclamation> {
+        let craft = self.mode == 1;
+        Ok(Reclamation {
+            theme: Some(self.theme.to_str().to_owned()),
+            mode: Some(self.mode.into()),
+            tools_to_craft: craft.then_some(self.tools_to_craft),
+            increment_mode: craft.then_some(self.increment_mode.into()),
+            num_craft_batches: craft.then_some(self.num_craft_batches.into()),
+            ..Default::default()
+        })
     }
 }
 
@@ -90,6 +85,7 @@ impl super::Preset for ReclamationParams {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use maa_json_ext::{MapOps, object};
+    use serde_json::Value;
 
     use super::*;
 

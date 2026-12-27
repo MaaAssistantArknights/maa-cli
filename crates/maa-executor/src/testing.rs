@@ -86,15 +86,16 @@ pub(crate) fn spec(address: &str) -> DeviceSpec {
 
 /// Creates a task whose name tells the fake what to do.
 pub(crate) fn task(name: &str) -> TaskPlan {
+    // The fake pretends that this is what goes offline.
+    let kind = if name.starts_with("offline") {
+        TaskType::Fight
+    } else {
+        TaskType::Custom
+    };
+    let params = Map::from_iter([("name".to_owned(), Value::from(name))]);
     TaskPlan {
         name: None,
-        // The fake pretends that this is what goes offline.
-        kind: if name.starts_with("offline") {
-            TaskType::Fight
-        } else {
-            TaskType::Custom
-        },
-        params: Map::from_iter([("name".to_owned(), Value::from(name))]),
+        params: crate::TaskParams::from_params(kind, params).unwrap(),
     }
 }
 

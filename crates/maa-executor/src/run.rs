@@ -1,9 +1,10 @@
 use std::{sync::Arc, time::Duration};
 
 use jiff::Timestamp;
+use maa_task_params::CloseDown;
 use maa_types::{MessageKind, TaskType};
 use maa_worker::{CoreMessage, Error as WorkerError, Rejected, Task};
-use serde_json::{Map, Value, value::to_raw_value};
+use serde_json::{Value, value::to_raw_value};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     task::AbortHandle,
@@ -362,7 +363,7 @@ impl Execution {
                 self.progress.task(at, TaskState::Failed);
                 self.progress.error(format!(
                     "the game went offline, and this {} task cannot be continued",
-                    task.kind,
+                    task.params.kind(),
                 ));
             }
         }
@@ -614,8 +615,11 @@ impl Execution {
         let client_type = self.control.spec.connection.client_type;
         let close = TaskPlan {
             name: None,
-            kind: TaskType::CloseDown,
-            params: Map::from_iter([("client_type".to_owned(), client_type.to_str().into())]),
+            params: CloseDown {
+                client_type: Some(client_type.to_str().to_owned()),
+                ..Default::default()
+            }
+            .into(),
         };
         match self.task(plan, None, &close).await? {
             End::Succeeded => Ok(()),
@@ -653,7 +657,8 @@ impl Attempt {
 }
 
 fn core_task(task: &TaskPlan) -> Result<Task, Stop> {
-    Task::new(task.kind, &task.params).map_err(|error| Stop::Failed(error.to_string()))
+    Task::new(task.params.kind(), &task.params.as_params())
+        .map_err(|error| Stop::Failed(error.to_string()))
 }
 
 /// Returns whether the game has lost its connection to the server and shows a message about it.
@@ -1073,8 +1078,10 @@ mod tests {
         let mut device = program.open("good");
         let mut plan = plan(&[("login", &["a", "offline", "b"])]);
         plan.behavior.auto_reconnect = AutoReconnect::Once;
-        let limit = ("times".to_owned(), 10.into());
-        plan.sessions[0].tasks[1].params.extend([limit]);
+        let crate::TaskParams::Fight(fight) = &mut plan.sessions[0].tasks[1].params else {
+            unreachable!();
+        };
+        fight.times = Some(10);
         let (run, mut events) = device.run(plan).unwrap();
         let mut started = Vec::new();
         while let Some(event) = events.recv().await {
@@ -1149,8 +1156,16 @@ mod tests {
             let mut plan = plan(&[("login", tasks)]);
             plan.behavior.auto_reconnect = AutoReconnect::Once;
             let interrupted = &mut plan.sessions[0].tasks[0];
-            interrupted.kind = kind;
-            interrupted.params.insert("times".to_owned(), times.into());
+            interrupted.params = crate::TaskParams::from_params(
+                kind,
+                [
+                    ("name".to_owned(), "offline".into()),
+                    ("times".to_owned(), times.into()),
+                ]
+                .into_iter()
+                .collect(),
+            )
+            .unwrap();
             let status = execute(&mut device, plan).await;
             let expected = [Succeeded, state, Succeeded];
             assert_eq!(states(&status), [&expected[..=tasks.len()]], "{address}");
@@ -1251,7 +1266,10 @@ mod tests {
         let mut device = program.open("good");
         let mut report = task("report");
         let url = format!("http://{}", server.server_addr());
-        report.params.insert("url".to_owned(), url.into());
+        let crate::TaskParams::Custom(params) = &mut report.params else {
+            unreachable!();
+        };
+        params.extra.insert("url".to_owned(), url.into());
         let mut plan = plan(&[("", &[])]);
         plan.sessions[0].tasks.push(report);
         let (_, mut events) = device.run(plan).unwrap();

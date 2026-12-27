@@ -4,8 +4,9 @@ use maa_config::task::{
     AccountTasks, Answer, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome,
 };
 use maa_executor::{Login, RunPlan, StopEnv, mask};
+use maa_task_params::TaskParams;
 use maa_types::TaskType;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// What a run would do, for `--dry-run`.
 pub struct Preview<'a> {
@@ -27,7 +28,7 @@ impl fmt::Display for Preview<'_> {
             for session in &self.plan.sessions {
                 write_account(f, session.name.as_deref(), session.login.as_ref())?;
                 for task in &session.tasks {
-                    write_kind(f, task.kind, task.name.as_deref())?;
+                    write_kind(f, task.params.kind(), task.name.as_deref())?;
                     write_params(f, &task.params)?;
                 }
             }
@@ -69,14 +70,14 @@ fn write_kind(f: &mut fmt::Formatter, kind: TaskType, name: Option<&str>) -> fmt
 }
 
 /// Writes the parameters, but hides most of the report IDs.
-fn write_params(f: &mut fmt::Formatter, params: &Map<String, Value>) -> fmt::Result {
-    let mut params = params.clone();
+fn write_params(f: &mut fmt::Formatter, params: &TaskParams) -> fmt::Result {
+    let mut params = serde_json::to_value(params.as_params()).map_err(|_| fmt::Error)?;
     for name in ["penguin_id", "yituliu_id"] {
         if let Some(Value::String(secret)) = params.get_mut(name) {
             *secret = mask(secret);
         }
     }
-    writeln!(f, ": {}", Value::Object(params))
+    writeln!(f, ": {params}")
 }
 
 fn write_task(f: &mut fmt::Formatter, task: &EvaluatedTask) -> fmt::Result {

@@ -72,8 +72,11 @@ impl Program {
     pub fn submission(&self, address: &str, task: &str) -> Submission {
         let task = TaskPlan {
             name: None,
-            kind: TaskType::Custom,
-            params: Map::from_iter([("name".to_owned(), Value::from(task))]),
+            params: maa_executor::TaskParams::from_params(
+                TaskType::Custom,
+                Map::from_iter([("name".to_owned(), Value::from(task))]),
+            )
+            .unwrap(),
         };
         Submission {
             name: "test".to_owned(),

@@ -4,9 +4,9 @@ use jiff::{Timestamp, tz};
 use maa_executor::{Login, SessionPlan, TaskPlan, mask};
 use maa_question::Resolver;
 use maa_str_ext::ToUtf8String;
-use maa_task_params::{ParamsTemplate, ParseError};
+use maa_task_params::{ParamsTemplate, ParseError, TaskParams};
 use maa_types::{ClientType, TaskType};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::{Condition, OverrideStrategy, Task, TaskFile, condition::Clock, input_ids};
 use crate::TaskContext;
@@ -77,7 +77,6 @@ impl EvaluatedTask {
         };
         Some(TaskPlan {
             name: self.name.clone(),
-            kind: self.kind,
             params: params.clone(),
         })
     }
@@ -91,7 +90,7 @@ pub enum TaskOutcome {
     /// The task is executed.
     Planned {
         /// The final parameters.
-        params: Map<String, Value>,
+        params: TaskParams,
         /// The indices of the overrides that apply.
         overrides: Vec<usize>,
         /// The parameters that come from an input.
@@ -147,6 +146,11 @@ pub enum EvaluateError {
     Input {
         task: TaskLocation,
         source: maa_question::Error,
+    },
+    #[error("{task}: invalid parameters")]
+    Params {
+        task: TaskLocation,
+        source: serde_json::Error,
     },
     #[error("{task}: the path of a file is not valid UTF-8")]
     Filename {
@@ -351,7 +355,12 @@ impl Evaluation<'_> {
                 source,
             })?;
         }
-        context.fill(task.kind, &mut params);
+        let mut params =
+            TaskParams::from_params(task.kind, params).map_err(|source| EvaluateError::Params {
+                task: location,
+                source,
+            })?;
+        context.fill(&mut params);
         Ok(TaskOutcome::Planned {
             params,
             overrides,
@@ -496,8 +505,7 @@ sessions:
         };
         TaskPlan {
             name: None,
-            kind,
-            params,
+            params: TaskParams::from_params(kind, params).unwrap(),
         }
     }
 
@@ -537,9 +545,12 @@ sessions:
         let TaskOutcome::Planned { params, .. } = &account.tasks[0].outcome else {
             panic!("the task is not skipped");
         };
-        let mut params = params.clone();
-        params.retain(|name, _| !["client_type", "server"].contains(&name.as_str()));
-        params.into()
+        let mut params = json!(params.as_params());
+        params
+            .as_object_mut()
+            .unwrap()
+            .retain(|name, _| !["client_type", "server"].contains(&name.as_str()));
+        params
     }
 
     #[test]
@@ -778,9 +789,11 @@ tasks:
             .unwrap();
         let output = String::from_utf8(output).unwrap();
         assert!(output.find("enable") < output.find("stage"), "{output}");
-        let params = &sessions(&accounts)[0].tasks[0].params;
-        assert_eq!(params["enable"], json!(true));
-        assert_eq!(params["stage"], json!("CE-6"));
+        let TaskParams::Fight(params) = &sessions(&accounts)[0].tasks[0].params else {
+            panic!("expected Fight");
+        };
+        assert_eq!(params.enable, Some(true));
+        assert_eq!(params.stage.as_deref(), Some("CE-6"));
     }
 
     #[test]
@@ -830,7 +843,10 @@ tasks:
                 "tasks": [{ "type": "Infrast", "params": { "filename": filename } }],
             });
             let sessions = sessions(&Run::new(&yaml.to_string()).batch());
-            assert_eq!(sessions[0].tasks[0].params["filename"], json!(expected));
+            let TaskParams::Infrast(params) = &sessions[0].tasks[0].params else {
+                panic!("expected Infrast");
+            };
+            assert_eq!(params.filename.as_deref(), expected.to_str());
         }
     }
 }

@@ -69,8 +69,7 @@ struct Login {
 
 struct TaskPlan {
     name: Option<String>,         // 仅用于显示
-    kind: TaskType,
-    params: Map<String, Value>,   // 原样传给 MaaCore，掉线后继续执行时除外
+    params: TaskParams,           // 任务类型及其参数，掉线续跑时可调低上限
 }
 
 struct Behavior {
@@ -80,6 +79,8 @@ struct Behavior {
 
 enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 ```
+
+`TaskParams` 的每个变体对应一种 MaaCore 任务。序列化后，`TaskPlan` 在同一层包含 `name`、`type` 和 `params`，例如 `{"name":"daily","type":"Fight","params":{"times":3}}`。未设置的参数省略，未知参数保留。
 
 `CoreSpec` 的定义见 `maa-worker` 的 [SPEC.md](../maa-worker/SPEC.md) 第 3 节，`Connection` 的定义见其 Rustdoc。
 

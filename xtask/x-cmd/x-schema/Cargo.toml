@@ -1,0 +1,18 @@
+[package]
+name = "x-schema"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+maa-atomic-fs.workspace = true
+maa-config = { workspace = true, features = ["schema"] }
+serde_json.workspace = true
+x-lib.workspace = true
+
+[lints]
+workspace = true
