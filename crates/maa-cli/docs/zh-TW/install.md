@@ -127,15 +127,15 @@ maa install
 2. 開啟模擬器或者連線裝置，然後啟動遊戲並登入：
 
    ```bash
-   maa startup -v
+   maa startup
    ```
 
-   `-v` 會輸出任務的進度。如果連線失敗，請參考[無法連線裝置](faq.md#無法連線裝置)。
+   如果連線失敗，請參考[無法連線裝置](faq.md#無法連線裝置)。
 
 3. 刷一次 1-7：
 
    ```bash
-   maa fight 1-7 --times 1 -v
+   maa fight 1-7 --times 1
    ```
 
 接下來可以查看其他[預先定義任務](usage.md#預先定義任務)，或者編寫自己的[自訂任務](tasks.md)。

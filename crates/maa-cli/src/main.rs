@@ -49,12 +49,7 @@ fn main() -> Result<()> {
 
     let cli = Cli::parse();
 
-    let level = match cli.command {
-        // It has no other purpose than to show the progress.
-        Command::Watch { .. } => Level::Info,
-        _ => Level::Warn,
-    };
-    cli.log.init_logger(level)?;
+    cli.log.init_logger(Level::Info)?;
 
     let cx = &AppContext::new(dirs::Dirs::default(), cli.batch);
 

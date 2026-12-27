@@ -190,7 +190,7 @@ These tasks have detailed results:
 
 ## Logs
 
-By default, only warnings and errors are printed. `-v` prints the progress, and each further `v` prints more details, such as `-vv`. `-q` does the opposite. The environment variable `MAA_LOG` also sets the level, which is `Error`, `Warn`, `Info`, `Debug` or `Trace`.
+The default log level is `Info`, which shows task progress. `-q` shows only warnings and errors, `-v` adds debug details and `-vv` also shows raw messages from MaaCore. The environment variable `MAA_LOG` also sets the level, which is `Error`, `Warn`, `Info`, `Debug` or `Trace`.
 
 Logs go to the terminal by default. `--log-file` writes them to a file named after the current time in the log directory, and `--log-file=<path>` writes them to the given file. `maa dir log` prints the log directory.
 

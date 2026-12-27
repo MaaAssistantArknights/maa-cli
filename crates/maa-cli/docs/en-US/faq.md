@@ -24,10 +24,6 @@ The profile uses the old format v1, but predefined tasks such as `maa fight` nee
 
 The condition `on_side_story` needs to know the events. Download them with `maa hot-update`. Every run updates them automatically, but `--dry-run` does not.
 
-## No Progress Is Shown
-
-By default, only warnings and errors are printed. Add `-v` to print the progress, see [logs](usage.md#logs).
-
 ## Downloading MaaCore or the Resources Fails
 
 See [slow downloads](cli-config.md#slow-downloads).
