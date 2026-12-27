@@ -98,6 +98,9 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 [workspace.metadata.typos.files]
 extend-exclude = ["CHANGELOG.md"]
 
+[workspace.metadata.typos.type.md.extend-words]
+zink = "zink" # Mesa's OpenGL driver for Vulkan
+
 [profile.release-lto]
 inherits = "release"
 strip = "symbols"

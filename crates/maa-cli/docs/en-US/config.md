@@ -132,7 +132,7 @@ extras = "~/modavd"
 | `address` | See above | `emulator-` followed by the port of the console. With `avd_name`, the emulator is started on this port |
 | `lifecycle` | `auto` | Whether to start and stop the emulator, with the same values as for [Waydroid](#waydroid). It requires `avd_name` |
 | `window` | `false` | Whether the emulator shows a window if maa-cli starts it |
-| `gpu` | `host` | How the emulator renders if maa-cli starts it, which is its option `-gpu`. `host` uses the graphics card. Use `software` if the graphics card or its driver does not support this. This overrides the setting of the virtual device |
+| `gpu` | `host` | How the emulator renders if maa-cli starts it, which is its option `-gpu`. `host` uses the graphics card. Use `software` if the graphics card or its driver does not support this. On Linux without `DISPLAY`, the default is `auto`. This overrides the setting of the virtual device |
 | `sdk_path` | Detected automatically | The directory of the Android SDK. By default, use `ANDROID_HOME`, the default directory of Android Studio, or `adb` and `emulator` in `PATH`, in this order. For ModAVD, use `sdk` in its root directory |
 | `extras` | | The root directory of ModAVD, or a directory that contains `extras/`, see below |
 | `adb_lite` | `false` | Use the ADB client of MaaCore instead of `adb` |
@@ -140,6 +140,8 @@ extras = "~/modavd"
 `maa device start` and `maa device stop` also start and stop an emulator with `avd_name`.
 
 `window` and `gpu` require `avd_name` as well. If the emulator is already running, maa-cli uses it as it is. When you need a window, for example to log in to the game for the first time, you can start the emulator yourself before.
+
+On Linux without a desktop, `auto` renders in software and uses a lot of CPU. To use the graphics card, run maa through `GALLIUM_DRIVER=zink xvfb-run -a`, which requires Xvfb and the Mesa driver of the card.
 
 With `extras`, MaaCore (v6.23.0 or later) reads the screen of the emulator directly and sends touches through its console, which is much faster than screenshots through ADB. ModAVD contains the necessary library. For the official emulator, download the library for your system from the [releases of ModAVDExtras][modavd] and put it into `extras/` in this directory. The library for macOS only supports Apple Silicon, and the one for Linux was only tested by its authors in CI. Commands fail if the library is missing.
 
