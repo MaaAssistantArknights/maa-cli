@@ -398,6 +398,12 @@ mod tests {
             MessageKind::SubTaskExtraInfo,
             json!({"what":"FutureEvent","details":{"id":"private"}}),
         );
+        send(MessageKind::Unknown(43210), json!({"account":"private"}));
+        send(MessageKind::Unknown(43210), json!({"taskid":8}));
+        send(
+            MessageKind::SubTaskExtraInfo,
+            json!({"what":"UseMedicine","details":{"count":"private"}}),
+        );
         send(
             MessageKind::SubTaskError,
             json!({"what":"CopilotFileReadError","taskid":8}),
@@ -417,6 +423,9 @@ mod tests {
             CoreEvent::Connection(ConnectionEvent::Failed(ConnectionFailure::ConnectFailed {
                 reason: None,
             })),
+            CoreEvent::Unknown(MessageKind::SubTaskExtraInfo),
+            CoreEvent::Unknown(MessageKind::Unknown(43210)),
+            CoreEvent::Malformed(MessageKind::SubTaskExtraInfo),
         ] {
             let (
                 Response::Event(Event::Message {

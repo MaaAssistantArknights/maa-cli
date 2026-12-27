@@ -98,7 +98,9 @@ let (worker, events) = launcher.launch(&core, &user_dir, report).await?;
 | `AsyncCallInfo`、`Destroyed` | 仅在子进程内处理 |
 | `ReportRequest` | 只交给 `launch` 指定的上报处理函数，不进入事件流 |
 
-Worker 只提取已识别的业务字段，包括仓库物品数量和干员识别结果。未知回调和无法解读的内容不转发、不记录原文。缺少物品 ID 的掉落可以显示，但整次掉落不计入统计。切换账号的事件只保留首尾两个字符，不足三个字符时全部隐藏。设备 UUID、命令和命令输出留在子进程中。
+Worker 将未知消息编号和无法识别的动作解码为 `CoreEvent::Unknown`，将已知回调中无法解码的必需字段标记为 `CoreEvent::Malformed`。这两种事件只携带 `MessageKind`，不包含原始字段或解析错误。无效的 JSON 和无需消费的步骤仍会被忽略。例如，进入用药步骤时没有事件，确认用药后才发出 `MedicineUsed`。
+
+Worker 只提取已识别的业务字段，包括仓库物品数量和干员识别结果。缺少物品 ID 的掉落可以显示，但整次掉落不计入统计。切换账号的事件只保留首尾两个字符，不足三个字符时全部隐藏。设备 UUID、命令和命令输出留在子进程中。
 
 `StartUp` 的子任务没有编号。作业文件有错误时，MaaCore 通过没有编号的消息说明原因，该消息可能在 `check` 返回之后到达。
 

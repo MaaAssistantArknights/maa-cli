@@ -191,7 +191,7 @@ These tasks have detailed results:
 
 By default, only warnings and errors are printed. `-v` prints the progress, and each further `v` prints more details, such as `-vv`. `-q` does the opposite. The environment variable `MAA_LOG` also sets the level, which is `Error`, `Warn`, `Info`, `Debug` or `Trace`.
 
-With a v2 profile, the command and `maa watch` display the same kinds of task events. Account names are masked when switching accounts. Even at `Trace`, maa-cli omits raw MaaCore callbacks and report requests.
+With a v2 profile, the command and `maa watch` display the same kinds of task events. Account names are masked when switching accounts. Even at `Trace`, maa-cli omits raw MaaCore callbacks and report requests. At `Trace`, `Unknown` marks an unrecognized callback and `Malformed` marks a known callback with missing or invalid data. Both show only the message kind.
 
 Logs go to the terminal by default. `--log-file` writes them to a file named after the current time in the log directory, and `--log-file=<path>` writes them to the given file. `maa dir log` prints the log directory.
 

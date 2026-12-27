@@ -2,13 +2,17 @@
 
 use std::{collections::BTreeMap, fmt};
 
-use maa_types::TaskType;
+use maa_types::{MessageKind, TaskType};
 use serde::{Deserialize, Serialize};
 
 /// A task or device event that can be displayed or replayed by a client.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CoreEvent {
+    /// An unrecognized callback kind or action. Its payload stays in the worker.
+    Unknown(MessageKind),
+    /// The worker could not decode a known callback. No input or error text is exposed.
+    Malformed(MessageKind),
     InitializationFailed,
     Connection(ConnectionEvent),
     TaskStarted(TaskType),

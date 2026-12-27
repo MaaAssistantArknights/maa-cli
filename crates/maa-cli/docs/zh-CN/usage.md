@@ -191,7 +191,7 @@ total drops: 采购凭证 × 83, 龙门币 × 1440
 
 默认只输出警告和错误。`-v` 会输出任务的进度，每多写一个 `v` 会更加详细，例如 `-vv`，`-q` 则相反。也可以通过环境变量 `MAA_LOG` 设置日志级别，可选值为 `Error`、`Warn`、`Info`、`Debug` 和 `Trace`。
 
-使用 v2 的 profile 时，命令和 `maa watch` 显示相同的任务事件。切换账号时会隐藏账号信息。即使使用 `Trace`，maa-cli 也不会打印 MaaCore 的回调原文或上报请求。
+使用 v2 的 profile 时，命令和 `maa watch` 显示相同的任务事件。切换账号时会隐藏账号信息。即使使用 `Trace`，maa-cli 也不会打印 MaaCore 的回调原文或上报请求。在 `Trace` 级别，`Unknown` 表示未识别的回调，`Malformed` 表示已识别的回调缺少必要数据或格式有误。两者只显示消息类别。
 
 日志默认输出到终端。`--log-file` 将日志写入日志目录中以当前时间命名的文件，`--log-file=<路径>` 写入指定的文件。日志目录可以通过 `maa dir log` 获取。
 

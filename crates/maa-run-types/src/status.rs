@@ -258,6 +258,10 @@ mod tests {
         for event in [
             drops(Some(at(0, 1)), "1-7"),
             drops(Some(at(1, 0)), "CE-6"),
+            RunEvent::Message {
+                at: Some(at(0, 1)),
+                message: CoreEvent::Unknown(crate::MessageKind::Unknown(43210)),
+            },
             drops(Some(at(0, 1)), "1-7"),
             // Neither of them has a detail to update.
             drops(Some(at(0, 2)), "SK-5"),

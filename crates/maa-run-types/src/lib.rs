@@ -35,9 +35,9 @@ pub use device::{Connection, CoreSpec, DeviceSpec, Env, OcrDevice};
 pub use info::{RunId, RunInfo, RunMessage, Waiting};
 #[cfg(feature = "plan")]
 pub use maa_task_params::TaskParams;
-pub use maa_types::TaskType;
 #[cfg(feature = "device")]
 pub use maa_types::{ClientType, TouchMode};
+pub use maa_types::{MessageKind, TaskType};
 pub use mask::mask;
 #[cfg(feature = "plan")]
 pub use plan::{

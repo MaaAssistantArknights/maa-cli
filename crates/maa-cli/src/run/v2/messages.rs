@@ -123,7 +123,9 @@ fn describe(message: &CoreEvent) -> Option<(Level, String)> {
             format!("OperBox: {}", serde_json::to_string_pretty(result).ok()?),
         ),
 
-        BattleSeries(_)
+        Unknown(_)
+        | Malformed(_)
+        | BattleSeries(_)
         | StoneUsed(None)
         | ExplorationStarted(None)
         | AbandonConfirmed
@@ -274,5 +276,8 @@ mod tests {
         assert_eq!(describe(&offline(true, false)), None);
         assert_eq!(describe(&offline(true, true)), None);
         assert_eq!(describe(&BattleSeries(2)), None);
+        let kind = maa_run_types::MessageKind::SubTaskExtraInfo;
+        assert_eq!(describe(&Unknown(kind)), None);
+        assert_eq!(describe(&Malformed(kind)), None);
     }
 }
