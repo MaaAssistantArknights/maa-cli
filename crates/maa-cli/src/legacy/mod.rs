@@ -70,9 +70,6 @@ fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     // Load asst config
     let mut asst_config = find_profile(app.dirs().config(), args.profile.as_deref())?;
 
-    if let Some(addr) = &args.addr {
-        asst_config.connection.set_address(addr);
-    }
     if args.user_resource {
         asst_config.resource.use_user_resource();
     }
@@ -311,11 +308,8 @@ mod tests {
             address = "test_addr"
         "#;
 
-        let sample_config = {
-            let mut config = AsstConfig::default();
-            config.connection.set_address("test_addr");
-            config
-        };
+        let mut sample_config = AsstConfig::default();
+        sample_config.connection.address = Some("test_addr".to_owned());
 
         assert_eq!(
             find_profile(&test_dir, None).unwrap(),

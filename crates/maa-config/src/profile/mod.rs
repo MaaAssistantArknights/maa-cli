@@ -35,8 +35,6 @@ pub struct Profile {
 /// Options of the command line that take precedence over a profile.
 #[derive(Clone, Debug, Default)]
 pub struct Overrides {
-    /// The address of the device.
-    pub address: Option<String>,
     /// Whether to load the resources of the user even if the profile does not ask for it.
     pub user_resource: bool,
     /// The reaction to the game going offline.
@@ -59,20 +57,11 @@ pub struct Installation {
 
 impl Profile {
     /// Replaces the settings that are given on the command line.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an address is given for Waydroid, which only has one while it is
-    /// running.
-    pub fn apply(&mut self, overrides: Overrides) -> Result<(), Error> {
-        if let Some(address) = overrides.address {
-            self.device.set_address(address)?;
-        }
+    pub fn apply(&mut self, overrides: Overrides) {
         self.user_resource |= overrides.user_resource;
         if let Some(auto_reconnect) = overrides.auto_reconnect {
             self.behavior.auto_reconnect = auto_reconnect;
         }
-        Ok(())
     }
 
     /// Returns the settings that become parameters of tasks.
@@ -428,14 +417,10 @@ mod tests {
                 .join(format!("{DLL_PREFIX}modavd_extras{DLL_SUFFIX}")),
             [],
         )?;
-        let mut profile = with_device(&format!(
-            "{{ type = 'AVD', extras = {0:?}, sdk_path = {0:?}, adb_lite = true }}",
+        let profile = with_device(&format!(
+            "{{ type = 'AVD', address = 'emulator-5554', extras = {0:?}, sdk_path = {0:?}, adb_lite = true }}",
             root.path()
         ));
-        profile.apply(Overrides {
-            address: Some("emulator-5554".to_owned()),
-            ..Default::default()
-        })?;
         let spec = profile.device_spec(installation)?;
         assert_eq!(spec.environment, None);
         assert_eq!(spec.connection.address, "emulator-5554");
@@ -525,32 +510,18 @@ mod tests {
     fn overrides_take_precedence() {
         let mut profile = with_device("{ type = 'ADB', address = 'original' }");
         let original = profile.clone();
-        profile.apply(Overrides::default()).unwrap();
+        profile.apply(Overrides::default());
         assert_eq!(profile, original);
 
-        profile
-            .apply(Overrides {
-                address: Some("custom".to_owned()),
-                user_resource: true,
-                auto_reconnect: Some(AutoReconnect::Never),
-            })
-            .unwrap();
+        profile.apply(Overrides {
+            user_resource: true,
+            auto_reconnect: Some(AutoReconnect::Never),
+        });
         assert!(profile.uses_user_resource());
         assert_eq!(profile.behavior.auto_reconnect, AutoReconnect::Never);
         let (_root, installation) = installation(&[]);
         let spec = profile.device_spec(installation).unwrap();
-        assert_eq!(spec.connection.address, "custom");
-    }
-
-    #[test]
-    fn waydroid_rejects_an_address_from_the_command_line() {
-        let error = with_device("{ type = 'Waydroid' }")
-            .apply(Overrides {
-                address: Some("127.0.0.1:5555".to_owned()),
-                ..Default::default()
-            })
-            .unwrap_err();
-        assert!(matches!(error, Error::WaydroidAddress(address) if address == "127.0.0.1:5555"));
+        assert_eq!(spec.connection.address, "original");
     }
 
     #[test]

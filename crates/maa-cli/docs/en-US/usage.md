@@ -98,7 +98,6 @@ These options work with predefined tasks and `maa run`:
 | Option | Effect |
 | --- | --- |
 | `-p <name>` | Use another profile in the directory `profiles`, `default` by default |
-| `-a <address>` | Use another device instead of `address` in the profile |
 | `--dry-run` | Only preview the tasks |
 | `--batch` | Use the defaults instead of asking for inputs |
 | `--no-auto-reconnect` | Do not log in again after the connection is lost |

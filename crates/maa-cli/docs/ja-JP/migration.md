@@ -9,6 +9,7 @@
 | Linux のビルド済みバイナリには glibc 2.39 以降が必要 | それより古いシステムでは[ソースコードからビルド](install.md#ソースコードからのビルド)する |
 | `maa fight` などの[定義済みタスク](usage.md#定義済みタスク)には v2 の profile が必要 | `maa init` で作成するか、既存の profile を[移行](#v1-の設定の移行)する |
 | `maa startup`、`maa closedown`、`maa fight` は、クライアント、アカウント、レポートのオプションを受け付けない | [profile](config.md#profile) に記述する |
+| v1 と v2 のどちらでも `-a` と `--addr` は使用できない | profile の `connection.address`（v1）または `device.address`（v2）にアドレスを設定し、スクリプトや定期実行では `-p <名前>` で profile を選択する |
 | `overlays/` のファイルは読み込まれず、定義済みタスクに対応するファイルがあるとエラーになる | 必要なパラメータをコマンドラインまたは[カスタムタスク](tasks.md)に記述し、ファイルを削除する |
 | `maa init` は v2 の profile を作成し、デフォルトの形式は TOML | v1 のタスクファイルがある場合は、`--name` で別の名前を指定するか、先にタスクファイルを移行する |
 | `maa migrate wpf` は v2 のタスクファイルを生成する | v2 の profile と組み合わせて使用する |

@@ -26,12 +26,6 @@ use crate::{
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Args, Default)]
 pub struct CommonArgs {
-    /// ADB serial number of device or MaaTools address set in PlayCover
-    ///
-    /// This takes precedence over the address in the profile,
-    /// which also decides whether to connect with ADB or to PlayCover.
-    #[arg(short, long, verbatim_doc_comment)]
-    pub addr: Option<String>,
     /// Profile name, default to `default`
     ///
     /// A profile is a file in the directory `$MAA_CONFIG_DIR/profiles/`,

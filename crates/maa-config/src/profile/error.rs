@@ -3,8 +3,6 @@ use std::{io, path::PathBuf};
 /// An error that prevents a valid profile from being used.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Waydroid has no fixed address, remove `{0}`")]
-    WaydroidAddress(String),
     #[error("failed to resolve `device.extras`")]
     AvdRoot(#[source] io::Error),
     #[error("the AVD path is not UTF-8")]

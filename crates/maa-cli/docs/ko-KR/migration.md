@@ -9,6 +9,7 @@
 | Linux 사전 빌드 바이너리에 glibc 2.39 이상이 필요 | 더 오래된 시스템에서는 [소스 코드에서 빌드](install.md#소스-코드에서-빌드) |
 | `maa fight` 등의 [사전 정의 작업](usage.md#사전-정의-작업)에 v2 profile이 필요 | `maa init`으로 만들거나 기존 profile을 [마이그레이션](#v1-설정-마이그레이션) |
 | `maa startup`, `maa closedown`, `maa fight`에서 클라이언트, 계정, 보고 옵션이 제거됨 | [profile](config.md#profile)에 작성 |
+| v1과 v2 모두 `-a`와 `--addr`을 지원하지 않음 | profile의 `connection.address`(v1) 또는 `device.address`(v2)에 주소를 설정하고 스크립트와 예약 작업에서 `-p <이름>`으로 profile을 선택 |
 | `overlays/`의 파일을 더 이상 읽지 않으며, 사전 정의 작업에 해당하는 파일이 있으면 오류가 발생 | 필요한 매개변수를 명령줄이나 [사용자 정의 작업](tasks.md)에 작성한 다음 파일을 삭제 |
 | `maa init`은 v2 profile을 만들며 기본 형식은 TOML | v1 작업 파일이 있으면 `--name`으로 다른 이름을 지정하거나 먼저 작업 파일을 마이그레이션 |
 | `maa migrate wpf`는 v2 작업 파일을 생성 | v2 profile과 함께 사용 |
