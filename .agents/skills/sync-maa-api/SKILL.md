@@ -1,60 +1,56 @@
 ---
 name: sync-maa-api
-description: Track upstream MaaCore API and behavioral changes and update maa-cli accordingly. Use for baseline audits, periodic syncs, release checks, or reviews of specific upstream changes.
+description: Track changes to MaaCore APIs, task parameters, callbacks, and runtime behavior, and update maa-cli accordingly. Use for baseline audits, periodic syncs, release checks, and reviews of specific upstream changes.
 ---
 
 # Sync MAA API
 
-Compare the same v2 configuration before and after a [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights) change. Can the task still run? Which account does it use, what does it spend, when does it stop, and what does the user see? Check these outcomes even when API signatures stay the same.
+Check both directions of the [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights) integration. What does maa-cli ask MaaCore to do, and what does maa-cli infer from its callbacks? A change in callback timing or meaning can affect execution even when every API signature and JSON field stays the same.
+
+Compare the same v2 configuration across revisions. Check account selection, spending, retries, termination and user-visible output.
 
 ## Comparison range
 
-Read the last complete check, open findings and linked PRs in [maa-cli#740](https://github.com/MaaAssistantArknights/maa-cli/issues/740). Record the exact commits of both repositories. Use the requested upstream revision, the release tag for a release check, or the upstream development branch for a routine sync. Read source, resources and documentation at the same revision.
+Read the last audit, open findings and linked PRs in [maa-cli#740](https://github.com/MaaAssistantArknights/maa-cli/issues/740). Record the exact commits of both repositories. Use the requested upstream revision, the release tag for a release check, or the upstream development branch for a routine sync. Read source, resources and documentation at the same revision.
 
-- For the first audit, compare registered tasks and public APIs with their actual callers in maa-cli. A version in a parameter declaration identifies only the source of that field.
-- If the last checked commit is an ancestor of the target, use `git log --oneline BASE..TARGET` and `git diff --stat BASE TARGET` upstream to locate changes. Read the affected implementations and revisit open findings.
-- Check new or changed maa-cli callers since the previous audit. A newly typed field or event consumer can expose an existing mismatch even when MaaCore has not changed.
+- For the first audit, map public APIs and registered tasks to their callers. Trace consumed callbacks back to their emitters and look for related messages the CLI misses. Version comments in parameter declarations identify sources only.
+- For incremental checks, use `git log --oneline BASE..TARGET` and `git diff --stat BASE TARGET` when the baseline is an ancestor of the target. Include plugins, controllers and task resources that affect callback emission. Revisit open findings.
+- Review new maa-cli fields, decoders and consumers even when MaaCore has not changed.
 - Report a single PR, an older release or a divergent branch separately. Keep the main tracking baseline intact.
 
-## From upstream changes to user impact
+## Requests to MaaCore
 
-Compare `docs/zh-cn/protocol/integration.md` and `docs/zh-cn/protocol/callback-schema.md` with the upstream implementation. Link to the relevant source at the checked commit. Distinguish upstream bugs, documentation errors and changes that require a maa-cli fix.
+Compare the upstream implementation with `docs/zh-cn/protocol/integration.md`. Follow each affected call from the v2 configuration to the values MaaCore actually reads.
 
-| Area | Upstream evidence | Follow in maa-cli |
-| --- | --- | --- |
-| C API and instance options | `include/AsstCaller.h`, implementation, return values and ownership | `maa-sys` bindings, `maa-core` wrappers, Worker calls, errors and version requirements |
-| Tasks | Registration, `set_params`, parameter updates and runtime reads | Task types, v2 configuration, presets and JSON sent to MaaCore |
-| Callbacks | Emission sites, conditions, order, task IDs and payloads | Worker decoding, shared events and state, execution decisions and v2 output |
-| Devices and resources | Connection, screenshots, touch, resource loading and server differences | Profile resolution, environment management, device reuse, installation and resource updates |
+- **C API and options.** Compare `include/AsstCaller.h` and its implementation with `maa-sys`, `maa-core` and Worker calls. Check return values, ownership, error handling and supported versions.
+- **Devices and resources.** Trace connection, screenshot and touch changes through profile resolution, environment management and device reuse. Check how resource loading and differences between game servers affect installation and updates.
+- **Tasks.** Follow task registration, `set_params`, later updates and runtime reads. Compare `maa-types` and `maa-task-params` with wire names, types, defaults, ranges, conditional requirements and fallback names. A documented `number` may require an integer.
 
-### Task parameters
+Keep the full Rust parameters available to the Worker and other clients. Trace ordinary, `@no_input` and profile-injected fields through `params`, `inputs`, `overrides` and the final JSON. Check that unknown fields cannot bypass these restrictions.
 
-Check `maa-types` and the declarations in `maa-task-params` against the actual wire names, types, defaults, ranges, conditional requirements and fallback names. For example, a documented `number` may require an integer. Keep the full Rust parameters available to the Worker and other clients.
+When a previously unknown field becomes typed, compare `maa check`, evaluation and the final payload for a configuration that used to pass it through. Verify that unrelated unknown fields still pass through. Check how supported MaaCore versions handle renamed or deprecated fields. Follow affected presets and imports into v2, then compare the generated JSON Schema, examples and user documentation with what the CLI accepts.
 
-- Trace ordinary fields, `@no_input` fields and profile-injected fields through `params`, `inputs`, `overrides` and the final payload. Check that unknown fields cannot bypass these restrictions.
-- When a previously unknown field becomes typed, compare `maa check`, evaluation and the final JSON for a configuration that used to pass it through. Verify that unrelated unknown fields still pass through. Check how supported MaaCore versions handle renamed or deprecated fields.
-- Follow affected presets and imports into v2. Compare the generated JSON Schema, examples and user documentation with what the CLI accepts.
+## Callbacks from MaaCore
 
-### Callbacks and execution
+Match the IDs in `src/MaaCore/Common/AsstMsg.h` to `MessageKind` in `maa-types`. Compare the affected emitters with `docs/zh-cn/protocol/callback-schema.md`. Trace the old and new sequences.
 
-Trace a real or source-backed sequence through the affected consumers. Distinguish starting an operation, confirming it, failing it and retrying it.
+1. **Emission.** Identify the trigger, message kind, task ID, discriminator and payload. Check when the message can repeat, arrive late or disappear on failure, cancellation or retry. Inspect the task resources when a step name determines the event.
+2. **Decoding.** Follow the callback into `maa-worker`. Check `what`, `subtask` and `details.task` as well as missing, zero or stale task IDs. Distinguish intentionally ignored messages, unknown variants and known events lost when a field changes name, type or optionality.
+3. **State and decisions.** Follow the resulting `CoreEvent` through `maa-run-types` and `RunStatus::apply`. Check task details and totals against the decisions in `maa-executor` about login, reconnection, remaining limits and completion. A completion callback can follow a disconnect.
+4. **Output and privacy.** Compare v2 progress, warnings and summaries with the resulting state. Keep raw callbacks in the Worker. Mask accounts and keep report requests out of public events and logs.
 
-1. Check task attribution and filtering in `maa-worker`, including missing, zero and stale task IDs. Look for decoders that silently drop a whole event when a field changes type or becomes optional. Keep raw callbacks in the Worker, mask accounts and route report requests separately from public events.
-2. Follow the decoded `CoreEvent` through `maa-run-types`. Check how `RunStatus::apply` updates task details and totals, especially across retries.
-3. Check how `maa-executor` uses the result for login, reconnection, remaining limits and task completion. Compare the affected progress messages, warnings and summaries in the v2 CLI.
+## Verification and fixes
 
-For example, `SubTaskStart` for `UseMedicine` only starts the step. The subsequent `SubTaskExtraInfo` confirms consumption. Check how the decoder handles `count` and `is_expiring`. After a disconnect, the confirmed quantity must appear once in the summary and reduce the remaining allowance exactly once.
+Use a focused case that distinguishes the old and new behavior. A v2 `--dry-run` shows the plan only. For a callback change, replay a minimal sequence based on real messages or upstream source. Check the decoded events, their order and the resulting decision. Record which behavior you observed and which you inferred from source.
 
-## Findings and fixes
+For example, replay a `Fight` with a medicine limit of three. `SubTaskStart` for `UseMedicine` only starts the step. After confirmation, `MedicineCounterTaskPlugin` emits `SubTaskExtraInfo` with `count` and `is_expiring`. If it reports two ordinary potions and the game goes offline, the summary should count two and the resumed task should allow one.
 
-For each difference, describe the trigger, previous and new behavior, and user impact. Check for existing fixes and open PRs. For a review request, report findings without editing.
+Link each finding to pinned source. Describe the trigger, behavior change and user impact. Distinguish upstream bugs, documentation errors and maa-cli fixes. Check existing PRs. For a review request, report findings without editing.
 
-During a sync, prepare clear fixes and remove workarounds whose original cases now work across supported versions. Update affected examples and documentation. For configuration or parameter changes, regenerate and review the schemas with `cargo x schema`. Leave policy choices such as changing defaults, account selection or spending limits to maintainers, with a concrete scenario and recommendation.
-
-Use a focused test that distinguishes the two behaviors. A v2 `--dry-run` shows the plan only. Separate results observed during execution from conclusions based on source, and state what remains unverified.
+During a sync, update affected callers, decoders, event types, consumers and documentation together. Remove obsolete workarounds after checking supported versions. For parameter or configuration changes, regenerate and review schemas with `cargo x schema`. Bring policy decisions about defaults, account selection or spending limits to maintainers with a concrete scenario and recommendation.
 
 ## Tracking
 
 Publish PRs or update #740 only when authorized. Use `Refs #740` in PRs and leave merging to maintainers. Otherwise provide the local changes and a proposed tracking update.
 
-After a complete check, reread #740 before writing. Preserve other contributors' updates and open findings. Record both checked commits, unresolved differences and linked PRs in the progress section. Track audit completion separately from merged fixes. If source was unavailable, the check was partial or someone else advanced the baseline, leave the baseline unchanged and explain the gap. Skip routine comments when only the progress record needs updating.
+Advance the baseline only after checking both requests and callbacks. Reread #740 before writing and preserve other contributors' updates. Record both commits, unresolved differences and linked PRs. Track audit completion separately from merged fixes. If source was unavailable, coverage was partial or someone else advanced the baseline, leave it unchanged and explain the gap. Skip routine comments when only the progress record needs updating.
