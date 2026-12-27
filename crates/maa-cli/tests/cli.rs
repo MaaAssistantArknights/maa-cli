@@ -911,7 +911,7 @@ fn migrate_wpf_creates_tasks_of_config_v2() {
         sandbox.run(&["run", "daily", "--dry-run"]),
         r#"Account m**n
 - StartUp
-- Fight: {"series":0,"stage":"CE-6","client_type":"Official","server":"CN"}
+- Fight: {"stage":"CE-6","series":0,"client_type":"Official","server":"CN"}
 "#
     );
 }
@@ -987,14 +987,14 @@ fn preview_task_file_of_v2() {
         format!(
             r#"Account 1**4
 - StartUp
-- Fight: {{"series":1,"times":2,"stage":"1-7","medicine":1,{report}}}
+- Fight: {{"stage":"1-7","medicine":1,"times":2,"series":1,{report}}}
   overrides[0] applies
   stage comes from its input
   medicine comes from `--set`
 - Mall (shop): {skipped}
 Account 5**8
 - StartUp
-- Fight: {{"series":1,"times":2,"stage":"CE-6","medicine":1,{report}}}
+- Fight: {{"stage":"CE-6","medicine":1,"times":2,"series":1,{report}}}
   overrides[0] applies
   stage comes from `set` of the session
   medicine comes from `--set`
