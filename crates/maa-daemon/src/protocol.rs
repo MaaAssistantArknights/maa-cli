@@ -7,7 +7,7 @@ use serde_json::{Value, value::RawValue};
 use crate::{Error, RunId};
 
 /// The version of the protocol. It increases with every incompatible change.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 1;
 
 /// The maximum length of a message in bytes, including the line break.
 pub(crate) const MAX_LENGTH: u64 = 32 * 1024 * 1024;

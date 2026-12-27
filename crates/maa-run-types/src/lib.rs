@@ -7,8 +7,9 @@
 //! order to reproduce the status. A daemon subscriber instead uses [`RunInfo`] snapshots:
 //! [`RunMessage`]s are for display and can be missed.
 //!
-//! Enable `plan` to prepare a run and its initial status, or `device` for device settings
-//! alone. Plans may contain account names and credentials. Keep them out of public progress.
+//! Enable `plan` to prepare a run, its initial status and the parameters of `run.submit`,
+//! or `device` for device settings alone. Plans may contain account names and credentials.
+//! Keep them out of public progress.
 
 mod core;
 mod detail;
@@ -21,7 +22,8 @@ mod plan;
 mod status;
 
 pub use core::{
-    ConnectionEvent, CoreEvent, Depot, Facility, OperBox, Operator, OwnedOperator, Room, StageDrop,
+    ConnectionEvent, ConnectionFailure, CoreEvent, Depot, Facility, OperBox, Operator,
+    OwnedOperator, Room, StageDrop,
 };
 
 pub use detail::{
@@ -38,7 +40,10 @@ pub use maa_types::TaskType;
 pub use maa_types::{ClientType, TouchMode};
 pub use mask::mask;
 #[cfg(feature = "plan")]
-pub use plan::{AutoReconnect, Behavior, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan};
+pub use plan::{
+    AutoReconnect, Behavior, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, Submission, TaskPlan,
+    WhenBusy,
+};
 pub use status::{
     Outcome, Phase, RunEvent, RunStatus, SessionStatus, TaskPosition, TaskState, TaskStatus,
 };

@@ -1,6 +1,6 @@
 //! Translate only recognized observations. The callback envelope never leaves this process.
 
-use maa_run_types::{ConnectionEvent, CoreEvent, Room, StageDrop, mask};
+use maa_run_types::{ConnectionEvent, ConnectionFailure, CoreEvent, Room, StageDrop, mask};
 use maa_types::{MessageKind, TaskType};
 use serde::Deserialize;
 use serde_json::Value;
@@ -35,20 +35,31 @@ pub(super) fn event(
 
 fn connection(content: &Value) -> Option<ConnectionEvent> {
     use ConnectionEvent::*;
+    use ConnectionFailure::*;
 
     let details = &content["details"];
     let number = |key: &str| details[key].as_i64();
+    // Only publish fixed controller diagnostics. Other text can contain commands or identifiers.
+    let reason = |known: &[&str]| {
+        let why = content["why"].as_str()?;
+        known.contains(&why).then(|| why.to_owned())
+    };
     Some(match content["what"].as_str()? {
         "UuidGot" => UuidGot,
-        "ConnectFailed" => ConnectFailed {
-            reason: content["why"].as_str()?.to_owned(),
-        },
+        "ConnectFailed" => Failed(ConnectFailed {
+            reason: reason(CONNECT_FAILURE_REASONS),
+        }),
         "ResolutionGot" => ResolutionGot {
             width: number("width")?,
             height: number("height")?,
         },
-        "UnsupportedResolution" => UnsupportedResolution,
-        "ResolutionError" => ResolutionError,
+        "UnsupportedResolution" => Failed(UnsupportedResolution {
+            reason: reason(&["Low screen resolution", "Not 16:9"]),
+            size: number("width").zip(number("height")),
+        }),
+        "ResolutionError" => Failed(ResolutionError {
+            reason: reason(&["Display command failed to exec", "Get resolution failed"]),
+        }),
         "Connected" => Connected,
         "Disconnect" => Disconnect,
         "ResolutionChanged" => ResolutionChanged,
@@ -66,11 +77,37 @@ fn connection(content: &Value) -> Option<ConnectionEvent> {
             min: number("min")?,
             max: number("max")?,
         },
-        "TouchModeNotAvailable" => TouchModeNotAvailable,
-        "UnsupportedPlayTools" => UnsupportedPlayTools,
+        "TouchModeNotAvailable" => Failed(TouchModeNotAvailable),
+        "UnsupportedPlayTools" => Failed(UnsupportedPlayTools {
+            reason: reason(&["NeedUpgrade"]),
+        }),
         _ => return None,
     })
 }
+
+const CONNECT_FAILURE_REASONS: &[&str] = &[
+    "ConfigNotFound",
+    "Cannot connect: address appears to be serial number but device not found",
+    "Connection command did not report \"connected\"",
+    "Connection command failed to exec",
+    "Uuid command failed to exec",
+    "Uuid invalid or shell command not available",
+    "Android version command failed to exec",
+    "Android version invalid or shell command not available",
+    "Display command failed to exec",
+    "MaaAdbControlUnit failed to connect",
+    "MaaFwAdbControlUnit failed to get UUID",
+    "screen_resolution missing in config",
+    "MaaAndroidNativeControlUnit creation failed",
+    "MaaAndroidNativeControlUnit failed to connect",
+    "MaaAndroidNativeControlUnit failed to get UUID",
+    "connection extras for MaaFw is required but not set",
+    "control_unit missing or invalid in connection extras",
+    "Failed to load MaaFw control unit library",
+    "Failed to create MaaFw control unit",
+    "MaaFw control unit failed to connect",
+    "MaaFw control unit failed to get UUID",
+];
 
 fn failure(content: &Value) -> Option<CoreEvent> {
     use CoreEvent::*;

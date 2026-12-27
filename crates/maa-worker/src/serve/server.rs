@@ -5,7 +5,7 @@ use std::{
 };
 
 use log::warn;
-use maa_run_types::{ConnectionEvent, CoreEvent};
+use maa_run_types::{ConnectionEvent, ConnectionFailure, CoreEvent};
 use maa_types::{MessageKind, TaskType, primitive::AsstTaskId};
 
 use super::{Core, callback, kill_this_process};
@@ -34,8 +34,6 @@ pub(super) struct Server<C, W> {
     input: Receiver<Input>,
     output: W,
     connected: bool,
-    /// The last problem reported since the last attempt to connect.
-    problem: Option<String>,
     /// The request that waits for an `AsyncCallInfo`.
     call: Option<Call>,
     /// The task in progress.
@@ -43,7 +41,7 @@ pub(super) struct Server<C, W> {
 }
 
 enum Call {
-    Connect,
+    Connect(Option<ConnectionFailure>),
     Screenshot,
     Click,
 }
@@ -64,7 +62,6 @@ impl<C: Core, W: Write> Server<C, W> {
             input,
             output,
             connected: false,
-            problem: None,
             call: None,
             running: None,
         }
@@ -117,9 +114,8 @@ impl<C: Core, W: Write> Server<C, W> {
 
             Request::Connect(connection) => {
                 self.connected = false;
-                self.problem = None;
                 self.core.connect(&connection)?;
-                self.call = Some(Call::Connect);
+                self.call = Some(Call::Connect(None));
                 return Ok(None);
             }
             Request::Screenshot => {
@@ -245,27 +241,31 @@ impl<C: Core, W: Write> Server<C, W> {
         {
             warn!("Failed to stop the task: {error}");
         }
-        let problem = match event {
-            ConnectionEvent::ConnectFailed { reason } => format!("ConnectFailed: {reason}"),
-            ConnectionEvent::TouchModeNotAvailable
-            | ConnectionEvent::UnsupportedResolution
-            | ConnectionEvent::ResolutionError
-            | ConnectionEvent::UnsupportedPlayTools => format!("{event:?}"),
-            _ => return,
+        let (Some(Call::Connect(last)), ConnectionEvent::Failed(problem)) = (&mut self.call, event)
+        else {
+            return;
         };
-        self.problem = Some(problem);
+        // AdbController follows a failed resolution probe with a generic ConnectFailed.
+        if matches!(
+            last,
+            Some(ConnectionFailure::ResolutionError { reason: Some(_) })
+        ) && matches!(problem, ConnectionFailure::ConnectFailed { .. })
+        {
+            return;
+        }
+        *last = Some(problem.clone());
     }
 
     /// Replies to the request that waits for the result of an asynchronous call.
     fn finish_call(&mut self, succeeded: bool) {
         let result = match self.call.take() {
-            Some(Call::Connect) => {
+            Some(Call::Connect(problem)) => {
                 // Only this is reliable: MaaCore may report a failure and then try something else.
                 self.connected = succeeded;
-                let problem = self.problem.take().unwrap_or_else(|| "unknown".to_owned());
-                succeeded
-                    .then_some(Value::Done)
-                    .ok_or(Rejected::ConnectFailed(problem))
+                succeeded.then_some(Value::Done).ok_or_else(|| {
+                    let reason = problem.map_or_else(|| "unknown".to_owned(), |p| p.to_string());
+                    Rejected::ConnectFailed(reason)
+                })
             }
             Some(Call::Screenshot) => {
                 let image = succeeded
@@ -322,16 +322,65 @@ impl<C: Core, W: Write> Server<C, W> {
 mod tests {
     use std::{io, sync::mpsc::channel, thread};
 
+    use serde_json::json;
+
     use super::*;
     use crate::{fake::FakeCore, protocol, testing};
 
-    #[test]
-    fn private_data_stays_out_of_events_even_before_a_task() {
-        use serde_json::json;
-
+    fn server() -> Server<FakeCore, Vec<u8>> {
         let (_sender, input) = channel();
         let core = FakeCore::init(&testing::spec(&[]), "missing".as_ref(), |_, _| {}).unwrap();
-        let mut server = Server::new(core, input, Vec::new());
+        Server::new(core, input, Vec::new())
+    }
+
+    #[test]
+    fn connection_failures() {
+        let mut server = server();
+        for (what, why, expected) in [
+            (
+                "UnsupportedResolution",
+                "Low screen resolution",
+                "UnsupportedResolution: Low screen resolution (960 × 540)",
+            ),
+            (
+                "ResolutionError",
+                "Get resolution failed",
+                "ResolutionError: Get resolution failed",
+            ),
+            (
+                "UnsupportedPlayTools",
+                "NeedUpgrade",
+                "UnsupportedPlayTools: NeedUpgrade",
+            ),
+            ("TouchModeNotAvailable", "", "TouchModeNotAvailable"),
+            ("ConnectFailed", "adb shell private", "ConnectFailed"),
+        ] {
+            server.call = Some(Call::Connect(None));
+            let content = json!({
+                "what": what, "why": why, "uuid": "private",
+                "details": {"width": 960, "height": 540, "cmd": "private"}
+            });
+            server.message(MessageKind::ConnectionInfo, &content.to_string());
+            if what == "ResolutionError" {
+                server.message(
+                    MessageKind::ConnectionInfo,
+                    r#"{"what":"ConnectFailed","why":"Display command failed to exec"}"#,
+                );
+            }
+            let reply = server.output.len();
+            server.finish_call(false);
+            let (Response::Reply(result), _) =
+                protocol::read(&mut &server.output[reply..]).unwrap()
+            else {
+                panic!("missing reply");
+            };
+            assert_eq!(result, Err(Rejected::ConnectFailed(expected.into())));
+        }
+    }
+
+    #[test]
+    fn private_data_stays_out_of_events_even_before_a_task() {
+        let mut server = server();
         let mut send =
             |kind, content: serde_json::Value| server.message(kind, &content.to_string());
         send(
@@ -344,6 +393,7 @@ mod tests {
             MessageKind::ConnectionInfo,
             json!({"what":"UuidGot","details":{"uuid":"private"}}),
         );
+        send(MessageKind::ConnectionInfo, json!({"what":"ConnectFailed"}));
         send(
             MessageKind::SubTaskExtraInfo,
             json!({"what":"FutureEvent","details":{"id":"private"}}),
@@ -364,6 +414,9 @@ mod tests {
         for expected in [
             CoreEvent::AccountSwitched("s****t".into()),
             CoreEvent::Connection(ConnectionEvent::UuidGot),
+            CoreEvent::Connection(ConnectionEvent::Failed(ConnectionFailure::ConnectFailed {
+                reason: None,
+            })),
         ] {
             let (
                 Response::Event(Event::Message {

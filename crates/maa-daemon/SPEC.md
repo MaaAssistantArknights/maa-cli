@@ -61,7 +61,7 @@ enum WhenBusy {
 }
 ```
 
-`DeviceSpec` 和 `RunPlan` 由 [maa-run-types](../maa-run-types/SPEC.md) 的 `plan` 功能提供，字段含义见 `maa-executor` 的 [SPEC.md](../maa-executor/SPEC.md) 第 3 节。
+[maa-run-types](../maa-run-types/SPEC.md) 的 `plan` 功能提供 `Submission` 及其所有字段的类型。`maa-daemon` 也导出 `Submission` 和 `WhenBusy`。`DeviceSpec` 和 `RunPlan` 的字段含义见 `maa-executor` 的 [SPEC.md](../maa-executor/SPEC.md) 第 3 节。
 
 `WhenBusy::Fail` 用于依赖当前游戏画面的命令，例如 `maa fight`：排队结束时，画面和账号可能已经改变。
 
@@ -188,8 +188,8 @@ flowchart LR
 消息使用 JSON-RPC 2.0，每行一条，最长 32 MiB，超过时连接断开。例如：
 
 ```json
-{"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol": 2, "client": "maa-cli/0.8.0"}}
-{"jsonrpc": "2.0", "id": 1, "result": {"protocol": 2, "server": "maa-cli/0.8.0"}}
+{"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol": 1, "client": "maa-cli/0.8.0"}}
+{"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "server": "maa-cli/0.8.0"}}
 {"jsonrpc": "2.0", "id": 2, "method": "run.cancel", "params": {"id": 3}}
 {"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "there is no run 3", "data": "not_found"}}
 ```
@@ -219,7 +219,7 @@ Rust 类型按以下规则转换为 JSON：
 
 ### 协议版本
 
-`protocol` 是 `u32` 类型的整数，当前为 2，只在修改不兼容时递增。第 2 版的 `run.message` 携带结构化事件，设备、计划和运行快照沿用原来的格式。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
+`protocol` 是 `u32` 类型的整数，当前为 1，只在修改不兼容时递增。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
 
 接口为实验性，协议版本可能随任何一次发布递增。以下部分永久不变，用于更新程序后查看和取消运行、重启旧 Daemon：
 

@@ -605,14 +605,14 @@ fn daemon_of_another_version() {
                 ("run.submit", submitted),
             ]),
             (PROTOCOL, vec![("run.list", json!({"result": []}))]),
-            (1, vec![("daemon.restart", refused)]),
-            (1, vec![("daemon.restart", ok.clone())]),
+            (PROTOCOL + 1, vec![("daemon.restart", refused)]),
+            (PROTOCOL + 1, vec![("daemon.restart", ok.clone())]),
             (PROTOCOL, vec![("device.click", restarting)]),
             (PROTOCOL, vec![("device.click", ok)]),
         ] {
             let (mut client, _) = listener.accept().unwrap();
             let mut requests = BufReader::new(client.try_clone().unwrap()).lines();
-            // Even a build with the same program version may use the old protocol.
+            // Builds with the same program version may use different protocols.
             let server = if protocol == PROTOCOL {
                 "maa-cli/0.0.0"
             } else {
@@ -623,6 +623,9 @@ fn daemon_of_another_version() {
                 let line = requests.next().unwrap().unwrap();
                 let request: serde_json::Value = serde_json::from_str(&line).unwrap();
                 assert_eq!(request["method"], method);
+                if method == "hello" {
+                    assert_eq!(request["params"]["protocol"], PROTOCOL);
+                }
                 answer["jsonrpc"] = json!("2.0");
                 answer["id"] = request["id"].clone();
                 writeln!(client, "{answer}").unwrap();

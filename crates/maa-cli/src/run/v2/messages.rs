@@ -1,7 +1,7 @@
 //! Render public observations from either a local run or the daemon.
 
 use log::{Level, log, trace};
-use maa_run_types::{ConnectionEvent, CoreEvent};
+use maa_run_types::{ConnectionEvent, ConnectionFailure, CoreEvent};
 
 pub fn log(message: &CoreEvent) {
     match describe(message) {
@@ -23,9 +23,12 @@ fn describe(message: &CoreEvent) -> Option<(Level, String)> {
         TaskStopped(task) => (Warn, format!("{task} Stopped")),
         TaskFailed(task) => (Error, format!("{task} Error")),
         GameOffline {
-            after_battle: false,
-            ..
-        } => (Warn, "GameOffline".into()),
+            during_login: true, ..
+        } => return None,
+        GameOffline {
+            after_battle: true, ..
+        } => (Warn, "GameOffline after battle".into()),
+        GameOffline { .. } => (Warn, "GameOffline".into()),
         AccountSwitched(account) => (Info, format!("Switched to account {account}")),
         GameStartFailed => (Error, "FailedToStartGame".into()),
         CopilotFileReadError => (Error, "CopilotFileReadError".into()),
@@ -122,9 +125,6 @@ fn describe(message: &CoreEvent) -> Option<(Level, String)> {
 
         BattleSeries(_)
         | StoneUsed(None)
-        | GameOffline {
-            after_battle: true, ..
-        }
         | ExplorationStarted(None)
         | AbandonConfirmed
         | ExplorationFailed
@@ -139,15 +139,12 @@ fn describe_connection(event: &ConnectionEvent) -> Option<(Level, String)> {
 
     Some(match event {
         UuidGot => (Debug, "Got UUID".into()),
-        ConnectFailed { reason } => (
+        Failed(problem @ ConnectionFailure::ConnectFailed { .. }) => (
             Error,
-            format!(
-                "Failed to connect to android device, {reason}, Please check your connect configuration"
-            ),
+            format!("{problem}. Please check your connection settings"),
         ),
+        Failed(problem) => (Error, problem.to_string()),
         ResolutionGot { width, height } => (Debug, format!("Got Resolution: {width} × {height}")),
-        UnsupportedResolution => (Error, "UnsupportedResolution".into()),
-        ResolutionError => (Error, "ResolutionAcquisitionFailure".into()),
         Connected => (Info, "Connected".into()),
         Disconnect => (Warn, "Disconnected".into()),
         ResolutionChanged => return None,
@@ -158,8 +155,6 @@ fn describe_connection(event: &ConnectionEvent) -> Option<(Level, String)> {
             (Info, format!("FastestWayToScreencap {method} {cost}"))
         }
         ScreencapCost { avg, min, max } => (Debug, format!("ScreencapCost {avg} ({min} ~ {max})")),
-        TouchModeNotAvailable => (Error, "TouchModeNotAvailable".into()),
-        UnsupportedPlayTools => (Error, "UnsupportedPlayTools".into()),
     })
 }
 
@@ -182,10 +177,16 @@ mod tests {
     fn user_messages() {
         use Level::*;
 
+        let offline = |during_login, after_battle| GameOffline {
+            during_login,
+            after_battle,
+        };
         for (message, level, text) in [
             (TaskStarted(TaskType::Fight), Info, "Fight Start"),
             (TaskStopped(TaskType::Fight), Warn, "Fight Stopped"),
             (TaskFailed(TaskType::Fight), Error, "Fight Error"),
+            (offline(false, false), Warn, "GameOffline"),
+            (offline(false, true), Warn, "GameOffline after battle"),
             (Connection(ConnectionEvent::UuidGot), Debug, "Got UUID"),
             (
                 Connection(ConnectionEvent::Disconnect),
@@ -199,6 +200,16 @@ mod tests {
                 }),
                 Debug,
                 "Got Resolution: 1920 × 1080",
+            ),
+            (
+                Connection(ConnectionEvent::Failed(
+                    ConnectionFailure::UnsupportedResolution {
+                        reason: Some("Not 16:9".into()),
+                        size: Some((1920, 1200)),
+                    },
+                )),
+                Error,
+                "UnsupportedResolution: Not 16:9 (1920 × 1200)",
             ),
             (
                 AccountSwitched("1**4".into()),
@@ -260,6 +271,8 @@ mod tests {
                 "{message:?}"
             );
         }
+        assert_eq!(describe(&offline(true, false)), None);
+        assert_eq!(describe(&offline(true, true)), None);
         assert_eq!(describe(&BattleSeries(2)), None);
     }
 }

@@ -2,7 +2,49 @@ use maa_task_params::TaskParams;
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
-use crate::{Phase, RunStatus, SessionStatus, TaskPosition, TaskStatus};
+use crate::{DeviceSpec, Phase, RunStatus, SessionStatus, TaskPosition, TaskStatus};
+
+/// The complete `params` of a daemon's `run.submit` request.
+///
+/// ```
+/// use maa_run_types::{DeviceSpec, RunPlan, Submission, WhenBusy};
+///
+/// fn params(device: DeviceSpec, plan: RunPlan) -> serde_json::Result<String> {
+///     serde_json::to_string(&Submission {
+///         name: "run daily".into(),
+///         device,
+///         plan,
+///         when_busy: WhenBusy::Queue,
+///         detached: false,
+///     })
+/// }
+/// ```
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Submission {
+    /// The name to display, for example `run daily`. Every client can see it, so it must not
+    /// contain an account.
+    pub name: String,
+    /// The device to use. All paths must be absolute, including the one of adb. Only the library
+    /// can be a file name that the system searches for.
+    pub device: DeviceSpec,
+    /// The plan to execute.
+    pub plan: RunPlan,
+    /// What to do if the device is in use.
+    pub when_busy: WhenBusy,
+    /// Whether the run goes on without its client.
+    pub detached: bool,
+}
+
+/// What to do with a run whose device is used by another run or program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhenBusy {
+    /// The run waits until the device is available.
+    Queue,
+    /// The run is refused, because it depends on what the game shows right now.
+    Fail,
+}
 
 /// The sessions to execute on a device, and what to do before and after them.
 ///

@@ -309,8 +309,8 @@ impl Worker {
     ///
     /// # Errors
     ///
-    /// Returns [`Rejected::ConnectFailed`] with the last problem that MaaCore reported, for example
-    /// `ConnectFailed: ConfigNotFound`.
+    /// Returns [`Rejected::ConnectFailed`] with the reported problem, for example
+    /// `UnsupportedResolution: Not 16:9 (1920 × 1200)`, or `unknown` if none was reported.
     pub async fn connect(&mut self, connection: &Connection) -> Result<()> {
         let request = Request::Connect(connection.clone());
         self.call(&request, self.timeouts.connect).await?;

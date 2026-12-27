@@ -401,7 +401,10 @@ mod tests {
         let daemon = async {
             let mut stream = BufReader::new(listener.accept().await.unwrap());
             stream.read_line(&mut String::new()).await.unwrap();
-            let answer = r#"{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"server":"old/1.0"}}"#;
+            let answer = serde_json::json!({
+                "jsonrpc": "2.0", "id": 1, "result": {"protocol": PROTOCOL + 1, "server": "old/1.0"}
+            })
+            .to_string();
             stream.write_all(answer.as_bytes()).await.unwrap();
             stream.write_all(b"\n").await.unwrap();
             stream

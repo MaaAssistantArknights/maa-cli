@@ -125,10 +125,8 @@ pub enum CoreEvent {
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionEvent {
     UuidGot,
-    ConnectFailed { reason: String },
+    Failed(ConnectionFailure),
     ResolutionGot { width: i64, height: i64 },
-    UnsupportedResolution,
-    ResolutionError,
     Connected,
     Disconnect,
     ResolutionChanged,
@@ -137,14 +135,57 @@ pub enum ConnectionEvent {
     ScreencapFailed,
     FastestWayToScreencap { method: String, cost: i64 },
     ScreencapCost { avg: i64, min: i64, max: i64 },
-    TouchModeNotAvailable,
-    UnsupportedPlayTools,
 }
 
 impl ConnectionEvent {
     /// Returns whether the device must be connected again.
     pub fn lost(&self) -> bool {
         matches!(self, Self::Disconnect | Self::ResolutionChanged)
+    }
+}
+
+/// A connection problem with a recognized reason, if available.
+///
+/// MaaCore may still succeed with a fallback configuration.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionFailure {
+    ConnectFailed {
+        reason: Option<String>,
+    },
+    UnsupportedResolution {
+        reason: Option<String>,
+        /// The reported width and height in pixels.
+        size: Option<(i64, i64)>,
+    },
+    ResolutionError {
+        reason: Option<String>,
+    },
+    TouchModeNotAvailable,
+    UnsupportedPlayTools {
+        reason: Option<String>,
+    },
+}
+
+impl fmt::Display for ConnectionFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (name, reason, size) = match self {
+            Self::ConnectFailed { reason } => ("ConnectFailed", reason, None),
+            Self::UnsupportedResolution { reason, size } => {
+                ("UnsupportedResolution", reason, *size)
+            }
+            Self::ResolutionError { reason } => ("ResolutionError", reason, None),
+            Self::TouchModeNotAvailable => return f.write_str("TouchModeNotAvailable"),
+            Self::UnsupportedPlayTools { reason } => ("UnsupportedPlayTools", reason, None),
+        };
+        f.write_str(name)?;
+        if let Some(reason) = reason {
+            write!(f, ": {reason}")?;
+        }
+        if let Some((width, height)) = size {
+            write!(f, " ({width} × {height})")?;
+        }
+        Ok(())
     }
 }
 
