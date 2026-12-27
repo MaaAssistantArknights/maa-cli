@@ -90,10 +90,12 @@ impl ActiveRun {
                     progress.update(&run);
                 }
                 Some(Notification::Message(message)) => {
-                    if let Some(at) = message.at {
+                    let name = message.at.map(|at| {
                         progress.enter_session(&run, at.session);
-                    }
-                    messages::log(&message.message);
+                        let task = &run.status.sessions[at.session].tasks[at.task];
+                        task.name.as_deref().unwrap_or(task.kind.to_str())
+                    });
+                    messages::log(&message.message, name);
                 }
                 Some(Notification::Lagged(count)) => warn!("{count} messages are missing"),
                 None => return Err(Error::Interrupted.into()),

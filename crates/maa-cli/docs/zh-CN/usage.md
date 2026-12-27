@@ -175,7 +175,7 @@ maa watch
 Summary
 ----------------------------------------
 [Fight] 22:55:25 - 23:00:23 (4m 58s) Completed
-Fight AP-5 4 times, drops:
+Fight AP-5 × 4, sanity potions × 2 (1 expiring), Originium × 1, drops:
 1. 采购凭证 × 41, 龙门币 × 720
 2. 采购凭证 × 42, 龙门币 × 720
 total drops: 采购凭证 × 83, 龙门币 × 1440

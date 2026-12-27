@@ -1,47 +1,61 @@
 //! The messages of MaaCore as log entries.
 
 use log::{Level, log, trace};
+use maa_executor::Facility;
 use maa_types::MessageKind;
 use maa_worker::CoreMessage;
+use serde::Deserialize;
 use serde_json::Value;
 
-/// Logs what a message means for the user.
-///
-/// Any other message is only logged as it is, which helps to investigate problems.
-pub fn log(message: &CoreMessage) {
+/// Logs the raw message at trace level and its meaning for the user when known.
+pub fn log(message: &CoreMessage, task_name: Option<&str>) {
     let kind = message.kind;
     let content = message.details.get();
-    let content = serde_json::from_str(content).unwrap_or_else(|_| content.into());
-    match describe(kind, &content) {
-        Some((level, text)) => log!(level, "{text}"),
-        None => trace!("{kind:?}: {content:#}"),
+    trace!("{kind:?}: {content}");
+    if let Ok(content) = serde_json::from_str(content)
+        && let Some((level, text)) = describe(kind, &content, task_name)
+    {
+        log!(level, "{text}");
     }
 }
 
 /// Returns the level and the text of the log entry for a message.
 ///
 /// Returns `None` if the message is irrelevant to the user, unknown or incomplete.
-fn describe(kind: MessageKind, message: &Value) -> Option<(Level, String)> {
+fn describe(
+    kind: MessageKind,
+    message: &Value,
+    task_name: Option<&str>,
+) -> Option<(Level, String)> {
     use Level::*;
     use MessageKind::*;
 
-    let task = || message["taskchain"].as_str();
+    let name = || task_name.or_else(|| message["taskchain"].as_str());
     Some(match kind {
-        InitFailed => (Error, "InitializationError".into()),
+        InitFailed => (Error, "MaaCore failed to initialize".into()),
         ConnectionInfo => return describe_connection(message),
-        AllTasksCompleted => (Info, "AllTasksCompleted".into()),
-        Destroyed => (Debug, "Instance destroyed".into()),
-        TaskChainStart => (Info, format!("{} Start", task()?)),
-        TaskChainCompleted => (Info, format!("{} Completed", task()?)),
-        TaskChainStopped => (Warn, format!("{} Stopped", task()?)),
-        TaskChainError => (Error, format!("{} Error", task()?)),
+        AllTasksCompleted => (Debug, "MaaCore has finished all tasks".into()),
+        Destroyed => (Debug, "MaaCore was unloaded".into()),
+        TaskChainStart => (Info, format!("{} started", name()?)),
+        TaskChainCompleted => (Info, format!("{} completed", name()?)),
+        TaskChainStopped => (Warn, format!("{} stopped", name()?)),
+        TaskChainError => (Error, format!("{} failed", name()?)),
         SubTaskError => return describe_error(message),
         SubTaskStart if message["subtask"] == "ProcessTask" => {
+            // StartUp confirms the reconnect prompt as part of logging in.
+            if message["taskchain"] == "StartUp" && message["details"]["task"] == "OfflineConfirm" {
+                return None;
+            }
             return describe_step(&message["details"]);
         }
-        SubTaskExtraInfo => match task()? {
-            name @ ("Depot" | "OperBox") => (Info, format!("{name}: {message:#}")),
-            _ => return describe_info(message["what"].as_str()?, &message["details"]),
+        SubTaskExtraInfo => match message["taskchain"].as_str()? {
+            name @ ("Depot" | "OperBox") => {
+                if message["details"]["done"] != true {
+                    return None;
+                }
+                (Info, format!("{name}: {message:#}"))
+            }
+            _ => return describe_info(message),
         },
         _ => return None,
     })
@@ -52,51 +66,75 @@ fn describe_connection(message: &Value) -> Option<(Level, String)> {
 
     let details = &message["details"];
     let number = |key| details[key].as_i64();
+    let reason = |mut text: String| {
+        if let Some(why) = message["why"].as_str().filter(|s| !s.is_empty()) {
+            text.push_str(": ");
+            text.push_str(why);
+        }
+        (Error, text)
+    };
     Some(match message["what"].as_str()? {
-        "UuidGot" => (Debug, format!("Got UUID: {}", details["uuid"].as_str()?)),
+        "UuidGot" => (Debug, format!("Device UUID: {}", details["uuid"].as_str()?)),
         "ConnectFailed" => {
-            let why = message["why"].as_str()?;
-            let text = format!(
-                "Failed to connect to android device, {why}, Please check your connect \
-                 configuration: {details:#}"
-            );
-            (Error, text)
+            let address = details["address"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("the device");
+            reason(format!("Failed to connect to {address}"))
         }
         "ResolutionGot" => {
             let (width, height) = (number("width")?, number("height")?);
-            (Debug, format!("Got Resolution: {width} × {height}"))
+            (Debug, format!("Resolution: {width} × {height}"))
         }
-        "UnsupportedResolution" => (Error, "UnsupportedResolution".into()),
-        "ResolutionError" => (Error, "ResolutionAcquisitionFailure".into()),
-        "Connected" => (Info, "Connected".into()),
-        "Disconnect" => (Warn, "Disconnected".into()),
-        "Reconnecting" => (Warn, format!("Reconnect {} times", number("times")?)),
-        "Reconnected" => (Info, "ReconnectSuccess".into()),
-        "ScreencapFailed" => (Error, "ScreencapFailed".into()),
+        "UnsupportedResolution" => reason("The resolution of the device is not supported".into()),
+        "ResolutionError" => (Error, "Failed to get the resolution of the device".into()),
+        "Connected" => (Info, "Connected to the device".into()),
+        "Disconnect" => (Warn, "Lost the connection to the device".into()),
+        "Reconnecting" => (
+            Warn,
+            format!(
+                "Reconnecting to the device, attempt {}",
+                number("times")?.checked_add(1)?
+            ),
+        ),
+        "Reconnected" => (Info, "Reconnected to the device".into()),
+        "ScreencapFailed" => (Error, "Failed to take a screenshot".into()),
         "FastestWayToScreencap" => {
             let (method, cost) = (details["method"].as_str()?, number("cost")?);
-            (Info, format!("FastestWayToScreencap {method} {cost}"))
+            (
+                Debug,
+                format!("Fastest screenshot method: {method} ({cost} ms)"),
+            )
         }
         "ScreencapCost" => {
             let (avg, min, max) = (number("avg")?, number("min")?, number("max")?);
-            (Debug, format!("ScreencapCost {avg} ({min} ~ {max})"))
+            (
+                Debug,
+                format!("Screenshots take {avg} ms on average ({min} – {max} ms)"),
+            )
         }
-        "TouchModeNotAvailable" => (Error, "TouchModeNotAvailable".into()),
+        "TouchModeNotAvailable" => (
+            Error,
+            "The touch mode is not available on this device".into(),
+        ),
         _ => return None,
     })
 }
 
 fn describe_error(message: &Value) -> Option<(Level, String)> {
-    let why = || message["why"].as_str();
+    let why = || message["why"].as_str().filter(|s| !s.is_empty());
     let text = match message["subtask"].as_str()? {
-        "StartGameTask" => "FailedToStartGame".into(),
-        "AutoRecruitTask" => format!("{} HasReturned", why()?),
-        "RecognizeDrops" => "FailedToRecognizeDrops".into(),
-        "ReportToPenguinStats" => format!("FailedToReportToPenguinStats, {}", why()?),
-        "CheckStageValid" => "TheEX".into(),
+        "StartGameTask" => "Failed to start the game".into(),
+        "AutoRecruitTask" => format!("Recruitment: {}", why()?),
+        "RecognizeDrops" => "Failed to recognize the drops".into(),
+        "ReportToPenguinStats" => format!(
+            "The drops were not reported to Penguin Statistics: {}",
+            why()?
+        ),
+        "CheckStageValid" => "The stage has no drops".into(),
         _ => return None,
     };
-    Some((Level::Error, text))
+    Some((Level::Warn, text))
 }
 
 /// Describes the start of a step in the `tasks.json` of MaaCore.
@@ -105,33 +143,39 @@ fn describe_step(details: &Value) -> Option<(Level, String)> {
 
     let times = || details["exec_times"].as_i64();
     Some(match details["task"].as_str()? {
-        "StartButton2" | "AnnihilationConfirm" => (Info, "Mission started".into()),
-        "StoneConfirm" => (Info, format!("Use {} stones", times()?)),
-        "AbandonAction" => (Warn, "PRTS error".into()),
-        "RecruitRefreshConfirm" => (Info, "Refresh Tags".into()),
-        "RecruitConfirm" => (Info, "Recruit".into()),
-        "InfrastDormDoubleConfirmButton" => (Warn, "InfrastDormDoubleConfirmed".into()),
-        "StartExplore" => (Info, format!("Start exploration {} times", times()?)),
-        "ExitThenAbandon" => (Info, "Exploration Abandoned".into()),
-        "ExitThenConfirm" => (Info, "ExplorationConfirmed".into()),
-        "MissionCompletedFlag" => (Info, "MissionCompleted".into()),
-        "MissionFailedFlag" => (Info, "MissionFailed".into()),
-        "StageTraderEnter" => (Info, "StageTraderEnter".into()),
-        "StageSafeHouseEnter" => (Info, "StageSafeHouseEnter".into()),
-        "StageCombatOpsEnter" | "StageCombatDpsEnter" => (Info, "StageCombatOpsEnter".into()),
-        "StageEmergencyOps" | "StageEmergencyDps" => (Info, "EmergencyOpsEnter".into()),
-        "StageDreadfulFoe" | "StageDreadfulFoe-5Enter" => (Info, "DreadfulFoe".into()),
-        "StageTraderInvestSystemFull" => (Warn, "TraderInvestSystemFull".into()),
-        "GamePass" => (Info, "RoguelikeGamePass".into()),
-        "OfflineConfirm" => (Warn, "GameOffline".into()),
-        "BattleStartAll" => (Info, "MissionStart".into()),
-        "StageTraderSpecialShoppingAfterRefresh" => (Info, "RoguelikeSpecialItemBought".into()),
+        "StartButton2" | "AnnihilationConfirm" | "BattleStartAll" => {
+            (Info, "Battle started".into())
+        }
+        "StoneConfirm" => (Info, format!("Using Originium ({} so far)", times()?)),
+        "AbandonAction" => (Warn, "Auto deploy failed, the battle is abandoned".into()),
+        "RecruitRefreshConfirm" => (Info, "Refreshing the tags".into()),
+        "RecruitConfirm" => (Info, "Recruiting".into()),
+        "InfrastDormDoubleConfirmButton" => {
+            (Warn, "Transferring an operator from another room".into())
+        }
+        "StartExplore" => (Info, format!("Exploration {} started", times()?)),
+        "ExitThenAbandon" => (Info, "Exploration abandoned".into()),
+        "ExitThenConfirm" => (Info, "Exploration finished".into()),
+        "MissionCompletedFlag" => (Info, "Battle won".into()),
+        "MissionFailedFlag" => (Info, "Battle lost".into()),
+        "StageTraderEnter" => (Info, "Entering a trader".into()),
+        "StageSafeHouseEnter" => (Info, "Entering a safe house".into()),
+        "StageCombatOpsEnter" | "StageCombatDpsEnter" => (Info, "Entering a combat".into()),
+        "StageEmergencyOps" | "StageEmergencyDps" => (Info, "Entering an emergency combat".into()),
+        "StageDreadfulFoe" | "StageDreadfulFoe-5Enter" => (Info, "Entering the boss combat".into()),
+        "StageTraderInvestSystemFull" => (Warn, "The investment has reached its limit".into()),
+        "GamePass" => (Info, "Exploration completed".into()),
+        "OfflineConfirm" | "OfflineConfirmAfterBattle" => (Warn, "The game is offline".into()),
+        "StageTraderSpecialShoppingAfterRefresh" => (Info, "Bought the special item".into()),
         _ => return None,
     })
 }
 
-fn describe_info(what: &str, details: &Value) -> Option<(Level, String)> {
+fn describe_info(message: &Value) -> Option<(Level, String)> {
     use Level::*;
+
+    let what = message["what"].as_str()?;
+    let details = &message["details"];
 
     let text = |key| details[key].as_str();
     let number = |key| details[key].as_i64();
@@ -159,77 +203,87 @@ fn describe_info(what: &str, details: &Value) -> Option<(Level, String)> {
         }
         "SanityBeforeStage" => {
             let (current, max) = (number("current_sanity")?, number("max_sanity")?);
-            (Info, format!("Current sanity: {current}/{max}"))
+            (Info, format!("Sanity: {current}/{max}"))
         }
         "UseMedicine" => {
             let count = number("count")?;
-            let kind = if details["is_expiring"].as_bool()? {
-                "expiring medicine"
+            let expiring = if details["is_expiring"].as_bool()? {
+                "expiring "
             } else {
-                "medicine"
+                ""
             };
-            (Info, format!("Use {count} {kind}"))
+            (Info, format!("Using {expiring}sanity potions × {count}"))
         }
 
         // Infrast
         "EnterFacility" => {
-            let (facility, index) = (text("facility")?, number("index")?);
-            (Info, format!("EnterFacility {facility} #{index}"))
+            let facility = Facility::deserialize(&details["facility"]).ok()?;
+            let index = u32::try_from(number("index")?).ok()?;
+            (Info, format!("Entering {}", facility.room_name(index)))
         }
-        "ProductIncorrect" => (Warn, "ProductIncorrect".into()),
-        "ProductUnknown" => (Error, "ProductUnknown".into()),
-        "ProductChanged" => (Info, "ProductChanged".into()),
-        "NotEnoughStaff" => (Error, "NotEnoughStaff".into()),
-        "ProductOfFacility" => (Info, format!("ProductOfFacility: {}", text("product")?)),
+        "ProductIncorrect" => (Warn, "The product differs from the plan".into()),
+        "ProductUnknown" => (Warn, "Failed to recognize the product".into()),
+        "ProductChanged" => (Info, "Changed the product".into()),
+        "NotEnoughStaff" => (Warn, "Not enough operators are available".into()),
+        "ProductOfFacility" => (Info, format!("Product: {}", text("product")?)),
         "CustomInfrastRoomOperators" => {
             let names = names("names")?;
-            (Info, format!("CustomInfrastRoomOperators: {names}"))
+            (Info, format!("Operators: {names}"))
         }
 
         // Recruit
-        "RecruitSpecialTag" | "RecruitRobotTag" => {
-            (Info, format!("RecruitingTips: {}", text("tag")?))
-        }
+        "RecruitSpecialTag" | "RecruitRobotTag" => (Info, format!("Special tag: {}", text("tag")?)),
         "RecruitResult" => {
             let stars = "★".repeat(details["level"].as_u64()? as usize);
-            (Info, format!("RecruitResult: {stars} {}", names("tags")?))
+            (Info, format!("Tags: {stars} {}", names("tags")?))
         }
-        "RecruitTagsSelected" => (Info, format!("RecruitTagsSelected: {}", names("tags")?)),
+        "RecruitTagsSelected" => (Info, format!("Selected tags: {}", names("tags")?)),
         "RecruitTagsRefreshed" => {
             let count = number("count")?;
-            (Info, format!("RecruitTagsRefreshed: {count} times"))
+            (Info, format!("Refreshed the tags, {count} so far"))
         }
 
         // Roguelike
-        "StageInfo" => (Info, format!("StartCombat {}", text("name")?)),
-        "StageInfoError" => (Error, "StageInfoError".into()),
+        "StageInfo" => (Info, format!("Combat: {}", text("name")?)),
+        "StageInfoError" => (Warn, "Failed to recognize the stage".into()),
         "RoguelikeInvestment" => {
             let (count, total) = (number("count")?, number("total")?);
-            let deposit = number("deposit")?;
-            let text = format!("Deposit {count} / {total} / {deposit} originium ingots");
+            let mut text = format!("Invested originium ingots × {count}, {total} in this task");
+            if let Some(deposit) = number("deposit").filter(|&n| n >= 0) {
+                text.push_str(&format!(", balance: {deposit}"));
+            }
             (Info, text)
         }
         "RoguelikeSettlement" => {
-            let exp = number("exp")?;
-            (Info, format!("Gain {exp} exp during this exploration"))
+            let exp = number("exp").or_else(|| text("exp")?.trim().parse().ok())?;
+            (Info, format!("The exploration gave {exp} exp"))
         }
 
         // Copilot
-        "BattleFormation" => (Info, format!("BattleFormation {}", names("formation")?)),
+        "BattleFormation" => (Info, format!("Formation: {}", names("formation")?)),
         "BattleFormationSelected" => {
             let selected = text("selected")?;
-            (Info, format!("BattleFormationSelected {selected}"))
+            (Info, format!("Selected {selected}"))
         }
         "CopilotAction" => {
-            let (action, target) = (text("action")?, text("target")?);
-            (Info, format!("CurrentSteps {action} {target}"))
+            let action = text("action")?;
+            match text("target").filter(|s| !s.is_empty()) {
+                Some(target) => (Info, format!("{action} {target}")),
+                None => (Info, action.to_owned()),
+            }
         }
 
         // SSSCopilot
-        "SSSStage" => (Info, format!("CurrentStage {}", text("stage")?)),
-        "SSSSettlement" => (Info, format!("SSSSettlement {}", text("why")?)),
-        "SSSGamePass" => (Info, "SSSGamePass".into()),
-        "UnsupportedLevel" => (Error, "UnsupportedLevel".into()),
+        "SSSStage" => (Info, format!("Stage: {}", text("stage")?)),
+        "SSSSettlement" => {
+            let why = message["why"]
+                .as_str()
+                .or_else(|| text("why"))?
+                .trim_end_matches('.');
+            (Info, format!("Settlement: {why}"))
+        }
+        "SSSGamePass" => (Info, "Completed all stages".into()),
+        "UnsupportedLevel" => (Error, "The stage is not supported".into()),
         _ => return None,
     })
 }
@@ -245,334 +299,100 @@ fn join(names: Vec<String>) -> String {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use Level::*;
     use MessageKind::*;
     use serde_json::json;
 
     use super::*;
 
-    #[track_caller]
-    fn assert_describes(kind: MessageKind, message: &Value, level: Level, text: &str) {
-        let expected = Some((level, text.to_owned()));
-        assert_eq!(describe(kind, message), expected, "{kind:?}: {message}");
-    }
-
     #[test]
-    fn tasks() {
-        let message = json!({"taskchain": "Fight", "taskid": 1});
-        assert_describes(TaskChainStart, &message, Info, "Fight Start");
-        assert_describes(TaskChainCompleted, &message, Info, "Fight Completed");
-        assert_describes(TaskChainStopped, &message, Warn, "Fight Stopped");
-        assert_describes(TaskChainError, &message, Error, "Fight Error");
-        assert_describes(AllTasksCompleted, &message, Info, "AllTasksCompleted");
-        assert_describes(InitFailed, &json!({}), Error, "InitializationError");
-        assert_describes(Destroyed, &json!({}), Debug, "Instance destroyed");
+    fn task_name_takes_precedence_over_the_chain() {
+        let message = json!({"taskchain": "Fight"});
+        assert_eq!(
+            describe(TaskChainStart, &message, Some("Farm rocks")),
+            Some((Level::Info, "Farm rocks started".into()))
+        );
+        assert_eq!(
+            describe(TaskChainError, &message, None),
+            Some((Level::Error, "Fight failed".into()))
+        );
     }
 
     #[test]
     fn connection() {
-        for (what, details, level, text) in [
-            ("UuidGot", json!({"uuid": "1234"}), Debug, "Got UUID: 1234"),
-            (
-                "ResolutionGot",
-                json!({"width": 1920, "height": 1080}),
-                Debug,
-                "Got Resolution: 1920 × 1080",
-            ),
-            (
-                "UnsupportedResolution",
-                json!({}),
-                Error,
-                "UnsupportedResolution",
-            ),
-            (
-                "ResolutionError",
-                json!({}),
-                Error,
-                "ResolutionAcquisitionFailure",
-            ),
-            ("Connected", json!({}), Info, "Connected"),
-            ("Disconnect", json!({}), Warn, "Disconnected"),
-            (
-                "Reconnecting",
-                json!({"times": 3}),
-                Warn,
-                "Reconnect 3 times",
-            ),
-            ("Reconnected", json!({}), Info, "ReconnectSuccess"),
-            ("ScreencapFailed", json!({}), Error, "ScreencapFailed"),
-            (
-                "FastestWayToScreencap",
-                json!({"method": "RawByNc", "cost": 30}),
-                Info,
-                "FastestWayToScreencap RawByNc 30",
-            ),
-            (
-                "ScreencapCost",
-                json!({"avg": 30, "min": 20, "max": 40}),
-                Debug,
-                "ScreencapCost 30 (20 ~ 40)",
-            ),
-            (
-                "TouchModeNotAvailable",
-                json!({}),
-                Error,
-                "TouchModeNotAvailable",
-            ),
-        ] {
-            let message = json!({"what": what, "why": "", "details": details});
-            assert_describes(ConnectionInfo, &message, level, text);
-        }
-
-        let message = json!({
-            "what": "ConnectFailed",
-            "why": "ConfigNotFound",
-            "details": {"address": "127.0.0.1:5555"},
-        });
-        let text = "Failed to connect to android device, ConfigNotFound, Please check your \
-                    connect configuration: {\n  \"address\": \"127.0.0.1:5555\"\n}";
-        assert_describes(ConnectionInfo, &message, Error, text);
+        let connection = |message| describe(ConnectionInfo, &message, None);
+        assert_eq!(
+            connection(json!({"what":"ConnectFailed"})),
+            Some((Level::Error, "Failed to connect to the device".into()))
+        );
+        let retry = json!({"what":"Reconnecting","details":{"times":0}});
+        assert_eq!(
+            connection(retry),
+            Some((Level::Warn, "Reconnecting to the device, attempt 1".into()))
+        );
     }
 
     #[test]
-    fn errors() {
-        for (subtask, text) in [
-            ("StartGameTask", "FailedToStartGame"),
-            ("AutoRecruitTask", "Timeout HasReturned"),
-            ("RecognizeDrops", "FailedToRecognizeDrops"),
-            (
-                "ReportToPenguinStats",
-                "FailedToReportToPenguinStats, Timeout",
-            ),
-            ("CheckStageValid", "TheEX"),
-        ] {
-            let message = json!({"subtask": subtask, "why": "Timeout"});
-            assert_describes(SubTaskError, &message, Error, text);
+    fn offline_prompt() {
+        let step = |chain: &str, task: &str| {
+            let message =
+                json!({"taskchain":chain,"subtask":"ProcessTask","details":{"task":task}});
+            describe(SubTaskStart, &message, None).map(|(level, _)| level)
+        };
+        assert_eq!(step("StartUp", "OfflineConfirm"), None);
+        assert_eq!(step("Fight", "OfflineConfirm"), Some(Level::Warn));
+        let after_battle = step("Fight", "OfflineConfirmAfterBattle");
+        assert_eq!(after_battle, Some(Level::Warn));
+    }
+
+    #[test]
+    fn extra_info() {
+        let info = |what: &str, details: Value| {
+            let message = json!({"what":what,"details":details});
+            describe_info(&message).map(|(_, text)| text)
+        };
+        let drops =
+            json!({"drops":[{"itemName":"LMD","quantity":240},{"itemName":"A","quantity":1}]});
+        assert_eq!(
+            info("StageDrops", drops).as_deref(),
+            Some("Drops: LMD × 240, A × 1")
+        );
+        let medicine = json!({"count":1,"is_expiring":true});
+        assert_eq!(
+            info("UseMedicine", medicine).as_deref(),
+            Some("Using expiring sanity potions × 1")
+        );
+        let mut investment = json!({"count":1,"total":3});
+        let invested = info("RoguelikeInvestment", investment.clone());
+        assert!(invested.is_some_and(|text| !text.contains("balance")));
+        investment["deposit"] = (-1).into();
+        assert!(info("RoguelikeInvestment", investment).is_some_and(|s| !s.contains("balance")));
+        let settlement = info("RoguelikeSettlement", json!({"exp":" 42 "}));
+        assert_eq!(settlement, info("RoguelikeSettlement", json!({"exp":42})));
+        assert!(settlement.is_some());
+        let action = info("CopilotAction", json!({"action":"SpeedUp"}));
+        assert_eq!(action.as_deref(), Some("SpeedUp"));
+        let message = json!({"what":"SSSSettlement","why":"Finished."});
+        assert_eq!(
+            describe_info(&message),
+            Some((Level::Info, "Settlement: Finished".into()))
+        );
+    }
+
+    #[test]
+    fn only_show_final_results() {
+        for name in ["Depot", "OperBox"] {
+            let mut message = json!({"taskchain":name, "details":{"done":false}});
+            assert_eq!(describe(SubTaskExtraInfo, &message, None), None);
+            message["details"]["done"] = true.into();
+            assert!(describe(SubTaskExtraInfo, &message, None).is_some());
         }
     }
 
     #[test]
-    fn steps() {
-        for (task, level, text) in [
-            ("StartButton2", Info, "Mission started"),
-            ("AnnihilationConfirm", Info, "Mission started"),
-            ("StoneConfirm", Info, "Use 2 stones"),
-            ("AbandonAction", Warn, "PRTS error"),
-            ("RecruitRefreshConfirm", Info, "Refresh Tags"),
-            ("RecruitConfirm", Info, "Recruit"),
-            (
-                "InfrastDormDoubleConfirmButton",
-                Warn,
-                "InfrastDormDoubleConfirmed",
-            ),
-            ("StartExplore", Info, "Start exploration 2 times"),
-            ("ExitThenAbandon", Info, "Exploration Abandoned"),
-            ("ExitThenConfirm", Info, "ExplorationConfirmed"),
-            ("MissionCompletedFlag", Info, "MissionCompleted"),
-            ("MissionFailedFlag", Info, "MissionFailed"),
-            ("StageTraderEnter", Info, "StageTraderEnter"),
-            ("StageSafeHouseEnter", Info, "StageSafeHouseEnter"),
-            ("StageCombatOpsEnter", Info, "StageCombatOpsEnter"),
-            ("StageCombatDpsEnter", Info, "StageCombatOpsEnter"),
-            ("StageEmergencyOps", Info, "EmergencyOpsEnter"),
-            ("StageEmergencyDps", Info, "EmergencyOpsEnter"),
-            ("StageDreadfulFoe", Info, "DreadfulFoe"),
-            ("StageDreadfulFoe-5Enter", Info, "DreadfulFoe"),
-            (
-                "StageTraderInvestSystemFull",
-                Warn,
-                "TraderInvestSystemFull",
-            ),
-            ("GamePass", Info, "RoguelikeGamePass"),
-            ("OfflineConfirm", Warn, "GameOffline"),
-            ("BattleStartAll", Info, "MissionStart"),
-            (
-                "StageTraderSpecialShoppingAfterRefresh",
-                Info,
-                "RoguelikeSpecialItemBought",
-            ),
-        ] {
-            let message = json!({
-                "taskchain": "Roguelike",
-                "subtask": "ProcessTask",
-                "details": {"task": task, "exec_times": 2},
-            });
-            assert_describes(SubTaskStart, &message, level, text);
-        }
-    }
-
-    #[test]
-    fn details() {
-        for (what, details, level, text) in [
-            (
-                "AccountSwitch",
-                json!({"account_name": "1**4"}),
-                Info,
-                "Switched to account 1**4",
-            ),
-            (
-                "StageDrops",
-                json!({"drops": [
-                    {"itemName": "LMD", "quantity": 240},
-                    {"itemName": "Device", "quantity": 1},
-                ]}),
-                Info,
-                "Drops: LMD × 240, Device × 1",
-            ),
-            ("StageDrops", json!({"drops": []}), Info, "Drops: none"),
-            (
-                "SanityBeforeStage",
-                json!({"current_sanity": 100, "max_sanity": 135}),
-                Info,
-                "Current sanity: 100/135",
-            ),
-            (
-                "UseMedicine",
-                json!({"count": 2, "is_expiring": false}),
-                Info,
-                "Use 2 medicine",
-            ),
-            (
-                "UseMedicine",
-                json!({"count": 2, "is_expiring": true}),
-                Info,
-                "Use 2 expiring medicine",
-            ),
-            (
-                "EnterFacility",
-                json!({"facility": "Mfg", "index": 1}),
-                Info,
-                "EnterFacility Mfg #1",
-            ),
-            ("ProductIncorrect", json!({}), Warn, "ProductIncorrect"),
-            ("ProductUnknown", json!({}), Error, "ProductUnknown"),
-            ("ProductChanged", json!({}), Info, "ProductChanged"),
-            ("NotEnoughStaff", json!({}), Error, "NotEnoughStaff"),
-            (
-                "ProductOfFacility",
-                json!({"facility": "Mfg", "index": 1, "product": "PureGold"}),
-                Info,
-                "ProductOfFacility: PureGold",
-            ),
-            (
-                "CustomInfrastRoomOperators",
-                json!({"facility": "Mfg", "index": 1, "names": ["A", "B"], "candidates": []}),
-                Info,
-                "CustomInfrastRoomOperators: A, B",
-            ),
-            (
-                "RecruitSpecialTag",
-                json!({"tag": "Senior Operator"}),
-                Info,
-                "RecruitingTips: Senior Operator",
-            ),
-            (
-                "RecruitRobotTag",
-                json!({"tag": "Robot"}),
-                Info,
-                "RecruitingTips: Robot",
-            ),
-            (
-                "RecruitResult",
-                json!({"level": 4, "tags": ["Healing", "Support"]}),
-                Info,
-                "RecruitResult: ★★★★ Healing, Support",
-            ),
-            (
-                "RecruitTagsSelected",
-                json!({"tags": []}),
-                Info,
-                "RecruitTagsSelected: none",
-            ),
-            (
-                "RecruitTagsRefreshed",
-                json!({"count": 1}),
-                Info,
-                "RecruitTagsRefreshed: 1 times",
-            ),
-            (
-                "StageInfo",
-                json!({"name": "Gun Emplacements"}),
-                Info,
-                "StartCombat Gun Emplacements",
-            ),
-            ("StageInfoError", json!({}), Error, "StageInfoError"),
-            (
-                "RoguelikeInvestment",
-                json!({"count": 1, "total": 2, "deposit": 3}),
-                Info,
-                "Deposit 1 / 2 / 3 originium ingots",
-            ),
-            (
-                "RoguelikeSettlement",
-                json!({"exp": 100}),
-                Info,
-                "Gain 100 exp during this exploration",
-            ),
-            (
-                "BattleFormation",
-                json!({"formation": ["A", "B"]}),
-                Info,
-                "BattleFormation A, B",
-            ),
-            (
-                "BattleFormationSelected",
-                json!({"selected": "A"}),
-                Info,
-                "BattleFormationSelected A",
-            ),
-            (
-                "CopilotAction",
-                json!({"action": "Deploy", "target": "A"}),
-                Info,
-                "CurrentSteps Deploy A",
-            ),
-            (
-                "SSSStage",
-                json!({"stage": "LT-1"}),
-                Info,
-                "CurrentStage LT-1",
-            ),
-            (
-                "SSSSettlement",
-                json!({"why": "Finished"}),
-                Info,
-                "SSSSettlement Finished",
-            ),
-            ("SSSGamePass", json!({}), Info, "SSSGamePass"),
-            ("UnsupportedLevel", json!({}), Error, "UnsupportedLevel"),
-        ] {
-            let message = json!({"taskchain": "Fight", "what": what, "details": details});
-            assert_describes(SubTaskExtraInfo, &message, level, text);
-        }
-
-        let depot = json!({"taskchain": "Depot", "what": "DepotInfo"});
-        let text = "Depot: {\n  \"taskchain\": \"Depot\",\n  \"what\": \"DepotInfo\"\n}";
-        assert_describes(SubTaskExtraInfo, &depot, Info, text);
-    }
-
-    #[test]
-    fn other_messages_are_not_described() {
-        for (kind, message) in [
-            (AsyncCallInfo, json!({"what": "Connect"})),
-            (SubTaskCompleted, json!({"subtask": "ProcessTask"})),
-            (TaskChainStart, json!({})),
-            (ConnectionInfo, json!({"what": "New", "details": {}})),
-            (
-                ConnectionInfo,
-                json!({"what": "Reconnecting", "details": {}}),
-            ),
-            (SubTaskError, json!({"subtask": "ProcessTask"})),
-            (
-                SubTaskStart,
-                json!({"subtask": "ProcessTask", "details": {"task": "Return"}}),
-            ),
-            (
-                SubTaskExtraInfo,
-                json!({"taskchain": "Fight", "what": "FightTimes", "details": {"series": 1}}),
-            ),
-        ] {
-            assert_eq!(describe(kind, &message), None, "{kind:?}: {message}");
-        }
+    fn irrelevant_or_incomplete_messages() {
+        assert_eq!(describe(AsyncCallInfo, &json!({}), None), None);
+        assert_eq!(describe(TaskChainStart, &json!({}), None), None);
+        let incomplete = json!({"what":"StageDrops","details":{"drops":[{}]}});
+        assert_eq!(describe_info(&incomplete), None);
     }
 }

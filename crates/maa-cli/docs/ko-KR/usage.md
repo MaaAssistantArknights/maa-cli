@@ -175,7 +175,7 @@ maa watch
 Summary
 ----------------------------------------
 [Fight] 22:55:25 - 23:00:23 (4m 58s) Completed
-Fight AP-5 4 times, drops:
+Fight AP-5 × 4, sanity potions × 2 (1 expiring), Originium × 1, drops:
 1. 구매증명서 × 41, 용문폐 × 720
 2. 구매증명서 × 42, 용문폐 × 720
 total drops: 구매증명서 × 83, 용문폐 × 1440

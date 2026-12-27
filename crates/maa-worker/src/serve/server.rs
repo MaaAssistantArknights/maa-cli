@@ -237,7 +237,10 @@ impl<C: Core, W: Write> Server<C, W> {
             Some(Call::Connect) => {
                 // Only this is reliable: MaaCore may report a failure and then try something else.
                 self.connected = succeeded;
-                let problem = self.problem.take().unwrap_or_else(|| "unknown".to_owned());
+                let problem = self
+                    .problem
+                    .take()
+                    .unwrap_or_else(|| "MaaCore gave no reason".to_owned());
                 succeeded
                     .then_some(Value::Done)
                     .ok_or(Rejected::ConnectFailed(problem))

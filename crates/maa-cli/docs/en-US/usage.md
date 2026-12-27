@@ -175,7 +175,7 @@ At the end of a run, maa-cli prints when each task started and ended, and its re
 Summary
 ----------------------------------------
 [Fight] 22:55:25 - 23:00:23 (4m 58s) Completed
-Fight AP-5 4 times, drops:
+Fight AP-5 × 4, sanity potions × 2 (1 expiring), Originium × 1, drops:
 1. Purchase Certificate × 41, LMD × 720
 2. Purchase Certificate × 42, LMD × 720
 total drops: Purchase Certificate × 83, LMD × 1440

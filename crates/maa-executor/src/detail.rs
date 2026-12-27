@@ -202,16 +202,16 @@ impl fmt::Display for FightDetail {
             write!(f, " {stage}")?;
         }
         if self.times != 0 {
-            write!(f, " {} times", self.times)?;
+            write!(f, " × {}", self.times)?;
         }
         if self.medicine != 0 {
-            write!(f, ", used {} medicine", self.medicine)?;
+            write!(f, ", sanity potions × {}", self.medicine)?;
         }
         if self.expiring_medicine != 0 {
             write!(f, " ({} expiring)", self.expiring_medicine)?;
         }
         if self.stone != 0 {
-            write!(f, ", used {} stone", self.stone)?;
+            write!(f, ", Originium × {}", self.stone)?;
         }
         if !self.drops.is_empty() {
             writeln!(f, ", drops:")?;
@@ -321,7 +321,7 @@ impl fmt::Display for RecruitDetail {
         ] {
             let count = self.count(action);
             if count > 0 {
-                writeln!(f, "{name} {count} times")?;
+                writeln!(f, "{name} × {count}")?;
             }
         }
         Ok(())
@@ -433,17 +433,39 @@ impl InfrastDetail {
 impl fmt::Display for InfrastDetail {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for room in &self.rooms {
-            write!(f, "{}", room.facility)?;
-            if let Some(product) = &room.product {
-                write!(f, "({product})")?;
+            write!(f, "{}", room.facility.room_name(room.index))?;
+            if let Some(product) = room.product.as_deref().filter(|s| !s.is_empty()) {
+                write!(f, ": {product}")?;
             }
-            write!(f, " with operators: {}", join_or_unknown(&room.operators))?;
+            if !room.operators.is_empty() {
+                write!(f, ", operators: {}", room.operators.join(", "))?;
+            }
             if !room.candidates.is_empty() {
-                write!(f, ", [{}]", room.candidates.join(", "))?;
+                write!(f, ", candidates: {}", room.candidates.join(", "))?;
             }
             writeln!(f)?;
         }
         Ok(())
+    }
+}
+
+impl Facility {
+    /// Returns the in-game name of the room at this zero-based index within the facility type.
+    pub fn room_name(self, index: u32) -> String {
+        let number = u64::from(index) + 1;
+        match self {
+            Self::Control => "Control Center".into(),
+            Self::Mfg => format!("Factory {number}"),
+            Self::Trade => format!("Trading Post {number}"),
+            Self::Power => format!("Power Plant {number}"),
+            Self::Office => "Office".into(),
+            Self::Reception => "Reception Room".into(),
+            Self::Dorm => format!("Dormitory {number}"),
+            Self::Processing => "Workshop".into(),
+            Self::Training => "Training Room".into(),
+            Self::Recycle => "Recycling Station".into(),
+            Self::Unknown => "Unknown room".into(),
+        }
     }
 }
 
@@ -709,7 +731,7 @@ mod tests {
         ]);
         assert_eq!(
             detail.to_string(),
-            "Fight TS-9 4 times, used 1 medicine (1 expiring), used 2 stone, drops:\n\
+            "Fight TS-9 × 4, sanity potions × 1 (1 expiring), Originium × 2, drops:\n\
              1. A × 1, B × 2\n\
              2. A × 1, C × 3\n\
              total drops: A × 2, B × 2, C × 3\n",
@@ -739,7 +761,7 @@ mod tests {
             times: 1,
             ..Default::default()
         });
-        assert_eq!(detail.to_string(), "Fight TS-9 1 times\n");
+        assert_eq!(detail.to_string(), "Fight TS-9 × 1\n");
     }
 
     #[test]
@@ -758,7 +780,7 @@ mod tests {
         ]);
         assert_eq!(
             detail.to_string(),
-            "Fight 1-7 7 times, drops:\n\
+            "Fight 1-7 × 7, drops:\n\
              1.\n\
              2. A × 3\n\
              3.\n\
@@ -787,8 +809,8 @@ mod tests {
              3. ★★★ E, F, Refreshed\n\
              4. ★★★★ G, H, Recruited\n\
              5. ★★★★★ I, J\n\
-             Recruited 2 times\n\
-             Refreshed 2 times\n",
+             Recruited × 2\n\
+             Refreshed × 2\n",
         );
 
         let detail = collect(TaskType::Recruit, [
@@ -799,7 +821,7 @@ mod tests {
             detail.to_string(),
             "Detected tags:\n\
              1. ★★★ A, B, Recruited\n\
-             Recruited 1 times\n",
+             Recruited × 1\n",
         );
 
         let detail = collect(TaskType::Recruit, [
@@ -812,7 +834,7 @@ mod tests {
             "Detected tags:\n\
              1. ★★★ A, B, Refreshed\n\
              2. ★★★★ C, D\n\
-             Refreshed 1 times\n",
+             Refreshed × 1\n",
         );
     }
 
@@ -821,13 +843,15 @@ mod tests {
         let detail = collect(TaskType::Infrast, [
             operators("Office", 1, &[], &[]),
             product("Office", 1),
+            product("Mfg", 0),
             product("Mfg", 1),
             operators("Mfg", 1, &["A", "B"], &["C", "D"]),
         ]);
         assert_eq!(
             detail.to_string(),
-            "Mfg(Product) with operators: A, B, [C, D]\n\
-             Office with operators: unknown\n",
+            "Factory 1: Product\n\
+             Factory 2: Product, operators: A, B, candidates: C, D\n\
+             Office\n",
         );
 
         let TaskDetail::Infrast(detail) = collect(TaskType::Infrast, [

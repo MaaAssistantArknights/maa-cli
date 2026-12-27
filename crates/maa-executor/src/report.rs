@@ -75,7 +75,12 @@ impl ReportRequest {
             headers,
             body,
         } = self;
-        log::info!("{subtask}: {url}");
+        let service = match subtask.as_str() {
+            "ReportToPenguinStats" => "Penguin Statistics",
+            "ReportToYituliu" => "Yituliu",
+            other => other,
+        };
+        log::debug!("Reporting to {service}: {url}");
 
         let mut request = agent
             .post(url)
@@ -86,16 +91,16 @@ impl ReportRequest {
         }
         match request.body(body).send().await {
             Ok(response) if response.status().is_success() => {
-                log::info!("Successfully {subtask}");
+                log::info!("Reported to {service}");
             }
-            Ok(response) => log::warn!("Failed to {subtask}: HTTP {}", response.status()),
+            Ok(response) => log::warn!("Failed to report to {service}: HTTP {}", response.status()),
             Err(error) => {
                 let error = error.without_url();
                 let mut cause: &dyn std::error::Error = &error;
                 while let Some(source) = cause.source() {
                     cause = source;
                 }
-                log::warn!("Failed to {subtask}: {cause}");
+                log::warn!("Failed to report to {service}: {cause}");
             }
         }
     }
@@ -228,7 +233,7 @@ mod tests {
         respond(received, 200);
         reporter.finish(LONG).await;
         assert_eq!(logs_containing("ReportUnchanged").len(), 2);
-        assert_eq!(logs_containing("Successfully ReportUnchanged").len(), 1);
+        assert_eq!(logs_containing("Reported to ReportUnchanged").len(), 1);
     }
 
     #[tokio::test]
@@ -247,7 +252,7 @@ mod tests {
             respond(request, 200);
         }
         finish.await.unwrap();
-        assert_eq!(logs_containing("Successfully ReportSlowly").len(), 2);
+        assert_eq!(logs_containing("Reported to ReportSlowly").len(), 2);
     }
 
     #[tokio::test]
@@ -264,7 +269,7 @@ mod tests {
 
         // As long as the runtime lives, the report can still succeed.
         respond(received, 200);
-        while logs_containing("Successfully ReportTooLate").is_empty() {
+        while logs_containing("Reported to ReportTooLate").is_empty() {
             assert!(start.elapsed() < LONG);
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -281,10 +286,10 @@ mod tests {
         reporter.report(&request("ReportToNobody", &url));
         reporter.finish(LONG).await;
 
-        assert_eq!(logs_containing("Failed to ReportRejected"), [
-            "Failed to ReportRejected: HTTP 500 Internal Server Error"
+        assert_eq!(logs_containing("Failed to report to ReportRejected"), [
+            "Failed to report to ReportRejected: HTTP 500 Internal Server Error"
         ]);
-        let failures = logs_containing("Failed to ReportToNobody");
+        let failures = logs_containing("Failed to report to ReportToNobody");
         assert_eq!(failures.len(), 1);
         assert!(failures[0].contains("os error"), "{failures:?}");
     }

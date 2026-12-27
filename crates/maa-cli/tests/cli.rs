@@ -1336,7 +1336,7 @@ esac
             .stderr(fs::File::create(&log).unwrap())
             .spawn()
             .unwrap();
-        wait_for_log(&log, "StartUp Start", &mut child);
+        wait_for_log(&log, "StartUp started", &mut child);
         if with_daemon {
             let list = sandbox.run(&["ps"]);
             assert!(list.contains("run daily"), "{list}");
