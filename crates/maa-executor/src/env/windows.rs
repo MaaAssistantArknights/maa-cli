@@ -11,6 +11,7 @@ const POLL: Duration = Duration::from_millis(500);
 
 pub(crate) struct Emulator {
     pub manager: String,
+    pub adb: String,
     pub index: u16,
     pub mumu: bool,
     pub address: String,
@@ -61,6 +62,19 @@ impl Emulator {
         Ok(self.status().await? != Status::Stopped)
     }
 
+    async fn has_booted(&self, address: &str) -> Result<bool> {
+        if self.mumu || !address.starts_with("emulator-") {
+            return Ok(true);
+        }
+        let mut cmd = (self.programs)(&self.adb);
+        cmd.args(["-s", address, "shell", "getprop", "sys.boot_completed"]);
+        match run(cmd).await {
+            Ok(boot) => Ok(boot.trim() == "1"),
+            Err(EnvError::Failed { .. }) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     pub(super) async fn ensure_running(
         &self,
         start: bool,
@@ -78,7 +92,9 @@ impl Emulator {
             *started = true;
         }
         loop {
-            if let Status::Ready { address, pid } = status {
+            if let Status::Ready { address, pid } = status
+                && self.has_booted(&address).await?
+            {
                 return Ok((address, pid));
             }
             sleep(POLL).await;
@@ -151,7 +167,8 @@ fn ld_status(output: &str, index: u16, address: &str) -> Result<Status> {
                 pid: Some(pid as u32),
             }),
             "0" if pid <= 0 && vm <= 0 => Ok(Status::Stopped),
-            "0" | "1" => Ok(Status::Starting),
+            // LDPlayer 14 reports 2 while Android boots.
+            "0" | "1" | "2" => Ok(Status::Starting),
             _ => Err(EnvError::Manager(format!("invalid LDPlayer status: {row}"))),
         };
     }
@@ -187,6 +204,13 @@ mod tests {
         }
         assert!(mumu_status(r#"{"error_code":1}"#, "").is_err());
         assert!(mumu_status("", "").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn ldplayer_14_booting() -> Result<()> {
+        let row = "0,LDPlayer,460492,1246882,2,4072,24160,2560,1440,320";
+        assert_eq!(ld_status(row, 0, "emulator-5554")?, Status::Starting);
         Ok(())
     }
 

@@ -106,6 +106,7 @@ impl Environment {
                 }
                 Self::Windows(windows::Emulator {
                     manager: manager.clone(),
+                    adb: spec.connection.adb_path.clone(),
                     index: *index,
                     address,
                     mumu: matches!(spec.environment, Some(Env::MuMu { .. })),
