@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 log = { workspace = true }
+maa-callback = { workspace = true }
 maa-core = { workspace = true, features = ["runtime"] }
 maa-run-types = { workspace = true, features = ["device"] }
 maa-types = { workspace = true, features = ["serde"] }
