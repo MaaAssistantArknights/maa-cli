@@ -130,7 +130,7 @@ pub(crate) enum Command {
         #[command(flatten)]
         common: run::CommonArgs,
     },
-    /// Start or stop Waydroid or a named Android Virtual Device
+    /// Start or stop BlueStacks, Waydroid or a named Android Virtual Device
     #[command(subcommand)]
     Device(DeviceCommand),
     /// Save a screenshot as PNG, or write it to stdout with `-`

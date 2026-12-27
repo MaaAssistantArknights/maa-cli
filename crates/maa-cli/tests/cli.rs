@@ -1124,7 +1124,7 @@ fn preset_commands() {
     for command in ["start", "stop"] {
         let stderr = sandbox.fail(&["device", command]);
         assert!(
-            stderr.contains("only start or stop Waydroid or an AVD"),
+            stderr.contains("only start or stop BlueStacks, Waydroid or an AVD"),
             "{stderr}"
         );
     }

@@ -151,6 +151,54 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "BlueStacks"
+            },
+            "path": {
+              "type": "string",
+              "description": "The directory containing HD-Player.exe and HD-Adb.exe.",
+              "minLength": 1
+            },
+            "config_path": {
+              "type": "string",
+              "description": "The bluestacks.conf of this installation.",
+              "minLength": 1
+            },
+            "instance": {
+              "type": "string",
+              "description": "The instance ID in bluestacks.conf, such as Pie64_2.",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "address": {
+              "type": "string",
+              "description": "A fixed address instead of the port reported by BlueStacks."
+            },
+            "lifecycle": {
+              "description": "Who starts and stops the instance.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Lifecycle"
+                }
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Whether to use the ADB client of MaaCore.",
+              "default": false
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "config_path",
+            "instance"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "MuMuPro"
             },
             "address": {

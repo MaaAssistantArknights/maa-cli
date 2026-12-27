@@ -76,6 +76,7 @@ All fields except `version` and `device` are optional.
 | --- | --- | --- |
 | `ADB` | Any emulator or phone that is available through ADB | The only online device |
 | `AVD` | Android Emulator or ModAVD | `emulator-5554` with `avd_name`, otherwise the only online device |
+| `BlueStacks` | BlueStacks 5 (Windows) | Current ADB port of the instance |
 | `MuMuPro` | MuMu Player Pro on macOS | `127.0.0.1:16384` |
 | `Androws` | Tencent Androws on Windows | `127.0.0.1:5555` |
 | `Waydroid` | Waydroid on Linux | Detected automatically, cannot be set |
@@ -112,6 +113,23 @@ type = "MuMuPro"
 | `touch_mode` | `MaaTouch` | The [touch mode][touch-modes]: `MaaTouch`, `MiniTouch`, `ADB` or `MaaFwAdb` |
 | `adb_lite` | `false` | Use the ADB client of MaaCore instead of `adb` |
 | `config` | Depends on the type and the system | The connection config of MaaCore, which you usually do not need to set. It is a `configName` in `config.json` of its resources |
+
+#### BlueStacks 5 (Windows)
+
+```toml
+version = 2
+
+[device]
+type = "BlueStacks"
+path = 'C:\Program Files\BlueStacks_nxt'
+config_path = 'C:\ProgramData\BlueStacks_nxt\bluestacks.conf'
+instance = "Pie64"
+lifecycle = "auto"
+```
+
+Enable ADB debugging in BlueStacks 5. Set `path` to the directory containing `HD-Player.exe` and `HD-Adb.exe`, and `config_path` to the configuration file of the same installation. The Chinese edition usually uses `BlueStacks_nxt_cn`. For `instance` use the internal ID such as `Pie64` in `bst.instance.Pie64.status.adb_port`, not the display name.
+
+The port is read again on connection. Set `address` to use a fixed address. `adb_lite` defaults to `false`. The `lifecycle` rules are the same as for [Waydroid](#waydroid). Startup waits for Android to boot. Stopping requests a normal close of the selected instance. If prompted, confirm in BlueStacks.
 
 #### Android Emulator
 

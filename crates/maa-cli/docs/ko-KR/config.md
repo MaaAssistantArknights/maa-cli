@@ -76,6 +76,7 @@ Profile은 `$MAA_CONFIG_DIR/profiles` 디렉터리에 있습니다. 기본적으
 | --- | --- | --- |
 | `ADB` | ADB로 연결할 수 있는 모든 에뮬레이터와 실제 기기 | 유일한 온라인 기기 |
 | `AVD` | Android Emulator 또는 ModAVD | `avd_name` 지정 시 `emulator-5554`, 생략 시 유일한 온라인 기기 |
+| `BlueStacks` | BlueStacks 5 (Windows) | 현재 인스턴스의 ADB 포트 |
 | `MuMuPro` | macOS의 MuMu Player Pro | `127.0.0.1:16384` |
 | `Androws` | Windows의 Tencent Androws | `127.0.0.1:5555` |
 | `Waydroid` | Linux의 Waydroid | 자동으로 가져오며 설정할 수 없음 |
@@ -112,6 +113,23 @@ type = "MuMuPro"
 | `touch_mode` | `MaaTouch` | [터치 모드][touch-modes]. `MaaTouch`, `MiniTouch`, `ADB`, `MaaFwAdb` 중 하나 |
 | `adb_lite` | `false` | `adb` 대신 MaaCore에 내장된 ADB 클라이언트를 사용 |
 | `config` | 기기 종류와 시스템에 따라 결정 | MaaCore의 연결 설정. 보통은 설정할 필요가 없음. MaaCore 리소스의 `config.json`에 있는 `configName`을 지정 |
+
+#### BlueStacks 5 (Windows)
+
+```toml
+version = 2
+
+[device]
+type = "BlueStacks"
+path = 'C:\Program Files\BlueStacks_nxt'
+config_path = 'C:\ProgramData\BlueStacks_nxt\bluestacks.conf'
+instance = "Pie64"
+lifecycle = "auto"
+```
+
+BlueStacks 5에서 ADB 디버깅을 켜세요. `path`에는 `HD-Player.exe`와 `HD-Adb.exe`가 있는 폴더를, `config_path`에는 같은 설치의 설정 파일을 지정합니다. 중국판 폴더는 보통 `BlueStacks_nxt_cn`입니다. `instance`에는 표시 이름 대신 `bst.instance.Pie64.status.adb_port`의 `Pie64` 같은 내부 ID를 입력하세요.
+
+연결할 때마다 포트를 읽습니다. `address`로 고정 주소를 지정할 수 있습니다. `adb_lite`의 기본값은 `false`입니다. `lifecycle`은 [Waydroid](#waydroid)와 같습니다. 시작 시 Android가 준비될 때까지 기다립니다. 종료 확인 창이 뜨면 직접 확인하세요.
 
 #### Android Emulator
 

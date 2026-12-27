@@ -76,6 +76,7 @@ Profile 位於 `$MAA_CONFIG_DIR/profiles` 目錄中。預設使用 `default`，�
 | --- | --- | --- |
 | `ADB` | 可以透過 ADB 連線的任意模擬器或者實機 | 唯一線上的裝置 |
 | `AVD` | Android Emulator 或 ModAVD | 指定 `avd_name` 時為 `emulator-5554`，否則為唯一線上的裝置 |
+| `BlueStacks` | BlueStacks 5 (Windows) | 目前執行個體的 ADB 連接埠 |
 | `MuMuPro` | macOS 上的 MuMu 模擬器 Pro | `127.0.0.1:16384` |
 | `Androws` | Windows 上的騰訊應用寶 | `127.0.0.1:5555` |
 | `Waydroid` | Linux 上的 Waydroid | 自動取得，不能設定 |
@@ -112,6 +113,23 @@ type = "MuMuPro"
 | `touch_mode` | `MaaTouch` | [觸控模式][touch-modes]，可用的值為 `MaaTouch`、`MiniTouch`、`ADB` 和 `MaaFwAdb` |
 | `adb_lite` | `false` | 使用 MaaCore 內建的 ADB 客戶端代替 `adb` |
 | `config` | 由裝置類型和系統決定 | MaaCore 的連線設定，通常不需要設定。可用的值為 MaaCore 資源中 `config.json` 的 `configName` |
+
+#### BlueStacks 5 (Windows)
+
+```toml
+version = 2
+
+[device]
+type = "BlueStacks"
+path = 'C:\Program Files\BlueStacks_nxt'
+config_path = 'C:\ProgramData\BlueStacks_nxt\bluestacks.conf'
+instance = "Pie64"
+lifecycle = "auto"
+```
+
+在 BlueStacks 5 啟用 ADB 偵錯。`path` 為含有 `HD-Player.exe` 和 `HD-Adb.exe` 的安裝目錄，`config_path` 為同一安裝的設定檔。中國大陸版目錄通常為 `BlueStacks_nxt_cn`。`instance` 填入 `bst.instance.Pie64.status.adb_port` 中的 `Pie64` 等內部識別碼，請勿填入顯示名稱。
+
+每次連線時重新讀取連接埠，也可以用 `address` 指定固定位址。`adb_lite` 預設為 `false`。`lifecycle` 規則與 [Waydroid](#waydroid) 相同。啟動時會等待 Android 就緒。若關閉時出現確認視窗，請手動確認。
 
 #### Android Emulator
 

@@ -76,6 +76,7 @@ Profile はディレクトリ `$MAA_CONFIG_DIR/profiles` にあります。デ�
 | --- | --- | --- |
 | `ADB` | ADB で接続できる任意のエミュレータまたは実機 | 唯一のオンラインのデバイス |
 | `AVD` | Android Emulator または ModAVD | `avd_name` 指定時は `emulator-5554`、省略時は唯一のオンラインデバイス |
+| `BlueStacks` | BlueStacks 5 (Windows) | インスタンスの現在の ADB ポート |
 | `MuMuPro` | macOS の MuMu Player Pro | `127.0.0.1:16384` |
 | `Androws` | Windows の Tencent Androws | `127.0.0.1:5555` |
 | `Waydroid` | Linux の Waydroid | 自動で取得。設定不可 |
@@ -112,6 +113,23 @@ type = "MuMuPro"
 | `touch_mode` | `MaaTouch` | [タッチモード][touch-modes]。`MaaTouch`、`MiniTouch`、`ADB`、`MaaFwAdb` のいずれか |
 | `adb_lite` | `false` | `adb` の代わりに MaaCore 内蔵の ADB クライアントを使用する |
 | `config` | デバイスの種類とシステムによる | MaaCore の接続設定。通常は設定不要。MaaCore のリソースにある `config.json` の `configName` を指定する |
+
+#### BlueStacks 5 (Windows)
+
+```toml
+version = 2
+
+[device]
+type = "BlueStacks"
+path = 'C:\Program Files\BlueStacks_nxt'
+config_path = 'C:\ProgramData\BlueStacks_nxt\bluestacks.conf'
+instance = "Pie64"
+lifecycle = "auto"
+```
+
+BlueStacks 5 の ADB デバッグを有効にします。`path` に `HD-Player.exe` と `HD-Adb.exe` があるディレクトリ、`config_path` に同じインストールの設定ファイルを指定します。中国版のディレクトリは通常 `BlueStacks_nxt_cn` です。`instance` は表示名ではなく `bst.instance.Pie64.status.adb_port` の `Pie64` のような内部 ID です。
+
+接続時にポートを再取得します。`address` で固定アドレスを指定できます。`adb_lite` の既定値は `false` です。`lifecycle` は [Waydroid](#waydroid) と同じです。起動時は Android の準備を待ちます。終了の確認画面が表示された場合は手動で確認してください。
 
 #### Android Emulator
 

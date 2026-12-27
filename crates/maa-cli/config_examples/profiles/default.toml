@@ -9,7 +9,7 @@ client_type = "Official"
 # account = "1234"
 
 [device]
-# "ADB", "AVD", "MuMuPro" (macOS), "Androws" (Windows), "Waydroid" (Linux) or "PlayCover" (macOS)
+# "ADB", "AVD", "MuMuPro" (macOS), "BlueStacks", "Androws" (Windows), "Waydroid" (Linux) or "PlayCover" (macOS)
 type = "ADB"
 # Serial number or network address of the device.
 # For "ADB" and unnamed "AVD", exactly one device must be online if the address is omitted.
@@ -21,6 +21,14 @@ touch_mode = "MaaTouch"
 adb_lite = false
 # Name of a connection config of MaaCore, selected automatically if left out
 # config = "General"
+
+# For BlueStacks 5 on Windows, enable ADB and replace [device] above.
+# [device]
+# type = "BlueStacks"
+# path = 'C:\Program Files\BlueStacks_nxt'
+# config_path = 'C:\ProgramData\BlueStacks_nxt\bluestacks.conf'
+# instance = "Pie64"
+# lifecycle = "auto"
 
 # For the Android Emulator, replace [device] above with the following.
 # [device]

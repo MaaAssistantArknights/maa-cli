@@ -227,7 +227,9 @@ impl<'a> Runner<'a> {
 
     async fn change_environment(&self, name: &str, environment: EnvPlan) -> Result<()> {
         if !self.profile.has_environment() {
-            bail!("maa can only start or stop Waydroid or an AVD with `device.avd_name`");
+            bail!(
+                "maa can only start or stop BlueStacks, Waydroid or an AVD with `device.avd_name`"
+            );
         }
         let plan = RunPlan {
             environment,
@@ -327,7 +329,7 @@ impl<'a> Runner<'a> {
             *adb = find_program(adb).with_context(|| {
                 format!(
                     "`{adb}` was not found, install it or set `device.adb_path` in the profile, \
-                     which is `device.sdk_path` for an AVD"
+                     which is `device.sdk_path` for an AVD or `device.path` for BlueStacks"
                 )
             })?;
         }

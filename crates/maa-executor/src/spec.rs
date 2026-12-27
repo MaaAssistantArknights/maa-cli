@@ -18,8 +18,8 @@ pub struct DeviceSpec {
     /// The settings for connecting to the device.
     ///
     /// The address must be empty for [`Env::Waydroid`], which only has one while it is running. It
-    /// must not be empty otherwise. [`Env::Avd`] needs `emulator-N`, where `N` is the port of its
-    /// console, which is an even number.
+    /// may be empty for BlueStacks to discover the current port. [`Env::Avd`] needs `emulator-N`,
+    /// where `N` is the port of its console, which is an even number.
     ///
     /// With [`TouchMode::MacPlayTools`](maa_types::TouchMode::MacPlayTools), the device is a game
     /// of PlayCover, which is started as an app before the login.
@@ -58,6 +58,15 @@ impl DeviceSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Env {
+    /// A named instance of BlueStacks 5 on Windows.
+    BlueStacks {
+        /// The absolute path to HD-Player.exe.
+        player: String,
+        /// The configuration file that reports the current ADB port.
+        config_path: std::path::PathBuf,
+        /// The internal instance ID.
+        instance: String,
+    },
     /// A Waydroid session, which only exists on Linux.
     Waydroid,
     /// An Android Virtual Device at a fixed emulator console port.
