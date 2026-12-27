@@ -173,7 +173,7 @@ macro_rules! task {
 }
 
 macro_rules! task_params {
-    ($($name:ident => $module:ident { $($params:tt)* })*) => {
+    ($($name:ident => $module:ident [$($alias:literal),+] { $($params:tt)* })*) => {
         $(task!($name $module { $($params)* });)*
 
         /// A MaaCore task and the parameters that belong to it.
@@ -230,12 +230,12 @@ macro_rules! task_params {
             }
         }
 
-        /// Calls a macro with each task name and its template module.
+        /// Calls a macro with each task name, template module and accepted aliases.
         #[cfg(feature = "template")]
         #[macro_export]
         macro_rules! for_each_task {
             ($callback:ident) => {
-                $callback! { $($name => $module,)* }
+                $callback! { $($name => $module [$($alias),+],)* }
             };
         }
     };

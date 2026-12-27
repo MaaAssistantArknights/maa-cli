@@ -86,8 +86,12 @@ pub(crate) fn extra_inputs<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     de: D,
     fields: &[Field],
 ) -> Result<BTreeMap<String, T>, D::Error> {
-    let extra = BTreeMap::deserialize(de)?;
+    let extra: BTreeMap<String, T> =
+        serde_path_to_error::deserialize(de).map_err(D::Error::custom)?;
     if let Some(name) = excluded_inputs(fields).find(|key| extra.contains_key(*key)) {
+        if PROFILE_PARAMS.contains(&name) {
+            return Err(D::Error::custom(format!("`{name}` is set by the profile")));
+        }
         return Err(D::Error::custom(format!("`{name}` cannot be an input")));
     }
     Ok(extra)

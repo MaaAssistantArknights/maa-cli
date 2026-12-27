@@ -14,6 +14,7 @@ maa-types = { workspace = true }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+serde_path_to_error = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -21,7 +22,7 @@ yaml_serde = { workspace = true }
 
 [features]
 default = []
-template = ["dep:indexmap", "dep:maa-question", "dep:thiserror", "serde_json/preserve_order"]
+template = ["dep:indexmap", "dep:maa-question", "dep:serde_path_to_error", "dep:thiserror", "serde_json/preserve_order"]
 schema = ["dep:schemars", "maa-question?/schema"]
 
 [lints]

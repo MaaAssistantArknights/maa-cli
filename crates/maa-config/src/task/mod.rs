@@ -36,12 +36,12 @@ use maa_types::TaskType;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use serde_json::{Map, Value};
 
-use crate::{PROFILE_PARAMS, version::Version};
+use crate::version::Version;
 
 /// A task file of config v2.
 ///
 /// Deserializing it checks all tasks and overrides, including those whose condition is not met.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
     any(test, feature = "schema"),
     derive(schemars::JsonSchema),
@@ -51,7 +51,6 @@ use crate::{PROFILE_PARAMS, version::Version};
     any(test, feature = "schema"),
     schemars(description = "A task file of maa-cli.")
 )]
-#[serde(try_from = "RawTaskFile")]
 pub struct TaskFile {
     start_game: bool,
     close_game: bool,
@@ -114,7 +113,7 @@ struct RawTaskFile {
     #[serde(default = "default_true")]
     close_game: bool,
     #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
-    tasks: Option<Vec<RawTask>>,
+    tasks: Option<Vec<TaskDefinition>>,
     /// The accounts to log in to one after another.
     #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     sessions: Option<Vec<RawSession>>,
@@ -142,30 +141,54 @@ struct RawSession {
     set: BTreeMap<String, String>,
     /// Used instead of the `tasks` at the top level.
     #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
-    tasks: Option<Vec<RawTask>>,
+    tasks: Option<Vec<TaskDefinition>>,
 }
 
-// Delay decoding until we know the task index. TaskType also accepts noncanonical casing.
-#[derive(Deserialize)]
-#[cfg_attr(
-    any(test, feature = "schema"),
-    derive(schemars::JsonSchema),
-    schemars(with = "TaskDefinition")
-)]
-struct RawTask {
-    #[serde(rename = "type")]
-    kind: TaskType,
-    #[serde(flatten)]
-    fields: Map<String, Value>,
+// Serde buffers internally tagged variants, so each new deserializer needs its own path.
+fn with_path<'de, D: Deserializer<'de>, T: Deserialize<'de>>(de: D) -> Result<T, D::Error> {
+    serde_path_to_error::deserialize(de).map_err(|error| {
+        // YAML may already report the path, or just the list containing the failing item.
+        let path = error.path().to_string();
+        let message = error.inner().to_string();
+        match message.split_once(": ") {
+            Some((prefix, _)) if prefix == path => error.into_inner(),
+            Some((prefix, reason))
+                if path
+                    .rsplit_once('[')
+                    .is_some_and(|(list, _)| list == prefix) =>
+            {
+                D::Error::custom(format_args!("{path}: {reason}"))
+            }
+            _ => D::Error::custom(error),
+        }
+    })
+}
+
+impl<'de> Deserialize<'de> for TaskFile {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let raw: RawTaskFile = with_path(de)?;
+        Self::try_from(raw).map_err(D::Error::custom)
+    }
 }
 
 macro_rules! task_definitions {
-    (StartUp => start_up, CloseDown => close_down, $($kind:ident => $module:ident,)*) => {
+    (
+        StartUp => start_up [$($start:literal),+],
+        CloseDown => close_down [$($close:literal),+],
+        $($kind:ident => $module:ident [$($alias:literal),+],)*
+    ) => {
         #[derive(Deserialize)]
         #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema), schemars(rename = "Task"))]
         #[serde(tag = "type")]
         enum TaskDefinition {
-            $($kind(Box<TaskTemplate<
+            #[serde($(alias = $start),+)]
+            #[cfg_attr(any(test, feature = "schema"), schemars(skip))]
+            StartUp,
+            #[serde($(alias = $close),+)]
+            #[cfg_attr(any(test, feature = "schema"), schemars(skip))]
+            CloseDown,
+            $(#[serde($(alias = $alias),+)]
+            $kind(#[serde(deserialize_with = "with_path")] Box<TaskTemplate<
                 maa_task_params::$module::Params,
                 maa_task_params::$module::Inputs,
                 maa_task_params::$module::InputChanges,
@@ -175,6 +198,8 @@ macro_rules! task_definitions {
         impl TaskDefinition {
             fn into_task(self) -> Result<Task, String> {
                 match self {
+                    Self::StartUp => Err("StartUp is not supported, use `start_game` instead".to_owned()),
+                    Self::CloseDown => Err("CloseDown is not supported, use `close_game` instead".to_owned()),
                     $(Self::$kind(task) => task.into_task(TaskType::$kind),)*
                 }
             }
@@ -238,7 +263,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Ordered<T> {
     fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
         let map = Map::deserialize(de)?;
         let keys = map.keys().cloned().collect();
-        let fields = T::deserialize(Value::Object(map)).map_err(D::Error::custom)?;
+        let fields = with_path(Value::Object(map)).map_err(D::Error::custom)?;
         Ok(Self { fields, keys })
     }
 }
@@ -307,7 +332,7 @@ impl TryFrom<RawTaskFile> for TaskFile {
         if sessions.is_some() && !start_game {
             return Err("`sessions` need `start_game: true` to switch accounts".to_owned());
         }
-        let tasks = tasks.map(|list| convert("tasks", list, Task::try_from));
+        let tasks = tasks.map(|list| convert("tasks", list, TaskDefinition::into_task));
         let tasks = tasks.transpose()?;
         let session = |raw: RawSession| {
             let RawSession {
@@ -318,7 +343,7 @@ impl TryFrom<RawTaskFile> for TaskFile {
             if account.is_empty() {
                 return Err("`account` cannot be empty".to_owned());
             }
-            let own = own.map(|list| convert("tasks", list, Task::try_from));
+            let own = own.map(|list| convert("tasks", list, TaskDefinition::into_task));
             let own = own.transpose()?;
             let Some(executed) = own.as_ref().or(tasks.as_ref()) else {
                 return Err("`tasks` is required without a top-level `tasks`".to_owned());
@@ -364,57 +389,6 @@ fn input_ids(tasks: &[Task]) -> BTreeSet<&str> {
         }
     }
     ids
-}
-
-impl TryFrom<RawTask> for Task {
-    type Error = String;
-
-    fn try_from(raw: RawTask) -> Result<Self, String> {
-        let kind = raw.kind;
-        match kind {
-            TaskType::StartUp => {
-                return Err("StartUp is not supported, use `start_game` instead".to_owned());
-            }
-            TaskType::CloseDown => {
-                return Err("CloseDown is not supported, use `close_game` instead".to_owned());
-            }
-            _ => {}
-        }
-        let mut fields = raw.fields;
-        fields.insert("type".to_owned(), kind.to_str().into());
-        let data = Value::Object(fields);
-        match TaskDefinition::deserialize(&data) {
-            Ok(task) => task.into_task(),
-            Err(error) => {
-                diagnose_fields(kind, data)?;
-                Err(error.to_string())
-            }
-        }
-    }
-}
-
-// Only on a type error, recover the parameter name and override index omitted by serde.
-fn diagnose_fields(kind: TaskType, mut data: Value) -> Result<(), String> {
-    type Fields = Map<String, Value>;
-    if let Value::Object(fields) = &mut data {
-        fields.swap_remove("type");
-    }
-    let Ok(template) = TaskTemplate::<Fields, Fields, Fields>::deserialize(data) else {
-        return Ok(());
-    };
-    let layer = params_layer(template.params, template.inputs.fields)?;
-    let base = ParamsTemplate::default()
-        .with_layer(&layer)
-        .map_err(|e| e.to_string())?;
-    maa_task_params::check(kind, &base)?;
-    if let Some(overrides) = template.overrides {
-        convert("overrides", overrides, |raw| {
-            let item = Override::try_from(raw)?;
-            let params = base.with_layer(&item.params).map_err(|e| e.to_string())?;
-            maa_task_params::check(kind, &params)
-        })?;
-    }
-    Ok(())
 }
 
 impl<P, I, C> TaskTemplate<P, I, C>
@@ -472,23 +446,13 @@ impl<P: Serialize + Default, C: Serialize + Default> TryFrom<RawOverride<P, C>> 
         }
         Ok(Self {
             condition: raw.condition,
-            params: params_layer(
+            params: ParamsLayer::new(
                 to_map(raw.params.unwrap_or_default())?,
                 raw.inputs.unwrap_or_default().into_map()?,
-            )?,
+            )
+            .map_err(|err| err.to_string())?,
         })
     }
-}
-
-fn params_layer(
-    params: Map<String, Value>,
-    inputs: Map<String, Value>,
-) -> Result<ParamsLayer, String> {
-    let is_used = |name: &&str| params.contains_key(*name) || inputs.contains_key(*name);
-    if let Some(name) = PROFILE_PARAMS.into_iter().find(is_used) {
-        return Err(format!("`{name}` is set by the profile"));
-    }
-    ParamsLayer::new(params, inputs).map_err(|error| error.to_string())
 }
 
 fn deserialize_answers<'de, D: Deserializer<'de>>(
@@ -516,6 +480,7 @@ mod tests {
         let error = yaml_serde::from_str::<TaskFile>(yaml).unwrap_err();
         let error = error.to_string();
         assert!(error.contains(expected), "{yaml}\n{error}");
+        assert!(!error.contains("tasks[0]: tasks[0]:"), "{error}");
     }
 
     #[test]
@@ -542,7 +507,7 @@ sessions:
   - account: "0123"
   - account: "5678"
     set: { stage: CE-6 }
-    tasks: [{ type: Fight, inputs: { stage: { id: stage, default: x } } }]
+    tasks: [{ type: fight, inputs: { stage: { id: stage, default: x } } }]
 "#,
         )
         .unwrap();
@@ -553,7 +518,7 @@ start_game = true
 close_game = false
 
 [[tasks]]
-type = "Fight"
+type = "FIGHT"
 name = "daily"
 if = { time_from = "16:00" }
 params.series = 0
@@ -589,7 +554,7 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
             r#"
 version: 2
 tasks:
-  - type: fIgHt
+  - type: Fight
     inputs:
       z: { default: 3 }
       times: { default: 1 }
@@ -694,6 +659,10 @@ tasks:
                 "`sessions[0]`: `tasks[0]`: StartUp is not supported",
             ),
             (
+                "[{ account: a, tasks: [{ type: Mall }, { type: Fight, inputs: { future: { default: [] } } }] }]",
+                "sessions[0].tasks[1]: inputs: future:",
+            ),
+            (
                 "[{ account: a, set: { x: 1 }, tasks: [{ type: Mall }] }]",
                 "`sessions[0]`: no input has the id `x` written in `set`",
             ),
@@ -710,6 +679,15 @@ tasks:
     fn invalid_tasks() {
         for (task, expected) in [
             ("{ name: x }", "missing field `type`"),
+            ("{ type: fIgHt }", "unknown variant `fIgHt`"),
+            (
+                "{ params: { enable: false }, type: Fight, params: {} }",
+                "duplicate field `params`",
+            ),
+            (
+                "{ type: Fight, params: { drops: { 30012: 30 } } }",
+                "expected a string",
+            ),
             (
                 "{ type: Fight, overrides: [] }",
                 "`tasks[0]`: `overrides` cannot be empty",
@@ -717,7 +695,7 @@ tasks:
             ("{ type: Fight, if: {} }", "a condition cannot be empty"),
             (
                 "{ type: Fight, params: { stage: null } }",
-                "`stage`: null is not supported",
+                "tasks[0]: params.stage: invalid type",
             ),
             (
                 "{ type: Fight, overrides: [{ params: {} }] }",
@@ -735,7 +713,7 @@ tasks:
             (
                 "{ type: Fight, overrides: [{ if: { weekdays: [Mon] }, params: {} }, \
                  { if: { weekdays: [Tue] }, inputs: { medicine: { default: '1' } } }] }",
-                "`tasks[0]`: `overrides[1]`: `medicine` must be an integer",
+                "tasks[0]: overrides[1].inputs: medicine: invalid type: string \"1\", expected i64",
             ),
         ] {
             assert_error(&format!("{{ version: 2, tasks: [{task}] }}"), expected);
@@ -765,16 +743,25 @@ tasks:
     #[test]
     fn fight_parameters_need_the_right_type() {
         for (params, expected) in [
-            ("params: { times: '1' }", "`times` must be an integer"),
-            ("params: { stone: 0.5 }", "`stone` must be an integer"),
-            ("params: { drops: ['30012'] }", "`drops` must be an object"),
+            (
+                "params: { times: '1' }",
+                "tasks[0]: params.times: invalid type: string \"1\", expected i64",
+            ),
+            (
+                "params: { stone: 0.5 }",
+                "tasks[0]: params.stone: invalid type: floating point `0.5`, expected i64",
+            ),
+            (
+                "params: { drops: ['30012'] }",
+                "tasks[0]: params.drops: invalid type: sequence, expected a map",
+            ),
             (
                 "inputs: { medicine: { default: '1' } }",
-                "`medicine` must be an integer",
+                "tasks[0]: inputs: medicine: unknown variant `string`, expected `int`",
             ),
             (
                 "overrides: [{ if: { weekdays: [Mon] }, params: { stage: 1 } }]",
-                "`stage` must be a string",
+                "tasks[0]: overrides[0].params.stage: invalid type: integer `1`, expected a string",
             ),
         ] {
             let yaml = |kind| format!("{{ version: 2, tasks: [{{ type: {kind}, {params} }}] }}");
@@ -782,12 +769,12 @@ tasks:
             assert!(yaml_serde::from_str::<TaskFile>(&yaml("Mall")).is_ok());
         }
 
-        let raw: RawTask = yaml_serde::from_str(
+        let raw: TaskDefinition = yaml_serde::from_str(
             "{ type: Fight, params: { enable: true, stage: '', series: -1, drops: { '1': 1 }, \
              medicines: 1 }, inputs: { times: { type: int }, DrGrandet: { default: false } } }",
         )
         .unwrap();
-        let task = Task::try_from(raw).unwrap();
+        let task = raw.into_task().unwrap();
         assert_eq!(
             maa_task_params::check(task.kind, &task.params),
             Ok(vec!["medicines".to_owned()])

@@ -17,7 +17,7 @@ injected_fields! {
 }
 
 task_params! {
-    StartUp => start_up {
+    StartUp => start_up ["startup", "STARTUP"] {
         params {
             /// Whether to launch the game before logging in.
             start_game_enabled: bool,
@@ -30,7 +30,7 @@ task_params! {
         }
     }
 
-    CloseDown => close_down {
+    CloseDown => close_down ["closedown", "CLOSEDOWN"] {
         params {}
         injected {
             /// Client to stop.
@@ -38,7 +38,7 @@ task_params! {
         }
     }
 
-    Fight => fight {
+    Fight => fight ["fight", "FIGHT"] {
         params {
             /// Stage name. An empty name uses the current or previous stage.
             stage: String,
@@ -75,7 +75,7 @@ task_params! {
         }
     }
 
-    Recruit => recruit {
+    Recruit => recruit ["recruit", "RECRUIT"] {
         params {
             /// Whether to refresh three-star tags.
             refresh: bool,
@@ -120,7 +120,7 @@ task_params! {
         }
     }
 
-    Infrast => infrast {
+    Infrast => infrast ["infrast", "INFRAST"] {
         params {
             /// Base staffing mode.
             mode: i64,
@@ -163,7 +163,7 @@ task_params! {
         }
     }
 
-    Mall => mall {
+    Mall => mall ["mall", "MALL"] {
         params {
             /// Whether to visit friends' bases for credits.
             visit_friends: bool,
@@ -188,7 +188,7 @@ task_params! {
         }
     }
 
-    Award => award {
+    Award => award ["award", "AWARD"] {
         params {
             /// Whether to claim daily and weekly mission rewards.
             award: bool,
@@ -207,7 +207,7 @@ task_params! {
         }
     }
 
-    Roguelike => roguelike {
+    Roguelike => roguelike ["roguelike", "ROGUELIKE"] {
         params {
             /// Integrated Strategies theme.
             theme: String,
@@ -298,7 +298,7 @@ task_params! {
         }
     }
 
-    Copilot => copilot {
+    Copilot => copilot ["copilot", "COPILOT"] {
         params {
             /// Path to a single battle plan. Takes precedence over `copilot_list`.
             filename: String,
@@ -327,7 +327,7 @@ task_params! {
         }
     }
 
-    SSSCopilot => sss_copilot {
+    SSSCopilot => sss_copilot ["ssscopilot", "SSSCOPILOT"] {
         params {
             /// Path to the Stationary Security Service battle plan.
             filename: String,
@@ -336,7 +336,7 @@ task_params! {
         }
     }
 
-    ParadoxCopilot => paradox_copilot {
+    ParadoxCopilot => paradox_copilot ["paradoxcopilot", "PARADOXCOPILOT"] {
         params {
             /// Path to a single Paradox Simulation battle plan.
             filename: String,
@@ -345,11 +345,11 @@ task_params! {
         }
     }
 
-    Depot => depot { params {} }
+    Depot => depot ["depot", "DEPOT"] { params {} }
 
-    OperBox => oper_box { params {} }
+    OperBox => oper_box ["operbox", "OPERBOX"] { params {} }
 
-    Reclamation => reclamation {
+    Reclamation => reclamation ["reclamation", "RECLAMATION"] {
         params {
             /// Reclamation Algorithm theme.
             theme: String,
@@ -366,7 +366,7 @@ task_params! {
         }
     }
 
-    Custom => custom {
+    Custom => custom ["custom", "CUSTOM"] {
         params {
             /// Task names in matching order.
             @no_input task_names: Vec<String>,
@@ -375,7 +375,7 @@ task_params! {
         }
     }
 
-    SingleStep => single_step {
+    SingleStep => single_step ["singlestep", "SINGLESTEP"] {
         params {
             /// Operation type.
             step_type: String => "type",
@@ -386,28 +386,28 @@ task_params! {
         }
     }
 
-    VideoRecognition => video_recognition {
+    VideoRecognition => video_recognition ["videorecognition", "VIDEORECOGNITION"] {
         params {
             /// Video file to analyze.
             filename: String,
         }
     }
 
-    SwitchTheme => switch_theme {
+    SwitchTheme => switch_theme ["switchtheme", "SWITCHTHEME"] {
         params {
             /// Candidate themes as named in the game.
             @no_input themes: Vec<String>,
         }
     }
 
-    OperProgress => oper_progress {
+    OperProgress => oper_progress ["operprogress", "OPERPROGRESS"] {
         params {
             /// Operator training plans, including target elite and skill levels.
             @no_input plans: Vec<Value>,
         }
     }
 
-    StrongholdProtocol => stronghold_protocol {
+    StrongholdProtocol => stronghold_protocol ["strongholdprotocol", "STRONGHOLDPROTOCOL"] {
         params {
             /// Run mode, `score` or `badge`.
             mode: String,
