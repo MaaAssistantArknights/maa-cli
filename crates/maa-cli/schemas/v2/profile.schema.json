@@ -100,6 +100,57 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "AVD"
+            },
+            "address": {
+              "type": "string",
+              "description": "The serial number or network address of the emulator."
+            },
+            "sdk_path": {
+              "type": "string",
+              "description": "The Android SDK containing platform-tools/adb and emulator/emulator."
+            },
+            "avd_name": {
+              "type": "string",
+              "description": "The name of the AVD to start and stop. Without it, only connect to a running device.",
+              "minLength": 1
+            },
+            "lifecycle": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Lifecycle"
+                }
+              ],
+              "description": "Who starts and stops the named AVD."
+            },
+            "window": {
+              "type": "boolean",
+              "description": "Whether the emulator shows a window. The default is `false`."
+            },
+            "gpu": {
+              "type": "string",
+              "description": "The option `-gpu` of the emulator. The default is `host`, which uses the graphics card."
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
+              "default": false
+            },
+            "extras": {
+              "type": "string",
+              "description": "The directory containing the ModAVDExtras library in its `extras` subdirectory."
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "MuMuPro"
             },
             "address": {

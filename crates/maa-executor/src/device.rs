@@ -39,7 +39,7 @@ impl Executor {
     ///
     /// - [`Error::InUse`]: Another program controls the device.
     /// - [`Error::InvalidSpec`]: The address is missing or must not be set.
-    /// - [`Error::Env`]: The environment is not available on this operating system.
+    /// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
     /// - [`Error::Lock`]: The directory of the device could not be created or locked.
     pub fn open(&self, spec: DeviceSpec) -> Result<Device> {
         spec.check()?;
@@ -48,7 +48,8 @@ impl Executor {
     }
 
     pub(crate) fn lock(&self, spec: DeviceSpec, env: Environment) -> Result<Device> {
-        let user_dir = device_dir(&self.state_dir, spec.environment, &spec.connection.address);
+        let environment = spec.environment.as_ref();
+        let user_dir = device_dir(&self.state_dir, environment, &spec.connection.address);
         let lock = DeviceLock::new(&user_dir)?;
 
         let control = Control {
@@ -159,7 +160,7 @@ impl Device {
 /// Returns the directory of a device in the directory for the state of all devices.
 ///
 /// The address is ignored for [`Env::Waydroid`].
-pub fn device_dir(state_dir: &Path, env: Option<Env>, address: &str) -> PathBuf {
+pub fn device_dir(state_dir: &Path, env: Option<&Env>, address: &str) -> PathBuf {
     let name = match env {
         Some(Env::Waydroid) => "waydroid".to_owned(),
         _ => dir_name(address),
@@ -224,6 +225,24 @@ mod tests {
                 program.executor.open(spec),
                 Err(Error::InvalidSpec(_))
             ));
+        }
+    }
+
+    #[test]
+    fn avd_address() {
+        for (address, valid) in [
+            ("emulator-5554", true),
+            ("emulator-5555", false),
+            ("127.0.0.1:5555", false),
+            ("", false),
+        ] {
+            let mut spec = spec(address);
+            spec.environment = Some(Env::Avd {
+                name: "demo".to_owned(),
+                emulator: "emulator".to_owned(),
+                args: vec![],
+            });
+            assert_eq!(spec.check().is_ok(), valid, "{address}");
         }
     }
 

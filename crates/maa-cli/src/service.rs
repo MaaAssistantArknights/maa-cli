@@ -207,7 +207,7 @@ fn is_needed(name: &str) -> bool {
     let proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
     name == "PATH"
         || name.starts_with("MAA_")
-        || (name.starts_with("XDG_") && name.ends_with("_HOME"))
+        || (name.starts_with("XDG_") || name.starts_with("ANDROID_")) && name.ends_with("_HOME")
         || proxies.contains(&name.to_ascii_uppercase().as_str())
 }
 
@@ -279,12 +279,14 @@ mod tests {
             "PATH",
             "MAA_CONFIG_DIR",
             "XDG_STATE_HOME",
+            "ANDROID_HOME",
+            "ANDROID_AVD_HOME",
             "https_proxy",
             "NO_PROXY",
         ] {
             assert!(is_needed(name), "{name}");
         }
-        for name in ["HOME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"] {
+        for name in ["HOME", "XDG_RUNTIME_DIR", "ANDROID_SERIAL", "SSH_AUTH_SOCK"] {
             assert!(!is_needed(name), "{name}");
         }
     }

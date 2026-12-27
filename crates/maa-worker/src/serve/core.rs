@@ -66,6 +66,10 @@ impl Core for Assistant {
             InstanceOptionKey::ClientType,
             connection.client_type.to_str(),
         )?;
+        if let Some(extras) = &connection.extras {
+            let extras = serde_json::json!(extras).to_string();
+            Assistant::set_connection_extras(connection.config.as_str(), extras)?;
+        }
         self.async_connect(
             connection.adb_path.as_str(),
             connection.address.as_str(),

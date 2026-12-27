@@ -26,6 +26,9 @@ tokio = { workspace = true, features = [
   "time",
 ] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Threading"] }
+
 [dev-dependencies]
 maa-worker = { workspace = true, features = ["testing"] }
 tiny_http = { workspace = true }

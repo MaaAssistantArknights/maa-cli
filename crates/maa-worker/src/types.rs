@@ -50,6 +50,9 @@ pub struct Connection {
     /// The name of the connection configuration in the resources of MaaCore, for example
     /// `General`.
     pub config: String,
+    /// Additional settings of MaaCore for `config`, which it keeps until the worker ends.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extras: Option<serde_json::Map<String, serde_json::Value>>,
     /// The client of the game that runs on the device.
     pub client_type: ClientType,
     /// The method that MaaCore uses to send touch input.

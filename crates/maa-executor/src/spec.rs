@@ -18,7 +18,8 @@ pub struct DeviceSpec {
     /// The settings for connecting to the device.
     ///
     /// The address must be empty for [`Env::Waydroid`], which only has one while it is running. It
-    /// must not be empty otherwise.
+    /// must not be empty otherwise. [`Env::Avd`] needs `emulator-N`, where `N` is the port of its
+    /// console, which is an even number.
     ///
     /// With [`TouchMode::MacPlayTools`](maa_types::TouchMode::MacPlayTools), the device is a game
     /// of PlayCover, which is started as an app before the login.
@@ -35,9 +36,9 @@ impl DeviceSpec {
     /// # Errors
     ///
     /// - [`Error::InvalidSpec`]: The address is missing or must not be set.
-    /// - [`Error::Env`]: The environment is not available on this operating system.
+    /// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
     pub fn check(&self) -> Result<()> {
-        match (self.environment, self.connection.address.is_empty()) {
+        match (&self.environment, self.connection.address.is_empty()) {
             (Some(Env::Waydroid), false) => {
                 return Err(Error::InvalidSpec(
                     "Waydroid chooses the address, so it cannot be set",
@@ -54,8 +55,19 @@ impl DeviceSpec {
 }
 
 /// An environment that the game runs in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Env {
     /// A Waydroid session, which only exists on Linux.
     Waydroid,
+    /// An Android Virtual Device at a fixed emulator console port.
+    #[serde(rename = "AVD")]
+    Avd {
+        /// The name reported by `emulator -list-avds`.
+        name: String,
+        /// The path of the emulator executable.
+        emulator: String,
+        /// Additional arguments to start it with.
+        args: Vec<String>,
+    },
 }

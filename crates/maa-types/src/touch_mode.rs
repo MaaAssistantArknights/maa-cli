@@ -19,10 +19,12 @@ pub enum TouchMode {
     /// A MaaFramework-based ADB controller that enables emulator-specific fast screencap support,
     /// such as Android Emulator AVD extras.
     MaaFwAdb,
+    /// Sends touches through the Android Emulator console, with MaaTouch as a fallback.
+    ModAvdExtras,
 }
 
 impl TouchMode {
-    impl_enum_utils!(TouchMode, 5, TouchMode::Adb);
+    impl_enum_utils!(TouchMode, 6, TouchMode::Adb);
 
     impl_from_str_opt!();
 
@@ -34,6 +36,7 @@ impl TouchMode {
             TouchMode::MaaTouch => "maatouch",
             TouchMode::MacPlayTools => "MacPlayTools",
             TouchMode::MaaFwAdb => "MaaFwAdb",
+            TouchMode::ModAvdExtras => "ModAvdExtras",
         }
     }
 }
@@ -75,6 +78,7 @@ mod tests {
         assert_eq!("MacPlayTools".parse(), Ok(TouchMode::MacPlayTools));
         assert_eq!("maafwadb".parse(), Ok(TouchMode::MaaFwAdb));
         assert_eq!("MaaFwAdb".parse(), Ok(TouchMode::MaaFwAdb));
+        assert_eq!("ModAvdExtras".parse(), Ok(TouchMode::ModAvdExtras));
 
         assert_eq!(
             "Unknown".parse::<TouchMode>(),
@@ -82,7 +86,7 @@ mod tests {
         );
         assert_eq!(
             UnknownTouchModeError("Unknown".to_owned()).to_string(),
-            "unknown touch mode `Unknown`, expected one of `adb`, `minitouch`, `maatouch`, `MacPlayTools`, `MaaFwAdb`",
+            "unknown touch mode `Unknown`, expected one of `adb`, `minitouch`, `maatouch`, `MacPlayTools`, `MaaFwAdb`, `ModAvdExtras`",
         );
     }
 
@@ -100,16 +104,18 @@ mod tests {
                 TouchMode::MaaTouch,
                 TouchMode::MacPlayTools,
                 TouchMode::MaaFwAdb,
+                TouchMode::ModAvdExtras,
             ];
 
             // Test deserializing from string
             assert_de_tokens(&modes, &[
-                Token::Seq { len: Some(5) },
+                Token::Seq { len: Some(6) },
                 Token::Str("adb"),
                 Token::Str("minitouch"),
                 Token::Str("maatouch"),
                 Token::Str("MacPlayTools"),
                 Token::Str("MaaFwAdb"),
+                Token::Str("ModAvdExtras"),
                 Token::SeqEnd,
             ]);
         }
@@ -119,7 +125,7 @@ mod tests {
             assert_de_tokens_error::<TouchMode>(
                 &[Token::Str("Unknown")],
                 "unknown variant `Unknown`, expected one of \
-                `adb`, `minitouch`, `maatouch`, `MacPlayTools`, `MaaFwAdb`",
+                `adb`, `minitouch`, `maatouch`, `MacPlayTools`, `MaaFwAdb`, `ModAvdExtras`",
             );
 
             assert_de_tokens_error::<TouchMode>(
@@ -135,6 +141,7 @@ mod tests {
             assert_ser_tokens(&TouchMode::MaaTouch, &[Token::Str("maatouch")]);
             assert_ser_tokens(&TouchMode::MacPlayTools, &[Token::Str("MacPlayTools")]);
             assert_ser_tokens(&TouchMode::MaaFwAdb, &[Token::Str("MaaFwAdb")]);
+            assert_ser_tokens(&TouchMode::ModAvdExtras, &[Token::Str("ModAvdExtras")]);
         }
     }
 
@@ -145,6 +152,7 @@ mod tests {
         assert_eq!(TouchMode::MaaTouch.to_str(), "maatouch");
         assert_eq!(TouchMode::MacPlayTools.to_str(), "MacPlayTools");
         assert_eq!(TouchMode::MaaFwAdb.to_str(), "MaaFwAdb");
+        assert_eq!(TouchMode::ModAvdExtras.to_str(), "ModAvdExtras");
     }
 
     #[cfg(feature = "ffi")]

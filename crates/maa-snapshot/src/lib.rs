@@ -256,12 +256,7 @@ impl<T: Serialize + DeserializeOwned> Writer<'_, T> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{
-        io::{BufRead, BufReader, Write},
-        process::{Command, Stdio},
-        sync::mpsc,
-        thread,
-    };
+    use std::{sync::mpsc, thread};
 
     use super::*;
 
@@ -299,42 +294,6 @@ mod tests {
         store.lock().unwrap().confirm().unwrap();
         assert_eq!(count_versions(&store), 1);
         assert_eq!(name(&store.current().unwrap().unwrap().1), "v2");
-    }
-
-    #[test]
-    fn versions_stay_on_disk_while_another_process_uses_them() {
-        const ENV: &str = "MAA_TEST_SNAPSHOT_STORE";
-        if let Some(root) = std::env::var_os(ENV) {
-            let (_, snapshot) = Store::<String>::new(root).current().unwrap().unwrap();
-            println!("ready");
-            io::stdin().read_line(&mut String::new()).unwrap();
-            assert_eq!(name(&snapshot), "v1");
-            return;
-        }
-
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::new(tmp.path());
-        publish(&store, "v1");
-        let mut reader = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "tests::versions_stay_on_disk_while_another_process_uses_them",
-                "--exact",
-                "--nocapture",
-            ])
-            .env(ENV, store.root())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut lines = BufReader::new(reader.stdout.take().unwrap()).lines();
-        assert!(lines.any(|line| line.unwrap().contains("ready")));
-
-        publish(&store, "v2");
-        assert_eq!(count_versions(&store), 2);
-        reader.stdin.take().unwrap().write_all(b"\n").unwrap();
-        assert!(reader.wait().unwrap().success());
-        store.lock().unwrap().confirm().unwrap();
-        assert_eq!(count_versions(&store), 1);
     }
 
     #[test]

@@ -1,6 +1,16 @@
+use std::{
+    env::{
+        self,
+        consts::{DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX},
+    },
+    path::{self, Path, PathBuf},
+};
+
 use maa_executor::{Connection, Env, EnvPlan, StopEnv};
+use maa_str_ext::ToUtf8String;
 use maa_types::{ClientType, TouchMode};
 use serde::Deserialize;
+use serde_json::{Map, Value};
 
 use super::{Error, adb};
 
@@ -14,6 +24,8 @@ const MUMU_PRO_ADB: &str =
 pub(super) enum DeviceConfig {
     #[serde(rename = "ADB")]
     Adb(AdbConfig),
+    #[serde(rename = "AVD")]
+    Avd(AvdConfig),
     MuMuPro(AdbConfig),
     Androws(AdbConfig),
     Waydroid(WaydroidConfig),
@@ -43,6 +55,30 @@ pub(super) struct AdbConfig {
     adb_lite: bool,
     /// The name of a connection config of MaaCore.
     config: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub(super) struct AvdConfig {
+    /// The serial number or network address of the emulator.
+    address: Option<String>,
+    /// The Android SDK containing platform-tools/adb and emulator/emulator.
+    sdk_path: Option<PathBuf>,
+    /// The name of the AVD to start and stop. Without it, only connect to a running device.
+    #[cfg_attr(test, schemars(length(min = 1)))]
+    avd_name: Option<String>,
+    /// Who starts and stops the named AVD.
+    lifecycle: Option<Lifecycle>,
+    /// Whether the emulator shows a window. The default is `false`.
+    window: Option<bool>,
+    /// The option `-gpu` of the emulator. The default is `host`, which uses the graphics card.
+    gpu: Option<String>,
+    /// Whether to use the ADB client of MaaCore instead of the executable where possible.
+    #[serde(default)]
+    adb_lite: bool,
+    /// The directory containing the ModAVDExtras library in its `extras` subdirectory.
+    extras: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -114,6 +150,7 @@ impl DeviceConfig {
     pub(super) fn set_address(&mut self, new: String) -> Result<(), Error> {
         match self {
             Self::Adb(AdbConfig { address, .. })
+            | Self::Avd(AvdConfig { address, .. })
             | Self::MuMuPro(AdbConfig { address, .. })
             | Self::Androws(AdbConfig { address, .. })
             | Self::PlayCover(PlayCoverConfig { address, .. }) => {
@@ -124,19 +161,40 @@ impl DeviceConfig {
         }
     }
 
-    pub(super) fn environment(&self) -> Option<Env> {
+    pub(super) fn lifecycle(&self) -> Option<Lifecycle> {
         match self {
-            Self::Adb(_) | Self::MuMuPro(_) | Self::Androws(_) | Self::PlayCover(_) => None,
-            Self::Waydroid(_) => Some(Env::Waydroid),
+            Self::Waydroid(config) => Some(config.lifecycle),
+            Self::Avd(config) if config.avd_name.is_some() => {
+                Some(config.lifecycle.unwrap_or_default())
+            }
+            _ => None,
         }
+    }
+
+    pub(super) fn validate(&self) -> Result<(), String> {
+        if let Self::Avd(config) = self {
+            match config.avd_name.as_deref() {
+                None if config.lifecycle.is_some()
+                    || config.window.is_some()
+                    || config.gpu.is_some() =>
+                {
+                    return Err(
+                        "`lifecycle`, `window` and `gpu` require `avd_name` in `device`".to_owned(),
+                    );
+                }
+                Some(name) if name.trim().is_empty() => {
+                    return Err("`device.avd_name` cannot be empty".to_owned());
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Returns what a run that starts or closes the game does with the environment.
     pub(super) fn env_plan(&self, start_game: bool, close_game: bool) -> EnvPlan {
-        let lifecycle = match self {
-            Self::Waydroid(config) if start_game => config.lifecycle,
-            // Without starting anything, there is nothing to stop either.
-            _ => return EnvPlan::default(),
+        let Some(lifecycle) = self.lifecycle().filter(|_| start_game) else {
+            return EnvPlan::default();
         };
         EnvPlan {
             start: lifecycle != Lifecycle::Manual,
@@ -150,33 +208,72 @@ impl DeviceConfig {
 
     /// Fills in all defaults.
     ///
-    /// `find_device` gets the path of adb. It is only called for an `ADB` device without an
-    /// address.
+    /// `find_device` gets the path of adb for an `ADB` device or unnamed `AVD` without an address.
     pub(super) fn resolve(
         &self,
         client_type: ClientType,
         find_device: impl FnOnce(&str) -> Result<String, Error>,
-    ) -> Result<Connection, Error> {
+    ) -> Result<(Connection, Option<Env>), Error> {
         let or = |value: &Option<String>, default: &str| {
             value.clone().unwrap_or_else(|| default.to_owned())
+        };
+        let address = |path: &str, address: &Option<String>| match address {
+            Some(address) => Ok(address.clone()),
+            None => find_device(path),
         };
         let connection = |config: &AdbConfig, adb_path, address, default_config| Connection {
             adb_path,
             address,
             config: or(&config.config, default_config),
+            extras: None,
             client_type,
             touch_mode: config.touch_mode,
             adb_lite: config.adb_lite,
         };
 
-        Ok(match self {
+        let mut environment = None;
+        let connection = match self {
             Self::Adb(config) => {
                 let adb_path = or(&config.adb_path, "adb");
-                let address = match &config.address {
-                    Some(address) => address.clone(),
-                    None => find_device(&adb_path)?,
-                };
+                let address = address(&adb_path, &config.address)?;
                 connection(config, adb_path, address, config_of_host())
+            }
+            Self::Avd(config) => {
+                let extras = config.extras.as_deref().map(avd_extras).transpose()?;
+                let sdk = config.sdk_path.clone().or_else(android_sdk);
+                let program = |dir: &str, name: &str| match &sdk {
+                    Some(root) => maa_dirs::expand_tilde(root)
+                        .join(dir)
+                        .join(format!("{name}{EXE_SUFFIX}"))
+                        .to_utf8_string()
+                        .map_err(Error::AvdPathEncoding),
+                    None => Ok(name.to_owned()),
+                };
+                let adb_path = program("platform-tools", "adb")?;
+                let address = if let Some(name) = &config.avd_name {
+                    // By default, the emulator only uses the graphics card if it shows a window.
+                    let mut args = vec!["-gpu".to_owned(), or(&config.gpu, "host")];
+                    if config.window != Some(true) {
+                        args.push("-no-window".to_owned());
+                    }
+                    environment = Some(Env::Avd {
+                        name: name.clone(),
+                        emulator: program("emulator", "emulator")?,
+                        args,
+                    });
+                    or(&config.address, "emulator-5554")
+                } else {
+                    address(&adb_path, &config.address)?
+                };
+                Connection {
+                    adb_path,
+                    address,
+                    config: "ModAVD".to_owned(),
+                    extras,
+                    client_type,
+                    touch_mode: TouchMode::ModAvdExtras,
+                    adb_lite: config.adb_lite,
+                }
             }
             Self::MuMuPro(config) => connection(
                 config,
@@ -193,15 +290,19 @@ impl DeviceConfig {
                 or(&config.address, "127.0.0.1:5555"),
                 "Androws",
             ),
-            Self::Waydroid(config) => Connection {
-                adb_path: or(&config.adb_path, "adb"),
-                // It is only known while Waydroid is running.
-                address: String::new(),
-                config: or(&config.config, "Waydroid"),
-                client_type,
-                touch_mode: config.touch_mode,
-                adb_lite: config.adb_lite,
-            },
+            Self::Waydroid(config) => {
+                environment = Some(Env::Waydroid);
+                Connection {
+                    adb_path: or(&config.adb_path, "adb"),
+                    // It is only known while Waydroid is running.
+                    address: String::new(),
+                    config: or(&config.config, "Waydroid"),
+                    extras: None,
+                    client_type,
+                    touch_mode: config.touch_mode,
+                    adb_lite: config.adb_lite,
+                }
+            }
             Self::PlayCover(config) => Connection {
                 adb_path: String::new(),
                 address: or(&config.address, "127.0.0.1:1717"),
@@ -213,12 +314,40 @@ impl DeviceConfig {
                     ScreencapMode::Sck => "MacSCK",
                 }
                 .to_owned(),
+                extras: None,
                 client_type,
                 touch_mode: TouchMode::MacPlayTools,
                 adb_lite: false,
             },
-        })
+        };
+        Ok((connection, environment))
     }
+}
+
+fn android_sdk() -> Option<PathBuf> {
+    if let Some(home) = env::var_os("ANDROID_HOME").filter(|path| !path.is_empty()) {
+        return Some(home.into());
+    }
+    let path = if cfg!(windows) {
+        PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Android/Sdk")
+    } else if cfg!(target_os = "macos") {
+        maa_dirs::expand_tilde(Path::new("~/Library/Android/sdk")).into_owned()
+    } else {
+        maa_dirs::expand_tilde(Path::new("~/Android/Sdk")).into_owned()
+    };
+    path.is_dir().then_some(path)
+}
+
+fn avd_extras(root: &Path) -> Result<Map<String, Value>, Error> {
+    let root = path::absolute(maa_dirs::expand_tilde(root)).map_err(Error::AvdRoot)?;
+    let library = root
+        .join("extras")
+        .join(format!("{DLL_PREFIX}modavd_extras{DLL_SUFFIX}"));
+    if !library.is_file() {
+        return Err(Error::MissingAvdLibrary(library));
+    }
+    let root = root.to_utf8_string().map_err(Error::AvdPathEncoding)?;
+    Ok(Map::from_iter([("root".to_owned(), Value::String(root))]))
 }
 
 fn config_of_host() -> &'static str {
@@ -243,6 +372,7 @@ mod tests {
                 panic!("must not look for devices with {adb_path}")
             })
             .unwrap()
+            .0
     }
 
     fn connection(adb_path: &str, address: &str, config: &str) -> Connection {
@@ -250,6 +380,7 @@ mod tests {
             adb_path: adb_path.to_owned(),
             address: address.to_owned(),
             config: config.to_owned(),
+            extras: None,
             client_type: ClientType::Bilibili,
             touch_mode: TouchMode::MaaTouch,
             adb_lite: false,
@@ -307,16 +438,37 @@ mod tests {
     }
 
     #[test]
-    fn find_the_device_without_an_address() {
-        let config: DeviceConfig = toml::from_str("type = 'ADB'\nadb_path = '/opt/adb'").unwrap();
-        let resolved = config.resolve(ClientType::Bilibili, |adb_path| {
-            assert_eq!(adb_path, "/opt/adb");
-            Ok("emulator-5554".to_owned())
-        });
-        assert_eq!(
-            resolved.unwrap(),
-            connection("/opt/adb", "emulator-5554", config_of_host())
-        );
+    fn find_the_device_without_an_address() -> Result<(), Box<dyn std::error::Error>> {
+        let sdk_adb = Path::new("sdk")
+            .join("platform-tools")
+            .join(format!("adb{EXE_SUFFIX}"))
+            .to_utf8_string()?;
+        for (device, path, name, touch_mode) in [
+            (
+                "type = 'ADB'\nadb_path = '/opt/adb'",
+                "/opt/adb",
+                config_of_host(),
+                TouchMode::MaaTouch,
+            ),
+            (
+                "type = 'AVD'\nsdk_path = 'sdk'",
+                &sdk_adb,
+                "ModAVD",
+                TouchMode::ModAvdExtras,
+            ),
+        ] {
+            let config: DeviceConfig = toml::from_str(device)?;
+            let (resolved, env) = config.resolve(ClientType::Bilibili, |adb_path| {
+                assert_eq!(adb_path, path);
+                Ok("emulator-5554".to_owned())
+            })?;
+            assert_eq!(env, None);
+            assert_eq!(resolved, Connection {
+                touch_mode,
+                ..connection(path, "emulator-5554", name)
+            });
+        }
+        Ok(())
     }
 
     #[test]
@@ -337,11 +489,15 @@ mod tests {
     #[test]
     fn reject_fields_of_other_device_types() {
         const ADB: &str = "`address`, `adb_path`, `touch_mode`, `adb_lite`, `config`";
+        const AVD: &str =
+            "`address`, `sdk_path`, `avd_name`, `lifecycle`, `window`, `gpu`, `adb_lite`, `extras`";
         const WAYDROID: &str = "`adb_path`, `touch_mode`, `adb_lite`, `config`, `lifecycle`";
         const PLAY_COVER: &str = "`address` or `screencap_mode`";
 
         for (device, field, accepted) in [
             ("ADB", "lifecycle = 'auto'", format!("one of {ADB}")),
+            ("AVD", "touch_mode = 'ADB'", format!("one of {AVD}")),
+            ("AVD", "config = 'General'", format!("one of {AVD}")),
             (
                 "MuMuPro",
                 "kill_adb_on_exit = true",

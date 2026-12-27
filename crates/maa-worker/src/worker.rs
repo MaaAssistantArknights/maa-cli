@@ -683,6 +683,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn connection_extras() {
+        let dir = tempfile::tempdir().unwrap();
+        let launched = testing::launch_with("fake", dir.path(), &[], Timeouts::default()).await;
+        let (mut worker, _events) = launched.unwrap();
+        let mut device = connection("emulator-5554");
+        device.extras = Some(serde_json::from_str(r#"{"root":"dir"}"#).unwrap());
+        worker.connect(&device).await.unwrap();
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        let expected = r#"extras General {"root":"dir"}"#;
+        assert_eq!(calls, format!("load\n{expected}\nconnect emulator-5554\n"));
+    }
+
+    #[tokio::test]
     async fn lost_connection() {
         let (mut worker, mut events) = connected().await;
         worker.connect(&connection("drop")).await.unwrap();

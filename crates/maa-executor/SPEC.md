@@ -16,7 +16,7 @@ MaaCore 子进程
 | `maa-executor` 的职责 | 上层的职责 |
 | --- | --- |
 | 持有设备锁 | 设备被占用时等待或报错 |
-| 启动和停止 Waydroid，启动 PlayCover 的游戏 | 读取配置，询问用户，选择资源和 MaaCore 版本 |
+| 启动和停止 Waydroid 和 AVD，启动 PlayCover 的游戏 | 读取配置，询问用户，选择资源和 MaaCore 版本 |
 | 启动、更换和关闭 Worker，重新连接设备 | 关闭空闲的设备 |
 | 登录和关闭游戏，安排任务的执行顺序，处理失败 | 决定登录的账号，生成任务参数 |
 | 收集任务的结果和详情 | 显示日志和汇总，决定退出码 |
@@ -41,7 +41,7 @@ struct DeviceSpec {
     environment: Option<Env>,     // 可以启动和停止的环境，None 表示没有
 }
 
-enum Env { Waydroid }
+enum Env { Waydroid, Avd { name: String, emulator: String, args: Vec<String> } }
 
 struct RunPlan {
     sessions: Vec<SessionPlan>,   // 依次执行
@@ -83,7 +83,7 @@ enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 
 `CoreSpec` 的定义见 `maa-worker` 的 [SPEC.md](../maa-worker/SPEC.md) 第 3 节，`Connection` 的定义见其 Rustdoc。
 
-Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connection.address` 必须为空。其他情况下不能为空。
+Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connection.address` 必须为空。其他情况下不能为空。`Env::Avd` 的 `name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。
 
 `connection.touch_mode` 为 `MacPlayTools` 时，设备是 PlayCover 中的游戏。它没有环境，见第 8 节。
 
@@ -286,10 +286,13 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 | 环境 | 视为运行的条件 | 启动 | 停止 |
 | --- | --- | --- | --- |
 | Waydroid | 存在 session | `waydroid session start` | `waydroid session stop` |
+| AVD | 控制台的端口没有拒绝连接 | `emulator -avd <name> -port <N> <args>` | `adb -s emulator-N emu kill` |
 
 其他设备由用户启动和停止，始终视为运行。
 
 Waydroid 的容器处于冻结状态或仍在启动时，同样视为运行，执行层会等待到启动完成并取得地址。启动的时限为 60 秒，停止的时限为 30 秒。超时或取消不会撤回已经启动的环境，但一次运行中启动环境失败后，仍然收尾。
+
+AVD 的端口由另一个虚拟设备使用时，启动、停止和执行任务都会报错。启动时等待 Android 启动完成，时限为 180 秒。停止时等待模拟器退出，时限为 60 秒，超时后不强制结束它，以免损坏快照。
 
 ### PlayCover
 

@@ -271,6 +271,66 @@ fn closedown_succeeds_if_the_game_is_not_running() {
     assert!(stderr.contains("`missing-adb` was not found"), "{stderr}");
 }
 
+#[test]
+fn missing_avd_library() -> std::io::Result<()> {
+    use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
+
+    let sandbox = Sandbox::new();
+    sandbox.write(
+        "profiles/default.toml",
+        "version = 2\n[device]\ntype = 'AVD'\naddress = 'emulator-5554'\nextras = 'modavd'",
+    );
+    fs::create_dir_all(sandbox.dir("data/resource"))?;
+    let stderr = sandbox.fail(&["closedown"]);
+    let library = sandbox
+        .dir("modavd")
+        .join("extras")
+        .join(format!("{DLL_PREFIX}modavd_extras{DLL_SUFFIX}"));
+    assert!(stderr.contains(&library.display().to_string()), "{stderr}");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn start_named_avd() -> std::io::Result<()> {
+    use std::{net::TcpListener, os::unix::fs::PermissionsExt};
+
+    let sandbox = Sandbox::new();
+    let sdk = sandbox.dir("sdk");
+    touch(&sdk.join("platform-tools/adb"));
+    let emulator = sdk.join("emulator/emulator");
+    touch(&emulator);
+    fs::write(
+        &emulator,
+        "#!/bin/sh\necho \"failed to start $*\" >&2\nexit 1\n",
+    )?;
+    fs::set_permissions(&emulator, fs::Permissions::from_mode(0o755))?;
+    fs::create_dir_all(sandbox.dir("data/resource"))?;
+    let port = (5554..=5682)
+        .step_by(2)
+        .find(|&port| TcpListener::bind(("127.0.0.1", port)).is_ok())
+        .ok_or(std::io::ErrorKind::AddrInUse)?;
+    let profile = format!(
+        "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-{port}'\nlifecycle = 'manual'"
+    );
+    sandbox.write("profiles/default.toml", &profile);
+    let run = |action| {
+        sandbox
+            .command(&["device", action])
+            .env("ANDROID_HOME", &sdk)
+            .output()
+    };
+    let output = run("start")?;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(&format!("failed to start -avd demo -port {port}")),
+        "{stderr}"
+    );
+    assert!(run("stop")?.status.success());
+    Ok(())
+}
+
 /// Uses a program that pretends to be both waydroid and adb.
 #[cfg(unix)]
 #[test]
@@ -1063,7 +1123,10 @@ fn preset_commands() {
     // Only an environment can be started and stopped apart from the game.
     for command in ["start", "stop"] {
         let stderr = sandbox.fail(&["device", command]);
-        assert!(stderr.contains("only Waydroid is supported"), "{stderr}");
+        assert!(
+            stderr.contains("only start or stop Waydroid or an AVD"),
+            "{stderr}"
+        );
     }
 
     // The profile decides these.

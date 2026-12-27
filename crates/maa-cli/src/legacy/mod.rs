@@ -225,7 +225,7 @@ pub fn run(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
 
 /// Locks the device in the same way as config v2.
 fn lock_device(state_dir: &Path, preset: Preset, address: &str) -> Result<DeviceLock> {
-    let env = matches!(preset, Preset::Waydroid).then_some(Env::Waydroid);
+    let env = matches!(preset, Preset::Waydroid).then_some(&Env::Waydroid);
     Ok(DeviceLock::new(&device_dir(state_dir, env, address))?)
 }
 
@@ -288,7 +288,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         for (preset, address, env, address_of_v2) in [
             (Preset::Adb, "emulator-5554", None, "127.0.0.1:5555"),
-            (Preset::Waydroid, "waydroid", Some(Env::Waydroid), ""),
+            (Preset::Waydroid, "waydroid", Some(&Env::Waydroid), ""),
         ] {
             let dir = device_dir(state.path(), env, address_of_v2);
             let lock = lock_device(state.path(), preset, address).unwrap();

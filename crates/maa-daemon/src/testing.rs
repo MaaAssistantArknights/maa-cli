@@ -59,6 +59,7 @@ impl Program {
                 adb_path: self.dir.path().join("adb").to_str().unwrap().to_owned(),
                 address: address.to_owned(),
                 config: "General".to_owned(),
+                extras: None,
                 client_type: ClientType::YoStarEN,
                 touch_mode: TouchMode::MaaTouch,
                 adb_lite: false,

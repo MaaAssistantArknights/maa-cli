@@ -9,10 +9,10 @@ client_type = "Official"
 # account = "1234"
 
 [device]
-# "ADB", "MuMuPro" (macOS), "Androws" (Windows), "Waydroid" (Linux) or "PlayCover" (macOS)
+# "ADB", "AVD", "MuMuPro" (macOS), "Androws" (Windows), "Waydroid" (Linux) or "PlayCover" (macOS)
 type = "ADB"
 # Serial number or network address of the device.
-# Without it, exactly one device must be online for "ADB". The other types have their own default.
+# For "ADB" and unnamed "AVD", exactly one device must be online if the address is omitted.
 address = "127.0.0.1:5555"
 adb_path = "adb"
 # "MaaTouch" (default), "MiniTouch", "ADB" or "MaaFwAdb"
@@ -21,6 +21,17 @@ touch_mode = "MaaTouch"
 adb_lite = false
 # Name of a connection config of MaaCore, selected automatically if left out
 # config = "General"
+
+# For the Android Emulator, replace [device] above with the following.
+# [device]
+# type = "AVD"
+# avd_name = "demo" # omit to connect without starting or stopping the emulator
+# address = "emulator-5554"
+# lifecycle = "auto" # "auto", "keep" or "manual", only with avd_name
+# window = false # whether to show a window when starting the emulator
+# gpu = "host" # option -gpu when starting the emulator, for example "auto" or "software"
+# sdk_path = "~/Android/Sdk" # optional, contains platform-tools/adb and emulator/emulator
+# extras = "~/modavd" # optional, contains extras/ with the ModAVDExtras library
 
 [behavior]
 # Log in again after the game went offline: "never", "once" for each account (default) or "always"

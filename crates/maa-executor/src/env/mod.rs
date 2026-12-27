@@ -1,8 +1,9 @@
-//! What has to run before MaaCore can connect: a Waydroid session, or the game itself in PlayCover.
+//! What has to run before MaaCore can connect: an AVD, a Waydroid session, or a game in PlayCover.
 //!
 //! This keeps no state. Every operation asks the system, so it also sees what other programs and
 //! the user have done. Dropping the future of an operation cancels it, but undoes nothing.
 
+mod avd;
 mod playcover;
 mod process;
 mod waydroid;
@@ -14,11 +15,15 @@ use tokio::time::timeout;
 
 #[cfg(all(test, unix))]
 pub(crate) use self::waydroid::tests::fake::{Fake as FakeWaydroid, START as START_WAYDROID};
-use self::{playcover::PlayCover, waydroid::Waydroid};
+use self::{avd::Avd, playcover::PlayCover, waydroid::Waydroid};
 use crate::{DeviceSpec, Env};
 
 const START_LIMIT: Duration = Duration::from_secs(60);
 const STOP_LIMIT: Duration = Duration::from_secs(30);
+/// A cold boot of Android can take longer than a minute.
+const AVD_START_LIMIT: Duration = Duration::from_secs(180);
+/// The emulator saves the memory of the device before it exits.
+const AVD_STOP_LIMIT: Duration = Duration::from_secs(60);
 const QUERY_LIMIT: Duration = Duration::from_secs(10);
 
 /// What may be started if it is not running.
@@ -33,6 +38,7 @@ pub(crate) enum Environment {
     Manual {
         address: String,
     },
+    Avd(Avd),
     Waydroid(Waydroid),
     /// There is no environment, but MaaCore connects to the game instead of the device.
     PlayCover(PlayCover),
@@ -58,6 +64,12 @@ pub enum EnvError {
     },
     #[error("failed to run `{command}`: {source}")]
     Run { command: String, source: io::Error },
+    #[error("expected AVD `{expected}` at {address}, found `{actual}`, check `device.address`")]
+    OtherAvd {
+        address: String,
+        expected: String,
+        actual: String,
+    },
     #[error("unexpected output of `waydroid status`: {0}")]
     UnexpectedStatus(String),
     #[error("adb cannot use the Waydroid device {address}: {reason}")]
@@ -72,7 +84,7 @@ type Result<T, E = EnvError> = std::result::Result<T, E>;
 impl Environment {
     pub fn new(spec: &DeviceSpec) -> Result<Self> {
         let address = spec.connection.address.clone();
-        Ok(match spec.environment {
+        Ok(match &spec.environment {
             None if spec.connection.touch_mode == TouchMode::MacPlayTools => {
                 Self::PlayCover(PlayCover {
                     programs: process::system(),
@@ -81,6 +93,11 @@ impl Environment {
                 })
             }
             None => Self::Manual { address },
+            Some(Env::Avd {
+                name,
+                emulator,
+                args,
+            }) => Self::Avd(Avd::new(&spec.connection, name, emulator, args)?),
             Some(Env::Waydroid) if !cfg!(target_os = "linux") => {
                 return Err(EnvError::Unsupported(
                     "Waydroid is only available on Linux".to_owned(),
@@ -106,6 +123,10 @@ impl Environment {
         *started = false;
         match self {
             Self::Manual { address } => Ok(address.clone()),
+            Self::Avd(avd) => {
+                let running = avd.ensure_running(may_start.env, started);
+                limited(AVD_START_LIMIT, "the AVD to boot", running).await
+            }
             Self::Waydroid(waydroid) => {
                 waydroid
                     .ensure_running(may_start.env, started, START_LIMIT)
@@ -126,6 +147,7 @@ impl Environment {
     pub async fn is_running(&self) -> Result<bool> {
         match self {
             Self::Manual { .. } => Ok(true),
+            Self::Avd(avd) => limited(QUERY_LIMIT, "the AVD status", avd.is_running()).await,
             Self::Waydroid(waydroid) => {
                 limited(QUERY_LIMIT, "`waydroid status`", waydroid.is_running()).await
             }
@@ -135,12 +157,13 @@ impl Environment {
 
     /// Returns whether there is an environment that can be started and stopped.
     pub fn exists(&self) -> bool {
-        matches!(self, Self::Waydroid(_))
+        matches!(self, Self::Waydroid(_) | Self::Avd(_))
     }
 
     /// Stops the environment. Succeeds if it is not running.
     pub async fn stop(&self) -> Result<()> {
         match self {
+            Self::Avd(avd) => limited(AVD_STOP_LIMIT, "the AVD to stop", avd.stop()).await,
             Self::Waydroid(waydroid) => {
                 limited(STOP_LIMIT, "the Waydroid session to stop", waydroid.stop()).await
             }
@@ -185,6 +208,7 @@ mod tests {
                 adb_path: "adb".to_owned(),
                 address: "127.0.0.1:1".to_owned(),
                 config: "General".to_owned(),
+                extras: None,
                 client_type: ClientType::Official,
                 touch_mode,
                 adb_lite: false,

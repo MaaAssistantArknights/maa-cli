@@ -10,7 +10,7 @@ use device::DeviceConfig;
 pub use error::Error;
 use log::warn;
 use maa_executor::{
-    AutoReconnect, Behavior, CoreSpec, DeviceSpec, Env, OcrDevice, RunPlan, SessionPlan,
+    AutoReconnect, Behavior, CoreSpec, DeviceSpec, OcrDevice, RunPlan, SessionPlan,
 };
 use maa_types::ClientType;
 use serde::Deserialize;
@@ -85,9 +85,9 @@ impl Profile {
         self.user_resource
     }
 
-    /// Returns the environment that a run can start and stop, or `None` if there is none.
-    pub fn environment(&self) -> Option<Env> {
-        self.device.environment()
+    /// Returns whether a run can start and stop the environment.
+    pub fn has_environment(&self) -> bool {
+        self.device.lifecycle().is_some()
     }
 
     /// Returns the plan to execute the sessions of a task file.
@@ -109,14 +109,15 @@ impl Profile {
 
     /// Returns the device with all defaults filled in.
     ///
-    /// For an `ADB` device without an address, this runs `adb devices`.
+    /// This runs `adb devices` for an `ADB` device or unnamed `AVD` without an address.
     ///
     /// # Errors
     ///
-    /// Returns an error if the address is missing and there is not exactly one device online.
+    /// Returns an error if device discovery fails, an AVD path is not UTF-8, or the configured
+    /// ModAVDExtras library cannot be found.
     pub fn device_spec(&self, installation: Installation) -> Result<DeviceSpec, Error> {
         let client_type = self.context.client_type;
-        let connection = self.device.resolve(client_type, adb::online_device)?;
+        let (connection, environment) = self.device.resolve(client_type, adb::online_device)?;
 
         let Installation {
             library,
@@ -148,7 +149,7 @@ impl Profile {
                 locks,
             },
             connection,
-            environment: self.environment(),
+            environment,
         })
     }
 }
@@ -240,6 +241,7 @@ impl TryFrom<RawProfile> for Profile {
     type Error = String;
 
     fn try_from(raw: RawProfile) -> Result<Self, String> {
+        raw.device.validate()?;
         let client_type = raw.client_type;
         if raw.account.as_deref() == Some("") {
             return Err("`account` cannot be empty".to_owned());
@@ -288,7 +290,7 @@ impl TryFrom<RawProfile> for Profile {
 mod tests {
     use std::fs;
 
-    use maa_executor::{Connection, EnvPlan, StopEnv};
+    use maa_executor::{Connection, Env, EnvPlan, StopEnv};
     use maa_types::TouchMode;
     use serde_json::json;
     use tempfile::TempDir;
@@ -406,12 +408,94 @@ mod tests {
                 adb_path: "/opt/adb".to_owned(),
                 address: "127.0.0.1:5555".to_owned(),
                 config: "General".to_owned(),
+                extras: None,
                 client_type: ClientType::YoStarKR,
                 touch_mode: TouchMode::MiniTouch,
                 adb_lite: true,
             },
             environment: None,
         });
+    }
+
+    #[test]
+    fn avd_with_extras() -> Result<(), Box<dyn std::error::Error>> {
+        use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
+
+        let (root, installation) = installation(&["extras"]);
+        fs::write(
+            root.path()
+                .join("extras")
+                .join(format!("{DLL_PREFIX}modavd_extras{DLL_SUFFIX}")),
+            [],
+        )?;
+        let mut profile = with_device(&format!(
+            "{{ type = 'AVD', extras = {0:?}, sdk_path = {0:?}, adb_lite = true }}",
+            root.path()
+        ));
+        profile.apply(Overrides {
+            address: Some("emulator-5554".to_owned()),
+            ..Default::default()
+        })?;
+        let spec = profile.device_spec(installation)?;
+        assert_eq!(spec.environment, None);
+        assert_eq!(spec.connection.address, "emulator-5554");
+        assert_eq!(
+            Path::new(&spec.connection.adb_path),
+            root.path()
+                .join("platform-tools")
+                .join(format!("adb{}", std::env::consts::EXE_SUFFIX))
+        );
+        assert!(spec.connection.adb_lite);
+        assert_eq!(spec.connection.config, "ModAVD");
+        assert_eq!(spec.connection.touch_mode, TouchMode::ModAvdExtras);
+        assert_eq!(json!(spec.connection.extras), json!({"root": root.path()}));
+        Ok(())
+    }
+
+    #[test]
+    fn arguments_of_the_emulator() {
+        for (options, expected) in [
+            ("", &["-gpu", "host", "-no-window"][..]),
+            ("window = false, gpu = 'auto'", &[
+                "-gpu",
+                "auto",
+                "-no-window",
+            ]),
+            ("window = true", &["-gpu", "host"]),
+        ] {
+            let profile = with_device(&format!("{{ type = 'AVD', avd_name = 'demo', {options} }}"));
+            let (_root, installation) = installation(&[]);
+            let spec = profile.device_spec(installation).unwrap();
+            assert!(matches!(spec.environment, Some(Env::Avd { args, .. }) if args == expected));
+        }
+    }
+
+    #[test]
+    fn named_avd() -> Result<(), Error> {
+        let profile = with_device("{ type = 'AVD', avd_name = 'demo', sdk_path = '~/sdk' }");
+        let (_root, installation) = installation(&[]);
+        let spec = profile.device_spec(installation)?;
+        assert!(profile.has_environment());
+        assert_eq!(spec.connection.address, "emulator-5554");
+        let sdk = maa_dirs::expand_tilde(Path::new("~/sdk"));
+        let exe = std::env::consts::EXE_SUFFIX;
+        assert_eq!(
+            Path::new(&spec.connection.adb_path),
+            sdk.join(format!("platform-tools/adb{exe}"))
+        );
+        assert_eq!(
+            spec.environment,
+            Some(Env::Avd {
+                name: "demo".to_owned(),
+                emulator: sdk
+                    .join("emulator")
+                    .join(format!("emulator{exe}"))
+                    .display()
+                    .to_string(),
+                args: ["-gpu", "host", "-no-window"].map(str::to_owned).to_vec(),
+            })
+        );
+        Ok(())
     }
 
     #[test]
@@ -479,6 +563,22 @@ mod tests {
         };
         for (device, start, stop) in [
             ("{ type = 'Waydroid' }", true, StopEnv::IfStarted),
+            ("{ type = 'AVD' }", false, StopEnv::Never),
+            (
+                "{ type = 'AVD', avd_name = 'demo' }",
+                true,
+                StopEnv::IfStarted,
+            ),
+            (
+                "{ type = 'AVD', avd_name = 'demo', lifecycle = 'manual' }",
+                false,
+                StopEnv::Never,
+            ),
+            (
+                "{ type = 'AVD', avd_name = 'demo', lifecycle = 'keep' }",
+                true,
+                StopEnv::Never,
+            ),
             (
                 "{ type = 'Waydroid', lifecycle = 'keep' }",
                 true,

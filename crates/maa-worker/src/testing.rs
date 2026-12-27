@@ -58,6 +58,7 @@ pub(crate) fn connection(address: &str) -> Connection {
         adb_path: "adb".to_owned(),
         address: address.to_owned(),
         config: "General".to_owned(),
+        extras: None,
         client_type: ClientType::Official,
         touch_mode: TouchMode::MaaTouch,
         adb_lite: false,
