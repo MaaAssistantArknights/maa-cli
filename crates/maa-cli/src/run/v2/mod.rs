@@ -262,7 +262,7 @@ impl<'a> Runner<'a> {
 
         let submission = Submission {
             name: name.into(),
-            device: self.device_spec(files)?,
+            device: self.device_spec(files).await?,
             plan,
             // All other commands depend on what the game shows right now.
             when_busy: if accounts.is_some() {
@@ -290,7 +290,7 @@ impl<'a> Runner<'a> {
     }
 
     /// Returns the device to use, which refers to `files`.
-    fn device_spec(&self, files: &Files) -> Result<DeviceSpec> {
+    async fn device_spec(&self, files: &Files) -> Result<DeviceSpec> {
         let Files {
             core,
             maa_resource,
@@ -331,6 +331,9 @@ impl<'a> Runner<'a> {
                 format!("`{emulator}` was not found, install the Android Emulator or set `device.sdk_path`")
             })?;
         }
+        if self.profile.auto_avd_extras() && spec.connection.extras.is_none() {
+            spec.connection.extras = installer::modavd::extras(self.app).await;
+        }
         Ok(spec)
     }
 
@@ -348,21 +351,21 @@ impl<'a> Runner<'a> {
 }
 
 /// Resolves the device and keeps the installed files locked until submission.
-fn device(app: &AppContext, profile: Option<String>) -> Result<(Files, DeviceSpec)> {
+async fn device(app: &AppContext, profile: Option<String>) -> Result<(Files, DeviceSpec)> {
     let args = CommonArgs {
         profile,
         ..CommonArgs::default()
     };
     let runner = Runner::new(app, &args)?;
     let files = runner.files()?;
-    let spec = runner.device_spec(&files)?;
+    let spec = runner.device_spec(&files).await?;
     Ok((files, spec))
 }
 
 /// Saves a screenshot as PNG.
 pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Result<()> {
-    let (_files, spec) = device(app, profile)?;
     let png = worker::block_on(async {
+        let (_files, spec) = device(app, profile).await?;
         if let Some(png) = daemon::execute(app, async |mut client| {
             client.screenshot(spec.clone()).await
         })
@@ -388,8 +391,8 @@ pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Resu
 
 /// Clicks a pixel of the screenshot.
 pub fn click(app: &AppContext, profile: Option<String>, x: i32, y: i32) -> Result<()> {
-    let (_files, spec) = device(app, profile)?;
     worker::block_on(async {
+        let (_files, spec) = device(app, profile).await?;
         if let Some(()) = daemon::execute(app, async |mut client| {
             client.click(spec.clone(), x, y).await
         })

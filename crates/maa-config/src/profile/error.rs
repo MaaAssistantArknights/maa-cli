@@ -7,11 +7,9 @@ pub enum Error {
     EmulatorRoot(#[source] io::Error),
     #[error("the emulator path is not UTF-8")]
     EmulatorPathEncoding(#[source] maa_str_ext::Error),
-    #[error("failed to resolve `device.extras`")]
-    AvdRoot(#[source] io::Error),
     #[error("the AVD path is not UTF-8")]
     AvdPathEncoding(#[source] maa_str_ext::Error),
-    #[error("ModAVDExtras library not found at {}, check `device.extras`", .0.display())]
+    #[error("ModAVDExtras library not found at {}", .0.display())]
     MissingAvdLibrary(PathBuf),
     #[error("failed to run `{adb_path} devices` to find a device")]
     RunAdb {

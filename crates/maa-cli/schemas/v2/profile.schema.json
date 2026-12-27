@@ -137,8 +137,9 @@
               "default": false
             },
             "extras": {
-              "type": "string",
-              "description": "The directory containing the ModAVDExtras library in its `extras` subdirectory."
+              "type": "boolean",
+              "description": "Whether to use ModAVDExtras for fast screenshots and input.",
+              "default": true
             }
           },
           "required": [

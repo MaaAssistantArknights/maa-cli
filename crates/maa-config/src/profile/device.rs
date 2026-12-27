@@ -110,8 +110,16 @@ pub(super) struct AvdConfig {
     /// Whether to use the ADB client of MaaCore instead of the executable where possible.
     #[serde(default)]
     adb_lite: bool,
-    /// The directory containing the ModAVDExtras library in its `extras` subdirectory.
-    extras: Option<PathBuf>,
+    /// Whether to use ModAVDExtras for fast screenshots and input.
+    #[serde(default = "enable_extras")]
+    extras: bool,
+}
+
+impl super::Profile {
+    /// Returns whether to download ModAVDExtras if the SDK does not include it.
+    pub fn auto_avd_extras(&self) -> bool {
+        matches!(&self.device, DeviceConfig::Avd(config) if config.extras)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -264,8 +272,19 @@ impl DeviceConfig {
                 connection(config, adb_path, address, config_of_host())
             }
             Self::Avd(config) => {
-                let extras = config.extras.as_deref().map(avd_extras).transpose()?;
                 let sdk = config.sdk_path.clone().or_else(android_sdk);
+                let extras = if config.extras
+                    && let Some(sdk) = &sdk
+                {
+                    let sdk =
+                        path::absolute(maa_dirs::expand_tilde(sdk)).map_err(Error::EmulatorRoot)?;
+                    match sdk.parent().map(avd_extras).transpose() {
+                        Err(Error::MissingAvdLibrary(_)) => None,
+                        result => result?,
+                    }
+                } else {
+                    None
+                };
                 let program = |dir: &str, name: &str| match &sdk {
                     Some(root) => maa_dirs::expand_tilde(root)
                         .join(dir)
@@ -415,8 +434,13 @@ fn android_sdk() -> Option<PathBuf> {
     path.is_dir().then_some(path)
 }
 
-fn avd_extras(root: &Path) -> Result<Map<String, Value>, Error> {
-    let root = path::absolute(maa_dirs::expand_tilde(root)).map_err(Error::AvdRoot)?;
+/// Returns the connection options for the ModAVDExtras library under `root/extras`.
+///
+/// # Errors
+///
+/// Returns an error if the root cannot be resolved as UTF-8 or the library is missing.
+pub fn avd_extras(root: &Path) -> Result<Map<String, Value>, Error> {
+    let root = path::absolute(maa_dirs::expand_tilde(root)).map_err(Error::EmulatorRoot)?;
     let library = root
         .join("extras")
         .join(format!("{DLL_PREFIX}modavd_extras{DLL_SUFFIX}"));

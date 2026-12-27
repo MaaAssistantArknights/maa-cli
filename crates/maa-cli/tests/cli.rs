@@ -272,21 +272,45 @@ fn closedown_succeeds_if_the_game_is_not_running() {
 }
 
 #[test]
-fn missing_avd_library() -> std::io::Result<()> {
-    use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
+fn automatic_avd_library() -> std::io::Result<()> {
+    use std::env::consts::{ARCH, DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX, OS};
 
     let sandbox = Sandbox::new();
+    let profile =
+        "version = 2\n[device]\ntype = 'AVD'\naddress = 'emulator-5554'\nsdk_path = 'modavd/sdk'";
+    touch(&sandbox.dir(&format!("modavd/sdk/platform-tools/adb{EXE_SUFFIX}")));
+    fs::create_dir_all(sandbox.dir("data/resource"))?;
+    sandbox.write("cli.toml", "github_proxy = 'http://127.0.0.1:1'");
+    let run = || {
+        // Stop after resolving the device, before executing anything.
+        let stderr = sandbox.fail(&["closedown", "--detach"]);
+        assert!(stderr.contains("requires a running daemon"), "{stderr}");
+        stderr
+    };
+
     sandbox.write(
         "profiles/default.toml",
-        "version = 2\n[device]\ntype = 'AVD'\naddress = 'emulator-5554'\nextras = 'modavd'",
+        &format!("{profile}\nextras = false"),
     );
-    fs::create_dir_all(sandbox.dir("data/resource"))?;
-    let stderr = sandbox.fail(&["closedown"]);
-    let library = sandbox
-        .dir("modavd")
-        .join("extras")
-        .join(format!("{DLL_PREFIX}modavd_extras{DLL_SUFFIX}"));
-    assert!(stderr.contains(&library.display().to_string()), "{stderr}");
+    assert!(!run().contains("ModAVDExtras"));
+    sandbox.write("profiles/default.toml", profile);
+    sandbox.run(&["closedown", "--dry-run"]);
+    assert!(!sandbox.dir("data/modavd").exists());
+
+    let supported = matches!(
+        (OS, ARCH),
+        ("macos", "aarch64") | ("windows" | "linux", "x86_64")
+    );
+    let stderr = run();
+    assert_eq!(
+        stderr.contains("Taking screenshots with ADB"),
+        supported,
+        "{stderr}"
+    );
+    touch(&sandbox.dir(&format!(
+        "modavd/extras/{DLL_PREFIX}modavd_extras{DLL_SUFFIX}"
+    )));
+    assert!(!run().contains("ModAVDExtras"));
     Ok(())
 }
 
@@ -311,7 +335,7 @@ fn start_named_avd() -> std::io::Result<()> {
         .find(|&port| TcpListener::bind(("127.0.0.1", port)).is_ok())
         .ok_or(std::io::ErrorKind::AddrInUse)?;
     let profile = format!(
-        "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-{port}'\nlifecycle = 'manual'"
+        "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-{port}'\nlifecycle = 'manual'\nextras = false"
     );
     sandbox.write("profiles/default.toml", &profile);
     let run = |action| {

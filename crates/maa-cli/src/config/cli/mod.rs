@@ -18,7 +18,6 @@ pub struct CLIConfig {
     ///
     /// When set, GitHub release download URLs (`github.com/*/releases/download/*`)
     /// will be transparently rewritten through this proxy.
-    #[cfg(feature = "__installer")]
     github_proxy: Option<String>,
     /// MaaCore configuration
     #[cfg(feature = "core_installer")]
@@ -38,7 +37,6 @@ impl CLIConfig {
     ///
     /// Returns the configured value, if non-empty.
     /// Trailing slashes are stripped.
-    #[cfg(feature = "__installer")]
     pub fn github_proxy(&self) -> Option<&str> {
         self.github_proxy
             .as_deref()
@@ -186,7 +184,6 @@ mod tests {
                 .unwrap();
 
         let expect = CLIConfig {
-            #[cfg(feature = "__installer")]
             github_proxy: None,
             #[cfg(feature = "core_installer")]
             core: maa_core::tests::example_config(),
@@ -273,7 +270,6 @@ mod tests {
         assert_eq!(normalize_url("https://foo.bar/"), "https://foo.bar");
     }
 
-    #[cfg(feature = "__installer")]
     mod github_proxy {
         use super::*;
 

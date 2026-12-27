@@ -47,7 +47,7 @@ self-replace = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-sha2 = { workspace = true, optional = true }
+sha2 = { workspace = true }
 signal-hook = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "signal", "time"] }
@@ -77,7 +77,7 @@ default = ["cli_installer", "core_installer"]
 # Common features used to install and update MAA Core and maa-cli self
 __installer = ["dep:maa-version"]
 # Features used to install update maa-cli self
-cli_installer = ["__installer", "dep:sha2"]
+cli_installer = ["__installer"]
 # Features used to install and update MAA Core
 core_installer = ["__installer"]
 

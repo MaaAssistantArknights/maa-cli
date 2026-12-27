@@ -144,7 +144,6 @@ version = 2
 [device]
 type = "AVD"
 avd_name = "demo"
-extras = "~/modavd"
 ```
 
 `AVD` 接受以下字段，不支持 `ADB` 的其他字段。
@@ -157,7 +156,7 @@ extras = "~/modavd"
 | `window` | `false` | 由 maa-cli 启动时是否显示模拟器的窗口 |
 | `gpu` | `host` | 由 maa-cli 启动时的渲染方式，即模拟器的 `-gpu` 参数。`host` 使用显卡，显卡或驱动不支持时可以改为 `software`。Linux 上没有 `DISPLAY` 时默认为 `auto`。该设置优先于虚拟设备自己的设置 |
 | `sdk_path` | 自动查找 | Android SDK 的目录。默认依次使用 `ANDROID_HOME`、Android Studio 的默认目录和 `PATH` 中的 `adb`、`emulator`。ModAVD 填写其根目录下的 `sdk` |
-| `extras` | | ModAVD 的根目录，或包含 `extras/` 的目录，见下文 |
+| `extras` | `true` | 使用 ModAVDExtras 加速截图和触控。设为 `false` 时不查找也不下载该库 |
 | `adb_lite` | `false` | 使用 MaaCore 自带的 ADB 客户端代替 `adb` |
 
 `maa device start` 和 `maa device stop` 也可以启动和停止设置了 `avd_name` 的模拟器。
@@ -166,7 +165,9 @@ extras = "~/modavd"
 
 在没有桌面的 Linux 上，`auto` 使用软件渲染，CPU 占用较高。要使用显卡，可以通过 `GALLIUM_DRIVER=zink xvfb-run -a` 运行 maa，需要安装 Xvfb 和显卡的 Mesa 驱动。
 
-设置 `extras` 后，MaaCore（v6.23.0 起）直接读取模拟器的画面，并通过控制台触控，比 ADB 截图快很多。ModAVD 自带所需的库。使用官方模拟器时，从 [ModAVDExtras 的发布页面][modavd]下载对应系统的库，放在该目录的 `extras/` 中。macOS 的库只支持 Apple Silicon，Linux 的库仅由其作者在 CI 中测试。找不到库时，命令会报错。
+启用 `extras` 时，maa-cli 先在 Android SDK 上一级目录的 `extras/` 中查找 ModAVD 自带的 [ModAVDExtras][modavd]。MaaCore（v6.23.0 起）通过该库直接读取模拟器画面，并通过控制台触控。模拟器启用了 `GuestAngle` 功能时，使用该库会使模拟器崩溃或截图全黑，需要设置 `extras = false`。
+
+在 Apple Silicon Mac、Windows x86-64 和 Linux x86-64（glibc 2.34 起）上，找不到自带的库时，maa-cli 使用数据目录（`maa dir data`）下的 `modavd/v1.0.2/extras/`。首次需要时自动下载并校验 SHA-256，`--dry-run` 不下载。下载或校验失败时，maa-cli 会发出警告，改用较慢的 ADB 截图，下次运行时重试。其他平台不自动下载。
 
 #### PlayCover
 

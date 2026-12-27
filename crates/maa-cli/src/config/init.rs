@@ -123,7 +123,7 @@ fn device(resolver: &mut Resolver<'_>) -> Result<Value> {
         insert!(device,
             "avd_name" => @if_some override_value(resolver, "AVD name to start and stop", "none")?,
             "sdk_path" => @if_some override_value(resolver, "Android SDK directory", "auto")?,
-            "extras" => @if_some override_value(resolver, "directory containing extras/ of ModAVDExtras", "none")?,
+            "extras" => confirm(resolver, "enable ModAVDExtras (download if needed)", true)?,
         );
     }
     // The address of Waydroid is only known while it is running.
@@ -370,7 +370,7 @@ mod test {
             );
         }
         assert_profile(
-            "1\n6\ndemo\n~/sdk\n~/modavd\nemulator-5582\ny\ny\nn\n\nn\n",
+            "1\n6\ndemo\n~/sdk\nn\nemulator-5582\ny\ny\nn\n\nn\n",
             json!({
                 "version": 2,
                 "client_type": "Official",
@@ -378,7 +378,7 @@ mod test {
                     "type": "AVD",
                     "avd_name": "demo",
                     "sdk_path": "~/sdk",
-                    "extras": "~/modavd",
+                    "extras": false,
                     "address": "emulator-5582",
                     "adb_lite": true,
                 },
