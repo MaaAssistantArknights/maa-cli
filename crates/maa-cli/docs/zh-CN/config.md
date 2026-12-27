@@ -117,6 +117,8 @@ type = "MuMuPro"
 
 #### MuMu / 雷电模拟器 (Windows)
 
+`maa init` 会尝试从 Windows 注册表检测安装目录。按回车接受检测结果，或输入其他目录。选择实例编号和是否启用快速截图即可，无需填写 ADB 地址。
+
 ```toml
 version = 2
 

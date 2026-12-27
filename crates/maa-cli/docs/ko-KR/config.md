@@ -117,6 +117,8 @@ type = "MuMuPro"
 
 #### MuMu / LDPlayer (Windows)
 
+`maa init`은 Windows 레지스트리에서 설치 경로를 찾습니다. Enter 키를 눌러 감지된 경로를 사용하거나 다른 경로를 입력하세요. 인스턴스 번호와 빠른 스크린샷 사용 여부를 선택하면 ADB 주소는 자동으로 결정됩니다.
+
 ```toml
 version = 2
 

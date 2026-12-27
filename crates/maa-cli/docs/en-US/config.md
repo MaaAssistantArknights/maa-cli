@@ -117,6 +117,8 @@ type = "MuMuPro"
 
 #### MuMu / LDPlayer (Windows)
 
+`maa init` checks the Windows registry for the installation directory. Press Enter to accept the detected path or enter another directory. Choose the instance index and whether to enable fast screenshots. The CLI determines the ADB address automatically.
+
 ```toml
 version = 2
 

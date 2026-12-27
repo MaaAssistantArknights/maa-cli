@@ -117,6 +117,8 @@ type = "MuMuPro"
 
 #### MuMu / LDPlayer (Windows)
 
+`maa init` は Windows レジストリからインストール先を検索します。Enter キーで検出結果を採用するか、別のパスを入力してください。インスタンス番号と高速スクリーンショットの有無を選択すると、ADB アドレスは自動で決まります。
+
 ```toml
 version = 2
 

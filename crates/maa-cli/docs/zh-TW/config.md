@@ -117,6 +117,8 @@ type = "MuMuPro"
 
 #### MuMu / 雷電模擬器 (Windows)
 
+`maa init` 會嘗試從 Windows 登錄檔偵測安裝目錄。按 Enter 接受偵測結果，或輸入其他目錄。選擇執行個體編號和是否啟用快速截圖即可，無需填寫 ADB 位址。
+
 ```toml
 version = 2
 
