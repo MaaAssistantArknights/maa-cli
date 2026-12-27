@@ -212,7 +212,7 @@ fn profiles() {
     let mut valid = profiles(&[
         "device: { type: ADB }",
         "device: { type: MuMu, path: ~/MuMu, index: 2, lifecycle: keep }",
-        "device: { type: LDPlayer, path: ~/LDPlayer, extras: false, address: emulator-5554 }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, extras: false }",
         "device: { type: AVD }",
         "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, adb_lite: true, extras: ~/modavd }",
         "\
@@ -246,6 +246,8 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "device: { type: Emulator }",
         "device: { type: ADB, lifecycle: auto }",
         "device: { type: MuMu }",
+        "device: { type: MuMu, path: ~/MuMu, address: '127.0.0.1:16416' }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, address: emulator-5554 }",
         "device: { type: LDPlayer, path: ~/LDPlayer, index: -1 }",
         "device: { type: ADB, extras: ~/modavd }",
         "device: { type: AVD, config: General }",

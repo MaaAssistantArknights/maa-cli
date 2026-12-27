@@ -76,8 +76,8 @@ Profile은 `$MAA_CONFIG_DIR/profiles` 디렉터리에 있습니다. 기본적으
 | --- | --- | --- |
 | `ADB` | ADB로 연결할 수 있는 모든 에뮬레이터와 실제 기기 | 유일한 온라인 기기 |
 | `AVD` | Android Emulator 또는 ModAVD | `avd_name` 지정 시 `emulator-5554`, 생략 시 유일한 온라인 기기 |
-| `MuMu` | MuMu (Windows) | MuMuManager에서 가져옴 |
-| `LDPlayer` | LDPlayer (Windows) | `emulator-5554` (`index = 0`) |
+| `MuMu` | MuMu (Windows) | MuMuManager에서 가져옴, 설정 불가 |
+| `LDPlayer` | LDPlayer (Windows) | `index`로 결정, 설정 불가 |
 | `MuMuPro` | macOS의 MuMu Player Pro | `127.0.0.1:16384` |
 | `Androws` | Windows의 Tencent Androws | `127.0.0.1:5555` |
 | `Waydroid` | Linux의 Waydroid | 자동으로 가져오며 설정할 수 없음 |
@@ -130,7 +130,9 @@ lifecycle = "auto"
 extras = true
 ```
 
-`path`는 설치 폴더이고 `index`는 인스턴스 번호입니다(기본값 0). LDPlayer에서는 `type = "LDPlayer"`로 설정하고 `ldconsole.exe`가 있는 폴더를 `path`로 지정하세요. 로컬 ADB 디버깅을 켜세요. LDPlayer의 기본 주소는 `emulator-` 뒤에 `5554 + 2 × index`를 붙인 값입니다. `address`로 주소를 직접 지정할 수 있습니다.
+`path`는 설치 폴더이고 `index`는 인스턴스 번호입니다(기본값 0). LDPlayer에서는 `type = "LDPlayer"`로 설정하고 `ldconsole.exe`가 있는 폴더를 `path`로 지정하세요. 로컬 ADB 디버깅을 켜세요.
+
+MuMu와 LDPlayer에서는 `address`를 지정할 수 없습니다. MuMu의 ADB 주소는 MuMuManager에서 가져옵니다. LDPlayer는 `emulator-` 뒤에 `5554 + 2 × index`를 붙입니다. 예를 들어 1번 인스턴스는 `emulator-5556`을 사용합니다. LDPlayer 9와 14에서 번호가 같은 인스턴스는 같은 포트를 사용하므로 동시에 실행하지 마세요.
 
 게임을 시작하는 작업은 [Waydroid](#waydroid)와 같은 `lifecycle` 규칙을 따릅니다. 기본값인 `extras = true`에서는 MaaCore가 에뮬레이터의 고속 캡처와 ADB를 비교해 가장 빠른 방식을 선택합니다. `false`로 설정해도 자동 시작에는 영향을 주지 않습니다. `adb_lite`의 기본값은 `false`입니다.
 

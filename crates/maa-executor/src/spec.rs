@@ -17,9 +17,8 @@ pub struct DeviceSpec {
     pub core: CoreSpec,
     /// The settings for connecting to the device.
     ///
-    /// The address must be empty for [`Env::Waydroid`], which only has one while it is running. It
-    /// may be empty for MuMu to use the address reported by its manager. [`Env::Avd`] needs
-    /// `emulator-N`, where `N` is the port of its console, which is an even number.
+    /// The address must be empty for Waydroid, MuMu and LDPlayer. The environment determines
+    /// the address. [`Env::Avd`] needs `emulator-N`, where `N` is the even port of its console.
     ///
     /// With [`TouchMode::MacPlayTools`](maa_types::TouchMode::MacPlayTools), the device is a game
     /// of PlayCover, which is started as an app before the login.
@@ -39,12 +38,12 @@ impl DeviceSpec {
     /// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
     pub fn check(&self) -> Result<()> {
         match (&self.environment, self.connection.address.is_empty()) {
-            (Some(Env::Waydroid), false) => {
+            (Some(Env::Waydroid | Env::MuMu { .. } | Env::LdPlayer { .. }), false) => {
                 return Err(Error::InvalidSpec(
-                    "Waydroid chooses the address, so it cannot be set",
+                    "the environment chooses the address, so it cannot be set",
                 ));
             }
-            (None | Some(Env::LdPlayer { .. }), true) => {
+            (None, true) => {
                 return Err(Error::InvalidSpec("the address is missing"));
             }
             _ => {}

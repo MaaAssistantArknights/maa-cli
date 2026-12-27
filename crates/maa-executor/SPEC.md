@@ -89,9 +89,9 @@ enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 
 `CoreSpec` 的定义见 `maa-worker` 的 [SPEC.md](../maa-worker/SPEC.md) 第 3 节，`Connection` 的定义见其 Rustdoc。
 
-Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connection.address` 必须为空。MuMu 可以留空，由 MuMuManager 返回实例的 ADB 地址。其他情况下不能为空。`Env::Avd` 的 `name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。
+使用 Waydroid、MuMu 和雷电时，`connection.address` 必须为空。其他情况下不能为空。`Env::Avd` 的 `name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。
 
-Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指定实例。启动时等待 Android 就绪。启用雷电截图增强时，连接前从 `ldconsole list2` 取得该实例的进程 ID，进程变化后重新连接。
+Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指定实例。MuMu 的 ADB 地址由 MuMuManager 提供。雷电的地址为 `emulator-N`，其中 `N = 5554 + 2 × index`。启用雷电截图增强时，执行器将该实例的进程 ID 传给 MaaCore。
 
 若 `args` 中没有 `-gpu`，执行层在启动模拟器时默认使用 `-gpu host`，仅在 Linux 上 `DISPLAY` 未设置或为空时使用 `-gpu auto`。不显示窗口时，`auto` 使用软件渲染，而在没有 X 显示服务器的 Linux 上，`host` 会导致模拟器在启动时挂起。
 
@@ -127,6 +127,7 @@ Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指�
 - PlayCover 的游戏未运行时，`screenshot` 和 `click` 同样报错。
 - 同一时间只能有一次运行。运行期间，除 `close` 以外的方法返回 `Busy`。
 - `screenshot` 和 `click` 优先使用已有的连接，失败时重新连接并重试一次，因此设备可能收到两次点击。首次连接后的失败不重试。
+- 运行、截图或点击复用连接前，执行器重新查询 MuMu 的地址或雷电的进程 ID。发生变化时重新连接。查询失败时本次操作报错，后续操作不再复用旧连接。
 - `close` 不返回错误。MaaCore 未能正常退出时记录警告，并照常释放设备。
 - 丢弃一个操作的 future 即取消该操作，之后仍可使用设备。`close` 除外，丢弃它的 future 等同于丢弃 `Device`。
 - 取消运行使用 `Run::cancel` 或 `close`。
@@ -283,11 +284,13 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
   waydroid/
 ```
 
-目录名只由地址决定，不能用于文件名的字符替换为 `_`，Waydroid 固定使用 `waydroid`。`emulator-5554`、`localhost:5555` 和 `127.0.0.1:5555` 视为同一台设备。同一台手机的 USB 序列号和网络地址视为两台设备。
+Waydroid 固定使用 `waydroid`，MuMu 使用 `mumu-<index>`。其他设备使用 ADB 序列号或连接地址，不能用于文件名的字符替换为 `_`。雷电使用实例编号对应的 ADB 序列号。`emulator-5554`、`localhost:5555` 和 `127.0.0.1:5555` 视为同一台设备。同一台手机的 USB 序列号和网络地址视为两台设备。
 
 ### 设备锁
 
 设备锁是 `device.lock` 上的独占锁，从 `open` 持有到 `close`，程序退出时由系统释放。不经过 `Executor` 而控制设备或修改设备目录时，先通过 `DeviceLock::new(device_dir(..))` 获取同一个锁，例如执行 v1 配置和 `maa cleanup`。`device.lock` 不能删除，否则后来的程序会锁住另一个新建的文件，设备锁随之失效。
+
+MuMu 实例就绪后，执行器还会锁定其 ADB 地址，防止通过普通 ADB 同时操作同一实例。地址已被占用时，连接和停止操作都会失败。地址变化时释放旧地址的锁，关闭设备时释放所有锁。
 
 ### 环境
 
@@ -297,12 +300,16 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 | --- | --- | --- | --- |
 | Waydroid | 存在 session | `waydroid session start` | `waydroid session stop` |
 | AVD | 控制台的端口没有拒绝连接 | `emulator -avd <name> -port <N> <args>` | `adb -s emulator-N emu kill` |
+| MuMu | MuMuManager 报告进程已启动 | `MuMuManager control -v <index> launch` | `MuMuManager control -v <index> shutdown` |
+| 雷电 | `ldconsole list2` 报告实例正在启动或运行 | `ldconsole launch --index <index>` | `ldconsole quit --index <index>` |
 
 其他设备由用户启动和停止，始终视为运行。
 
 Waydroid 的容器处于冻结状态或仍在启动时，同样视为运行，执行层会等待到启动完成并取得地址。启动的时限为 60 秒，停止的时限为 30 秒。超时或取消不会撤回已经启动的环境，但一次运行中启动环境失败后，仍然收尾。
 
 AVD 的端口由另一个虚拟设备使用时，启动、停止和执行任务都会报错。启动时等待 Android 启动完成，时限为 180 秒。停止时等待模拟器退出，时限为 60 秒，超时后不强制结束它，以免损坏快照。
+
+MuMu 和雷电启动时等待 Android 就绪，时限为 180 秒。停止时等待实例退出，时限为 30 秒。
 
 ### PlayCover
 

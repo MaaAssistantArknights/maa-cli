@@ -17,6 +17,7 @@ use tokio::time::timeout;
 
 #[cfg(all(test, unix))]
 pub(crate) use self::waydroid::tests::fake::{Fake as FakeWaydroid, START as START_WAYDROID};
+pub(crate) use self::windows::{Status as WindowsStatus, ldplayer_address};
 use self::{avd::Avd, playcover::PlayCover, waydroid::Waydroid};
 use crate::{DeviceSpec, Env};
 
@@ -33,6 +34,13 @@ const QUERY_LIMIT: Duration = Duration::from_secs(10);
 pub(crate) struct MayStart {
     pub env: bool,
     pub game: bool,
+}
+
+/// The running instance to which a worker connects.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Target {
+    pub address: String,
+    pub pid: Option<u32>,
 }
 
 pub(crate) enum Environment {
@@ -108,7 +116,6 @@ impl Environment {
                     manager: manager.clone(),
                     adb: spec.connection.adb_path.clone(),
                     index: *index,
-                    address,
                     mumu: matches!(spec.environment, Some(Env::MuMu { .. })),
                     programs: process::system(),
                 })
@@ -140,11 +147,7 @@ impl Environment {
     /// # Errors
     ///
     /// Returns [`EnvError::NotRunning`] if something is not running that may not be started.
-    pub async fn ensure_running(
-        &self,
-        may_start: MayStart,
-        started: &mut bool,
-    ) -> Result<(String, Option<u32>)> {
+    pub async fn ensure_running(&self, may_start: MayStart, started: &mut bool) -> Result<Target> {
         *started = false;
         let address = match self {
             Self::Windows(device) => {
@@ -171,7 +174,7 @@ impl Environment {
                 Ok(game.address.clone())
             }
         }?;
-        Ok((address, None))
+        Ok(Target { address, pid: None })
     }
 
     /// Returns whether there can be a game to close.
@@ -180,9 +183,7 @@ impl Environment {
     /// container is frozen or still boots.
     pub async fn is_running(&self) -> Result<bool> {
         match self {
-            Self::Windows(device) => {
-                limited(QUERY_LIMIT, "the emulator status", device.is_running()).await
-            }
+            Self::Windows(device) => Ok(device.query().await? != WindowsStatus::Stopped),
             Self::Manual { .. } => Ok(true),
             Self::Avd(avd) => limited(QUERY_LIMIT, "the AVD status", avd.is_running()).await,
             Self::Waydroid(waydroid) => {
@@ -197,7 +198,7 @@ impl Environment {
         matches!(self, Self::Waydroid(_) | Self::Avd(_) | Self::Windows(_))
     }
 
-    /// Stops the environment. Succeeds if it is not running.
+    /// Stops the environment. For a Windows emulator the caller checks its status first.
     pub async fn stop(&self) -> Result<()> {
         match self {
             Self::Windows(device) => {
@@ -262,7 +263,7 @@ mod tests {
         let device = Environment::new(&spec(TouchMode::MaaTouch, None)).unwrap();
         let mut started = true;
         let address = device.ensure_running(MayStart::default(), &mut started);
-        assert_eq!(address.await.unwrap().0, "127.0.0.1:1");
+        assert_eq!(address.await.unwrap().address, "127.0.0.1:1");
         assert!(!started);
         assert!(device.is_running().await.unwrap());
         assert!(!device.exists());

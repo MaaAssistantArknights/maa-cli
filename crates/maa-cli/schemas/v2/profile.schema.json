@@ -166,10 +166,6 @@
               "description": "The instance number in the emulator manager.",
               "default": 0
             },
-            "address": {
-              "type": "string",
-              "description": "The ADB address of this instance."
-            },
             "lifecycle": {
               "description": "Who starts and stops this instance.",
               "allOf": [
@@ -214,10 +210,6 @@
               "maximum": 65535,
               "description": "The instance number in the emulator manager.",
               "default": 0
-            },
-            "address": {
-              "type": "string",
-              "description": "The ADB address of this instance."
             },
             "lifecycle": {
               "description": "Who starts and stops this instance.",

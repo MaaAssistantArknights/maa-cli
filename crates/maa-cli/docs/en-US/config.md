@@ -76,8 +76,8 @@ All fields except `version` and `device` are optional.
 | --- | --- | --- |
 | `ADB` | Any emulator or phone that is available through ADB | The only online device |
 | `AVD` | Android Emulator or ModAVD | `emulator-5554` with `avd_name`, otherwise the only online device |
-| `MuMu` | MuMu (Windows) | From MuMuManager |
-| `LDPlayer` | LDPlayer (Windows) | `emulator-5554` (`index = 0`) |
+| `MuMu` | MuMu (Windows) | From MuMuManager, cannot be set |
+| `LDPlayer` | LDPlayer (Windows) | Derived from `index`, cannot be set |
 | `MuMuPro` | MuMu Player Pro on macOS | `127.0.0.1:16384` |
 | `Androws` | Tencent Androws on Windows | `127.0.0.1:5555` |
 | `Waydroid` | Waydroid on Linux | Detected automatically, cannot be set |
@@ -130,7 +130,9 @@ lifecycle = "auto"
 extras = true
 ```
 
-Set `path` to the installation directory and `index` to the instance number (default 0). For LDPlayer, set `type = "LDPlayer"` and point `path` at the directory containing `ldconsole.exe`. Enable local ADB debugging. LDPlayer defaults to `emulator-` followed by `5554 + 2 × index`. Use `address` to override the ADB address of the selected instance.
+Set `path` to the installation directory and `index` to the instance number (default 0). For LDPlayer, set `type = "LDPlayer"` and point `path` at the directory containing `ldconsole.exe`. Enable local ADB debugging.
+
+Both MuMu and LDPlayer reject `address`. MuMuManager reports the ADB address. LDPlayer uses `emulator-` followed by `5554 + 2 × index`, so instance 1 uses `emulator-5556`. Avoid running instances with the same index in LDPlayer 9 and 14 at the same time because they share a port.
 
 Runs that start the game follow the same `lifecycle` rules as [Waydroid](#waydroid). By default, `extras = true` lets MaaCore benchmark the emulator screenshot API alongside ADB and use the fastest method. Set it to `false` to disable fast screenshots independently of startup. `adb_lite` defaults to `false`.
 

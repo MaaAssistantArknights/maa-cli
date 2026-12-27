@@ -74,8 +74,6 @@ pub(super) struct WindowsEmulatorConfig {
     /// The instance number in the emulator manager.
     #[serde(default)]
     index: u16,
-    /// The ADB address of this instance.
-    address: Option<String>,
     /// Who starts and stops this instance.
     #[serde(default)]
     lifecycle: Lifecycle,
@@ -309,19 +307,15 @@ impl DeviceConfig {
                 let root = path::absolute(maa_dirs::expand_tilde(&options.path))
                     .map_err(Error::EmulatorRoot)?;
                 let mumu = matches!(self, Self::MuMu(_));
-                let (bin, config, default_address) = if mumu {
+                let (bin, config) = if mumu {
                     let bin = if root.join("shell/MuMuManager.exe").is_file() {
                         root.join("shell")
                     } else {
                         root.join("nx_main")
                     };
-                    (bin, "MuMuEmulator12", String::new())
+                    (bin, "MuMuEmulator12")
                 } else {
-                    (
-                        root.clone(),
-                        "LDPlayer",
-                        format!("emulator-{}", 5554 + 2 * u32::from(index)),
-                    )
+                    (root.clone(), "LDPlayer")
                 };
                 let program = |name: &str| {
                     bin.join(name)
@@ -350,7 +344,7 @@ impl DeviceConfig {
                 };
                 Connection {
                     adb_path: program("adb.exe")?,
-                    address: or(&options.address, &default_address),
+                    address: String::new(),
                     config: config.to_owned(),
                     extras,
                     client_type,
@@ -474,16 +468,16 @@ mod tests {
     fn windows_emulators() -> Result<(), Box<dyn std::error::Error>> {
         let root = tempfile::tempdir()?;
         let path = root.path();
-        for (kind, config, adb, addr) in [
-            ("MuMu", "MuMuEmulator12", "nx_main/adb.exe", ""),
-            ("LDPlayer", "LDPlayer", "adb.exe", "emulator-5558"),
+        for (kind, config, adb) in [
+            ("MuMu", "MuMuEmulator12", "nx_main/adb.exe"),
+            ("LDPlayer", "LDPlayer", "adb.exe"),
         ] {
             let toml = format!("type = '{kind}'\npath = {path:?}\nindex = 2");
             let device: DeviceConfig = toml::from_str(&toml)?;
             let (conn, env) = device.resolve(ClientType::Official, |_| unreachable!())?;
             assert_eq!(conn.config, config);
             assert_eq!(Path::new(&conn.adb_path), path.join(adb));
-            assert_eq!(conn.address, addr);
+            assert!(conn.address.is_empty());
             assert_eq!(
                 serde_json::json!(conn.extras),
                 serde_json::json!({"path":path,"index":2})
@@ -494,12 +488,11 @@ mod tests {
             ));
             assert_eq!(device.env_plan(true, true).stop, StopEnv::IfStarted);
             assert!(!device.env_plan(false, true).start);
-            let manual: DeviceConfig = toml::from_str(&format!(
-                "{toml}\nlifecycle = 'manual'\nextras = false\naddress = 'other'"
-            ))?;
+            let manual: DeviceConfig =
+                toml::from_str(&format!("{toml}\nlifecycle = 'manual'\nextras = false"))?;
             assert!(!manual.env_plan(true, true).start);
             let (conn, _) = manual.resolve(ClientType::Official, |_| unreachable!())?;
-            assert_eq!(conn.address, "other");
+            assert!(conn.address.is_empty());
             assert_eq!(conn.extras, None);
         }
         Ok(())
