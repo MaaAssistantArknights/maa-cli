@@ -306,8 +306,6 @@ jobs:
     name: Update Version Index
     needs: [meta, release]
     if: ${{ fromJson(needs.meta.outputs.publish) }}
-    outputs:
-      channels: ${{ steps.channels.outputs.channels }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -370,21 +368,22 @@ jobs:
             git push --verbose origin HEAD:refs/heads/version
           fi
 
-  update-schemas:
-    name: Publish JSON Schemas
-    needs: [meta, update-index]
-    # Config v2 first ships in 0.8.0. Later betas must not change completion for stable users.
-    if: >-
-      contains(needs.update-index.outputs.channels, 'stable') ||
-      (needs.update-index.outputs.channels == 'beta' && startsWith(needs.meta.outputs.version, '0.8.0-beta.'))
-    runs-on: ubuntu-latest
+  update-stable:
+    name: Update Stable Tag and JSON Schemas
+    if: ${{ fromJson(needs.meta.outputs.publish) && needs.meta.outputs.channel == 'stable' }}
+    needs: [meta, release]
     permissions:
       contents: write
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout Release
+      - name: Checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.meta.outputs.ref }}
+      - name: Update Stable Tag
+        run: |
+          git tag -f stable ${{ needs.meta.outputs.ref }}
+          git push --verbose --force origin stable
       - name: Checkout schemas branch
         uses: actions/checkout@v7
         with:
@@ -404,23 +403,6 @@ jobs:
             git commit -m "chore: update schemas for $TAG"
             git push --verbose origin HEAD:refs/heads/schemas
           fi
-
-  update-stable:
-    name: Update Stable Tag
-    if: ${{ fromJson(needs.meta.outputs.publish) && needs.meta.outputs.channel == 'stable' }}
-    needs: [meta, release]
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.meta.outputs.ref }}
-      - name: Update Stable Tag
-        run: |
-          git tag -f stable ${{ needs.meta.outputs.ref }}
-          git push --verbose --force origin stable
 
   publish-homebrew:
     name: Publish Homebrew Formulae

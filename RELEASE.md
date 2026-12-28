@@ -57,7 +57,7 @@ Nightly 每次发布都更新 `nightly` 和 `alpha`，不比较版本，保证�
 
 Stable Release 发布成功后，独立更新版本索引、移动 `stable` tag，并触发 AUR 和 WinGet。索引更新不是 tag 或第三方发布的前置条件。Stable 或 Beta 发布后，Homebrew 通过各 formula 的 livecheck 自行判断更新，无需传入版本或渠道。WinGet 从正式 tag 单独构建自己的包，追加到对应 Release；重试复用已有附件。
 
-Stable 发布并更新版本索引后，工作流从发布提交运行 `cargo x schema`，将有变化的 JSON Schema 推送到 `schemas` 分支。0.8.0 正式发布前，0.8.0 Beta 也更新这个分支，让配置 v2 在测试期间就能使用编辑器补全。后续 Beta 和 Nightly 不更新 Schema。
+更新 `stable` tag 后，同一任务在发布提交上运行 `cargo x schema`，将有变化的 JSON Schema 推送到 `schemas` 分支。Beta 和 Nightly 不更新 Schema。
 
 Nightly 只保留滚动 Release 的最新版，不为每次构建创建永久 tag。不要手动重跑已被新版本取代的旧 Nightly 发布，以免覆盖当前滚动 Release。发布运行串行排队，PR 预览使用独立并发队列。
 
