@@ -191,6 +191,42 @@ esac
     }
 
     #[tokio::test]
+    async fn another_avd_takes_the_port() -> TestResult {
+        use crate::{
+            Error,
+            env::Environment,
+            testing::{Program, execute, plan, spec},
+        };
+
+        let dir = tempfile::tempdir()?;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let avd = fake(dir.path(), listener.local_addr()?.port());
+        let program = Program::new();
+        let mut device = program
+            .executor
+            .lock(spec(&avd.address), Environment::Avd(avd))?;
+        let name = dir.path().join("name");
+        fs::write(dir.path().join("seen"), "")?;
+        fs::write(dir.path().join("boot"), "")?;
+        for close_game in [false, true] {
+            fs::write(&name, "demo\n")?;
+            device.screenshot().await?;
+            fs::write(&name, "other\n")?;
+            let mut run = plan(&[]);
+            run.environment.start = !close_game;
+            run.close_game = close_game;
+            let status = execute(&mut device, run).await;
+            assert!(status.errors[0].contains("found `other`"));
+            assert!(matches!(
+                device.click(640, 360).await,
+                Err(Error::Env(EnvError::OtherAvd { .. }))
+            ));
+        }
+        device.close().await;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn lifecycle() -> TestResult {
         let dir = tempfile::tempdir()?;
         let dir = dir.path();
