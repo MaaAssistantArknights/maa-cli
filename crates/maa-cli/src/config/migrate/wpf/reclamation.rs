@@ -97,7 +97,7 @@ impl TryFrom<&WpfReclamationTask> for CliReclamationTask {
             task_type: TaskType::Reclamation,
             name: task.name.clone(),
             params: CliReclamationParams {
-                theme: Some(task.theme.clone()),
+                theme: (!task.theme.is_empty()).then(|| task.theme.clone()),
                 mode: task.mapped_mode(),
                 tools_to_craft: (!task.tool_to_craft.is_empty())
                     .then(|| vec![task.tool_to_craft.clone()]),

@@ -123,6 +123,7 @@ maa import daily.yaml
 - **無効なタスク**：無効にしたゲーム起動タスクを除き、すべて保持されます。無効な状態は YAML では `enable: false` と表記されます。
 - **イベントステージ**：変換時点の開催期間が記録され、その後は自動更新されません。
 - **独自の基地配置プラン**：`filename` を確認します。相対パスの基準は `$MAA_CONFIG_DIR/infrast` です。変換時に `--custom-schedule <ファイル>` でプランファイルを指定することもできます。
+- **BlackFlow の初期条件厳選**には `blackflow_start_animals` と `blackflow_start_rewards` が必要です。動物や報酬を指定しなかった場合も、変換後のタスクには `[]` と `0` が残ります。
 
 最後にインポートしたタスクをプレビューします。
 

@@ -1,11 +1,10 @@
-//! Parameters read by MaaCore v6.23.5.
+//! Parameters read by MaaCore 0e0b59cab.
 
 use std::collections::BTreeMap;
 
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 
-#[cfg(feature = "template")]
-use crate::field::Field;
+use crate::{records::*, values::*};
 
 injected_fields! {
     client_type: String,
@@ -43,19 +42,19 @@ task_params! {
             /// Stage name. An empty name uses the current or previous stage.
             stage: String,
             /// Maximum number of Sanity Potions to use.
-            medicine: i64,
+            medicine: Count,
             /// Use potions expiring within this many days. Zero disables this behavior.
-            medicine_expire_days: i64,
+            medicine_expire_days: Count,
             /// Deprecated limit on expiring potions. Use `medicine_expire_days`.
-            expiring_medicine: i64,
+            expiring_medicine: i32,
             /// Maximum amount of Originite Prime to spend.
-            stone: i64,
+            stone: Count,
             /// Maximum number of battles. Omit for unlimited battles.
-            times: i64,
+            times: Count,
             /// Auto-deploy repetitions. Use -1 to keep the current setting or 0 for automatic selection.
-            series: i64,
+            series: Series,
             /// Target quantities by item ID. Reaching any target ends the task.
-            @no_input drops: BTreeMap<String, i64>,
+            @no_input drops: BTreeMap<String, Count>,
             /// Whether to wait for natural sanity recovery before spending Originite Prime.
             dr_grandet: bool => "DrGrandet",
         }
@@ -82,29 +81,29 @@ task_params! {
             /// Whether to force a tag refresh.
             force_refresh: bool,
             /// Rarities for which to select tags.
-            @no_input select: Vec<i64>,
-            /// Rarities for which to confirm recruitment. An empty list only calculates results.
-            @no_input confirm: Vec<i64>,
+            @no_input select: Vec<BoundedInt<1, 6>>,
+            /// Rarities for which to confirm recruitment. Use `[-1]` for calculation only.
+            @no_input confirm: Vec<ConfirmLevel>,
             /// Recruitment permits to keep when confirming a three-star recruitment.
-            level3_recruitment_permit_reserve: i64,
+            level3_recruitment_permit_reserve: Count,
             /// Preferred three-star tags.
             @no_input first_tags: Vec<String>,
             /// Strategy for choosing additional tags.
-            extra_tags_mode: i64,
+            extra_tags_mode: ExtraTagsMode,
             /// Number of recruitments to start.
-            times: i64,
+            times: Count,
             /// Whether to set the timer when only calculating results.
             set_time: bool,
             /// Whether to use expedited plans.
             expedite: bool,
             /// Legacy limit on expedited plans. MaaCore ignores this limit.
-            expedite_times: i64,
+            expedite_times: i32,
             /// Deprecated switch to preserve Robot tags. Use `preserve_tags`.
             skip_robot: bool,
             /// Tags for which the recruitment slot is left untouched.
             @no_input preserve_tags: Vec<String>,
             /// Recruitment duration in minutes by rarity.
-            @no_input recruitment_time: BTreeMap<String, i64>,
+            @no_input recruitment_time: BTreeMap<RecruitmentLevel, RecruitmentTime>,
         }
         injected {
             /// Server used for recruitment reports.
@@ -123,13 +122,13 @@ task_params! {
     Infrast => infrast ["infrast", "INFRAST"] {
         params {
             /// Base staffing mode.
-            mode: i64,
+            mode: InfrastMode,
             /// Facilities to staff in order.
-            @no_input facility: Vec<String>,
+            @no_input facility: Vec<Facility>,
             /// Product or order to spend drones on.
-            drones: String,
+            drones: Drones,
             /// Morale threshold between 0 and 1.
-            threshold: Number,
+            threshold: Threshold,
             /// Whether to replenish Originium Shards.
             replenish: bool,
             /// Whether to use the unassigned filter in dormitories.
@@ -157,7 +156,7 @@ task_params! {
             /// Path to the custom staffing plan file.
             filename: String,
             /// Zero-based index of the plan in the file.
-            plan_index: i64,
+            plan_index: Count,
             /// Whether to continue unfinished skill mastery training.
             continue_training: bool,
         }
@@ -182,9 +181,9 @@ task_params! {
             /// Whether to borrow a support unit for a battle to earn extra credits.
             credit_fight: bool,
             /// Squad slot for the credit battle.
-            formation_index: i64,
+            formation_index: FormationIndex,
             /// Deprecated fallback for `formation_index`.
-            select_formation: i64,
+            select_formation: FormationIndex,
         }
     }
 
@@ -210,9 +209,9 @@ task_params! {
     Roguelike => roguelike ["roguelike", "ROGUELIKE"] {
         params {
             /// Integrated Strategies theme.
-            theme: String,
+            theme: RoguelikeTheme,
             /// Exploration mode for the selected theme.
-            mode: i64,
+            mode: RoguelikeMode,
             /// Starting squad.
             squad: String,
             /// Starting class combination.
@@ -220,15 +219,15 @@ task_params! {
             /// Chinese name of the first operator to recruit.
             core_char: String,
             /// Opening recruits in order, with a name and support preference for each.
-            @no_input core_char_list: Vec<Value>,
+            @no_input core_char_list: Vec<StartingOperator>,
             /// Whether to borrow the first recruit as a support unit.
             use_support: bool,
             /// Whether to borrow support units from non-friends.
             use_nonfriend_support: bool,
             /// Maximum number of explorations to start.
-            starts_count: i64,
+            starts_count: Count,
             /// Difficulty level. Use -1 to keep the current setting.
-            difficulty: i64,
+            difficulty: Difficulty,
             /// Whether to stop before the final boss.
             stop_at_final_boss: bool,
             /// Whether to stop at the maximum level.
@@ -236,7 +235,7 @@ task_params! {
             /// Whether to invest Originium Ingots.
             investment_enabled: bool,
             /// Maximum number of ingots to invest.
-            investments_count: i64,
+            investments_count: Count,
             /// Whether to stop when the investment system is full.
             stop_when_investment_full: bool,
             /// Whether to shop after investing.
@@ -252,7 +251,7 @@ task_params! {
             /// Desired starting Foldartals.
             @no_input start_foldartal_list: Vec<String>,
             /// Desired opening rewards by name.
-            @no_input collectible_mode_start_list: Map<String, Value>,
+            @no_input collectible_mode_start_list: BTreeMap<String, bool>,
             /// Whether to use Foldartals.
             use_foldartal: bool,
             /// Whether to detect acquired Collapsal Paradigms.
@@ -274,27 +273,27 @@ task_params! {
             /// Classes to use for the preparatory exploration.
             collectible_mode_roles: String,
             /// Opening recruits for the preparatory exploration.
-            @no_input collectible_mode_core_char_list: Vec<Value>,
+            @no_input collectible_mode_core_char_list: Vec<StartingOperator>,
             /// Seed to use when starting the exploration.
             start_with_seed: String,
             /// Strategy for the BlackFlow theme.
             blackflow_strategy: String,
             /// Cultivation target for the BlackFlow theme.
-            blackflow_cultivation_target: String,
+            blackflow_cultivation_target: BlackFlowAnimal,
             /// Starting animals to seek in BlackFlow.
-            @no_input blackflow_start_animals: Vec<String>,
+            @no_input blackflow_start_animals: Vec<BlackFlowAnimal>,
             /// Bit mask of acceptable opening rewards in BlackFlow.
-            blackflow_start_rewards: i64,
+            blackflow_start_rewards: BoundedInt<0, 4095>,
             /// Whether to seek Utopia on the first floor of BlackFlow.
             blackflow_start_utopia: bool,
             /// Opening rewards in order of preference.
-            @no_input blackflow_start_reward_priority: Vec<String>,
+            @no_input blackflow_start_reward_priority: Vec<BlackFlowReward>,
             /// Diagnostic capture mode for BlackFlow.
-            blackflow_diagnostics: String,
+            blackflow_diagnostics: Diagnostics,
             /// Maximum number of diagnostic images.
-            blackflow_diagnostic_image_limit: i64,
+            blackflow_diagnostic_image_limit: BoundedInt<0, 100>,
             /// Target node in the JieGarden theme.
-            find_play_time_target: i64 => "find_playTime_target",
+            find_play_time_target: PlaytimeTarget => "find_playTime_target",
         }
     }
 
@@ -303,23 +302,23 @@ task_params! {
             /// Path to a single battle plan. Takes precedence over `copilot_list`.
             filename: String,
             /// Battle plans to run in order.
-            @no_input copilot_list: Vec<Value>,
+            @no_input copilot_list: Vec<CopilotEntry>,
             /// Number of repetitions.
-            loop_times: i64,
+            loop_times: PositiveCount,
             /// Whether to use Sanity Potions.
             use_sanity_potion: bool,
             /// Whether to arrange the squad automatically.
             formation: bool,
             /// Squad slot to use.
-            formation_index: i64,
+            formation_index: FormationIndex,
             /// Additional operators to put in the squad.
-            @no_input user_additional: Vec<Value>,
+            @no_input user_additional: Vec<AdditionalOperator>,
             /// Whether to fill spare slots with operators to gain trust.
             add_trust: bool,
             /// Whether to ignore unmet operator requirements.
             ignore_requirements: bool,
             /// Policy for borrowing support units.
-            support_unit_usage: i64,
+            support_unit_usage: SupportUnitUsage,
             /// Support operator to borrow.
             support_unit_name: String,
             /// Path to operator data for automatic squad formation.
@@ -332,7 +331,7 @@ task_params! {
             /// Path to the Stationary Security Service battle plan.
             filename: String,
             /// Number of repetitions.
-            loop_times: i64,
+            loop_times: PositiveCount,
         }
     }
 
@@ -341,7 +340,7 @@ task_params! {
             /// Path to a single Paradox Simulation battle plan.
             filename: String,
             /// Battle plan files or records.
-            @no_input list: Vec<Value>,
+            @no_input list: ParadoxList,
         }
     }
 
@@ -352,17 +351,17 @@ task_params! {
     Reclamation => reclamation ["reclamation", "RECLAMATION"] {
         params {
             /// Reclamation Algorithm theme.
-            theme: String,
+            theme: ReclamationTheme,
             /// Mode for the chosen theme.
-            mode: i64,
+            mode: ReclamationMode,
             /// Items to craft.
             @no_input tools_to_craft: Vec<String>,
             /// Whether to buy out the store when finished.
             clear_store: bool,
             /// How to increment the item count.
-            increment_mode: i64,
+            increment_mode: IncrementMode,
             /// Maximum number of crafting batches at a time.
-            num_craft_batches: i64,
+            num_craft_batches: Count,
         }
     }
 
@@ -378,9 +377,9 @@ task_params! {
     SingleStep => single_step ["singlestep", "SINGLESTEP"] {
         params {
             /// Operation type.
-            step_type: String => "type",
+            step_type: StepType => "type",
             /// Operation subtype.
-            subtype: String,
+            subtype: StepSubtype,
             /// Parameters specific to this operation.
             @no_input details: Map<String, Value>,
         }
@@ -403,22 +402,22 @@ task_params! {
     OperProgress => oper_progress ["operprogress", "OPERPROGRESS"] {
         params {
             /// Operator training plans, including target elite and skill levels.
-            @no_input plans: Vec<Value>,
+            @no_input plans: Vec<ProgressPlan>,
         }
     }
 
     StrongholdProtocol => stronghold_protocol ["strongholdprotocol", "STRONGHOLDPROTOCOL"] {
         params {
             /// Run mode, `score` or `badge`.
-            mode: String,
+            mode: StrongholdMode,
             /// Season for badge runs.
-            theme: String,
+            theme: StrongholdTheme,
             /// Target clear count per strategy.
-            target: i64,
+            target: BadgeTarget,
             /// Target number of wins.
-            runs: i64,
+            runs: PositiveCount,
             /// Attempt limit. Zero allows unlimited attempts.
-            attempts: i64,
+            attempts: Count,
         }
     }
 }

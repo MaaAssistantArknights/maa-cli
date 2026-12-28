@@ -5,11 +5,7 @@
 
 #[cfg(test)]
 use boon::{Compiler, SchemaIndex, Schemas};
-#[cfg(test)]
-use maa_task_params::{Kind, known};
 use maa_types::ClientType;
-#[cfg(test)]
-use maa_types::TaskType;
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
     transform::RecursiveTransform,
@@ -31,12 +27,6 @@ pub fn version(_: &mut SchemaGenerator) -> Schema {
 
 pub fn client_type(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "enum": ClientType::VARIANTS })
-}
-
-#[cfg(test)]
-fn task_types() -> impl Iterator<Item = TaskType> {
-    let is_supported = |kind: &TaskType| !matches!(kind, TaskType::StartUp | TaskType::CloseDown);
-    TaskType::VARIANTS.into_iter().filter(is_supported)
 }
 
 pub fn weekdays(_: &mut SchemaGenerator) -> Schema {
@@ -467,41 +457,95 @@ fn task_files_that_only_the_parser_rejects() {
 #[test]
 fn types_of_parameters() {
     let validator = Validator::new::<TaskFile>();
-    for (task, name, kind) in
-        task_types().flat_map(|task| known(task).map(move |(name, kind)| (task, name, kind)))
-    {
-        let (valid, invalid) = match kind {
-            Kind::Bool => (json!(true), json!(1)),
-            Kind::Int => (json!(-1), json!(1.5)),
-            Kind::Number => (json!(0.5), json!("0.5")),
-            Kind::String => (json!("a"), json!(1)),
-            Kind::Ints => (json!([1, 2]), json!(["1"])),
-            Kind::Strings => (json!(["a"]), json!("a")),
-            Kind::IntMap => (json!({ "a": 1 }), json!({ "a": "1" })),
-            Kind::Array => (json!([{ "a": 1 }, "b"]), json!({})),
-            Kind::Object => (json!({ "a": [1] }), json!([])),
-        };
-        let has_answer = !kind.answers().is_empty();
-        for (block, value, is_valid) in [
-            ("params", valid.clone(), true),
-            ("params", invalid.clone(), false),
-            ("inputs", json!({ "default": valid }), has_answer),
-            ("inputs", json!({ "default": invalid }), false),
-        ] {
-            let fixed = block == "params";
-            let block = json!({ block: { name: value } });
-            let mut item = block.clone();
-            item["if"] = json!({ "on_side_story": true });
-            for (mut fields, is_valid) in [
-                (block, is_valid),
-                (json!({ "overrides": [item] }), fixed && is_valid),
+    let schema = generate::<TaskFile>();
+    // Exercise every declared parameter, including its question and override paths.
+    for variant in schema["definitions"]["Task"]["oneOf"].as_array().unwrap() {
+        let task = &variant["properties"]["type"]["const"];
+        let reference = variant["properties"]["params"]["allOf"][0]["$ref"]
+            .as_str()
+            .unwrap();
+        let params = schema.pointer(reference.trim_start_matches('#')).unwrap();
+        for (name, field) in params["properties"].as_object().unwrap() {
+            if field == false {
+                continue;
+            } // Profile settings
+            let (valid, invalid, has_answer) = match field["type"].as_str() {
+                Some("boolean") => (json!(true), json!(1), true),
+                Some("integer") => (json!(1), json!(1.5), true),
+                Some("number") => (json!(0.5), json!("0.5"), true),
+                Some("string") => (json!("a"), json!(1), true),
+                Some("array") | None => (json!([]), json!({}), false),
+                Some("object") => (json!({}), json!([]), false),
+                _ => panic!("unexpected schema for {task}.{name}: {field}"),
+            };
+            let valid = field["enum"].get(0).cloned().unwrap_or(valid);
+            for (key, value, accepts) in [
+                ("params", valid.clone(), true),
+                ("params", invalid.clone(), false),
+                ("inputs", json!({ "default": valid }), has_answer),
+                ("inputs", json!({ "default": invalid }), false),
             ] {
-                fields["type"] = json!(task);
-                let file = json!({ "version": 2, "tasks": [fields] });
-                assert_eq!(validator.accepts(&file), is_valid, "{file}");
-                let error = TaskFile::deserialize(&file).err();
-                assert_eq!(error.is_none(), is_valid, "{error:?}: {file}");
+                let block = json!({ key: { name: value } });
+                let mut item = block.clone();
+                item["if"] = json!({ "on_side_story": true });
+                for (mut fields, expected) in [
+                    (block, accepts),
+                    (json!({ "overrides": [item] }), key == "params" && accepts),
+                ] {
+                    fields["type"] = task.clone();
+                    let file = json!({ "version": 2, "tasks": [fields] });
+                    assert_eq!(validator.accepts(&file), expected, "{file}");
+                    let error = TaskFile::deserialize(&file).err();
+                    assert_eq!(error.is_none(), expected, "{error:?}: {file}");
+                }
             }
         }
     }
+}
+
+#[test]
+fn parameter_constraints() {
+    let files = |tasks: &[&str]| {
+        tasks
+            .iter()
+            .map(|task| format!("version: 2\ntasks: [{{ {task} }}]"))
+            .collect::<Vec<_>>()
+    };
+    assert_accepted::<TaskFile>(
+        files(&[
+            "type: Fight, params: { series: -1, times: 0, drops: { ore: 1 } }",
+            "type: Infrast, inputs: { threshold: { options: [0, 0.5, 1] } }",
+            "type: Recruit, params: { select: [4, 5], confirm: [-1], recruitment_time: { '3': 60, '6': 540 } }",
+            "type: Copilot, params: { copilot_list: [{ filename: a, nav_name_override: null }], formation_index: 4 }",
+            "type: OperProgress, params: { plans: [{ name: A, role: sNiPeR, skill_mastery: [3, 0, 1] }] }",
+            "type: Roguelike, params: { difficulty: -1, blackflow_start_rewards: 4095 }",
+        ]),
+        true,
+        true,
+    );
+    assert_accepted::<TaskFile>(
+        files(&[
+            "type: Fight, params: { series: 11 }",
+            "type: Fight, params: { times: 2147483648 }",
+            "type: Fight, params: { drops: { ore: -1 } }",
+            "type: Infrast, params: { threshold: 1.2 }",
+            "type: Infrast, inputs: { threshold: { type: float, default: -0.1 } }",
+            "type: Infrast, params: { facility: [Unknown] }",
+            "type: Mall, params: { select_formation: 5 }",
+            "type: Copilot, params: { formation_index: 5 }",
+            "type: Copilot, inputs: { support_unit_usage: { options: [0, 4] } }",
+            "type: Copilot, inputs: { loop_times: { default: -1 } }",
+            "type: SSSCopilot, overrides: [{ if: { weekdays: [Tue] }, params: { loop_times: 0 } }]",
+            "type: Recruit, params: { recruitment_time: { '3': 541 } }",
+            "type: Recruit, params: { recruitment_time: { '2': 60 } }",
+            "type: StrongholdProtocol, params: { target: 4 }",
+            "type: Roguelike, params: { mode: 2 }",
+            "type: Roguelike, params: { blackflow_start_rewards: 4096 }",
+            "type: Roguelike, params: { core_char_list: [A] }",
+            "type: OperProgress, params: { plans: [{ name: A, skill_mastery: [4, 0, 1] }] }",
+            "type: ParadoxCopilot, params: { list: [a, { id: 2, filename: b }] }",
+        ]),
+        false,
+        false,
+    );
 }

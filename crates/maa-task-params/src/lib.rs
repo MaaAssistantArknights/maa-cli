@@ -10,7 +10,7 @@
 //! use maa_task_params::{Fight, TaskParams};
 //! use serde_json::json;
 //!
-//! let task = TaskParams::from(Fight { times: Some(3), ..Fight::default() });
+//! let task = TaskParams::from(Fight { times: Some(3.try_into().unwrap()), ..Fight::default() });
 //! assert_eq!(json!(task.as_params()), json!({ "times": 3 }));
 //! assert_eq!(json!(task), json!({ "type": "Fight", "params": { "times": 3 } }));
 //! ```
@@ -22,9 +22,14 @@
 
 #[macro_use]
 mod macros;
+mod records;
 mod tasks;
+mod validate;
+mod values;
 
+pub use records::*;
 pub use tasks::*;
+pub use values::*;
 
 /// A parameter object with the task type expected by MaaCore.
 pub trait Task: Into<TaskParams> + serde::Serialize {
@@ -41,8 +46,6 @@ mod schema;
 #[cfg(feature = "template")]
 pub mod template;
 
-#[cfg(feature = "template")]
-pub use field::{Kind, known};
 #[cfg(feature = "template")]
 pub use input::*;
 #[cfg(feature = "template")]

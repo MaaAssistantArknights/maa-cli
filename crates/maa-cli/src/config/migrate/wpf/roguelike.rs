@@ -1,4 +1,7 @@
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
+use maa_task_params::{
+    BlackFlowAnimal, BlackFlowReward, PlaytimeTarget, Roguelike, RoguelikeMode, StartingOperator,
+};
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -32,92 +35,7 @@ struct CliRoguelikeTask {
     task_type: TaskType,
     #[serde(skip_serializing_if = "str::is_empty")]
     name: String,
-    params: CliRoguelikeParams,
-}
-
-#[derive(Debug, Serialize)]
-struct CliRoguelikeParams {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    theme: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    mode: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    squad: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    roles: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    core_char: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    starts_count: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    difficulty: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    investment_enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    investments_count: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    investment_with_more_score: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stop_when_investment_full: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stop_at_final_boss: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stop_at_max_level: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    use_support: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    use_nonfriend_support: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    refresh_trader_with_dice: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    start_with_elite_two: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    only_start_with_elite_two: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    core_char_list: Option<Vec<CliStartingOper>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    collectible_mode_squad: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    collectible_mode_shopping: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    collectible_mode_start_list: Option<Map<String, Value>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    monthly_squad_auto_iterate: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    monthly_squad_check_comms: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    deep_exploration_auto_iterate: Option<bool>,
-    #[serde(
-        rename = "find_playTime_target",
-        skip_serializing_if = "Option::is_none"
-    )]
-    find_play_time_target: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    blackflow_strategy: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    blackflow_cultivation_target: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    blackflow_start_animals: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    blackflow_start_utopia: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    blackflow_start_reward_priority: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    expected_collapsal_paradigms: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    first_floor_foldartal: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    start_foldartal_list: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    start_with_seed: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    enable: Option<bool>,
-}
-
-#[derive(Debug, Serialize)]
-struct CliStartingOper {
-    name: String,
-    use_support: bool,
+    params: Roguelike,
 }
 
 /// Newer GUI exports list starting operators here instead of flat `CoreChar` /
@@ -208,16 +126,16 @@ pub(super) struct WpfRoguelikeTask {
 }
 
 impl WpfRoguelikeTask {
-    fn mapped_mode(&self) -> Option<i32> {
+    fn mapped_mode(&self) -> Option<RoguelikeMode> {
         match self.mode.as_str() {
-            "Exp" => Some(0),
-            "Investment" => Some(1),
-            "Collect" => Some(4),
-            "CollapsalParadigms" => Some(5),
-            "MonthlySquad" => Some(6),
-            "DeepExploration" => Some(7),
-            "FindPlaytime" => Some(20001),
-            "BlackFlowStartRun" => Some(30003),
+            "Exp" => Some(RoguelikeMode::Exp),
+            "Investment" => Some(RoguelikeMode::Investment),
+            "Collect" | "Collectible" => Some(RoguelikeMode::Collectible),
+            "CollapsalParadigms" | "CLP_PDS" => Some(RoguelikeMode::CollapsalParadigms),
+            "MonthlySquad" | "Squad" => Some(RoguelikeMode::MonthlySquad),
+            "DeepExploration" | "Exploration" => Some(RoguelikeMode::DeepExploration),
+            "FindPlaytime" => Some(RoguelikeMode::FindPlaytime),
+            "BlackFlowStartRun" => Some(RoguelikeMode::BlackFlowStartRun),
             _ => None,
         }
     }
@@ -237,12 +155,12 @@ impl WpfRoguelikeTask {
         )
     }
 
-    fn named_or_skip(
+    fn named_or_skip<T>(
         &self,
         summary: &mut MigrationSummary,
         field: &str,
         raw: &str,
-        mapped: Option<String>,
+        mapped: Option<T>,
     ) {
         if !raw.is_empty() && raw != "None" && mapped.is_none() {
             summary.skip_field("RoguelikeTask", Some(self.name.clone()), field);
@@ -254,33 +172,27 @@ impl WpfRoguelikeTask {
             summary,
             "FindPlaytimeTarget",
             &self.find_playtime_target,
-            playtime_target(&self.find_playtime_target).map(|n| n.to_string()),
+            playtime_target(&self.find_playtime_target),
         );
         self.named_or_skip(
             summary,
             "BlackFlowCultivationTarget",
             &self.black_flow_cultivation_target,
-            swaddled(&self.black_flow_cultivation_target).map(str::to_string),
+            swaddled(&self.black_flow_cultivation_target),
         );
         self.named_or_skip(
             summary,
             "BlackFlowEnding",
             &self.black_flow_ending,
-            ending_strategy(&self.black_flow_ending).map(str::to_string),
+            ending_strategy(&self.black_flow_ending),
         );
-        for (field, raw) in [
-            (
-                "BlackFlowStartAnimal1",
-                self.black_flow_start_animal1.as_str(),
-            ),
-            (
-                "BlackFlowStartAnimal2",
-                self.black_flow_start_animal2.as_str(),
-            ),
-        ] {
-            self.named_or_skip(summary, field, raw, swaddled(raw).map(str::to_string));
+        for (field, raw) in self.animal_fields() {
+            self.named_or_skip(summary, field, raw, swaddled(raw));
         }
-        if !self.black_flow_start_rewards.is_empty() && self.black_flow_start_rewards != "None" {
+        if self.mode != "BlackFlowStartRun"
+            && !self.black_flow_start_rewards.is_empty()
+            && self.black_flow_start_rewards != "None"
+        {
             summary.skip_field(
                 "RoguelikeTask",
                 Some(self.name.clone()),
@@ -300,42 +212,73 @@ impl WpfRoguelikeTask {
             summary,
             "CollectibleStartAwards",
             &self.collectible_start_awards,
-            award_key(&self.collectible_start_awards).map(str::to_string),
+            award_key(&self.collectible_start_awards),
         );
     }
 
-    fn core_char_list(&self) -> Option<Vec<CliStartingOper>> {
-        let list: Vec<CliStartingOper> = self
+    fn core_char_list(&self) -> Option<Vec<StartingOperator>> {
+        let list: Vec<StartingOperator> = self
             .starting_opers
             .iter()
             .filter(|oper| !oper.name.is_empty())
-            .map(|oper| CliStartingOper {
+            .map(|oper| StartingOperator {
                 name: oper.name.clone(),
-                use_support: oper.use_support,
+                use_support: Some(oper.use_support),
+                extra: Default::default(),
             })
             .collect();
         (!list.is_empty()).then_some(list)
     }
 
-    fn start_animals(&self) -> Option<Vec<String>> {
-        let animals: Vec<String> = [
-            &self.black_flow_start_animal1,
-            &self.black_flow_start_animal2,
+    fn animal_fields(&self) -> [(&'static str, &str); 2] {
+        [
+            ("BlackFlowStartAnimal1", &self.black_flow_start_animal1),
+            ("BlackFlowStartAnimal2", &self.black_flow_start_animal2),
         ]
-        .into_iter()
-        .filter_map(|name| swaddled(name))
-        .map(str::to_string)
-        .collect();
-        (!animals.is_empty()).then_some(animals)
     }
 
-    fn mapped_reward_priority(&self) -> Option<Vec<String>> {
+    fn start_animals(&self) -> Result<Option<Vec<BlackFlowAnimal>>> {
+        let start_run = self.mode == "BlackFlowStartRun";
+        let mut animals = Vec::new();
+        for (field, name) in self.animal_fields() {
+            if let Some(animal) = swaddled(name) {
+                animals.push(animal);
+            } else if start_run {
+                ensure!(name.is_empty() || name == "None", "Unknown {field}: {name}");
+            }
+        }
+        Ok((start_run || !animals.is_empty()).then_some(animals))
+    }
+
+    fn start_rewards(&self, animals: &[BlackFlowAnimal]) -> Result<Option<i32>> {
+        if self.mode != "BlackFlowStartRun" {
+            return Ok(None);
+        }
+        // WPF serializes the six upper flags together as SerpentRewards.
+        const SERPENT_REWARDS: i32 = 0xfc0;
+        let mut rewards = 0;
+        for name in self.black_flow_start_rewards.split(',').map(str::trim) {
+            rewards |= match name {
+                "" | "None" => 0,
+                "SerpentRewards" => SERPENT_REWARDS,
+                _ => start_reward(name)
+                    .with_context(|| format!("Unknown BlackFlowStartRewards flag: {name}"))?
+                    .bit(),
+            };
+        }
+        if !animals.contains(&BlackFlowAnimal::FeatheredSerpent) {
+            rewards &= !SERPENT_REWARDS;
+        }
+        Ok(Some(rewards))
+    }
+
+    fn mapped_reward_priority(&self) -> Option<Vec<BlackFlowReward>> {
         if self.black_flow_start_reward_priority.is_empty() {
             return None;
         }
         self.black_flow_start_reward_priority
             .iter()
-            .map(|name| start_reward(name).map(str::to_string))
+            .map(|name| start_reward(name))
             .collect()
     }
 
@@ -370,19 +313,47 @@ impl TryFrom<&WpfRoguelikeTask> for CliRoguelikeTask {
 
     fn try_from(task: &WpfRoguelikeTask) -> Result<Self> {
         let (core_char, use_support) = task.starting_oper();
+        let mode = task.mapped_mode();
+        let collectible = mode == Some(RoguelikeMode::Collectible);
+        let animals = task.start_animals()?;
+        let rewards = task.start_rewards(animals.as_deref().unwrap_or_default())?;
+        let priority = task.mapped_reward_priority();
+        if task.mode == "BlackFlowStartRun" && task.black_flow_start_utopia {
+            ensure!(
+                priority.is_some(),
+                "BlackFlowStartUtopia requires a valid BlackFlowStartRewardPriority"
+            );
+        }
         Ok(CliRoguelikeTask {
             task_type: TaskType::Roguelike,
             name: task.name.clone(),
-            params: CliRoguelikeParams {
-                theme: Some(task.theme.clone()),
-                mode: task.mapped_mode(),
+            params: Roguelike {
+                theme: (!task.theme.is_empty())
+                    .then(|| task.theme.parse())
+                    .transpose()
+                    .context("Invalid Roguelike Theme")?,
+                mode,
                 squad: Some(task.squad.clone()),
                 roles: Some(task.roles.clone()),
                 core_char,
-                starts_count: Some(task.start_count),
-                difficulty: (task.difficulty != i32::MAX).then_some(task.difficulty),
+                starts_count: Some(
+                    task.start_count
+                        .try_into()
+                        .map_err(anyhow::Error::msg)
+                        .context("Invalid StartCount")?,
+                ),
+                difficulty: (task.difficulty != i32::MAX)
+                    .then(|| task.difficulty.try_into())
+                    .transpose()
+                    .map_err(anyhow::Error::msg)
+                    .context("Invalid Difficulty")?,
                 investment_enabled: Some(task.investment),
-                investments_count: Some(task.invest_count),
+                investments_count: Some(
+                    task.invest_count
+                        .try_into()
+                        .map_err(anyhow::Error::msg)
+                        .context("Invalid InvestCount")?,
+                ),
                 investment_with_more_score: Some(task.invest_with_more_score),
                 stop_when_investment_full: Some(task.stop_when_deposit_full),
                 stop_at_final_boss: Some(task.stop_at_final_boss),
@@ -390,27 +361,27 @@ impl TryFrom<&WpfRoguelikeTask> for CliRoguelikeTask {
                 use_support: Some(use_support),
                 use_nonfriend_support: Some(task.use_support_non_friend),
                 refresh_trader_with_dice: Some(task.refresh_trader_with_dice),
-                start_with_elite_two: Some(task.start_with_elite_two),
-                only_start_with_elite_two: Some(task.start_with_elite_two_only),
+                start_with_elite_two: collectible.then_some(task.start_with_elite_two),
+                only_start_with_elite_two: collectible.then_some(task.start_with_elite_two_only),
                 core_char_list: task.core_char_list(),
                 collectible_mode_squad: (!task.squad_collectible.is_empty())
                     .then(|| task.squad_collectible.clone()),
                 collectible_mode_shopping: task.collectible_shopping.then_some(true),
-                collectible_mode_start_list: award_key(&task.collectible_start_awards).map(|key| {
-                    let mut list = Map::new();
-                    list.insert(key.to_string(), Value::Bool(true));
-                    list
-                }),
+                collectible_mode_start_list: award_key(&task.collectible_start_awards)
+                    .map(|key| [(key.to_owned(), true)].into()),
                 monthly_squad_auto_iterate: task.monthly_squad_auto_iterate.then_some(true),
                 monthly_squad_check_comms: task.monthly_squad_check_comms.then_some(true),
                 deep_exploration_auto_iterate: task.deep_exploration_auto_iterate.then_some(true),
                 find_play_time_target: playtime_target(&task.find_playtime_target),
                 blackflow_strategy: ending_strategy(&task.black_flow_ending).map(str::to_string),
-                blackflow_cultivation_target: swaddled(&task.black_flow_cultivation_target)
-                    .map(str::to_string),
-                blackflow_start_animals: task.start_animals(),
+                blackflow_cultivation_target: swaddled(&task.black_flow_cultivation_target),
+                blackflow_start_animals: animals,
+                blackflow_start_rewards: rewards
+                    .map(TryInto::try_into)
+                    .transpose()
+                    .map_err(anyhow::Error::msg)?,
                 blackflow_start_utopia: task.black_flow_start_utopia.then_some(true),
-                blackflow_start_reward_priority: task.mapped_reward_priority(),
+                blackflow_start_reward_priority: priority,
                 expected_collapsal_paradigms: split_list(&task.expected_collapsal_paradigms),
                 first_floor_foldartal: (task.sami_first_floor_foldartal
                     && !task.sami_first_floor_foldartals.is_empty())
@@ -421,26 +392,27 @@ impl TryFrom<&WpfRoguelikeTask> for CliRoguelikeTask {
                 start_with_seed: (task.start_with_seed && !task.seed.is_empty())
                     .then(|| task.seed.clone()),
                 enable: (!task.is_enable).then_some(false),
+                ..Default::default()
             },
         })
     }
 }
 
-fn playtime_target(name: &str) -> Option<i32> {
+fn playtime_target(name: &str) -> Option<PlaytimeTarget> {
     match name {
-        "Ling" => Some(1),
-        "Shu" => Some(2),
-        "Nian" => Some(3),
+        "Ling" => Some(PlaytimeTarget::Ling),
+        "Shu" => Some(PlaytimeTarget::Shu),
+        "Nian" => Some(PlaytimeTarget::Nian),
         _ => None,
     }
 }
 
-fn swaddled(name: &str) -> Option<&'static str> {
+fn swaddled(name: &str) -> Option<BlackFlowAnimal> {
     match name {
-        "Cat" => Some("swaddled_cat"),
-        "Dog" => Some("swaddled_dog"),
-        "Cerberus" => Some("swaddled_cerberus"),
-        "FeatheredSerpent" => Some("swaddled_feathered_serpent"),
+        "Cat" => Some(BlackFlowAnimal::Cat),
+        "Dog" => Some(BlackFlowAnimal::Dog),
+        "Cerberus" => Some(BlackFlowAnimal::Cerberus),
+        "FeatheredSerpent" => Some(BlackFlowAnimal::FeatheredSerpent),
         _ => None,
     }
 }
@@ -454,20 +426,20 @@ fn ending_strategy(name: &str) -> Option<&'static str> {
     }
 }
 
-fn start_reward(name: &str) -> Option<&'static str> {
+fn start_reward(name: &str) -> Option<BlackFlowReward> {
     match name {
-        "UnnumberedItem" => Some("unnumbered_item"),
-        "SurveyAdvance" => Some("survey_advance"),
-        "SpaceLease" => Some("space_lease"),
-        "RegressionCompensation" => Some("regression_compensation"),
-        "ForestRide" => Some("forest_ride"),
-        "NestParasitism" => Some("nest_parasitism"),
-        "Pegasus" => Some("pegasus"),
-        "Hippogriff" => Some("hippogriff"),
-        "Dragon" => Some("dragon"),
-        "Hydra" => Some("hydra"),
-        "BaiZe" => Some("bai_ze"),
-        "GoldenCrow" => Some("golden_crow"),
+        "UnnumberedItem" => Some(BlackFlowReward::UnnumberedItem),
+        "SurveyAdvance" => Some(BlackFlowReward::SurveyAdvance),
+        "SpaceLease" => Some(BlackFlowReward::SpaceLease),
+        "RegressionCompensation" => Some(BlackFlowReward::RegressionCompensation),
+        "ForestRide" => Some(BlackFlowReward::ForestRide),
+        "NestParasitism" => Some(BlackFlowReward::NestParasitism),
+        "Pegasus" => Some(BlackFlowReward::Pegasus),
+        "Hippogriff" => Some(BlackFlowReward::Hippogriff),
+        "Dragon" => Some(BlackFlowReward::Dragon),
+        "Hydra" => Some(BlackFlowReward::Hydra),
+        "BaiZe" => Some(BlackFlowReward::BaiZe),
+        "GoldenCrow" => Some(BlackFlowReward::GoldenCrow),
         _ => None,
     }
 }
@@ -565,8 +537,6 @@ mod tests {
                         "use_support": false,
                         "use_nonfriend_support": false,
                         "refresh_trader_with_dice": false,
-                        "start_with_elite_two": false,
-                        "only_start_with_elite_two": false,
                         "enable": false,
                     }
                 }
@@ -658,6 +628,10 @@ mod tests {
     fn maps_known_roguelike_modes() {
         for (mode, expected) in [
             ("Exp", 0),
+            ("Collectible", 4),
+            ("CLP_PDS", 5),
+            ("Squad", 6),
+            ("Exploration", 7),
             ("Collect", 4),
             ("CollapsalParadigms", 5),
             ("MonthlySquad", 6),
@@ -665,9 +639,18 @@ mod tests {
             ("FindPlaytime", 20001),
             ("BlackFlowStartRun", 30003),
         ] {
+            let mut task = roguelike_task(mode, 3, true);
+            task["StartWithEliteTwo"] = json!(true);
+            task["StartWithEliteTwoOnly"] = json!(true);
+            match expected {
+                5 => task["Theme"] = json!("Sami"),
+                20001 => task["FindPlaytimeTarget"] = json!("Ling"),
+                30003 => task["Theme"] = json!("BlackFlow"),
+                _ => {}
+            }
             let (config, summary) = migrate(
                 serde_json::from_value(json!({
-                    "TaskQueue": [roguelike_task(mode, 3, true)],
+                    "TaskQueue": [task],
                     "Gui": {},
                 }))
                 .unwrap(),
@@ -675,6 +658,13 @@ mod tests {
             )
             .unwrap();
             assert!(summary.is_empty(), "{mode}");
+            for key in ["start_with_elite_two", "only_start_with_elite_two"] {
+                assert_eq!(
+                    config["tasks"][0]["params"].get(key).cloned(),
+                    (expected == 4).then_some(json!(true)),
+                    "{mode}: {key}"
+                );
+            }
             assert_eq!(
                 config["tasks"][0].pointer("/params/mode"),
                 Some(&json!(expected)),
@@ -728,6 +718,7 @@ mod tests {
             config["tasks"][0].pointer("/params/blackflow_start_animals"),
             Some(&json!(["swaddled_cerberus"]))
         );
+        assert_eq!(config["tasks"][0]["params"]["blackflow_start_rewards"], 0);
         assert_eq!(
             config["tasks"][0].pointer("/params/blackflow_cultivation_target"),
             Some(&json!("swaddled_cerberus"))
@@ -785,6 +776,11 @@ mod tests {
             Some(&json!(-1))
         );
         assert_eq!(
+            config["tasks"][0]["params"]["blackflow_start_animals"],
+            json!([])
+        );
+        assert_eq!(config["tasks"][0]["params"]["blackflow_start_rewards"], 0);
+        assert_eq!(
             config["tasks"][0].pointer("/params/blackflow_start_utopia"),
             Some(&json!(true))
         );
@@ -792,6 +788,40 @@ mod tests {
             config["tasks"][0].pointer("/params/blackflow_start_reward_priority"),
             Some(&json!(["pegasus", "space_lease", "golden_crow"]))
         );
+    }
+
+    #[test]
+    fn blackflow_reward_flags_depend_on_the_requested_animals() {
+        let mut task = roguelike_task("BlackFlowStartRun", -1, true);
+        task["Theme"] = json!("BlackFlow");
+        for (animal, rewards, mask) in [
+            ("None", "SpaceLease, Pegasus, GoldenCrow", 4),
+            (
+                "FeatheredSerpent",
+                "SpaceLease, Pegasus, GoldenCrow",
+                4 | 64 | 2048,
+            ),
+            (
+                "FeatheredSerpent",
+                "UnnumberedItem, SerpentRewards",
+                1 | 0xfc0,
+            ),
+        ] {
+            task["BlackFlowStartAnimal2"] = json!(animal);
+            task["BlackFlowStartRewards"] = json!(rewards);
+            let input = serde_json::from_value(json!({"TaskQueue": [task]})).unwrap();
+            let (config, summary) = migrate(input, None).unwrap();
+            assert!(summary.is_empty());
+            assert_eq!(
+                config["tasks"][0]["params"]["blackflow_start_rewards"],
+                mask
+            );
+        }
+
+        task["BlackFlowStartRewards"] = json!("SpaceLease, FutureReward");
+        let input = serde_json::from_value(json!({"TaskQueue": [task]})).unwrap();
+        let error = migrate(input, None).unwrap_err();
+        assert!(error.to_string().contains("FutureReward"));
     }
 
     #[test]

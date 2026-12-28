@@ -60,10 +60,11 @@ macro_rules! wire_name {
 // Only parameters that can be asked for have corresponding input fields.
 #[cfg(feature = "template")]
 macro_rules! task_inputs {
-    ($(($($keep:tt)*))* @no_input ($($skip:tt)*) $($rest:tt)*) => {
-        task_inputs!($(($($keep)*))* $($rest)*);
+    ([$($excluded:expr,)*] $(($($keep:tt)*))* @no_input ($(#[$doc:meta])* $field:ident: $ty:ty $(=> $key:literal)?) $($rest:tt)*) => {
+        task_inputs!([$($excluded,)* wire_name!($field $(=> $key)?),] $(($($keep)*))* $($rest)*);
     };
-    ($(($(#[$doc:meta])* $field:ident: $ty:ty $(=> $key:literal)?))*) => {
+    ([$($excluded:expr,)*] $(($(#[$doc:meta])* $field:ident: $ty:ty $(=> $key:literal)?))*) => {
+        const NO_INPUT: &[&str] = &[$($excluded,)*];
         parameter_struct! {
             /// Questions a task file can assign to known parameters.
             #[cfg_attr(feature = "schema", schemars(transform = input_keys))]
@@ -176,7 +177,7 @@ macro_rules! task {
                 pub extra: Map<String, Value>,
             }
             task_inputs! {
-                (enable: bool)
+                [] (enable: bool)
                 $($(@$marker)? ($(#[$doc])* $field: $ty $(=> $key)?))*
             }
 
@@ -225,20 +226,14 @@ macro_rules! task {
                 D: serde::Deserializer<'de>,
                 T: serde::Deserialize<'de>,
             {
-                crate::field::extra_inputs(deserializer, FIELDS)
+                crate::field::extra_inputs(deserializer, NO_INPUT)
             }
 
             #[cfg(feature = "schema")]
             fn input_keys(schema: &mut schemars::Schema) {
-                crate::field::input_keys(schema, FIELDS);
+                crate::field::input_keys(schema, NO_INPUT);
             }
 
-            pub(super) const FIELDS: &[Field] = &[
-                Field::new::<bool>("enable", true),
-                $(Field::new::<$ty>(
-                    wire_name!($field $(=> $key)?), task!(@input $($marker)?),
-                ),)*
-            ];
         }
     };
     (@filename $this:ident filename $($rest:ident)*) => { $this.filename.as_mut() };
@@ -249,8 +244,6 @@ macro_rules! task {
             _ => None,
         }
     };
-    (@input) => { true };
-    (@input no_input) => { false };
 }
 
 macro_rules! task_params {
@@ -301,13 +294,6 @@ macro_rules! task_params {
                 }
 
                 Params(self)
-            }
-        }
-
-        #[cfg(feature = "template")]
-        pub(crate) fn fields(kind: maa_types::TaskType) -> &'static [crate::field::Field] {
-            match kind {
-                $(maa_types::TaskType::$name => $module::FIELDS,)*
             }
         }
 

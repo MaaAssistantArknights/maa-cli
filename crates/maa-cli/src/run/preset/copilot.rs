@@ -7,10 +7,12 @@ use std::{
 use anyhow::{Context, Result, bail};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use log::{debug, trace, warn};
-use maa_json_ext::{TryIntoValue, Value, object};
 use maa_question::{Confirm, Resolver};
 use maa_str_ext::ToUtf8String;
-use maa_task_params::{Copilot, ParadoxCopilot, SSSCopilot};
+use maa_task_params::{
+    Copilot, CopilotEntry, FormationIndex, ParadoxCopilot, ParadoxList, PositiveCount, SSSCopilot,
+    SupportUnitUsage,
+};
 use prettytable::{Table, format, row};
 use reqwest::{Client, StatusCode};
 
@@ -64,16 +66,16 @@ enum RaidMode {
 impl RaidMode {
     fn extend_stage_list(
         self,
-        stage_list: &mut Vec<StageOpts>,
-        filename: &Path,
+        stage_list: &mut Vec<CopilotEntry>,
+        filename: &str,
         stage_name: &str,
         difficulty: Difficulty,
     ) {
         let mut push_stage = |is_raid| {
-            stage_list.push(StageOpts {
-                filename: filename.to_path_buf(),
-                stage_name: stage_name.to_owned(),
-                is_raid,
+            stage_list.push(CopilotEntry {
+                filename: filename.to_owned(),
+                is_raid: Some(is_raid),
+                ..Default::default()
             });
         };
 
@@ -110,34 +112,24 @@ fn use_copilot_list(raid: RaidMode, contains_set: bool, stages: usize) -> bool {
 
 fn append_copilot_params(
     mut params: Copilot,
-    stage_list: Vec<StageOpts>,
+    stage_list: Vec<CopilotEntry>,
     list_mode: bool,
-    loop_times: i32,
-) -> Result<Copilot> {
+    loop_times: PositiveCount,
+) -> Copilot {
     if !list_mode {
         let stage_opt = stage_list
             .into_iter()
             .next()
             .expect("single-file mode requires exactly one copilot stage");
-        params.filename = Some(stage_opt.filename.to_utf8_string()?);
-        params.loop_times = Some(loop_times.into());
+        params.filename = Some(stage_opt.filename);
+        params.loop_times = Some(loop_times);
     } else {
-        if loop_times != 1 {
+        if loop_times != PositiveCount::MIN {
             warn!("loop_times is ignored when using copilot_list mode");
         }
-        params.copilot_list = Some(
-            stage_list
-                .into_iter()
-                .map(TryIntoValue::try_into_value)
-                .collect::<Result<_, _>>()?,
-        );
+        params.copilot_list = Some(stage_list);
     }
-    Ok(params)
-}
-
-fn validate_loop_times(loop_times: i32) -> Result<i32> {
-    anyhow::ensure!(loop_times > 0, "loop_times must be greater than 0");
-    Ok(loop_times)
+    params
 }
 
 #[cfg_attr(test, derive(Default))]
@@ -163,11 +155,11 @@ pub struct CopilotParams {
     /// a task expands into multiple stages. Otherwise, defaults to false.
     #[arg(long)]
     formation: bool,
-    /// Select which formation to use (1-4)
+    /// Select a formation (1-4), or keep the current one (0)
     ///
     /// If not provided, use the current formation
     #[arg(long)]
-    formation_index: Option<i32>,
+    formation_index: Option<FormationIndex>,
     /// Fill empty slots by ascending trust value during auto formation.
     #[arg(long)]
     add_trust: bool,
@@ -189,7 +181,7 @@ pub struct CopilotParams {
     /// - `2`: Use support operator if one is missing; otherwise, use the specified one.
     /// - `3`: Use support operator if one is missing; otherwise, use a random one.
     #[arg(long)]
-    support_unit_usage: Option<i32>,
+    support_unit_usage: Option<SupportUnitUsage>,
 
     /// Use given support unit name, don't use support unit if not provided
     #[arg(long)]
@@ -197,26 +189,7 @@ pub struct CopilotParams {
 
     /// Loop times
     #[arg(long)]
-    loop_times: Option<i32>,
-}
-
-#[derive(Debug)]
-struct StageOpts {
-    filename: PathBuf,
-    stage_name: String,
-    is_raid: bool,
-}
-
-impl maa_json_ext::TryIntoValue for StageOpts {
-    type Error = maa_str_ext::Error;
-
-    fn try_into_value(self) -> Result<Value, Self::Error> {
-        Ok(object!(
-            "filename" => @try_into self.filename,
-            "stage_name" => self.stage_name,
-            "is_raid" => self.is_raid,
-        ))
-    }
+    loop_times: Option<PositiveCount>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -290,8 +263,6 @@ impl CopilotParams {
         http: &Client,
         resolver: &mut Resolver<'_>,
     ) -> Result<Copilot> {
-        let loop_times = validate_loop_times(self.loop_times.unwrap_or(1))?;
-
         let files = parse_copilot_uris(&self.uri_list)?;
         let contains_set = files
             .iter()
@@ -307,7 +278,7 @@ impl CopilotParams {
 
             self.raid.extend_stage_list(
                 &mut stage_list,
-                file.as_path(),
+                file.to_str().context("Copilot filename is not UTF-8")?,
                 stage_code,
                 copilot_task.difficulty,
             );
@@ -321,7 +292,8 @@ impl CopilotParams {
             copilot_files.len() > 1 || (matches!(self.raid, RaidMode::Auto) && list_mode);
         let formation = self.formation || is_task_list;
 
-        if !list_mode && matches!(self.raid, RaidMode::Auto) && stage_list[0].is_raid {
+        if !list_mode && matches!(self.raid, RaidMode::Auto) && stage_list[0].is_raid == Some(true)
+        {
             warn!("Switch to raid mode in the game before starting this single copilot task");
         }
         if !formation {
@@ -337,13 +309,18 @@ impl CopilotParams {
             use_sanity_potion: Some(self.use_sanity_potion),
             add_trust: Some(self.add_trust),
             ignore_requirements: Some(self.ignore_requirements),
-            formation_index: self.formation_index.map(i64::from),
-            support_unit_usage: self.support_unit_usage.map(i64::from),
+            formation_index: self.formation_index,
+            support_unit_usage: self.support_unit_usage,
             support_unit_name: self.support_unit_name,
             ..Default::default()
         };
 
-        append_copilot_params(params, stage_list, list_mode, loop_times)
+        Ok(append_copilot_params(
+            params,
+            stage_list,
+            list_mode,
+            self.loop_times.unwrap_or(PositiveCount::MIN),
+        ))
     }
 }
 
@@ -381,7 +358,7 @@ pub struct SSSCopilotParams {
     uri: String,
     /// Loop times
     #[arg(long, default_value = "1")]
-    loop_times: i32,
+    loop_times: PositiveCount,
 }
 
 impl Preset for SSSCopilotParams {
@@ -402,7 +379,6 @@ impl SSSCopilotParams {
         resolver: &mut Resolver<'_>,
     ) -> Result<SSSCopilot> {
         let copilot_dir = copilot_dir.ensure()?;
-        let loop_times = validate_loop_times(self.loop_times)?;
 
         let files = CopilotFile::from_uri(&self.uri)?
             .resolve(copilot_dir, http)
@@ -434,7 +410,7 @@ impl SSSCopilotParams {
 
         Ok(SSSCopilot {
             filename: Some(file.as_path().to_utf8_string()?),
-            loop_times: Some(loop_times.into()),
+            loop_times: Some(self.loop_times),
             ..Default::default()
         })
     }
@@ -695,9 +671,9 @@ impl ParadoxCopilotParams {
 
         let files = copilot_files
             .into_iter()
-            .map(|(file, _)| file.try_into_value());
+            .map(|(file, _)| file.to_utf8_string());
         Ok(ParadoxCopilot {
-            list: Some(files.collect::<Result<_, _>>()?),
+            list: Some(ParadoxList::Paths(files.collect::<Result<_, _>>()?)),
             ..Default::default()
         })
     }
@@ -708,7 +684,8 @@ impl ParadoxCopilotParams {
 mod tests {
     use std::thread;
 
-    use serde_json::json;
+    use clap::Parser;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::{state::http_client, worker::block_on};
@@ -789,14 +766,23 @@ mod tests {
     }
 
     fn stages(params: &Copilot) -> Vec<(&str, bool)> {
-        let mut out = Vec::new();
-        for v in params.copilot_list.as_ref().unwrap() {
-            out.push((
-                v["stage_name"].as_str().unwrap(),
-                v["is_raid"].as_bool().unwrap(),
-            ));
-        }
-        out
+        params
+            .copilot_list
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|stage| {
+                assert!(stage.nav_name_override.is_none());
+                (
+                    Path::new(&stage.filename)
+                        .file_name()
+                        .unwrap()
+                        .to_str()
+                        .unwrap(),
+                    stage.is_raid.unwrap(),
+                )
+            })
+            .collect()
     }
 
     #[test]
@@ -828,13 +814,11 @@ mod tests {
     fn raid_modes_expand_difficulty_and_order() {
         let expand = |mode: RaidMode, difficulty| {
             let mut stages = Vec::new();
-            mode.extend_stage_list(
-                &mut stages,
-                Path::new("t.json"),
-                "EX-1",
-                Difficulty(difficulty),
-            );
-            stages.iter().map(|s| s.is_raid).collect::<Vec<_>>()
+            mode.extend_stage_list(&mut stages, "t.json", "EX-1", Difficulty(difficulty));
+            stages
+                .iter()
+                .map(|s| s.is_raid.unwrap())
+                .collect::<Vec<_>>()
         };
         for (mode, difficulty, expected) in [
             (RaidMode::Normal, 3, vec![false]),
@@ -859,17 +843,12 @@ mod tests {
 
         let mut stages = Vec::new();
         for (name, difficulty) in [("EX-1", 1), ("EX-4", 4), ("EX-2", 3), ("EX-3", 2)] {
-            RaidMode::Auto.extend_stage_list(
-                &mut stages,
-                Path::new("t.json"),
-                name,
-                Difficulty(difficulty),
-            );
+            RaidMode::Auto.extend_stage_list(&mut stages, name, name, Difficulty(difficulty));
         }
         assert_eq!(
             stages
                 .iter()
-                .map(|s| (s.stage_name.as_str(), s.is_raid))
+                .map(|s| (s.filename.as_str(), s.is_raid.unwrap()))
                 .collect::<Vec<_>>(),
             [
                 ("EX-1", false),
@@ -893,33 +872,49 @@ mod tests {
             assert_eq!(use_copilot_list(raid, contains_set, count), expected);
         }
 
-        for n in [1, 5] {
-            assert_eq!(validate_loop_times(n).unwrap(), n);
-        }
-        for n in [0, -2] {
-            let err = validate_loop_times(n).unwrap_err();
-            assert!(
-                err.to_string()
-                    .contains("loop_times must be greater than 0")
-            );
-        }
-
-        let stage = |is_raid| StageOpts {
-            filename: PathBuf::from("a.json"),
-            stage_name: "SA-1".into(),
-            is_raid,
+        let stage = |is_raid| CopilotEntry {
+            filename: "a.json".into(),
+            is_raid: Some(is_raid),
+            ..Default::default()
         };
-        let single =
-            append_copilot_params(Copilot::default(), vec![stage(false)], false, 3).unwrap();
+        let loops = PositiveCount::try_from(3).unwrap();
+        let single = append_copilot_params(Copilot::default(), vec![stage(false)], false, loops);
         assert_eq!(single.filename.as_deref(), Some("a.json"));
-        assert_eq!(single.loop_times, Some(3));
+        assert_eq!(single.loop_times, Some(loops));
         assert!(single.copilot_list.is_none());
 
-        let list =
-            append_copilot_params(Copilot::default(), vec![stage(false), stage(true)], true, 3)
-                .unwrap();
+        let list = append_copilot_params(
+            Copilot::default(),
+            vec![stage(false), stage(true)],
+            true,
+            loops,
+        );
         assert!(list.filename.is_none() && list.loop_times.is_none());
-        assert_eq!(stages(&list), [("SA-1", false), ("SA-1", true)]);
+        assert_eq!(
+            json!(list.copilot_list),
+            json!([
+                {"filename": "a.json", "is_raid": false},
+                {"filename": "a.json", "is_raid": true}
+            ])
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_copilot_arguments_before_loading_files() {
+        for (command, option) in [
+            ("copilot", "--loop-times=0"),
+            ("ssscopilot", "--loop-times=-2"),
+            ("copilot", "--formation-index=5"),
+            ("copilot", "--support-unit-usage=4"),
+        ] {
+            assert!(
+                matches!(
+                    crate::command::Cli::try_parse_from(["maa", command, "a.json", option]),
+                    Err(err) if err.kind() == clap::error::ErrorKind::ValueValidation
+                ),
+                "{command} {option}"
+            );
+        }
     }
 
     #[test]
@@ -959,14 +954,14 @@ mod tests {
                 RaidMode::Normal,
                 false,
                 true,
-                Some(vec![("SA-1", false), ("SB-1", false)]),
+                Some(vec![("t1.json", false), ("t2.json", false)]),
             ),
             (
                 vec![&both],
                 RaidMode::Auto,
                 false,
                 true,
-                Some(vec![("SA-1", false), ("SA-1", true)]),
+                Some(vec![("both.json", false), ("both.json", true)]),
             ),
             (vec![&raid_only], RaidMode::Auto, false, false, None),
             (
@@ -974,7 +969,7 @@ mod tests {
                 RaidMode::Both,
                 false,
                 false,
-                Some(vec![("SA-1", false), ("SA-1", true)]),
+                Some(vec![("both.json", false), ("both.json", true)]),
             ),
         ];
         for (files, raid, formation, expected_formation, expected_list) in cases {
@@ -990,7 +985,7 @@ mod tests {
             match expected_list {
                 None => {
                     assert_eq!(params.filename.as_deref(), Some(uris[0].as_str()));
-                    assert_eq!(params.loop_times, Some(1));
+                    assert_eq!(params.loop_times, Some(PositiveCount::MIN));
                     assert!(params.copilot_list.is_none());
                 }
                 Some(expected) => {
@@ -1011,19 +1006,19 @@ mod tests {
         ));
         let params = CopilotParams {
             uri_list: vec![task],
-            formation_index: Some(4),
-            support_unit_usage: Some(2),
+            formation_index: Some(FormationIndex::Fourth),
+            support_unit_usage: Some(SupportUnitUsage::Specific),
             support_unit_name: Some("维什戴尔".to_owned()),
             use_sanity_potion: true,
             add_trust: true,
             ignore_requirements: true,
-            loop_times: Some(5),
+            loop_times: Some(PositiveCount::try_from(5).unwrap()),
             ..Default::default()
         };
         let params = run_copilot(params, &base_dirs, &cache).unwrap();
-        assert_eq!(params.loop_times, Some(5));
-        assert_eq!(params.formation_index, Some(4));
-        assert_eq!(params.support_unit_usage, Some(2));
+        assert_eq!(params.loop_times.unwrap().get(), 5);
+        assert_eq!(params.formation_index, Some(FormationIndex::Fourth));
+        assert_eq!(params.support_unit_usage, Some(SupportUnitUsage::Specific));
         assert_eq!(params.support_unit_name.as_deref(), Some("维什戴尔"));
         assert_eq!(params.use_sanity_potion, Some(true));
         assert_eq!(params.add_trust, Some(true));
@@ -1034,10 +1029,6 @@ mod tests {
     fn copilot_rejects_invalid_inputs() {
         let (dir, base_dirs, cache) = env();
         tile(&base_dirs[0], "s1", "SA-1");
-        let ok = uri(&write_json(
-            dir.path().join("ok.json"),
-            &json!({"stage_name": "s1"}),
-        ));
         let unsupported = uri(&write_json(
             dir.path().join("u.json"),
             &json!({"stage_name": "s1", "difficulty": 4}),
@@ -1048,14 +1039,6 @@ mod tests {
         ));
         let missing = uri(&cache.join("missing.json"));
         let cases = [
-            (
-                CopilotParams {
-                    uri_list: vec![ok],
-                    loop_times: Some(0),
-                    ..Default::default()
-                },
-                "loop_times must be greater than 0",
-            ),
             (
                 CopilotParams {
                     uri_list: vec![unsupported],
@@ -1132,7 +1115,7 @@ mod tests {
         let err = run_sss(
             SSSCopilotParams {
                 uri: "prts://s90002".into(),
-                loop_times: 1,
+                loop_times: PositiveCount::MIN,
             },
             &cache,
         )
@@ -1155,7 +1138,7 @@ mod tests {
             &cache,
         )
         .unwrap();
-        assert_eq!(stages(&single_set), [("AS-EX-2", false)]);
+        assert_eq!(stages(&single_set), [("40052.json", false)]);
         assert_eq!(single_set.formation, Some(true));
     }
 
@@ -1182,13 +1165,13 @@ mod tests {
         let params = run_sss(
             SSSCopilotParams {
                 uri: sss.clone(),
-                loop_times: 3,
+                loop_times: PositiveCount::try_from(3).unwrap(),
             },
             dir.path(),
         )
         .unwrap();
         assert_eq!(params.filename.as_deref(), Some(sss.as_str()));
-        assert_eq!(params.loop_times, Some(3));
+        assert_eq!(params.loop_times.unwrap().get(), 3);
 
         for value in [
             json!({"stage_name": "s"}),
@@ -1198,26 +1181,13 @@ mod tests {
             let err = run_sss(
                 SSSCopilotParams {
                     uri: file,
-                    loop_times: 1,
+                    loop_times: PositiveCount::MIN,
                 },
                 dir.path(),
             )
             .unwrap_err();
             assert!(err.to_string().contains("not a SSS copilot file"), "{err}");
         }
-
-        let err = run_sss(
-            SSSCopilotParams {
-                uri: sss,
-                loop_times: 0,
-            },
-            dir.path(),
-        )
-        .unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("loop_times must be greater than 0")
-        );
     }
 
     #[test]
@@ -1230,7 +1200,7 @@ mod tests {
         let ask = |mut input: &[u8], output: &mut Vec<u8>| {
             let params = SSSCopilotParams {
                 uri: file.clone(),
-                loop_times: 1,
+                loop_times: PositiveCount::MIN,
             };
             block_on(params.into_params_with_cache(
                 cache.path(),
@@ -1239,7 +1209,10 @@ mod tests {
             ))?
         };
         let mut output = Vec::new();
-        assert_eq!(ask(b"n\ny\n\n\n", &mut output).unwrap().loop_times, Some(1));
+        assert_eq!(
+            ask(b"n\ny\n\n\n", &mut output).unwrap().loop_times,
+            Some(PositiveCount::MIN)
+        );
         let prompts = String::from_utf8(output).unwrap();
         assert_eq!(prompts.matches("continue").count(), 3);
         assert_eq!(prompts.matches("show doc").count(), 1);
@@ -1262,7 +1235,7 @@ mod tests {
             uri_list: vec!["rel.json".to_owned(), abs.clone()],
         };
         let list = run_paradox(params, &cache).unwrap().list.unwrap();
-        assert_eq!(list, [json!(uri(&rel)), json!(abs)]);
+        assert_eq!(list, ParadoxList::Paths(vec![uri(&rel), abs]));
     }
 
     #[test]
@@ -1295,14 +1268,14 @@ mod tests {
         };
         let params = run_copilot(params, &base_dirs, &cache).unwrap();
         assert_eq!(stages(&params), [
-            ("SA-1", false),
-            ("SA-1", true),
-            ("SA-1", false),
-            ("SA-1", true)
+            ("t1.json", false),
+            ("t1.json", true),
+            ("t2.json", false),
+            ("t2.json", true)
         ]);
         assert_eq!(params.formation, Some(true));
         assert!(params.loop_times.is_none());
-        assert_eq!(params.formation_index, Some(3));
+        assert_eq!(params.formation_index, Some(FormationIndex::Third));
     }
 
     #[test]
@@ -1319,7 +1292,7 @@ mod tests {
         };
         let params = run_sss(params, dir.path()).unwrap();
         assert_eq!(params.filename.as_deref(), Some(path.as_str()));
-        assert_eq!(params.loop_times, Some(3));
+        assert_eq!(params.loop_times.unwrap().get(), 3);
     }
 
     #[test]
@@ -1340,6 +1313,6 @@ mod tests {
             panic!("Not a ParadoxCopilot command")
         };
         let params = run_paradox(params, &cache).unwrap();
-        assert_eq!(params.list.unwrap(), [json!(p1), json!(p2)]);
+        assert_eq!(params.list.unwrap(), ParadoxList::Paths(vec![p1, p2]));
     }
 }

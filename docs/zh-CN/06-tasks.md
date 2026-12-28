@@ -42,7 +42,9 @@ tasks:
 - 指定文件：`filename` 可以只写文件名。基建计划放在 `$MAA_CONFIG_DIR/infrast`，保全派驻作业放在 `$MAA_CONFIG_DIR/ssscopilot`，均使用 JSON 格式。
 - 设置客户端和上报：统一在 [profile](03-profile.md#profile) 中配置。任务参数不接受 `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。
 
-参数值类型错误时，maa-cli 会报错。遇到未知参数名时，maa-cli 会发出警告，仍将参数传给 MaaCore。
+maa-cli 会检查已知参数的类型、取值范围和列表项。比如 `formation_index` 用 `0` 表示当前编队，`1` 到 `4` 指定编队。作业的 `loop_times` 至少为 `1`，基建的 `threshold` 在 `0` 到 `1` 之间。公招的 `recruitment_time` 只接受 3 到 6 星，每项为 60 到 540 分钟。固定值、条件覆盖、提问的默认值、选项和回答都遵守同样的限制。遇到未知参数名时，maa-cli 会发出警告，仍将参数传给 MaaCore。
+
+应用 `overrides` 并取得回答后，maa-cli 会检查本次要执行的任务是否满足参数之间的约束。例如，`Roguelike` 的 `mode: 5` 仅适用于 `theme: Sami`。用 `maa run daily --dry-run` 可以提前检查。依赖游戏资源的限制仍由 MaaCore 判断，例如旧版资源只支持最高 6 倍代理。
 
 ## 启动和关闭游戏
 

@@ -1070,7 +1070,7 @@ mod tests {
         let crate::TaskParams::Fight(fight) = &mut plan.sessions[0].tasks[1].params else {
             unreachable!();
         };
-        fight.times = Some(10);
+        fight.times = Some(10.try_into().unwrap());
         let (run, mut events) = device.run(plan).unwrap();
         let mut started = Vec::new();
         while let Some(event) = events.recv().await {

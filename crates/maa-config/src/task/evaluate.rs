@@ -137,6 +137,11 @@ pub enum EvaluateError {
     AccountNotSupported(ClientType),
     #[error("no input has the id `{0}`")]
     UnknownAnswer(String),
+    #[error("{task}: {reason}")]
+    Parameters {
+        task: TaskLocation,
+        reason: &'static str,
+    },
     #[error("{task}: failed to get an input")]
     Input {
         task: TaskLocation,
@@ -358,7 +363,13 @@ impl Evaluation<'_> {
                 source,
             })?;
         }
-        let mut params = params.into();
+        let mut params: TaskParams = params.into();
+        params
+            .validate()
+            .map_err(|reason| EvaluateError::Parameters {
+                task: location,
+                reason,
+            })?;
         context.fill(&mut params);
         Ok(evaluated(TaskOutcome::Planned {
             params,
@@ -713,6 +724,55 @@ tasks:
                 "future": {"nested": {"a": 1, "b": 2}},
             })
         );
+    }
+
+    #[test]
+    fn validate_enabled_tasks_after_overrides_and_answers() {
+        let file = "
+version: 2
+tasks:
+  - type: Roguelike
+    params: { theme: Phantom }
+    inputs: { mode: { id: mode, default: 5 } }
+    overrides:
+      - if: { weekdays: [Tue], timezone: Game }
+        params: { theme: Sami }
+  - type: Copilot
+    params: { enable: false }
+";
+        let run = Run::new(file);
+        let plans = sessions(&run.batch());
+        assert_eq!(plans[0].tasks.len(), 1);
+        assert_eq!(
+            json!(plans[0].tasks[0].params.as_params()),
+            json!({"theme": "Sami", "mode": 5})
+        );
+        let other_day = file.replace("[Tue]", "[Wed]");
+        assert!(Run::new(&other_day).error().contains("tasks[0]"));
+        Run::new(&other_day).answer("mode", "0").batch();
+        assert!(
+            Run::new(file)
+                .answer("mode", "3")
+                .error()
+                .contains("Invalid answer")
+        );
+    }
+
+    #[test]
+    fn typed_answers_reject_invalid_presets() {
+        for (task, field, kind, answer) in [
+            ("Mall", "formation_index", "int", "5"),
+            ("Copilot", "loop_times", "int", "-1"),
+            ("Infrast", "threshold", "float", "1.2"),
+            ("Infrast", "threshold", "int", "2"),
+            ("Roguelike", "theme", "string", "Unknown"),
+        ] {
+            let file = format!(
+                "version: 2\ntasks: [{{type: {task}, inputs: {{{field}: {{id: v, type: {kind}}}}}}}]"
+            );
+            let error = Run::new(&file).answer("v", answer).error();
+            assert!(error.contains("Invalid answer"), "{error}");
+        }
     }
 
     #[test]

@@ -176,7 +176,8 @@ impl<'a> Runner<'a> {
             app: self.app,
             resources: &files.resources,
         };
-        let mut params = preset.into_params(&cx).await?.into();
+        let mut params: maa_task_params::TaskParams = preset.into_params(&cx).await?.into();
+        params.validate().map_err(anyhow::Error::msg)?;
         self.profile.task_context().fill(&mut params);
         let session = SessionPlan {
             name: None,

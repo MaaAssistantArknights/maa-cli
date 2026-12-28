@@ -1,38 +1,16 @@
+use clap::builder::{PossibleValuesParser, TypedValueParser};
 use color_print::cstr;
-use maa_task_params::Reclamation;
-
-#[repr(u8)]
-#[cfg_attr(test, derive(Debug, PartialEq))]
-#[derive(Clone, Copy)]
-enum Theme {
-    Tales,
-}
-
-impl Theme {
-    const fn to_str(self) -> &'static str {
-        match self {
-            Theme::Tales => "Tales",
-        }
-    }
-}
-
-impl clap::ValueEnum for Theme {
-    fn value_variants<'a>() -> &'a [Self] {
-        &[Theme::Tales]
-    }
-
-    fn to_possible_value(&self) -> Option<clap::builder::PossibleValue> {
-        Some(clap::builder::PossibleValue::new(self.to_str()))
-    }
-}
+use maa_task_params::{Count, IncrementMode, Reclamation, ReclamationMode, ReclamationTheme};
 
 #[derive(clap::Args)]
 pub struct ReclamationParams {
     /// Theme of the reclamation algorithm
     ///
     /// - Tales: Tales Within the Sand
-    theme: Theme,
+    #[arg(value_parser = PossibleValuesParser::new(["Tales"]).try_map(|s| s.parse::<ReclamationTheme>()))]
+    theme: ReclamationTheme,
     #[arg(short = 'm', long, default_value = "1",
+        value_parser = PossibleValuesParser::new(["0", "1"]).try_map(|s| s.parse::<ReclamationMode>()),
         help = "Reclamation Algorithm task mode, 0 or 1",
         long_help = cstr!(
         r#"Reclamation Algorithm task mode
@@ -45,7 +23,7 @@ pub struct ReclamationParams {
             <bold>It is recommend to start task from a new calculation day.</bold>
             <red><bold>Using it may result in losing your progress after last calculation day.</bold></red>
     "#))]
-    mode: i32,
+    mode: ReclamationMode,
     /// Name of tool to craft in mode 1
     #[arg(short = 'C', long, default_value = "荧光棒")]
     tools_to_craft: Vec<String>,
@@ -59,23 +37,23 @@ pub struct ReclamationParams {
         default_value = "0",
         verbatim_doc_comment
     )]
-    increment_mode: i32,
+    increment_mode: IncrementMode,
     /// Number of batches in each game run, with each batch containing 99 items
     #[arg(long, default_value = "16")]
-    num_craft_batches: i32,
+    num_craft_batches: Count,
 }
 
 impl super::Preset for ReclamationParams {
     type Params = Reclamation;
 
     async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Reclamation> {
-        let craft = self.mode == 1;
+        let craft = self.mode == ReclamationMode::InSave;
         Ok(Reclamation {
-            theme: Some(self.theme.to_str().to_owned()),
-            mode: Some(self.mode.into()),
+            theme: Some(self.theme),
+            mode: Some(self.mode),
             tools_to_craft: craft.then_some(self.tools_to_craft),
-            increment_mode: craft.then_some(self.increment_mode.into()),
-            num_craft_batches: craft.then_some(self.num_craft_batches.into()),
+            increment_mode: craft.then_some(self.increment_mode),
+            num_craft_batches: craft.then_some(self.num_craft_batches),
             ..Default::default()
         })
     }
@@ -87,29 +65,14 @@ mod tests {
     use maa_json_ext::{MapOps, object};
     use serde_json::Value;
 
-    use super::*;
+    #[test]
+    fn reject_unsupported_preset_values() {
+        use clap::Parser;
 
-    mod theme {
-        use clap::ValueEnum;
-
-        use super::*;
-
-        #[test]
-        fn to_str() {
-            assert_eq!(Theme::Tales.to_str(), "Tales");
-        }
-
-        #[test]
-        fn value_variants() {
-            assert_eq!(Theme::value_variants(), &[Theme::Tales]);
-        }
-
-        #[test]
-        fn to_possible_value() {
-            assert_eq!(
-                Theme::Tales.to_possible_value(),
-                Some(clap::builder::PossibleValue::new("Tales"))
-            );
+        use crate::command::Cli;
+        assert!(Cli::try_parse_from(["maa", "reclamation", "RelaunchAnchor"]).is_err());
+        for invalid in ["-m16", "--increment-mode=2", "--num-craft-batches=-1"] {
+            assert!(Cli::try_parse_from(["maa", "reclamation", "Tales", invalid]).is_err());
         }
     }
 
