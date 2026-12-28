@@ -34,13 +34,13 @@ fn default_check_interval() -> u64 {
 }
 
 impl Config {
-    const RESOURCE_TARGETS: [&[&str]; 6] = [
-        &[],
-        &["platform_diff", "iOS", "resource"],
-        &["global", "YoStarEN", "resource"],
-        &["global", "YoStarJP", "resource"],
-        &["global", "YoStarKR", "resource"],
-        &["global", "txwy", "resource"],
+    const RESOURCE_TARGETS: [&str; 6] = [
+        "",
+        "platform_diff/iOS/resource/",
+        "global/YoStarEN/resource/",
+        "global/YoStarJP/resource/",
+        "global/YoStarKR/resource/",
+        "global/txwy/resource/",
     ];
 
     pub fn api_url(&self) -> &str {
@@ -57,54 +57,20 @@ impl Config {
 
     pub fn resource_files(&self, root: &Path) -> impl Iterator<Item = PathBuf> {
         let resource_dir = root.to_path_buf();
-        Self::RESOURCE_TARGETS.iter().map(move |target| {
-            resource_dir
-                .clone()
-                .join_iter(target.iter())
-                .join_iter(["tasks", "tasks.json"].iter())
-        })
+        Self::RESOURCE_TARGETS
+            .into_iter()
+            .map(move |target| resource_dir.join(format!("{target}tasks/tasks.json")))
     }
 
     pub fn activity_url(&self) -> String {
-        Url(self.api_url().to_owned())
-            .join_iter(["gui", "StageActivityV2.json"].iter())
-            .0
+        format!("{}/gui/StageActivityV2.json", self.api_url())
     }
 
     pub fn resource_urls(&self) -> impl Iterator<Item = String> {
         let resource_url = format!("{}/resource", self.api_url());
-        Self::RESOURCE_TARGETS.iter().map(move |target| {
-            Url(resource_url.clone())
-                .join_iter(target.iter())
-                .join_iter(["tasks.json"])
-                .0
-        })
-    }
-}
-
-trait JoinIter<C> {
-    fn join_iter(self, iter: impl IntoIterator<Item = C>) -> Self;
-}
-
-impl<P: AsRef<Path>> JoinIter<P> for PathBuf {
-    fn join_iter(mut self, iter: impl IntoIterator<Item = P>) -> PathBuf {
-        for path in iter {
-            self.push(path);
-        }
-        self
-    }
-}
-
-struct Url(String);
-
-impl<P: AsRef<str>> JoinIter<P> for Url {
-    fn join_iter(self, iter: impl IntoIterator<Item = P>) -> Url {
-        let mut s = self.0;
-        for comp in iter {
-            s.push('/');
-            s.push_str(comp.as_ref());
-        }
-        Url(s)
+        Self::RESOURCE_TARGETS
+            .into_iter()
+            .map(move |target| format!("{resource_url}/{target}tasks.json"))
     }
 }
 

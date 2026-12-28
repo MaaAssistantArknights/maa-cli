@@ -151,11 +151,9 @@ impl FromStr for RemainderTimeZone {
             _ => {}
         }
         if let Ok(hours) = text.parse::<i64>()
-            && let Some(hours) = i8::try_from(hours)
-                .ok()
-                .filter(|hours| (-12..=14).contains(hours))
+            && let Some(timezone) = TimeZone::from_hours(hours)
         {
-            return Ok(Self(TimeZone::Utc(hours), ClientType::default()));
+            return Ok(Self(timezone, ClientType::default()));
         }
         if !text.is_empty()
             && let Ok(client_type) = text.parse::<ClientType>()
