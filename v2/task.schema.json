@@ -104,9 +104,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride"
+                "$ref": "#/definitions/Override"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -161,9 +161,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride2"
+                "$ref": "#/definitions/Override2"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -218,9 +218,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride3"
+                "$ref": "#/definitions/Override3"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -275,9 +275,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride4"
+                "$ref": "#/definitions/Override4"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -332,9 +332,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride5"
+                "$ref": "#/definitions/Override5"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -389,9 +389,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride6"
+                "$ref": "#/definitions/Override6"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -446,9 +446,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride7"
+                "$ref": "#/definitions/Override7"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -503,9 +503,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride8"
+                "$ref": "#/definitions/Override8"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -560,9 +560,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride9"
+                "$ref": "#/definitions/Override9"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -617,9 +617,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride10"
+                "$ref": "#/definitions/Override10"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -674,9 +674,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride11"
+                "$ref": "#/definitions/Override11"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -731,9 +731,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride12"
+                "$ref": "#/definitions/Override12"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -788,9 +788,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride13"
+                "$ref": "#/definitions/Override13"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -845,9 +845,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride14"
+                "$ref": "#/definitions/Override14"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -902,9 +902,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride15"
+                "$ref": "#/definitions/Override15"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -959,9 +959,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride16"
+                "$ref": "#/definitions/Override16"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -1016,9 +1016,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride17"
+                "$ref": "#/definitions/Override17"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -1073,9 +1073,9 @@
             "overrides": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/RawOverride18"
+                "$ref": "#/definitions/Override18"
               },
-              "description": "Changes to `params` and `inputs` under a condition.",
+              "description": "Fixed values to apply before asking for inputs.",
               "minItems": 1
             },
             "override_strategy": {
@@ -1351,39 +1351,45 @@
         },
         "medicine": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Maximum number of Sanity Potions to use."
         },
         "medicine_expire_days": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Use potions expiring within this many days. Zero disables this behavior."
         },
         "expiring_medicine": {
           "type": "integer",
-          "format": "int64",
+          "format": "int32",
           "description": "Deprecated limit on expiring potions. Use `medicine_expire_days`."
         },
         "stone": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Maximum amount of Originite Prime to spend."
         },
         "times": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Maximum number of battles. Omit for unlimited battles."
         },
         "series": {
           "type": "integer",
-          "format": "int64",
+          "minimum": -1,
+          "maximum": 10,
           "description": "Auto-deploy repetitions. Use -1 to keep the current setting or 0 for automatic selection."
         },
         "drops": {
           "type": "object",
           "additionalProperties": {
             "type": "integer",
-            "format": "int64"
+            "minimum": 0,
+            "maximum": 2147483647
           },
           "description": "Target quantities by item ID. Reaching any target ends the task."
         },
@@ -1442,7 +1448,7 @@
         "expiring_medicine": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask3"
             }
           ],
           "description": "Deprecated limit on expiring potions. Use `medicine_expire_days`."
@@ -1466,7 +1472,7 @@
         "series": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask4"
             }
           ],
           "description": "Auto-deploy repetitions. Use -1 to keep the current setting or 0 for automatic selection."
@@ -1538,7 +1544,7 @@
           "$ref": "#/definitions/Tagged3"
         }
       ],
-      "description": "A free-form question or a selection. An override may change a selection without specifying its\noptions."
+      "description": "A free-form question or a selection."
     },
     "Tagged2": {
       "type": "object",
@@ -1652,7 +1658,7 @@
           "$ref": "#/definitions/Tagged5"
         }
       ],
-      "description": "A free-form question or a selection. An override may change a selection without specifying its\noptions."
+      "description": "A free-form question or a selection."
     },
     "Tagged4": {
       "type": "object",
@@ -1675,7 +1681,8 @@
         },
         "default": {
           "type": "integer",
-          "format": "int64"
+          "minimum": 0,
+          "maximum": 2147483647
         }
       },
       "description": "A question with an optional explicit answer type.",
@@ -1739,7 +1746,8 @@
       "anyOf": [
         {
           "type": "integer",
-          "format": "int64"
+          "minimum": 0,
+          "maximum": 2147483647
         },
         {
           "type": "object",
@@ -1747,7 +1755,8 @@
           "properties": {
             "value": {
               "type": "integer",
-              "format": "int64"
+              "minimum": 0,
+              "maximum": 2147483647
             },
             "description": {
               "type": "string"
@@ -1760,23 +1769,6 @@
       ],
       "description": "An option of a question."
     },
-    "AnyInput": {
-      "anyOf": [
-        {
-          "$ref": "#/definitions/Tagged"
-        },
-        {
-          "$ref": "#/definitions/Ask2"
-        },
-        {
-          "$ref": "#/definitions/Ask3"
-        },
-        {
-          "$ref": "#/definitions/Ask"
-        }
-      ],
-      "description": "The possible inputs for a parameter unknown to this version of maa-cli."
-    },
     "Ask3": {
       "anyOf": [
         {
@@ -1786,7 +1778,7 @@
           "$ref": "#/definitions/Tagged7"
         }
       ],
-      "description": "A free-form question or a selection. An override may change a selection without specifying its\noptions."
+      "description": "A free-form question or a selection."
     },
     "Tagged6": {
       "type": "object",
@@ -1795,7 +1787,7 @@
         "type": {
           "type": "string",
           "enum": [
-            "float"
+            "int"
           ],
           "description": "Can be omitted when the default or options tell the type."
         },
@@ -1808,7 +1800,8 @@
           "type": "string"
         },
         "default": {
-          "type": "number"
+          "type": "integer",
+          "format": "int32"
         }
       },
       "description": "A question with an optional explicit answer type.",
@@ -1832,7 +1825,7 @@
         "type": {
           "type": "string",
           "enum": [
-            "float"
+            "int"
           ],
           "description": "Can be omitted when the default or options tell the type."
         },
@@ -1871,14 +1864,16 @@
     "Choice3": {
       "anyOf": [
         {
-          "type": "number"
+          "type": "integer",
+          "format": "int32"
         },
         {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "value": {
-              "type": "number"
+              "type": "integer",
+              "format": "int32"
             },
             "description": {
               "type": "string"
@@ -1891,131 +1886,16 @@
       ],
       "description": "An option of a question."
     },
-    "RawOverride": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "if": {
-          "$ref": "#/definitions/Condition"
-        },
-        "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
-        }
-      },
-      "required": [
-        "if"
-      ],
+    "Ask4": {
       "anyOf": [
         {
-          "required": [
-            "params"
-          ]
+          "$ref": "#/definitions/Tagged8"
         },
         {
-          "required": [
-            "inputs"
-          ]
+          "$ref": "#/definitions/Tagged9"
         }
-      ]
-    },
-    "InputChanges": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "stage": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Stage name. An empty name uses the current or previous stage."
-        },
-        "medicine": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Maximum number of Sanity Potions to use."
-        },
-        "medicine_expire_days": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Use potions expiring within this many days. Zero disables this behavior."
-        },
-        "expiring_medicine": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Deprecated limit on expiring potions. Use `medicine_expire_days`."
-        },
-        "stone": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Maximum amount of Originite Prime to spend."
-        },
-        "times": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Maximum number of battles. Omit for unlimited battles."
-        },
-        "series": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Auto-deploy repetitions. Use -1 to keep the current setting or 0 for automatic selection."
-        },
-        "DrGrandet": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to wait for natural sanity recovery before spending Originite Prime."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "drops": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
+      ],
+      "description": "A free-form question or a selection."
     },
     "Tagged8": {
       "type": "object",
@@ -2024,7 +1904,7 @@
         "type": {
           "type": "string",
           "enum": [
-            "bool"
+            "int"
           ],
           "description": "Can be omitted when the default or options tell the type."
         },
@@ -2037,21 +1917,24 @@
           "type": "string"
         },
         "default": {
-          "type": "boolean"
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 10
         }
       },
-      "description": "A question with an optional explicit answer type."
-    },
-    "Ask4": {
+      "description": "A question with an optional explicit answer type.",
       "anyOf": [
         {
-          "$ref": "#/definitions/Tagged9"
+          "required": [
+            "type"
+          ]
         },
         {
-          "$ref": "#/definitions/Tagged10"
+          "required": [
+            "default"
+          ]
         }
-      ],
-      "description": "A free-form question or a selection. An override may change a selection without specifying its\noptions."
+      ]
     },
     "Tagged9": {
       "type": "object",
@@ -2060,32 +1943,7 @@
         "type": {
           "type": "string",
           "enum": [
-            "string"
-          ],
-          "description": "Can be omitted when the default or options tell the type."
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
-          "description": "The name for answers given in advance"
-        },
-        "description": {
-          "type": "string"
-        },
-        "default": {
-          "type": "string"
-        }
-      },
-      "description": "A question with an optional explicit answer type."
-    },
-    "Tagged10": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "type": {
-          "type": "string",
-          "enum": [
-            "string"
+            "int"
           ],
           "description": "Can be omitted when the default or options tell the type."
         },
@@ -2100,33 +1958,83 @@
         "options": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/Choice"
+            "$ref": "#/definitions/Choice4"
           },
           "minItems": 1
         },
         "default_index": {
           "type": "integer",
           "format": "uint",
-          "minimum": 1
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
         },
         "allow_custom": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
         }
       },
-      "description": "A question with an optional explicit answer type."
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice4": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 10
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 10
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "AnyInput": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged"
+        },
+        {
+          "$ref": "#/definitions/Ask5"
+        },
+        {
+          "$ref": "#/definitions/Ask6"
+        },
+        {
+          "$ref": "#/definitions/Ask"
+        }
+      ],
+      "description": "A question for a parameter unknown to this version of maa-cli."
     },
     "Ask5": {
       "anyOf": [
         {
-          "$ref": "#/definitions/Tagged11"
+          "$ref": "#/definitions/Tagged10"
         },
         {
-          "$ref": "#/definitions/Tagged12"
+          "$ref": "#/definitions/Tagged11"
         }
       ],
-      "description": "A free-form question or a selection. An override may change a selection without specifying its\noptions."
+      "description": "A free-form question or a selection."
     },
-    "Tagged11": {
+    "Tagged10": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -2150,9 +2058,21 @@
           "format": "int64"
         }
       },
-      "description": "A question with an optional explicit answer type."
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
     },
-    "Tagged12": {
+    "Tagged11": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -2174,50 +2094,64 @@
         "options": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/Choice2"
+            "$ref": "#/definitions/Choice5"
           },
           "minItems": 1
         },
         "default_index": {
           "type": "integer",
           "format": "uint",
-          "minimum": 1
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
         },
         "allow_custom": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
         }
       },
-      "description": "A question with an optional explicit answer type."
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
     },
-    "AnyChange": {
+    "Choice5": {
       "anyOf": [
         {
-          "$ref": "#/definitions/Tagged8"
+          "type": "integer",
+          "format": "int64"
         },
         {
-          "$ref": "#/definitions/Ask5"
-        },
-        {
-          "$ref": "#/definitions/Ask6"
-        },
-        {
-          "$ref": "#/definitions/Ask4"
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
         }
       ],
-      "description": "The possible inputs for a parameter unknown to this version of maa-cli."
+      "description": "An option of a question."
     },
     "Ask6": {
       "anyOf": [
         {
-          "$ref": "#/definitions/Tagged13"
+          "$ref": "#/definitions/Tagged12"
         },
         {
-          "$ref": "#/definitions/Tagged14"
+          "$ref": "#/definitions/Tagged13"
         }
       ],
-      "description": "A free-form question or a selection. An override may change a selection without specifying its\noptions."
+      "description": "A free-form question or a selection."
     },
-    "Tagged13": {
+    "Tagged12": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -2240,9 +2174,21 @@
           "type": "number"
         }
       },
-      "description": "A question with an optional explicit answer type."
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
     },
-    "Tagged14": {
+    "Tagged13": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -2264,20 +2210,65 @@
         "options": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/Choice3"
+            "$ref": "#/definitions/Choice6"
           },
           "minItems": 1
         },
         "default_index": {
           "type": "integer",
           "format": "uint",
-          "minimum": 1
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
         },
         "allow_custom": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
         }
       },
-      "description": "A question with an optional explicit answer type."
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice6": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Override": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "if": {
+          "$ref": "#/definitions/Condition"
+        },
+        "params": {
+          "$ref": "#/definitions/Params"
+        }
+      },
+      "required": [
+        "if",
+        "params"
+      ]
     },
     "OverrideStrategy": {
       "oneOf": [
@@ -2312,21 +2303,22 @@
           "type": "array",
           "items": {
             "type": "integer",
-            "format": "int64"
+            "minimum": 1,
+            "maximum": 6
           },
           "description": "Rarities for which to select tags."
         },
         "confirm": {
           "type": "array",
           "items": {
-            "type": "integer",
-            "format": "int64"
+            "$ref": "#/definitions/ConfirmLevel"
           },
-          "description": "Rarities for which to confirm recruitment. An empty list only calculates results."
+          "description": "Rarities for which to confirm recruitment. Use `[-1]` for calculation only."
         },
         "level3_recruitment_permit_reserve": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Recruitment permits to keep when confirming a three-star recruitment."
         },
         "first_tags": {
@@ -2338,12 +2330,17 @@
         },
         "extra_tags_mode": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            0,
+            1,
+            2
+          ],
           "description": "Strategy for choosing additional tags."
         },
         "times": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Number of recruitments to start."
         },
         "set_time": {
@@ -2356,7 +2353,7 @@
         },
         "expedite_times": {
           "type": "integer",
-          "format": "int64",
+          "format": "int32",
           "description": "Legacy limit on expedited plans. MaaCore ignores this limit."
         },
         "skip_robot": {
@@ -2372,9 +2369,28 @@
         },
         "recruitment_time": {
           "type": "object",
-          "additionalProperties": {
-            "type": "integer",
-            "format": "int64"
+          "additionalProperties": false,
+          "properties": {
+            "3": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 540
+            },
+            "4": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 540
+            },
+            "5": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 540
+            },
+            "6": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 540
+            }
           },
           "description": "Recruitment duration in minutes by rarity."
         },
@@ -2391,6 +2407,18 @@
         }
       },
       "description": "Fixed parameters a task file can set."
+    },
+    "ConfirmLevel": {
+      "type": "integer",
+      "enum": [
+        -1,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
     },
     "Inputs2": {
       "type": "object",
@@ -2429,7 +2457,7 @@
         "extra_tags_mode": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask7"
             }
           ],
           "description": "Strategy for choosing additional tags."
@@ -2461,7 +2489,7 @@
         "expedite_times": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask3"
             }
           ],
           "description": "Legacy limit on expedited plans. MaaCore ignores this limit."
@@ -2491,7 +2519,133 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride2": {
+    "Ask7": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged14"
+        },
+        {
+          "$ref": "#/definitions/Tagged15"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged14": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ExtraTagsMode"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "ExtraTagsMode": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2
+      ]
+    },
+    "Tagged15": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice7"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice7": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ExtraTagsMode"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/ExtraTagsMode"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Override2": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -2499,135 +2653,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params2"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges2"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params2"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges2": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "refresh": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to refresh three-star tags."
-        },
-        "force_refresh": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to force a tag refresh."
-        },
-        "level3_recruitment_permit_reserve": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Recruitment permits to keep when confirming a three-star recruitment."
-        },
-        "extra_tags_mode": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Strategy for choosing additional tags."
-        },
-        "times": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Number of recruitments to start."
-        },
-        "set_time": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to set the timer when only calculating results."
-        },
-        "expedite": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use expedited plans."
-        },
-        "expedite_times": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Legacy limit on expedited plans. MaaCore ignores this limit."
-        },
-        "skip_robot": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Deprecated switch to preserve Robot tags. Use `preserve_tags`."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "select": false,
-        "confirm": false,
-        "first_tags": false,
-        "preserve_tags": false,
-        "recruitment_time": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params3": {
       "type": "object",
@@ -2638,22 +2670,37 @@
         },
         "mode": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            0,
+            10000,
+            20000
+          ],
           "description": "Base staffing mode."
         },
         "facility": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/definitions/Facility"
           },
           "description": "Facilities to staff in order."
         },
         "drones": {
           "type": "string",
+          "enum": [
+            "_NotUse",
+            "Money",
+            "SyntheticJade",
+            "CombatRecord",
+            "PureGold",
+            "OriginStone",
+            "Chip"
+          ],
           "description": "Product or order to spend drones on."
         },
         "threshold": {
           "type": "number",
+          "minimum": 0,
+          "maximum": 1,
           "description": "Morale threshold between 0 and 1."
         },
         "replenish": {
@@ -2713,7 +2760,8 @@
         },
         "plan_index": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Zero-based index of the plan in the file."
         },
         "continue_training": {
@@ -2734,6 +2782,22 @@
       },
       "description": "Fixed parameters a task file can set."
     },
+    "Facility": {
+      "type": "string",
+      "enum": [
+        "Mfg",
+        "Trade",
+        "Power",
+        "Control",
+        "Reception",
+        "Office",
+        "Recycle",
+        "Dorm",
+        "Processing",
+        "Training",
+        "AssistantChange"
+      ]
+    },
     "Inputs3": {
       "type": "object",
       "properties": {
@@ -2747,7 +2811,7 @@
         "mode": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask8"
             }
           ],
           "description": "Base staffing mode."
@@ -2755,7 +2819,7 @@
         "drones": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask"
+              "$ref": "#/definitions/Ask9"
             }
           ],
           "description": "Product or order to spend drones on."
@@ -2763,7 +2827,7 @@
         "threshold": {
           "anyOf": [
             {
-              "$ref": "#/definitions/NumberInput"
+              "$ref": "#/definitions/ThresholdInput"
             }
           ],
           "description": "Morale threshold between 0 and 1."
@@ -2894,18 +2958,517 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "NumberInput": {
+    "Ask8": {
       "anyOf": [
         {
-          "$ref": "#/definitions/Ask2"
+          "$ref": "#/definitions/Tagged16"
         },
         {
-          "$ref": "#/definitions/Ask3"
+          "$ref": "#/definitions/Tagged17"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged16": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InfrastMode"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "InfrastMode": {
+      "type": "integer",
+      "enum": [
+        0,
+        10000,
+        20000
+      ]
+    },
+    "Tagged17": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice8"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice8": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/InfrastMode"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/InfrastMode"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask9": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged18"
+        },
+        {
+          "$ref": "#/definitions/Tagged19"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged18": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Drones"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "Drones": {
+      "type": "string",
+      "enum": [
+        "_NotUse",
+        "Money",
+        "SyntheticJade",
+        "CombatRecord",
+        "PureGold",
+        "OriginStone",
+        "Chip"
+      ]
+    },
+    "Tagged19": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice9"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice9": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Drones"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/Drones"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "ThresholdInput": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Ask10"
+        },
+        {
+          "$ref": "#/definitions/Ask11"
         }
       ],
       "description": "A numeric parameter accepts integer and floating-point questions."
     },
-    "RawOverride3": {
+    "Ask10": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged20"
+        },
+        {
+          "$ref": "#/definitions/Tagged21"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged20": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "Tagged21": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice10"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice10": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask11": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged22"
+        },
+        {
+          "$ref": "#/definitions/Tagged23"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged22": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "float"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Threshold"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "Threshold": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "Tagged23": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "float"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice11"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice11": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Threshold"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/Threshold"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Override3": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -2913,207 +3476,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params3"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges3"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params3"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges3": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "mode": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Base staffing mode."
-        },
-        "drones": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Product or order to spend drones on."
-        },
-        "threshold": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/NumberChange"
-            }
-          ],
-          "description": "Morale threshold between 0 and 1."
-        },
-        "replenish": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to replenish Originium Shards."
-        },
-        "dorm_notstationed_enabled": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use the unassigned filter in dormitories."
-        },
-        "dorm_trust_enabled": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to fill spare dormitory slots with operators below maximum trust."
-        },
-        "fiammetta_recovery_enabled": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use Fiammetta's morale recovery when changing shifts."
-        },
-        "use_pinus_sylvestris": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use the Pinus Sylvestris combination."
-        },
-        "use_perception_information": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use the Perception Information combination."
-        },
-        "use_worldly_plight": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use the Worldly Plight combination."
-        },
-        "use_abyssal_hunter": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use the Abyssal Hunter combination."
-        },
-        "reception_message_board": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to collect reception room message board credits."
-        },
-        "reception_clue_exchange": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to exchange clues in the reception room."
-        },
-        "reception_send_clue": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to send clues to friends."
-        },
-        "filename": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Path to the custom staffing plan file."
-        },
-        "plan_index": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Zero-based index of the plan in the file."
-        },
-        "continue_training": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to continue unfinished skill mastery training."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "facility": false,
-        "fiammetta_targets": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
-    },
-    "NumberChange": {
-      "anyOf": [
-        {
-          "$ref": "#/definitions/Ask5"
-        },
-        {
-          "$ref": "#/definitions/Ask6"
-        }
-      ],
-      "description": "A numeric parameter accepts integer and floating-point questions."
     },
     "Params4": {
       "type": "object",
@@ -3162,12 +3531,24 @@
         },
         "formation_index": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
           "description": "Squad slot for the credit battle."
         },
         "select_formation": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
           "description": "Deprecated fallback for `formation_index`."
         },
         "client_type": false,
@@ -3245,7 +3626,7 @@
         "formation_index": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask12"
             }
           ],
           "description": "Squad slot for the credit battle."
@@ -3253,7 +3634,7 @@
         "select_formation": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask12"
             }
           ],
           "description": "Deprecated fallback for `formation_index`."
@@ -3272,7 +3653,135 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride4": {
+    "Ask12": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged24"
+        },
+        {
+          "$ref": "#/definitions/Tagged25"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged24": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FormationIndex"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "FormationIndex": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "Tagged25": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice12"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice12": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/FormationIndex"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/FormationIndex"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Override4": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -3280,124 +3789,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params4"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges4"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params4"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges4": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "visit_friends": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to visit friends' bases for credits."
-        },
-        "shopping": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to buy items in the credit store."
-        },
-        "force_shopping_if_credit_full": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to ignore the blacklist when credits would overflow."
-        },
-        "only_buy_discount": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to buy only discounted items on the second pass."
-        },
-        "reserve_max_credit": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to stop the second pass below 300 credits."
-        },
-        "credit_fight": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to borrow a support unit for a battle to earn extra credits."
-        },
-        "formation_index": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Squad slot for the credit battle."
-        },
-        "select_formation": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Deprecated fallback for `formation_index`."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "buy_first": false,
-        "blacklist": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params5": {
       "type": "object",
@@ -3526,7 +3924,7 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride5": {
+    "Override5": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -3534,114 +3932,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params5"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges5"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params5"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges5": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "award": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to claim daily and weekly mission rewards."
-        },
-        "mail": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to claim mail rewards."
-        },
-        "recruit": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use the free daily limited headhunting attempt."
-        },
-        "orundum": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to collect Orundum from the lucky wall."
-        },
-        "mining": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to collect Orundum from mining permits."
-        },
-        "specialaccess": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to collect special access rewards."
-        },
-        "signinevent": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to collect event sign-in rewards."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params6": {
       "type": "object",
@@ -3652,11 +3949,30 @@
         },
         "theme": {
           "type": "string",
+          "enum": [
+            "Phantom",
+            "Mizuki",
+            "Sami",
+            "Sarkaz",
+            "JieGarden",
+            "BlackFlow"
+          ],
           "description": "Integrated Strategies theme."
         },
         "mode": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            0,
+            1,
+            4,
+            5,
+            6,
+            7,
+            10001,
+            20001,
+            30001,
+            30003
+          ],
           "description": "Exploration mode for the selected theme."
         },
         "squad": {
@@ -3673,7 +3989,9 @@
         },
         "core_char_list": {
           "type": "array",
-          "items": true,
+          "items": {
+            "$ref": "#/definitions/StartingOperator"
+          },
           "description": "Opening recruits in order, with a name and support preference for each."
         },
         "use_support": {
@@ -3686,12 +4004,14 @@
         },
         "starts_count": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Maximum number of explorations to start."
         },
         "difficulty": {
           "type": "integer",
-          "format": "int64",
+          "minimum": -1,
+          "maximum": 2147483647,
           "description": "Difficulty level. Use -1 to keep the current setting."
         },
         "stop_at_final_boss": {
@@ -3708,7 +4028,8 @@
         },
         "investments_count": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Maximum number of ingots to invest."
         },
         "stop_when_investment_full": {
@@ -3744,7 +4065,9 @@
         },
         "collectible_mode_start_list": {
           "type": "object",
-          "additionalProperties": true,
+          "additionalProperties": {
+            "type": "boolean"
+          },
           "description": "Desired opening rewards by name."
         },
         "use_foldartal": {
@@ -3792,7 +4115,9 @@
         },
         "collectible_mode_core_char_list": {
           "type": "array",
-          "items": true,
+          "items": {
+            "$ref": "#/definitions/StartingOperator"
+          },
           "description": "Opening recruits for the preparatory exploration."
         },
         "start_with_seed": {
@@ -3805,18 +4130,25 @@
         },
         "blackflow_cultivation_target": {
           "type": "string",
+          "enum": [
+            "swaddled_cat",
+            "swaddled_dog",
+            "swaddled_cerberus",
+            "swaddled_feathered_serpent"
+          ],
           "description": "Cultivation target for the BlackFlow theme."
         },
         "blackflow_start_animals": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/definitions/BlackFlowAnimal"
           },
           "description": "Starting animals to seek in BlackFlow."
         },
         "blackflow_start_rewards": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 4095,
           "description": "Bit mask of acceptable opening rewards in BlackFlow."
         },
         "blackflow_start_utopia": {
@@ -3826,22 +4158,32 @@
         "blackflow_start_reward_priority": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/definitions/BlackFlowReward"
           },
           "description": "Opening rewards in order of preference."
         },
         "blackflow_diagnostics": {
           "type": "string",
+          "enum": [
+            "normal",
+            "detailed",
+            "full"
+          ],
           "description": "Diagnostic capture mode for BlackFlow."
         },
         "blackflow_diagnostic_image_limit": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 100,
           "description": "Maximum number of diagnostic images."
         },
         "find_playTime_target": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            1,
+            2,
+            3
+          ],
           "description": "Target node in the JieGarden theme."
         },
         "client_type": false,
@@ -3858,6 +4200,48 @@
       },
       "description": "Fixed parameters a task file can set."
     },
+    "StartingOperator": {
+      "type": "object",
+      "properties": {
+        "use_support": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": true,
+      "description": "An opening recruit in a Roguelike run."
+    },
+    "BlackFlowAnimal": {
+      "type": "string",
+      "enum": [
+        "swaddled_cat",
+        "swaddled_dog",
+        "swaddled_cerberus",
+        "swaddled_feathered_serpent"
+      ]
+    },
+    "BlackFlowReward": {
+      "type": "string",
+      "enum": [
+        "unnumbered_item",
+        "survey_advance",
+        "space_lease",
+        "regression_compensation",
+        "forest_ride",
+        "nest_parasitism",
+        "pegasus",
+        "hippogriff",
+        "dragon",
+        "hydra",
+        "bai_ze",
+        "golden_crow"
+      ]
+    },
     "Inputs6": {
       "type": "object",
       "properties": {
@@ -3871,7 +4255,7 @@
         "theme": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask"
+              "$ref": "#/definitions/Ask13"
             }
           ],
           "description": "Integrated Strategies theme."
@@ -3879,7 +4263,7 @@
         "mode": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask14"
             }
           ],
           "description": "Exploration mode for the selected theme."
@@ -3935,7 +4319,7 @@
         "difficulty": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask15"
             }
           ],
           "description": "Difficulty level. Use -1 to keep the current setting."
@@ -4111,7 +4495,7 @@
         "blackflow_cultivation_target": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask"
+              "$ref": "#/definitions/Ask16"
             }
           ],
           "description": "Cultivation target for the BlackFlow theme."
@@ -4119,7 +4503,7 @@
         "blackflow_start_rewards": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask17"
             }
           ],
           "description": "Bit mask of acceptable opening rewards in BlackFlow."
@@ -4135,7 +4519,7 @@
         "blackflow_diagnostics": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask"
+              "$ref": "#/definitions/Ask18"
             }
           ],
           "description": "Diagnostic capture mode for BlackFlow."
@@ -4143,7 +4527,7 @@
         "blackflow_diagnostic_image_limit": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask19"
             }
           ],
           "description": "Maximum number of diagnostic images."
@@ -4151,7 +4535,7 @@
         "find_playTime_target": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask20"
             }
           ],
           "description": "Target node in the JieGarden theme."
@@ -4175,7 +4559,999 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride6": {
+    "Ask13": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged26"
+        },
+        {
+          "$ref": "#/definitions/Tagged27"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged26": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RoguelikeTheme"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "RoguelikeTheme": {
+      "type": "string",
+      "enum": [
+        "Phantom",
+        "Mizuki",
+        "Sami",
+        "Sarkaz",
+        "JieGarden",
+        "BlackFlow"
+      ]
+    },
+    "Tagged27": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice13"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice13": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/RoguelikeTheme"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/RoguelikeTheme"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask14": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged28"
+        },
+        {
+          "$ref": "#/definitions/Tagged29"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged28": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RoguelikeMode"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "RoguelikeMode": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        4,
+        5,
+        6,
+        7,
+        10001,
+        20001,
+        30001,
+        30003
+      ]
+    },
+    "Tagged29": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice14"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice14": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/RoguelikeMode"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/RoguelikeMode"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask15": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged30"
+        },
+        {
+          "$ref": "#/definitions/Tagged31"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged30": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 2147483647
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "Tagged31": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice15"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice15": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 2147483647
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 2147483647
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask16": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged32"
+        },
+        {
+          "$ref": "#/definitions/Tagged33"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged32": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BlackFlowAnimal"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "Tagged33": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice16"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice16": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/BlackFlowAnimal"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/BlackFlowAnimal"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask17": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged34"
+        },
+        {
+          "$ref": "#/definitions/Tagged35"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged34": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4095
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "Tagged35": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice17"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice17": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4095
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4095
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask18": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged36"
+        },
+        {
+          "$ref": "#/definitions/Tagged37"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged36": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Diagnostics"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "Diagnostics": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "detailed",
+        "full"
+      ]
+    },
+    "Tagged37": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice18"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice18": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Diagnostics"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/Diagnostics"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask19": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged38"
+        },
+        {
+          "$ref": "#/definitions/Tagged39"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged38": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "Tagged39": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice19"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice19": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask20": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged40"
+        },
+        {
+          "$ref": "#/definitions/Tagged41"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged40": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PlaytimeTarget"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "PlaytimeTarget": {
+      "type": "integer",
+      "enum": [
+        1,
+        2,
+        3
+      ]
+    },
+    "Tagged41": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice20"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice20": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/PlaytimeTarget"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/PlaytimeTarget"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Override6": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4183,353 +5559,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params6"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges6"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params6"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges6": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "theme": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Integrated Strategies theme."
-        },
-        "mode": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Exploration mode for the selected theme."
-        },
-        "squad": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Starting squad."
-        },
-        "roles": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Starting class combination."
-        },
-        "core_char": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Chinese name of the first operator to recruit."
-        },
-        "use_support": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to borrow the first recruit as a support unit."
-        },
-        "use_nonfriend_support": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to borrow support units from non-friends."
-        },
-        "starts_count": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Maximum number of explorations to start."
-        },
-        "difficulty": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Difficulty level. Use -1 to keep the current setting."
-        },
-        "stop_at_final_boss": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to stop before the final boss."
-        },
-        "stop_at_max_level": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to stop at the maximum level."
-        },
-        "investment_enabled": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to invest Originium Ingots."
-        },
-        "investments_count": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Maximum number of ingots to invest."
-        },
-        "stop_when_investment_full": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to stop when the investment system is full."
-        },
-        "investment_with_more_score": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to shop after investing."
-        },
-        "start_with_elite_two": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to seek a starting promotion to Elite 2."
-        },
-        "only_start_with_elite_two": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to ignore other opening conditions when seeking Elite 2."
-        },
-        "refresh_trader_with_dice": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use dice to refresh the trader's inventory."
-        },
-        "first_floor_foldartal": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Desired first-floor Foldartal."
-        },
-        "use_foldartal": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use Foldartals."
-        },
-        "check_collapsal_paradigms": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to detect acquired Collapsal Paradigms."
-        },
-        "double_check_collapsal_paradigms": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to repeat checks for missed Collapsal Paradigms."
-        },
-        "monthly_squad_auto_iterate": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to automatically switch monthly squads."
-        },
-        "monthly_squad_check_comms": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to account for communications when switching monthly squads."
-        },
-        "deep_exploration_auto_iterate": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to automatically switch Deep Investigations."
-        },
-        "collectible_mode_shopping": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to shop in collectible mode."
-        },
-        "collectible_mode_squad": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Squad to use in collectible mode."
-        },
-        "collectible_mode_roles": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Classes to use for the preparatory exploration."
-        },
-        "start_with_seed": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Seed to use when starting the exploration."
-        },
-        "blackflow_strategy": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Strategy for the BlackFlow theme."
-        },
-        "blackflow_cultivation_target": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Cultivation target for the BlackFlow theme."
-        },
-        "blackflow_start_rewards": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Bit mask of acceptable opening rewards in BlackFlow."
-        },
-        "blackflow_start_utopia": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to seek Utopia on the first floor of BlackFlow."
-        },
-        "blackflow_diagnostics": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Diagnostic capture mode for BlackFlow."
-        },
-        "blackflow_diagnostic_image_limit": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Maximum number of diagnostic images."
-        },
-        "find_playTime_target": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Target node in the JieGarden theme."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "core_char_list": false,
-        "start_foldartal_list": false,
-        "collectible_mode_start_list": false,
-        "expected_collapsal_paradigms": false,
-        "collectible_mode_core_char_list": false,
-        "blackflow_start_animals": false,
-        "blackflow_start_reward_priority": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params7": {
       "type": "object",
@@ -4544,12 +5580,15 @@
         },
         "copilot_list": {
           "type": "array",
-          "items": true,
+          "items": {
+            "$ref": "#/definitions/CopilotEntry"
+          },
           "description": "Battle plans to run in order."
         },
         "loop_times": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 1,
+          "maximum": 2147483647,
           "description": "Number of repetitions."
         },
         "use_sanity_potion": {
@@ -4562,12 +5601,20 @@
         },
         "formation_index": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
           "description": "Squad slot to use."
         },
         "user_additional": {
           "type": "array",
-          "items": true,
+          "items": {
+            "$ref": "#/definitions/AdditionalOperator"
+          },
           "description": "Additional operators to put in the squad."
         },
         "add_trust": {
@@ -4580,7 +5627,12 @@
         },
         "support_unit_usage": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            0,
+            1,
+            2,
+            3
+          ],
           "description": "Policy for borrowing support units."
         },
         "support_unit_name": {
@@ -4604,6 +5656,53 @@
         }
       },
       "description": "Fixed parameters a task file can set."
+    },
+    "CopilotEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "is_raid": {
+          "type": "boolean"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "nav_name_override": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The protocol accepts either a missing override or an explicit null."
+        }
+      },
+      "required": [
+        "filename",
+        "nav_name_override"
+      ],
+      "additionalProperties": true,
+      "description": "A plan in a Copilot task. MaaCore derives the navigation code from the file by default."
+    },
+    "AdditionalOperator": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "skill": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Values outside 1–3 keep the in-game default skill."
+        }
+      },
+      "additionalProperties": true,
+      "description": "An operator to add during automatic squad formation."
     },
     "Inputs7": {
       "type": "object",
@@ -4626,7 +5725,7 @@
         "loop_times": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask21"
             }
           ],
           "description": "Number of repetitions."
@@ -4650,7 +5749,7 @@
         "formation_index": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask12"
             }
           ],
           "description": "Squad slot to use."
@@ -4674,7 +5773,7 @@
         "support_unit_usage": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask22"
             }
           ],
           "description": "Policy for borrowing support units."
@@ -4709,7 +5808,254 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride7": {
+    "Ask21": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged42"
+        },
+        {
+          "$ref": "#/definitions/Tagged43"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged42": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "Tagged43": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice21"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice21": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask22": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged44"
+        },
+        {
+          "$ref": "#/definitions/Tagged45"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged44": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SupportUnitUsage"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "SupportUnitUsage": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "Tagged45": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice22"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice22": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/SupportUnitUsage"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/SupportUnitUsage"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Override7": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4717,140 +6063,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params7"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges7"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params7"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges7": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "filename": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Path to a single battle plan. Takes precedence over `copilot_list`."
-        },
-        "loop_times": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Number of repetitions."
-        },
-        "use_sanity_potion": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to use Sanity Potions."
-        },
-        "formation": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to arrange the squad automatically."
-        },
-        "formation_index": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Squad slot to use."
-        },
-        "add_trust": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to fill spare slots with operators to gain trust."
-        },
-        "ignore_requirements": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to ignore unmet operator requirements."
-        },
-        "support_unit_usage": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Policy for borrowing support units."
-        },
-        "support_unit_name": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Support operator to borrow."
-        },
-        "operbox_data_path": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Path to operator data for automatic squad formation."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "copilot_list": false,
-        "user_additional": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params8": {
       "type": "object",
@@ -4865,7 +6084,8 @@
         },
         "loop_times": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 1,
+          "maximum": 2147483647,
           "description": "Number of repetitions."
         },
         "client_type": false,
@@ -4903,7 +6123,7 @@
         "loop_times": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask21"
             }
           ],
           "description": "Number of repetitions."
@@ -4920,7 +6140,7 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride8": {
+    "Override8": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4928,74 +6148,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params8"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges8"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params8"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges8": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "filename": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Path to the Stationary Security Service battle plan."
-        },
-        "loop_times": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Number of repetitions."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params9": {
       "type": "object",
@@ -5009,8 +6168,20 @@
           "description": "Path to a single Paradox Simulation battle plan."
         },
         "list": {
-          "type": "array",
-          "items": true,
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ParadoxEntry"
+              }
+            }
+          ],
           "description": "Battle plan files or records."
         },
         "client_type": false,
@@ -5026,6 +6197,24 @@
         }
       },
       "description": "Fixed parameters a task file can set."
+    },
+    "ParadoxEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "filename": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "filename"
+      ],
+      "additionalProperties": true,
+      "description": "A Paradox Simulation plan, with the ID reported in load callbacks."
     },
     "Inputs9": {
       "type": "object",
@@ -5058,7 +6247,7 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride9": {
+    "Override9": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5066,67 +6255,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params9"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges9"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params9"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges9": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "filename": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Path to a single Paradox Simulation battle plan."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "list": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params10": {
       "type": "object",
@@ -5171,7 +6306,7 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride10": {
+    "Override10": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5179,58 +6314,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params10"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges10"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params10"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges10": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params11": {
       "type": "object",
@@ -5275,7 +6365,7 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride11": {
+    "Override11": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5283,58 +6373,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params11"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges11"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params11"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges11": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params12": {
       "type": "object",
@@ -5345,11 +6390,21 @@
         },
         "theme": {
           "type": "string",
+          "enum": [
+            "Tales",
+            "RelaunchAnchor"
+          ],
           "description": "Reclamation Algorithm theme."
         },
         "mode": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            0,
+            1,
+            16,
+            32,
+            48
+          ],
           "description": "Mode for the chosen theme."
         },
         "tools_to_craft": {
@@ -5365,12 +6420,16 @@
         },
         "increment_mode": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            0,
+            1
+          ],
           "description": "How to increment the item count."
         },
         "num_craft_batches": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Maximum number of crafting batches at a time."
         },
         "client_type": false,
@@ -5400,7 +6459,7 @@
         "theme": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask"
+              "$ref": "#/definitions/Ask23"
             }
           ],
           "description": "Reclamation Algorithm theme."
@@ -5408,7 +6467,7 @@
         "mode": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask24"
             }
           ],
           "description": "Mode for the chosen theme."
@@ -5424,7 +6483,7 @@
         "increment_mode": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask25"
             }
           ],
           "description": "How to increment the item count."
@@ -5450,7 +6509,385 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride12": {
+    "Ask23": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged46"
+        },
+        {
+          "$ref": "#/definitions/Tagged47"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged46": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReclamationTheme"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "ReclamationTheme": {
+      "type": "string",
+      "enum": [
+        "Tales",
+        "RelaunchAnchor"
+      ]
+    },
+    "Tagged47": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice23"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice23": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ReclamationTheme"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/ReclamationTheme"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask24": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged48"
+        },
+        {
+          "$ref": "#/definitions/Tagged49"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged48": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReclamationMode"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "ReclamationMode": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        16,
+        32,
+        48
+      ]
+    },
+    "Tagged49": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice24"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice24": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ReclamationMode"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/ReclamationMode"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask25": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged50"
+        },
+        {
+          "$ref": "#/definitions/Tagged51"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged50": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IncrementMode"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "IncrementMode": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ]
+    },
+    "Tagged51": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice25"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice25": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/IncrementMode"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/IncrementMode"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Override12": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5458,99 +6895,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params12"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges12"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params12"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges12": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "theme": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Reclamation Algorithm theme."
-        },
-        "mode": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Mode for the chosen theme."
-        },
-        "clear_store": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ],
-          "description": "Whether to buy out the store when finished."
-        },
-        "increment_mode": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "How to increment the item count."
-        },
-        "num_craft_batches": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Maximum number of crafting batches at a time."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "tools_to_craft": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params13": {
       "type": "object",
@@ -5609,7 +6960,7 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride13": {
+    "Override13": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5617,60 +6968,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params13"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges13"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params13"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges13": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "task_names": false,
-        "params": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params14": {
       "type": "object",
@@ -5681,10 +6985,18 @@
         },
         "type": {
           "type": "string",
+          "enum": [
+            "copilot"
+          ],
           "description": "Operation type."
         },
         "subtype": {
           "type": "string",
+          "enum": [
+            "stage",
+            "start",
+            "action"
+          ],
           "description": "Operation subtype."
         },
         "details": {
@@ -5719,7 +7031,7 @@
         "type": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask"
+              "$ref": "#/definitions/Ask26"
             }
           ],
           "description": "Operation type."
@@ -5727,7 +7039,7 @@
         "subtype": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask"
+              "$ref": "#/definitions/Ask27"
             }
           ],
           "description": "Operation subtype."
@@ -5745,7 +7057,257 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride14": {
+    "Ask26": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged52"
+        },
+        {
+          "$ref": "#/definitions/Tagged53"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged52": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StepType"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "StepType": {
+      "type": "string",
+      "enum": [
+        "copilot"
+      ]
+    },
+    "Tagged53": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice26"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice26": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/StepType"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/StepType"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask27": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged54"
+        },
+        {
+          "$ref": "#/definitions/Tagged55"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged54": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StepSubtype"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "StepSubtype": {
+      "type": "string",
+      "enum": [
+        "stage",
+        "start",
+        "action"
+      ]
+    },
+    "Tagged55": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice27"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice27": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/StepSubtype"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/StepSubtype"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Override14": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5753,75 +7315,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params14"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges14"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params14"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges14": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "type": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Operation type."
-        },
-        "subtype": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Operation subtype."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "details": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params15": {
       "type": "object",
@@ -5878,7 +7378,7 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride15": {
+    "Override15": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -5886,66 +7386,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params15"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges15"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params15"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges15": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "filename": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Video file to analyze."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params16": {
       "type": "object",
@@ -5998,7 +7445,7 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride16": {
+    "Override16": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -6006,59 +7453,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params16"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges16"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params16"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges16": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "themes": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params17": {
       "type": "object",
@@ -6069,7 +7470,9 @@
         },
         "plans": {
           "type": "array",
-          "items": true,
+          "items": {
+            "$ref": "#/definitions/ProgressPlan"
+          },
           "description": "Operator training plans, including target elite and skill levels."
         },
         "client_type": false,
@@ -6085,6 +7488,69 @@
         }
       },
       "description": "Fixed parameters a task file can set."
+    },
+    "ProgressPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OperatorClass"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8
+            }
+          ],
+          "description": "Operator class for a training plan. MaaCore can infer it from an unambiguous name."
+        },
+        "elite": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "skill_level": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 7
+        },
+        "skill_mastery": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "Target promotion, skill level and mastery levels for one operator."
+    },
+    "OperatorClass": {
+      "type": "string",
+      "description": "Class names as written by the WPF client.",
+      "pattern": "^([Uu][Nn][Kk][Nn][Oo][Ww][Nn]|[Pp][Ii][Oo][Nn][Ee][Ee][Rr]|[Ww][Aa][Rr][Rr][Ii][Oo][Rr]|[Tt][Aa][Nn][Kk]|[Ss][Nn][Ii][Pp][Ee][Rr]|[Cc][Aa][Ss][Tt][Ee][Rr]|[Mm][Ee][Dd][Ii][Cc]|[Ss][Uu][Pp][Pp][Oo][Rr][Tt]|[Ss][Pp][Ee][Cc][Ii][Aa][Ll])$",
+      "examples": [
+        "Unknown",
+        "Pioneer",
+        "Warrior",
+        "Tank",
+        "Sniper",
+        "Caster",
+        "Medic",
+        "Support",
+        "Special"
+      ]
     },
     "Inputs17": {
       "type": "object",
@@ -6109,7 +7575,7 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride17": {
+    "Override17": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -6117,59 +7583,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params17"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges17"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params17"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges17": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false,
-        "plans": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Params18": {
       "type": "object",
@@ -6180,25 +7600,38 @@
         },
         "mode": {
           "type": "string",
+          "enum": [
+            "score",
+            "badge"
+          ],
           "description": "Run mode, `score` or `badge`."
         },
         "theme": {
           "type": "string",
+          "enum": [
+            "Regulation",
+            "Alliance"
+          ],
           "description": "Season for badge runs."
         },
         "target": {
           "type": "integer",
-          "format": "int64",
+          "enum": [
+            3,
+            6
+          ],
           "description": "Target clear count per strategy."
         },
         "runs": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 1,
+          "maximum": 2147483647,
           "description": "Target number of wins."
         },
         "attempts": {
           "type": "integer",
-          "format": "int64",
+          "minimum": 0,
+          "maximum": 2147483647,
           "description": "Attempt limit. Zero allows unlimited attempts."
         },
         "client_type": false,
@@ -6228,7 +7661,7 @@
         "mode": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask"
+              "$ref": "#/definitions/Ask28"
             }
           ],
           "description": "Run mode, `score` or `badge`."
@@ -6236,7 +7669,7 @@
         "theme": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask"
+              "$ref": "#/definitions/Ask29"
             }
           ],
           "description": "Season for badge runs."
@@ -6244,7 +7677,7 @@
         "target": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask30"
             }
           ],
           "description": "Target clear count per strategy."
@@ -6252,7 +7685,7 @@
         "runs": {
           "anyOf": [
             {
-              "$ref": "#/definitions/Ask2"
+              "$ref": "#/definitions/Ask21"
             }
           ],
           "description": "Target number of wins."
@@ -6277,7 +7710,382 @@
       },
       "description": "Questions a task file can assign to known parameters."
     },
-    "RawOverride18": {
+    "Ask28": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged56"
+        },
+        {
+          "$ref": "#/definitions/Tagged57"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged56": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StrongholdMode"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "StrongholdMode": {
+      "type": "string",
+      "enum": [
+        "score",
+        "badge"
+      ]
+    },
+    "Tagged57": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice28"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice28": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/StrongholdMode"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/StrongholdMode"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask29": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged58"
+        },
+        {
+          "$ref": "#/definitions/Tagged59"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged58": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StrongholdTheme"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "StrongholdTheme": {
+      "type": "string",
+      "enum": [
+        "Regulation",
+        "Alliance"
+      ]
+    },
+    "Tagged59": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice29"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice29": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/StrongholdTheme"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/StrongholdTheme"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Ask30": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Tagged60"
+        },
+        {
+          "$ref": "#/definitions/Tagged61"
+        }
+      ],
+      "description": "A free-form question or a selection."
+    },
+    "Tagged60": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BadgeTarget"
+            }
+          ]
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "default"
+          ]
+        }
+      ]
+    },
+    "BadgeTarget": {
+      "type": "integer",
+      "enum": [
+        3,
+        6
+      ]
+    },
+    "Tagged61": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "int"
+          ],
+          "description": "Can be omitted when the default or options tell the type."
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[^=\\s]([^=]*[^=\\s])?$",
+          "description": "The name for answers given in advance"
+        },
+        "description": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Choice30"
+          },
+          "minItems": 1
+        },
+        "default_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1,
+          "description": "The position of the default in `options`, starting from 1"
+        },
+        "allow_custom": {
+          "type": "boolean",
+          "description": "Whether values other than the `options` are accepted",
+          "default": false
+        }
+      },
+      "description": "A question with an optional explicit answer type.",
+      "required": [
+        "options"
+      ]
+    },
+    "Choice30": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/BadgeTarget"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/BadgeTarget"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ]
+        }
+      ],
+      "description": "An option of a question."
+    },
+    "Override18": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -6285,98 +8093,13 @@
           "$ref": "#/definitions/Condition"
         },
         "params": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Params18"
-            }
-          ]
-        },
-        "inputs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/InputChanges18"
-            }
-          ],
-          "description": "The fields to change in inputs of the task, or new inputs."
+          "$ref": "#/definitions/Params18"
         }
       },
       "required": [
-        "if"
-      ],
-      "anyOf": [
-        {
-          "required": [
-            "params"
-          ]
-        },
-        {
-          "required": [
-            "inputs"
-          ]
-        }
+        "if",
+        "params"
       ]
-    },
-    "InputChanges18": {
-      "type": "object",
-      "properties": {
-        "enable": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Tagged8"
-            }
-          ]
-        },
-        "mode": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Run mode, `score` or `badge`."
-        },
-        "theme": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask4"
-            }
-          ],
-          "description": "Season for badge runs."
-        },
-        "target": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Target clear count per strategy."
-        },
-        "runs": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Target number of wins."
-        },
-        "attempts": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Ask5"
-            }
-          ],
-          "description": "Attempt limit. Zero allows unlimited attempts."
-        },
-        "client_type": false,
-        "server": false,
-        "report_to_penguin": false,
-        "penguin_id": false,
-        "report_to_yituliu": false,
-        "yituliu_id": false
-      },
-      "additionalProperties": {
-        "$ref": "#/definitions/AnyChange"
-      },
-      "description": "Partial changes to questions in an override."
     },
     "Session": {
       "type": "object",
