@@ -111,9 +111,6 @@ pub enum ConfigType {
     SSSCopilot,
     /// ParadoxCopilot configuration
     ParadoxCopilot,
-    #[cfg(test)]
-    /// Test configuration
-    Test,
 }
 
 impl ConfigType {
@@ -133,8 +130,6 @@ impl ConfigType {
             Copilot => root.join("copilot"),
             SSSCopilot => root.join("ssscopilot"),
             ParadoxCopilot => root.join("paradoxcopilot"),
-            #[cfg(test)]
-            Test => root.join("__test__"),
         }
     }
 
@@ -290,1119 +285,397 @@ pub async fn import(cx: &AppContext, opts: ImportOptions) -> Result<()> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::path::PathBuf;
+    use std::{ffi::OsStr, sync::OnceLock, thread};
 
     use super::*;
 
-    mod config_type {
-        use super::*;
-
-        mod read_by_cli {
-            use super::*;
-
-            #[test]
-            fn cli_is_read_by_cli() {
-                assert!(ConfigType::Cli.read_by_cli());
-            }
-
-            #[test]
-            fn profile_is_read_by_cli() {
-                assert!(ConfigType::Profile.read_by_cli());
-            }
-
-            #[test]
-            fn task_is_read_by_cli() {
-                assert!(ConfigType::Task.read_by_cli());
-            }
-
-            #[test]
-            fn infrast_is_not_read_by_cli() {
-                assert!(!ConfigType::Infrast.read_by_cli());
-            }
-
-            #[test]
-            fn resource_is_not_read_by_cli() {
-                assert!(!ConfigType::Resource.read_by_cli());
-            }
-
-            #[test]
-            fn copilot_is_not_read_by_cli() {
-                assert!(!ConfigType::Copilot.read_by_cli());
-            }
-
-            #[test]
-            fn ssscopilot_is_not_read_by_cli() {
-                assert!(!ConfigType::SSSCopilot.read_by_cli());
-            }
-
-            #[test]
-            fn paradoxcopilot_is_not_read_by_cli() {
-                assert!(!ConfigType::ParadoxCopilot.read_by_cli());
-            }
-        }
-
-        mod config_dir {
-            use std::sync::LazyLock;
-
-            use super::*;
-
-            static ROOT: LazyLock<PathBuf> = LazyLock::new(|| PathBuf::from("/config"));
-
-            #[test]
-            fn cli_returns_root() {
-                assert_eq!(ConfigType::Cli.config_dir(&ROOT), ROOT.to_path_buf());
-            }
-
-            #[test]
-            fn profile_returns_profiles_subdir() {
-                assert_eq!(ConfigType::Profile.config_dir(&ROOT), ROOT.join("profiles"));
-            }
-
-            #[test]
-            fn task_returns_tasks_subdir() {
-                assert_eq!(ConfigType::Task.config_dir(&ROOT), ROOT.join("tasks"));
-            }
-
-            #[test]
-            fn infrast_returns_infrast_subdir() {
-                assert_eq!(ConfigType::Infrast.config_dir(&ROOT), ROOT.join("infrast"));
-            }
-
-            #[test]
-            fn resource_returns_resource_subdir() {
-                assert_eq!(
-                    ConfigType::Resource.config_dir(&ROOT),
-                    ROOT.join("resource")
-                );
-            }
-
-            #[test]
-            fn copilot_returns_copilot_subdir() {
-                assert_eq!(ConfigType::Copilot.config_dir(&ROOT), ROOT.join("copilot"));
-            }
-
-            #[test]
-            fn ssscopilot_returns_ssscopilot_subdir() {
-                assert_eq!(
-                    ConfigType::SSSCopilot.config_dir(&ROOT),
-                    ROOT.join("ssscopilot")
-                );
-            }
-
-            #[test]
-            fn paradoxcopilot_returns_paradoxcopilot_subdir() {
-                assert_eq!(
-                    ConfigType::ParadoxCopilot.config_dir(&ROOT),
-                    ROOT.join("paradoxcopilot")
-                );
-            }
-
-            #[test]
-            fn test_returns_test_subdir() {
-                assert_eq!(ConfigType::Test.config_dir(&ROOT), ROOT.join("__test__"));
-            }
-        }
-
-        mod validate_file {
-            use super::*;
-
-            #[test]
-            fn cli_accepts_cli_stem() {
-                assert!(ConfigType::Cli.validate_file(Path::new("cli.json")).is_ok());
-                assert!(ConfigType::Cli.validate_file(Path::new("cli.toml")).is_ok());
-                assert!(ConfigType::Cli.validate_file(Path::new("cli.yml")).is_ok());
-            }
-
-            #[test]
-            fn cli_rejects_non_cli_stem() {
-                assert!(
-                    ConfigType::Cli
-                        .validate_file(Path::new("config.json"))
-                        .is_err()
-                );
-                assert!(
-                    ConfigType::Cli
-                        .validate_file(Path::new("test.json"))
-                        .is_err()
-                );
-            }
-
-            #[test]
-            fn task_accepts_valid_extensions() {
-                assert!(
-                    ConfigType::Task
-                        .validate_file(Path::new("task.json"))
-                        .is_ok()
-                );
-                assert!(
-                    ConfigType::Task
-                        .validate_file(Path::new("task.toml"))
-                        .is_ok()
-                );
-                assert!(
-                    ConfigType::Task
-                        .validate_file(Path::new("task.yml"))
-                        .is_ok()
-                );
-                assert!(
-                    ConfigType::Task
-                        .validate_file(Path::new("task.yaml"))
-                        .is_ok()
-                );
-            }
-
-            #[test]
-            fn task_rejects_invalid_extensions() {
-                assert!(
-                    ConfigType::Task
-                        .validate_file(Path::new("task.ini"))
-                        .is_err()
-                );
-                assert!(
-                    ConfigType::Task
-                        .validate_file(Path::new("task.txt"))
-                        .is_err()
-                );
-            }
-
-            #[test]
-            fn infrast_accepts_any_extension() {
-                assert!(
-                    ConfigType::Infrast
-                        .validate_file(Path::new("plan.json"))
-                        .is_ok()
-                );
-                assert!(
-                    ConfigType::Infrast
-                        .validate_file(Path::new("plan.ini"))
-                        .is_ok()
-                );
-                assert!(
-                    ConfigType::Infrast
-                        .validate_file(Path::new("plan.txt"))
-                        .is_ok()
-                );
-            }
-        }
-
-        mod check_duplication {
-            use super::*;
-
-            #[test]
-            fn cli_checks_all_extensions() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let file = tmp_dir.path().join("cli.json");
-                fs::write(&file, "{}").unwrap();
-
-                // Check with .toml extension but .json exists
-                let check_path = tmp_dir.path().join("cli.toml");
-                assert!(ConfigType::Cli.check_duplication(&check_path));
-            }
-
-            #[test]
-            fn infrast_checks_exact_file() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let file = tmp_dir.path().join("plan.json");
-                fs::write(&file, "{}").unwrap();
-
-                assert!(ConfigType::Infrast.check_duplication(&file));
-                assert!(!ConfigType::Infrast.check_duplication(&tmp_dir.path().join("plan.toml")));
-            }
-        }
-
-        mod clear_duplicate {
-            use super::*;
-
-            #[test]
-            fn removes_other_extensions_for_cli_read_types() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let json_file = tmp_dir.path().join("test.json");
-                let toml_file = tmp_dir.path().join("test.toml");
-                let yml_file = tmp_dir.path().join("test.yml");
-
-                fs::write(&json_file, "{}").unwrap();
-                fs::write(&toml_file, "").unwrap();
-                fs::write(&yml_file, "").unwrap();
-
-                ConfigType::Task.clear_duplicate(&json_file).unwrap();
-
-                assert!(json_file.exists()); // Should not be deleted
-                assert!(!toml_file.exists());
-                assert!(!yml_file.exists());
-            }
-
-            #[test]
-            fn removes_nothing_for_non_cli_read_types() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let json_file = tmp_dir.path().join("plan.json");
-                let toml_file = tmp_dir.path().join("plan.toml");
-
-                fs::write(&json_file, "{}").unwrap();
-                fs::write(&toml_file, "").unwrap();
-
-                ConfigType::Infrast.clear_duplicate(&json_file).unwrap();
-
-                assert!(json_file.exists());
-                assert!(toml_file.exists()); // Should not be deleted
-            }
-        }
+    async fn run(
+        cx: &AppContext,
+        src: impl AsRef<OsStr>,
+        name: Option<&str>,
+        force: bool,
+        config_type: ConfigType,
+    ) -> Result<()> {
+        let opts = ImportOptions {
+            src: src.as_ref().to_str().unwrap().to_owned(),
+            name: name.map(str::to_owned),
+            force,
+            config_type,
+        };
+        import(cx, opts).await
     }
 
-    mod import_to {
-        use maa_str_ext::ToUtf8String;
-
-        use super::*;
-
-        fn setup() -> (tempfile::TempDir, PathBuf) {
-            let tmp_dir = tempfile::tempdir().unwrap();
-            let tmp_path = tmp_dir.path();
-            let config_dir = tmp_path.join("config");
-
-            fs::create_dir_all(&config_dir).unwrap();
-            fs::create_dir_all(tmp_path.join("test")).unwrap();
-            fs::write(tmp_path.join("cli.json"), "{}").unwrap();
-            fs::write(tmp_path.join("test.json"), "{}").unwrap();
-            fs::write(tmp_path.join("test.yml"), "").unwrap();
-            fs::write(tmp_path.join("test.ini"), "").unwrap();
-
-            (tmp_dir, config_dir)
+    #[test]
+    fn parses_import_sources() {
+        let cases = [
+            (
+                "  https://example.com/file.json  ",
+                ImportSource::Remote("https://example.com/file.json"),
+            ),
+            (
+                "http://example.com/file.json",
+                ImportSource::Remote("http://example.com/file.json"),
+            ),
+            (
+                "/path/to/file.json",
+                ImportSource::Local(Path::new("/path/to/file.json")),
+            ),
+            ("./file.json", ImportSource::Local(Path::new("./file.json"))),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(ImportSource::from_str(input).unwrap(), expected, "{input}");
         }
 
-        /// Imports into the `config` directory created by `setup`.
-        fn import_to(opts: ImportOptions, config_dir: &Path) -> Result<()> {
-            crate::worker::block_on(import(
-                &AppContext::for_test_at(config_dir.parent().unwrap()),
-                opts,
-            ))?
-        }
-
-        mod cli {
-
-            use super::*;
-
-            #[test]
-            fn rejects_non_cli_name() {
-                let (tmp_dir, config_dir) = setup();
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("test").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Cli,
-                };
-                assert!(import_to(opts, &config_dir).is_err());
-            }
-
-            #[test]
-            fn rejects_wrong_stem() {
-                let (tmp_dir, config_dir) = setup();
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Cli,
-                };
-                assert!(import_to(opts, &config_dir).is_err());
-            }
-
-            #[test]
-            fn imports_valid_cli_config() {
-                let (tmp_dir, config_dir) = setup();
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("cli.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Cli,
-                };
-                import_to(opts, &config_dir).unwrap();
-                assert!(config_dir.join("cli.json").exists());
-            }
-
-            #[test]
-            fn duplicate_fails_without_force() {
-                let (tmp_dir, config_dir) = setup();
-                let src = tmp_dir.path().join("cli.json").to_utf8_string().unwrap();
-
-                let opts1 = ImportOptions {
-                    src: src.clone(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Cli,
-                };
-                import_to(opts1, &config_dir).unwrap();
-
-                let opts2 = ImportOptions {
-                    src,
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Cli,
-                };
-                assert!(import_to(opts2, &config_dir).is_err());
-            }
-
-            #[test]
-            fn duplicate_succeeds_with_force() {
-                let (tmp_dir, config_dir) = setup();
-                let src = tmp_dir.path().join("cli.json").to_utf8_string().unwrap();
-
-                let opts1 = ImportOptions {
-                    src: src.clone(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Cli,
-                };
-                import_to(opts1, &config_dir).unwrap();
-
-                let opts2 = ImportOptions {
-                    src,
-                    name: None,
-                    force: true,
-                    config_type: ConfigType::Cli,
-                };
-                import_to(opts2, &config_dir).unwrap();
-            }
-        }
-
-        mod task {
-            use super::*;
-
-            #[test]
-            fn imports_to_tasks_subdir() {
-                let (tmp_dir, config_dir) = setup();
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-                import_to(opts, &config_dir).unwrap();
-                assert!(config_dir.join("tasks").join("test.json").exists());
-            }
-
-            #[test]
-            fn duplicate_stem_fails_without_force() {
-                let (tmp_dir, config_dir) = setup();
-
-                let opts1 = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-                import_to(opts1, &config_dir).unwrap();
-
-                let opts2 = ImportOptions {
-                    src: tmp_dir.path().join("test.yml").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-                assert!(import_to(opts2, &config_dir).is_err());
-            }
-
-            #[test]
-            fn force_removes_old_extension() {
-                let (tmp_dir, config_dir) = setup();
-
-                let opts1 = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-                import_to(opts1, &config_dir).unwrap();
-
-                let opts2 = ImportOptions {
-                    src: tmp_dir.path().join("test.yml").to_utf8_string().unwrap(),
-                    name: None,
-                    force: true,
-                    config_type: ConfigType::Task,
-                };
-                import_to(opts2, &config_dir).unwrap();
-
-                assert!(config_dir.join("tasks").join("test.yml").exists());
-                assert!(!config_dir.join("tasks").join("test.json").exists());
-            }
-
-            #[test]
-            fn failed_force_keeps_existing_files() {
-                let (tmp_dir, config_dir) = setup();
-
-                let opts1 = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-                import_to(opts1, &config_dir).unwrap();
-
-                let tasks_dir = config_dir.join("tasks");
-                fs::write(tasks_dir.join("test.toml"), "").unwrap();
-
-                let opts2 = ImportOptions {
-                    src: tmp_dir
-                        .path()
-                        .join("nonexistent.json")
-                        .to_utf8_string()
-                        .unwrap(),
-                    name: Some("test.json".to_string()),
-                    force: true,
-                    config_type: ConfigType::Task,
-                };
-                assert!(import_to(opts2, &config_dir).is_err());
-
-                assert_eq!(
-                    fs::read_to_string(tasks_dir.join("test.json")).unwrap(),
-                    "{}"
-                );
-                assert!(tasks_dir.join("test.toml").exists());
-            }
-
-            #[test]
-            fn force_onto_itself_keeps_content() {
-                let (tmp_dir, config_dir) = setup();
-
-                let opts1 = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-                import_to(opts1, &config_dir).unwrap();
-
-                let dest = config_dir.join("tasks").join("test.json");
-                let opts2 = ImportOptions {
-                    src: dest.as_path().to_utf8_string().unwrap(),
-                    name: None,
-                    force: true,
-                    config_type: ConfigType::Task,
-                };
-                // Windows may refuse to replace the file while it is open as the source
-                let result = import_to(opts2, &config_dir);
-
-                if cfg!(unix) {
-                    result.unwrap();
-                }
-                assert_eq!(fs::read_to_string(dest).unwrap(), "{}");
-            }
-
-            #[test]
-            fn force_with_other_case_leaves_one_file() {
-                let (tmp_dir, config_dir) = setup();
-
-                let opts1 = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-                import_to(opts1, &config_dir).unwrap();
-
-                let opts2 = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: Some("test.JSON".to_string()),
-                    force: true,
-                    config_type: ConfigType::Task,
-                };
-                import_to(opts2, &config_dir).unwrap();
-
-                let tasks_dir = config_dir.join("tasks");
-                assert_eq!(fs::read_dir(&tasks_dir).unwrap().count(), 1);
-                assert_eq!(
-                    fs::read_to_string(tasks_dir.join("test.JSON")).unwrap(),
-                    "{}"
-                );
-            }
-
-            #[test]
-            fn rejects_unsupported_extension() {
-                let (tmp_dir, config_dir) = setup();
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("test.ini").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-                assert!(import_to(opts, &config_dir).is_err());
-            }
-
-            #[test]
-            fn custom_name_overrides_filename() {
-                let (tmp_dir, config_dir) = setup();
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: Some("custom.json".to_string()),
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-                import_to(opts, &config_dir).unwrap();
-                assert!(config_dir.join("tasks").join("custom.json").exists());
-                assert!(!config_dir.join("tasks").join("test.json").exists());
-            }
-        }
-
-        mod infrast {
-            use super::*;
-
-            #[test]
-            fn imports_to_infrast_subdir() {
-                let (tmp_dir, config_dir) = setup();
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("test.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Infrast,
-                };
-                import_to(opts, &config_dir).unwrap();
-                assert!(config_dir.join("infrast").join("test.json").exists());
-            }
-
-            #[test]
-            fn accepts_any_extension() {
-                let (tmp_dir, config_dir) = setup();
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("test.ini").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Infrast,
-                };
-                import_to(opts, &config_dir).unwrap();
-                assert!(config_dir.join("infrast").join("test.ini").exists());
-            }
-
-            #[test]
-            fn duplicate_fails_without_force() {
-                let (tmp_dir, config_dir) = setup();
-                let src = tmp_dir.path().join("test.json").to_utf8_string().unwrap();
-
-                let opts1 = ImportOptions {
-                    src: src.clone(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Infrast,
-                };
-                import_to(opts1, &config_dir).unwrap();
-
-                let opts2 = ImportOptions {
-                    src,
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Infrast,
-                };
-                assert!(import_to(opts2, &config_dir).is_err());
-            }
-
-            #[test]
-            fn duplicate_succeeds_with_force() {
-                let (tmp_dir, config_dir) = setup();
-                let src = tmp_dir.path().join("test.json").to_utf8_string().unwrap();
-
-                let opts1 = ImportOptions {
-                    src: src.clone(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Infrast,
-                };
-                import_to(opts1, &config_dir).unwrap();
-
-                let opts2 = ImportOptions {
-                    src,
-                    name: None,
-                    force: true,
-                    config_type: ConfigType::Infrast,
-                };
-                import_to(opts2, &config_dir).unwrap();
-            }
-        }
-
-        mod errors {
-            use super::*;
-
-            #[test]
-            fn fails_on_invalid_filename_with_path_separator() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let config_dir = tmp_dir.path().join("config");
-                fs::create_dir_all(&config_dir).unwrap();
-
-                let opts = ImportOptions {
-                    src: "http://example.com/file.json".to_string(),
-                    name: Some("../evil.json".to_string()),
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-
-                let result = import_to(opts, &config_dir);
-                assert!(result.is_err());
-                assert!(result.unwrap_err().to_string().contains("path components"));
-            }
-
-            #[test]
-            fn fails_on_invalid_filename_with_dots() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let config_dir = tmp_dir.path().join("config");
-                fs::create_dir_all(&config_dir).unwrap();
-
-                let opts = ImportOptions {
-                    src: "http://example.com/file.json".to_string(),
-                    name: Some("..".to_string()),
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-
-                let result = import_to(opts, &config_dir);
-                assert!(result.is_err());
-                assert!(result.unwrap_err().to_string().contains("not allowed"));
-            }
-
-            #[test]
-            fn fails_on_non_existent_source_file() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let config_dir = tmp_dir.path().join("config");
-                fs::create_dir_all(&config_dir).unwrap();
-
-                let opts = ImportOptions {
-                    src: tmp_dir
-                        .path()
-                        .join("nonexistent.json")
-                        .to_utf8_string()
-                        .unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-
-                let result = import_to(opts, &config_dir);
-                assert!(result.is_err());
-            }
-
-            #[test]
-            fn fails_on_unsupported_url_scheme() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let config_dir = tmp_dir.path().join("config");
-                fs::create_dir_all(&config_dir).unwrap();
-
-                let opts = ImportOptions {
-                    src: "ftp://example.com/file.json".to_string(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-
-                let result = import_to(opts, &config_dir);
-                assert!(result.is_err());
-                assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("unsupported URL scheme")
-                );
-            }
-
-            #[test]
-            fn fails_on_url_without_filename() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let config_dir = tmp_dir.path().join("config");
-                fs::create_dir_all(&config_dir).unwrap();
-
-                let opts = ImportOptions {
-                    src: "http://example.com/".to_string(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-
-                let result = import_to(opts, &config_dir);
-                assert!(result.is_err());
-                assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("Cannot extract filename")
-                );
-            }
-
-            #[test]
-            fn fails_when_cli_file_has_wrong_stem() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let config_dir = tmp_dir.path().join("config");
-                fs::create_dir_all(&config_dir).unwrap();
-                fs::write(tmp_dir.path().join("wrong.json"), "{}").unwrap();
-
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("wrong.json").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Cli,
-                };
-
-                let result = import_to(opts, &config_dir);
-                assert!(result.is_err());
-                assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("should be named as `cli`")
-                );
-            }
-
-            #[test]
-            fn fails_when_task_has_invalid_extension() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let config_dir = tmp_dir.path().join("config");
-                fs::create_dir_all(&config_dir).unwrap();
-                fs::write(tmp_dir.path().join("test.txt"), "content").unwrap();
-
-                let opts = ImportOptions {
-                    src: tmp_dir.path().join("test.txt").to_utf8_string().unwrap(),
-                    name: None,
-                    force: false,
-                    config_type: ConfigType::Task,
-                };
-
-                let result = import_to(opts, &config_dir);
-                assert!(result.is_err());
-                assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("unsupported extension")
-                );
-            }
-        }
-    }
-
-    mod import_source {
-        use std::{sync::Once, thread};
-
-        use super::*;
-
-        mod from_str {
-            use ImportSource::*;
-
-            use super::*;
-
-            #[test]
-            fn parses_http_url() {
-                let source = ImportSource::from_str("http://example.com/file.json").unwrap();
-                assert_eq!(source, Remote("http://example.com/file.json"));
-            }
-
-            #[test]
-            fn parses_https_url() {
-                let source = ImportSource::from_str("https://example.com/file.json").unwrap();
-                assert_eq!(
-                    source,
-                    ImportSource::Remote("https://example.com/file.json")
-                );
-            }
-
-            #[test]
-            #[cfg(unix)]
-            fn parses_file_url_unix() {
-                let source = ImportSource::from_str("file:///path/to/file.json").unwrap();
-                assert_eq!(source, ImportSource::Local(Path::new("/path/to/file.json")));
-            }
-
-            #[test]
-            #[cfg(windows)]
-            fn parses_file_url_windows() {
-                let source = ImportSource::from_str("file:///C:/path/to/file.json").unwrap();
-                assert_eq!(
-                    source,
-                    ImportSource::Local(Path::new("C:/path/to/file.json"))
-                );
-            }
-
-            #[test]
-            #[cfg(windows)]
-            fn parses_file_url_windows_unc() {
-                let source = ImportSource::from_str("file:///C:\\path\\to\\file.json").unwrap();
-                assert_eq!(
-                    source,
-                    ImportSource::Local(Path::new("C:\\path\\to\\file.json"))
-                );
-            }
-
-            #[test]
-            fn parses_local_path() {
-                let source = ImportSource::from_str("/path/to/file.json").unwrap();
-                assert_eq!(source, Local(Path::new("/path/to/file.json")));
-            }
-
-            #[test]
-            fn parses_relative_path() {
-                let source = ImportSource::from_str("./file.json").unwrap();
-                assert_eq!(source, Local(Path::new("./file.json")));
-            }
-
-            #[test]
-            fn trims_whitespace() {
-                let source = ImportSource::from_str("  https://example.com/file.json  ").unwrap();
-                assert_eq!(
-                    source,
-                    ImportSource::Remote("https://example.com/file.json")
-                );
-            }
-
-            #[test]
-            fn parses_unknown_source() {
-                let source = ImportSource::from_str("unknown://example.com/file.json");
-                assert!(source.is_err());
-            }
-        }
-
-        mod filename {
-            use super::*;
-
-            #[test]
-            fn extracts_from_url() {
-                let source = ImportSource::Remote("https://example.com/path/to/file.json");
-                assert_eq!(source.filename().unwrap(), "file.json");
-            }
-
-            #[test]
-            fn extracts_from_url_with_query() {
-                let source = ImportSource::Remote("https://example.com/file.json?version=1.0");
-                assert_eq!(source.filename().unwrap(), "file.json");
-            }
-
-            #[test]
-            fn extracts_from_url_with_fragment() {
-                let source = ImportSource::Remote("https://example.com/file.json#version=1.0");
-                assert_eq!(source.filename().unwrap(), "file.json");
-            }
-
-            #[test]
-            fn extracts_from_url_with_query_and_fragment() {
-                let source =
-                    ImportSource::Remote("https://example.com/file.json?query=1#version=1.0");
-                assert_eq!(source.filename().unwrap(), "file.json");
-            }
-
-            #[test]
-            fn extracts_from_local_path() {
-                let source = ImportSource::Local(Path::new("/path/to/file.json"));
-                assert_eq!(source.filename().unwrap(), "file.json");
-            }
-
-            #[test]
-            fn fails_on_empty_url() {
-                let source = ImportSource::Remote("https://example.com/");
-                assert!(source.filename().is_err());
-            }
-
-            #[test]
-            fn fails_on_invalid_local_path() {
-                let source = ImportSource::Local(Path::new("/"));
-                assert!(source.filename().is_err());
-            }
-        }
-
-        mod copy_to {
-            use super::*;
-
-            const TEST_SERVER_PORT: u16 = 18081;
-            static INIT_SERVER: Once = Once::new();
-
-            /// Ensures the test HTTP server is started.
-            fn ensure_test_server() {
-                INIT_SERVER.call_once(|| {
-                    thread::spawn(|| {
-                        let server = tiny_http::Server::http(("127.0.0.1", TEST_SERVER_PORT))
-                            .expect("Failed to bind test server");
-
-                        for request in server.incoming_requests() {
-                            let url = request.url();
-
-                            // Handle /config/{filename}
-                            if let Some(filename) = url.strip_prefix("/config/") {
-                                let content = match filename {
-                                    "task.json" => r#"{"tasks": ["task1", "task2"]}"#,
-                                    "cli.toml" => {
-                                        r#"[maa]
-            user_resource = true"#
-                                    }
-                                    "test.yml" => r#"key: value"#,
-                                    _ => {
-                                        let response =
-                                            tiny_http::Response::from_string("Not found")
-                                                .with_status_code(404);
-                                        let _ = request.respond(response);
-                                        continue;
-                                    }
-                                };
-
-                                let response = tiny_http::Response::from_string(content);
-                                let _ = request.respond(response);
-                                continue;
-                            }
-
-                            // 404 for other paths
-                            let response =
-                                tiny_http::Response::from_string("Not found").with_status_code(404);
-                            let _ = request.respond(response);
-                        }
-                    });
-
-                    // Wait for server to start
-                    thread::sleep(std::time::Duration::from_millis(100));
-                });
-            }
-
-            #[tokio::test]
-            async fn copies_local_file() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let cx = AppContext::for_test_at(tmp_dir.path());
-                let src = tmp_dir.path().join("source.json");
-                let dest = tmp_dir.path().join("dest.json");
-
-                fs::write(&src, r#"{"test": "data"}"#).unwrap();
-
-                let source = ImportSource::Local(&src);
-                source.copy_to(&dest, &cx).await.unwrap();
-
-                assert_eq!(fs::read_to_string(&dest).unwrap(), r#"{"test": "data"}"#);
-            }
-
-            #[tokio::test]
-            async fn remote_import_can_replace_a_broken_config() -> Result<()> {
-                ensure_test_server();
-                let tmp = tempfile::tempdir()?;
-                let cx = AppContext::for_test_at(tmp.path());
-                fs::create_dir_all(cx.dirs().config())?;
-                let config = cx.dirs().config().join("cli.toml");
-                fs::write(&config, "[")?;
-
-                import(&cx, ImportOptions {
-                    src: format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/cli.toml"),
-                    name: None,
-                    force: true,
-                    config_type: ConfigType::Cli,
-                })
-                .await?;
-
-                assert!(fs::read_to_string(config)?.contains("user_resource"));
-                cx.config()?;
-                Ok(())
-            }
-
-            #[tokio::test]
-            async fn downloads_remote_file() {
-                ensure_test_server();
-
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let cx = AppContext::for_test_at(tmp_dir.path());
-                let dest = tmp_dir.path().join("downloaded.json");
-
-                let url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/task.json");
-                let source = ImportSource::Remote(&url);
-                source.copy_to(&dest, &cx).await.unwrap();
-
-                assert_eq!(
-                    fs::read_to_string(&dest).unwrap(),
-                    r#"{"tasks": ["task1", "task2"]}"#
-                );
-            }
-
-            #[tokio::test]
-            async fn downloads_different_file_types() {
-                ensure_test_server();
-
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let cx = AppContext::for_test_at(tmp_dir.path());
-
-                // Test TOML
-                let toml_dest = tmp_dir.path().join("cli.toml");
-                let toml_url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/cli.toml");
-                ImportSource::Remote(&toml_url)
-                    .copy_to(&toml_dest, &cx)
-                    .await
-                    .unwrap();
-                assert!(
-                    fs::read_to_string(&toml_dest)
-                        .unwrap()
-                        .contains("user_resource")
-                );
-
-                // Test YAML
-                let yaml_dest = tmp_dir.path().join("test.yml");
-                let yaml_url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/test.yml");
-                ImportSource::Remote(&yaml_url)
-                    .copy_to(&yaml_dest, &cx)
-                    .await
-                    .unwrap();
-                assert_eq!(fs::read_to_string(&yaml_dest).unwrap(), "key: value");
-            }
-
-            #[tokio::test]
-            async fn fails_on_404() {
-                ensure_test_server();
-
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let cx = AppContext::for_test_at(tmp_dir.path());
-                let dest = tmp_dir.path().join("notfound.json");
-
-                let url = format!("http://127.0.0.1:{TEST_SERVER_PORT}/config/notfound.json");
-                let source = ImportSource::Remote(&url);
-
-                assert!(source.copy_to(&dest, &cx).await.is_err());
-            }
-
-            #[tokio::test]
-            async fn fails_on_invalid_url() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let cx = AppContext::for_test_at(tmp_dir.path());
-                let dest = tmp_dir.path().join("file.json");
-
-                let source = ImportSource::Remote(
-                    "http://invalid.test.domain.that.does.not.exist/file.json",
-                );
-
-                assert!(source.copy_to(&dest, &cx).await.is_err());
-            }
-
-            #[tokio::test]
-            async fn fails_on_non_existent_local_file() {
-                let tmp_dir = tempfile::tempdir().unwrap();
-                let cx = AppContext::for_test_at(tmp_dir.path());
-                let src = tmp_dir.path().join("nonexistent.json");
-                let dest = tmp_dir.path().join("dest.json");
-
-                let source = ImportSource::Local(&src);
-                let result = source.copy_to(&dest, &cx).await;
-
-                assert!(result.is_err());
-            }
-        }
-    }
-
-    mod validate_filename {
-        use super::*;
-
-        #[test]
-        fn valid_filenames() {
-            assert!(validate_filename("task.json").is_ok());
-            assert!(validate_filename("my-profile.toml").is_ok());
-            assert!(validate_filename("a").is_ok());
-        }
-
-        #[test]
-        fn rejects_dots() {
-            assert!(validate_filename(".").is_err());
-            assert!(validate_filename("..").is_err());
-        }
-
-        #[test]
-        fn rejects_path_separators() {
-            assert!(validate_filename("path/to/file.json").is_err());
-            assert!(validate_filename("/abs/path/file.json").is_err());
-            assert!(validate_filename("path\\to\\file.json").is_err());
-        }
-
-        #[test]
+        #[cfg(unix)]
+        assert_eq!(
+            ImportSource::from_str("file:///path/to/file.json").unwrap(),
+            ImportSource::Local(Path::new("/path/to/file.json"))
+        );
         #[cfg(windows)]
-        fn rejects_colons() {
-            assert!(validate_filename("C:evil.json").is_err());
-            assert!(validate_filename("a.json:b.json").is_err());
+        {
+            assert_eq!(
+                ImportSource::from_str("file:///C:/path/to/file.json").unwrap(),
+                ImportSource::Local(Path::new("C:/path/to/file.json"))
+            );
+            assert_eq!(
+                ImportSource::from_str("file:///C:\\path\\to\\file.json").unwrap(),
+                ImportSource::Local(Path::new("C:\\path\\to\\file.json"))
+            );
         }
+
+        let err = ImportSource::from_str("ftp://example.com/file.json").unwrap_err();
+        assert!(err.to_string().contains("unsupported URL scheme"), "{err}");
+    }
+
+    #[test]
+    fn extracts_filename_from_source() {
+        for url in [
+            "https://example.com/path/to/file.json",
+            "https://example.com/file.json?version=1.0",
+            "https://example.com/file.json#frag",
+            "https://example.com/file.json?query=1#frag",
+        ] {
+            assert_eq!(
+                ImportSource::Remote(url).filename().unwrap(),
+                "file.json",
+                "{url}"
+            );
+        }
+        assert_eq!(
+            ImportSource::Local(Path::new("/path/to/file.json"))
+                .filename()
+                .unwrap(),
+            "file.json"
+        );
+
+        for source in [
+            ImportSource::Remote("https://example.com/"),
+            ImportSource::Local(Path::new("/")),
+        ] {
+            let err = source.filename().unwrap_err();
+            assert!(err.to_string().contains("Cannot extract filename"), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn places_each_config_type_in_its_directory() {
+        let cases = [
+            (ConfigType::Cli, "cli.json", ""),
+            (ConfigType::Profile, "sample.json", "profiles"),
+            (ConfigType::Task, "sample.json", "tasks"),
+            (ConfigType::Infrast, "sample.json", "infrast"),
+            (ConfigType::Resource, "sample.json", "resource"),
+            (ConfigType::Copilot, "sample.json", "copilot"),
+            (ConfigType::SSSCopilot, "sample.json", "ssscopilot"),
+            (ConfigType::ParadoxCopilot, "sample.json", "paradoxcopilot"),
+        ];
+        for (config_type, filename, subdir) in cases {
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join(filename);
+            fs::write(&src, "content").unwrap();
+            let cx = AppContext::for_test_at(tmp.path());
+
+            run(&cx, &src, None, false, config_type).await.unwrap();
+
+            let dest = cx.dirs().config().join(subdir).join(filename);
+            assert_eq!(
+                fs::read_to_string(dest).unwrap(),
+                "content",
+                "{config_type:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn validates_cli_stem_and_supported_extensions() {
+        let cases = [
+            (ConfigType::Cli, "cli.json", None),
+            (ConfigType::Cli, "cli.toml", None),
+            (
+                ConfigType::Cli,
+                "other.json",
+                Some("should be named as `cli`"),
+            ),
+            (ConfigType::Task, "task.json", None),
+            (ConfigType::Profile, "profile.yaml", None),
+            (ConfigType::Task, "task.ini", Some("unsupported extension")),
+            (ConfigType::Infrast, "plan.ini", None),
+            (ConfigType::Copilot, "script.txt", None),
+        ];
+        for (config_type, filename, expected_err) in cases {
+            let tmp = tempfile::tempdir().unwrap();
+            let src = tmp.path().join(filename);
+            fs::write(&src, "content").unwrap();
+            let cx = AppContext::for_test_at(tmp.path());
+
+            let result = run(&cx, &src, None, false, config_type).await;
+            let dest = config_type.config_dir(cx.dirs().config()).join(filename);
+            if let Some(phrase) = expected_err {
+                let err = result.unwrap_err();
+                assert!(err.to_string().contains(phrase), "{filename}: {err}");
+                assert!(!dest.exists());
+            } else {
+                result.unwrap();
+                assert!(dest.exists(), "{config_type:?} {filename}");
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_filenames() {
+        for valid in ["task.json", "my-profile.toml", "a"] {
+            assert!(validate_filename(valid).is_ok(), "{valid}");
+        }
+
+        let cases = vec![
+            (".", "not allowed"),
+            ("..", "not allowed"),
+            ("../evil.json", "path components"),
+            ("path/to/file.json", "path components"),
+            ("path\\to\\file.json", "path components"),
+            ("/abs.json", "path components"),
+        ];
+        #[cfg(windows)]
+        let cases = {
+            let mut cases = cases;
+            cases.extend([
+                ("C:evil.json", "path components"),
+                ("a:b.json", "path components"),
+            ]);
+            cases
+        };
+
+        for (name, phrase) in cases {
+            let err = validate_filename(name).unwrap_err();
+            assert!(err.to_string().contains(phrase), "{name}: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_existing_files_without_force() {
+        let tmp = tempfile::tempdir().unwrap();
+        let json_src = tmp.path().join("test.json");
+        let yml_src = tmp.path().join("test.yml");
+        fs::write(&json_src, "{}").unwrap();
+        fs::write(&yml_src, "").unwrap();
+        let cx = AppContext::for_test_at(tmp.path());
+
+        run(&cx, &json_src, None, false, ConfigType::Task)
+            .await
+            .unwrap();
+        for src in [&json_src, &yml_src] {
+            let err = run(&cx, &src, None, false, ConfigType::Task)
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains("already exists"), "{err}");
+        }
+
+        run(
+            &cx,
+            &json_src,
+            Some("plan.json"),
+            false,
+            ConfigType::Infrast,
+        )
+        .await
+        .unwrap();
+        let err = run(
+            &cx,
+            &json_src,
+            Some("plan.json"),
+            false,
+            ConfigType::Infrast,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("already exists"), "{err}");
+
+        let plan_toml = tmp.path().join("plan.toml");
+        fs::write(&plan_toml, "x = 1").unwrap();
+        run(&cx, &plan_toml, None, false, ConfigType::Infrast)
+            .await
+            .unwrap();
+        assert!(cx.dirs().config().join("infrast/plan.json").exists());
+        assert!(cx.dirs().config().join("infrast/plan.toml").exists());
+    }
+
+    #[tokio::test]
+    async fn force_replaces_file_and_removes_other_extensions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let json_src = tmp.path().join("test.json");
+        let yml_src = tmp.path().join("other.yml");
+        fs::write(&json_src, r#"{"old": true}"#).unwrap();
+        fs::write(&yml_src, "key: new").unwrap();
+        let cx = AppContext::for_test_at(tmp.path());
+
+        run(&cx, &json_src, None, false, ConfigType::Task)
+            .await
+            .unwrap();
+        let tasks_dir = cx.dirs().config().join("tasks");
+        fs::write(tasks_dir.join("test.toml"), "old = true").unwrap();
+
+        run(&cx, &yml_src, Some("test.yml"), true, ConfigType::Task)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            fs::read_to_string(tasks_dir.join("test.yml")).unwrap(),
+            "key: new"
+        );
+        assert!(!tasks_dir.join("test.json").exists());
+        assert!(!tasks_dir.join("test.toml").exists());
+    }
+
+    #[tokio::test]
+    async fn force_onto_itself_and_other_case_keeps_content() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("test.json");
+        let content = r#"{"key": "value"}"#;
+        fs::write(&src, content).unwrap();
+        let cx = AppContext::for_test_at(tmp.path());
+
+        run(&cx, &src, None, false, ConfigType::Task).await.unwrap();
+        let dest = cx.dirs().config().join("tasks/test.json");
+
+        // Windows may refuse to replace the file while it is open as the source
+        let self_import = run(&cx, &dest, None, true, ConfigType::Task).await;
+        if cfg!(unix) {
+            self_import.unwrap();
+        }
+        assert_eq!(fs::read_to_string(&dest).unwrap(), content);
+
+        run(&cx, &src, Some("test.JSON"), true, ConfigType::Task)
+            .await
+            .unwrap();
+
+        let tasks_dir = cx.dirs().config().join("tasks");
+        assert_eq!(fs::read_dir(&tasks_dir).unwrap().count(), 1);
+        assert_eq!(
+            fs::read_to_string(tasks_dir.join("test.JSON")).unwrap(),
+            content
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_force_keeps_existing_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("test.json");
+        fs::write(&src, r#"{"keep": true}"#).unwrap();
+        let cx = AppContext::for_test_at(tmp.path());
+
+        run(&cx, &src, None, false, ConfigType::Task).await.unwrap();
+        let tasks_dir = cx.dirs().config().join("tasks");
+        fs::write(tasks_dir.join("test.toml"), "keep = true").unwrap();
+
+        let missing = tmp.path().join("missing.json");
+        let err = run(&cx, &missing, Some("test.json"), true, ConfigType::Task)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("missing.json"), "{err:#}");
+
+        assert_eq!(
+            fs::read_to_string(tasks_dir.join("test.json")).unwrap(),
+            r#"{"keep": true}"#
+        );
+        assert!(tasks_dir.join("test.toml").exists());
+    }
+
+    fn test_server_base_url() -> &'static str {
+        static URL: OnceLock<String> = OnceLock::new();
+        URL.get_or_init(|| {
+            let server = tiny_http::Server::http(("127.0.0.1", 0)).unwrap();
+            let url = format!("http://{}", server.server_addr());
+            thread::spawn(move || {
+                for request in server.incoming_requests() {
+                    let path = request.url().split('?').next().unwrap_or("");
+                    let body = match path {
+                        "/config/task.json" => Some(r#"{"tasks": ["task1"]}"#),
+                        "/config/cli.toml" => Some("[maa]\nuser_resource = true\n"),
+                        _ => None,
+                    };
+                    let response = match body {
+                        Some(text) => tiny_http::Response::from_string(text),
+                        None => tiny_http::Response::from_string("Not found").with_status_code(404),
+                    };
+                    let _ = request.respond(response);
+                }
+            });
+            url
+        })
+    }
+
+    #[tokio::test]
+    async fn remote_import_downloads_file_and_404_is_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cx = AppContext::for_test_at(tmp.path());
+        let base = test_server_base_url();
+
+        run(
+            &cx,
+            format!("{base}/config/task.json?download=1#frag"),
+            None,
+            false,
+            ConfigType::Task,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(cx.dirs().config().join("tasks/task.json")).unwrap(),
+            r#"{"tasks": ["task1"]}"#
+        );
+
+        let err = run(
+            &cx,
+            format!("{base}/missing.json"),
+            None,
+            false,
+            ConfigType::Task,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("404"), "{err:#}");
+        assert!(!cx.dirs().config().join("tasks/missing.json").exists());
+    }
+
+    #[tokio::test]
+    async fn remote_import_can_replace_a_broken_config() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cx = AppContext::for_test_at(tmp.path());
+        fs::create_dir_all(cx.dirs().config())?;
+        let config = cx.dirs().config().join("cli.toml");
+        fs::write(&config, "[")?;
+
+        run(
+            &cx,
+            format!("{}/config/cli.toml", test_server_base_url()),
+            None,
+            true,
+            ConfigType::Cli,
+        )
+        .await?;
+
+        assert!(fs::read_to_string(config)?.contains("user_resource"));
+        cx.config()?;
+        Ok(())
     }
 }
