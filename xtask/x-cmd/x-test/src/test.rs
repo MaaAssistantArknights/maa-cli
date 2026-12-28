@@ -16,14 +16,7 @@ use x_lib::{
 
 use crate::{CoverageMode, TestOptions};
 
-/// Coverage runs on nightly unless `MAA_LLVM_COV_NIGHTLY=false`, e.g. in the Nix dev shell.
-fn llvm_cov_args(nightly: bool) -> &'static [&'static str] {
-    if nightly {
-        &["+nightly", "llvm-cov"]
-    } else {
-        &["llvm-cov"]
-    }
-}
+const LLVM_COV_ARGS: &[&str] = &["+nightly", "llvm-cov"];
 
 /// Run tests with optional core installation and coverage.
 pub fn run_tests(opts: TestOptions) -> Result<()> {
@@ -47,7 +40,6 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
     });
 
     let package_flags = opts.package_flags();
-    let llvm_cov_args = llvm_cov_args(x_lib::env::read_or("MAA_LLVM_COV_NIGHTLY", true)?);
 
     if env::var_os("CI").is_some() {
         Group::new("Update Stable Toolchain")
@@ -66,7 +58,7 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
     let maa = |args: &[&str], env_vars: &EnvVars| {
         let mut cmd = cargo();
         if coverage.coverage_run() {
-            cmd.args(llvm_cov_args);
+            cmd.args(LLVM_COV_ARGS);
             cmd.arg("--no-report");
         }
         cmd.args(["run", "--package", "maa-cli", "--"]);
@@ -126,7 +118,7 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
     Group::new("Tests").run(|| {
         let mut cmd = cargo();
         if coverage.coverage_test() {
-            cmd.args(llvm_cov_args);
+            cmd.args(LLVM_COV_ARGS);
             cmd.arg("--no-report");
         }
         cmd.args(["test", "--locked", "--no-fail-fast"]);
@@ -146,7 +138,7 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
     if coverage.report() {
         Group::new("Coverage").run(|| {
             cargo()
-                .args(llvm_cov_args)
+                .args(LLVM_COV_ARGS)
                 .args(["report", "--codecov", "--output-path", "codecov.json"])
                 .run()
         })?;
@@ -183,15 +175,4 @@ fn join_runtime_library_path(core_dir: &Path, current: Option<OsString>) -> Resu
 
     let joined = env::join_paths(paths).context("Failed to join runtime library path")?;
     Ok(joined.to_string_lossy().into_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn llvm_cov_uses_nightly_unless_disabled() {
-        assert_eq!(llvm_cov_args(true), ["+nightly", "llvm-cov"]);
-        assert_eq!(llvm_cov_args(false), ["llvm-cov"]);
-    }
 }

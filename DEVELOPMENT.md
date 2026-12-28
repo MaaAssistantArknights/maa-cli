@@ -12,8 +12,6 @@ cargo run -- --help
 
 工作区默认只构建 `maa-cli`。修改其他 crate 时，用 `-p` 指定包名。依赖关系可以直接查看各包的 `Cargo.toml`，也可以用 `cargo tree -i maa-config --workspace` 查看哪些包依赖 `maa-config`。
 
-使用 Nix 时，运行 `nix develop` 即可进入开发环境。环境已提供 nightly rustfmt，直接运行 `cargo fmt`。
-
 ## 工程约定
 
 CLI 用 `anyhow` 给错误补充操作上下文，库用 `thiserror` 等方式定义调用方可以匹配的错误。使用 `unwrap`、`expect` 或 `unsafe` 时说明安全依据。格式字符串直接引用变量名。
