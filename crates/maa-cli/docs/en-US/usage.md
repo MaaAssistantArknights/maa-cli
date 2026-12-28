@@ -63,7 +63,7 @@ maa run daily -S stage=1-7 # answer the input with the id stage in advance
 `--dry-run` lists the tasks of each account with their final parameters, or the reason for skipping them. It does not connect to the device. Use it to check a task file after changing it:
 
 ```text
-Account 1**4
+Account 1234
 - StartUp
 - Fight: {"stage":"CE-6","client_type":"Official","server":"CN"}
   overrides[0] applies
@@ -71,7 +71,7 @@ Account 1**4
 Close the game
 ```
 
-Only the first and the last character of accounts and report IDs are shown.
+The preview shows the configured accounts and report IDs.
 
 ### Scheduled Runs
 
@@ -191,7 +191,7 @@ These tasks have detailed results:
 
 By default, only warnings and errors are printed. `-v` prints the progress, and each further `v` prints more details, such as `-vv`. `-q` does the opposite. The environment variable `MAA_LOG` also sets the level, which is `Error`, `Warn`, `Info`, `Debug` or `Trace`.
 
-With a v2 profile, the command and `maa watch` display the same kinds of task events. Account names are masked when switching accounts. Even at `Trace`, maa-cli omits raw MaaCore callbacks and report requests. At `Trace`, `Unknown` marks an unrecognized callback and `Malformed` marks a known callback with missing or invalid data. Both show only the message kind.
+With a v2 profile, the command and `maa watch` display the same kinds of task events. When switching accounts, maa-cli shows the name MaaCore reads from the game screen. Even at `Trace`, maa-cli omits raw MaaCore callbacks and report requests. At `Trace`, `Unknown` marks an unrecognized callback and `Malformed` marks a known callback with missing or invalid data. Both show only the message kind.
 
 Logs go to the terminal by default. `--log-file` writes them to a file named after the current time in the log directory, and `--log-file=<path>` writes them to the given file. `maa dir log` prints the log directory.
 

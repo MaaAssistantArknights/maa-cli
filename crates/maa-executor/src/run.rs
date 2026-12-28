@@ -1218,7 +1218,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accounts_are_masked() {
+    async fn account_switch_reports_the_displayed_name() {
         let program = Program::new();
         let mut device = program.open("good");
         let (_, mut events) = device.run(plan(&[("login", &[])])).unwrap();
@@ -1232,7 +1232,7 @@ mod tests {
                 accounts.push(account);
             }
         }
-        assert_eq!(accounts, ["l***n"]);
+        assert_eq!(accounts, ["login"]);
         device.close().await;
     }
 

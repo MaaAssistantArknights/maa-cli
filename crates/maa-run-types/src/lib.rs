@@ -8,24 +8,19 @@
 //! [`RunMessage`]s are for display and can be missed.
 //!
 //! Enable `plan` to prepare a run, its initial status and the parameters of `run.submit`,
-//! or `device` for device settings alone. Plans may contain account names and credentials.
-//! Keep them out of public progress.
+//! or `device` for device settings alone. Session names and account switch events can
+//! contain account names.
 
 mod core;
 mod detail;
 #[cfg(feature = "device")]
 mod device;
 mod info;
-mod mask;
 #[cfg(feature = "plan")]
 mod plan;
 mod status;
 
-pub use core::{
-    ConnectionEvent, ConnectionFailure, CoreEvent, Depot, Facility, OperBox, Operator,
-    OwnedOperator, Room, StageDrop,
-};
-
+pub use core::{ConnectionEvent, ConnectionFailure, CoreEvent, Depot, StageDrop};
 pub use detail::{
     DetectedTags, Exploration, ExplorationOutcome, FightDetail, InfrastDetail, InfrastRoom,
     ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, TaskDetail,
@@ -37,8 +32,7 @@ pub use info::{RunId, RunInfo, RunMessage, Waiting};
 pub use maa_task_params::TaskParams;
 #[cfg(feature = "device")]
 pub use maa_types::{ClientType, TouchMode};
-pub use maa_types::{MessageKind, TaskType};
-pub use mask::mask;
+pub use maa_types::{Facility, MessageKind, OperBox, Operator, OwnedOperator, Room, TaskType};
 #[cfg(feature = "plan")]
 pub use plan::{
     AutoReconnect, Behavior, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, Submission, TaskPlan,

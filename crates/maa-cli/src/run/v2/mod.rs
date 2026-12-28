@@ -25,7 +25,7 @@ use maa_daemon::{Daemon, Submission, WhenBusy};
 use maa_question::Resolver;
 use maa_run_types::{
     AutoReconnect, DeviceSpec, Env, EnvPlan, Login, RunInfo, RunPlan, SessionPlan, StopEnv,
-    TaskPlan, mask,
+    TaskPlan,
 };
 use maa_snapshot::Snapshot;
 use maa_task_params::Task;
@@ -150,7 +150,7 @@ impl<'a> Runner<'a> {
         self.update_resources().await?;
         let account = self.profile.task_context().account.clone();
         let session = SessionPlan {
-            name: account.as_deref().map(mask),
+            name: account.clone(),
             login: Some(Login { account }),
             tasks: Vec::new(),
         };
@@ -234,8 +234,7 @@ impl<'a> Runner<'a> {
 
     /// Executes a plan, or shows it with `--dry-run`.
     ///
-    /// `name` is shown to other programs, so it must not contain an account. `accounts` are the
-    /// tasks of a task file, which the plan does not contain if they are skipped.
+    /// The preview uses `accounts` to include tasks skipped during evaluation.
     async fn run(
         &self,
         name: impl Into<String>,

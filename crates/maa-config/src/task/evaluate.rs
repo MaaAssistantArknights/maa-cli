@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fmt, path::Path};
 
 use jiff::{Timestamp, tz};
 use maa_question::Resolver;
-use maa_run_types::{Login, SessionPlan, TaskPlan, mask};
+use maa_run_types::{Login, SessionPlan, TaskPlan};
 use maa_str_ext::ToUtf8String;
 use maa_task_params::{ParamsTemplate, ParseError, TaskParams};
 use maa_types::{ClientType, TaskType};
@@ -34,7 +34,7 @@ pub struct EvaluateArgs<'a> {
 /// The tasks of an account in a run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccountTasks {
-    /// The masked account, or `None` for the one that is logged in.
+    /// The configured account, or `None` for the one that is logged in.
     pub account: Option<String>,
     /// The login before the tasks, or `None` if `start_game` is not set or all tasks are skipped.
     pub login: Option<Login>,
@@ -274,8 +274,7 @@ impl Evaluation<'_> {
         tasks: &[Task],
         resolver: &mut Resolver<'_>,
     ) -> Result<AccountTasks, EvaluateError> {
-        let account = context.account.as_deref().map(mask);
-        let heading = account.as_ref().filter(|_| session.is_some());
+        let heading = context.account.as_ref().filter(|_| session.is_some());
         let presets = set.iter().chain(self.args.answers);
         resolver.start_group(
             heading.map(|account| format!("Account {account}")),
@@ -296,7 +295,7 @@ impl Evaluation<'_> {
         let is_planned = |task: &EvaluatedTask| matches!(task.outcome, TaskOutcome::Planned { .. });
         let logs_in = self.start_game && evaluated.iter().any(is_planned);
         Ok(AccountTasks {
-            account,
+            account: context.account.clone(),
             login: logs_in.then(|| Login {
                 account: context.account.clone(),
             }),
@@ -488,10 +487,9 @@ sessions:
         tz::offset(8).to_timestamp(datetime).unwrap()
     }
 
-    /// Returns a session that logs in to an account, which is masked in its name.
-    fn session(name: &str, account: &str, tasks: Vec<TaskPlan>) -> SessionPlan {
+    fn session(account: &str, tasks: Vec<TaskPlan>) -> SessionPlan {
         SessionPlan {
-            name: Some(name.to_owned()),
+            name: Some(account.to_owned()),
             login: Some(Login {
                 account: Some(account.to_owned()),
             }),
@@ -556,9 +554,9 @@ sessions:
     #[test]
     fn accounts_share_tasks_but_not_answers() {
         assert_eq!(sessions(&Run::new(DAILY).batch()), [
-            session("1**4", "1234", vec![fight("1-7", 0), mall()]),
-            session("5**8", "5678", vec![fight("CE-6", 3), mall()]),
-            session("9**2", "9012", vec![recruit()]),
+            session("1234", vec![fight("1-7", 0), mall()]),
+            session("5678", vec![fight("CE-6", 3), mall()]),
+            session("9012", vec![recruit()]),
         ]);
 
         let run = Run {
@@ -567,9 +565,9 @@ sessions:
         };
         let accounts = run.batch();
         assert_eq!(sessions(&accounts), [
-            session("1**4", "1234", vec![fight("1-7", 0)]),
-            session("5**8", "5678", vec![fight("1-7", 3)]),
-            session("9**2", "9012", vec![recruit()]),
+            session("1234", vec![fight("1-7", 0)]),
+            session("5678", vec![fight("1-7", 3)]),
+            session("9012", vec![recruit()]),
         ]);
 
         let [fight, mall] = &accounts[1].tasks[..] else {
@@ -610,9 +608,9 @@ sessions: [{ account: main, set: { medicine: 1 } }, { account: alt }]
         assert_eq!(sessions[1].tasks, [fight("LS-6", 2)]);
         assert_eq!(
             String::from_utf8(output).unwrap(),
-            "Account m**n\n\
+            "Account main\n\
              Please input stage [default: 1-7]: \
-             Account a*t\n\
+             Account alt\n\
              Please input stage [default: 1-7]: \
              Please input medicine [default: 0]: "
         );
@@ -758,7 +756,7 @@ sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
             fight.outcome,
             TaskOutcome::Skipped(SkipReason::Disabled(None))
         );
-        assert_eq!(sessions(&accounts), [session("a*t", "alt", vec![task(
+        assert_eq!(sessions(&accounts), [session("alt", vec![task(
             TaskType::Award,
             json!({})
         )])]);
@@ -802,7 +800,7 @@ tasks:
             format!("{{ version: 2, start_game: {start_game}, tasks: [{{ type: Award }}] }}")
         };
         let award = task(TaskType::Award, json!({}));
-        let expected = session("1**4", "1234", vec![award.clone()]);
+        let expected = session("1234", vec![award.clone()]);
         let run = Run::new(&yaml(true));
         assert_eq!(sessions(&run.account("1234").batch()), [expected]);
 

@@ -32,7 +32,7 @@ pub use maa_run_types::{
     EnvPlan, Exploration, ExplorationOutcome, Facility, FightDetail, InfrastDetail, InfrastRoom,
     ItemDrop, Login, OcrDevice, Outcome, Phase, RecruitAction, RecruitDetail, RoguelikeDetail,
     RunEvent, RunEvent as Event, RunPlan, RunStatus, SessionPlan, SessionStatus, StopEnv,
-    TaskDetail, TaskParams, TaskPlan, TaskPosition, TaskState, TaskStatus, mask,
+    TaskDetail, TaskParams, TaskPlan, TaskPosition, TaskState, TaskStatus,
 };
 pub use maa_worker::{Error as WorkerError, Frame, Launcher, Lost, Rejected};
 pub use run::{Events, Run};

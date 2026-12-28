@@ -22,8 +22,7 @@ use crate::{DeviceSpec, Phase, RunStatus, SessionStatus, TaskPosition, TaskStatu
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Submission {
-    /// The name to display, for example `run daily`. Every client can see it, so it must not
-    /// contain an account.
+    /// The name to display to clients, for example `run daily`.
     pub name: String,
     /// The device to use. All paths must be absolute, including the one of adb. Only the library
     /// can be a file name that the system searches for.

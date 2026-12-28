@@ -80,7 +80,7 @@ async fn send(request: ReportRequest, agent: &reqwest::Client) {
             "Failed to report to {subtask:?}: HTTP {}",
             response.status()
         ),
-        Err(error) => log::warn!("Failed to report to {subtask:?}: {}", error.without_url()),
+        Err(error) => log::warn!("Failed to report to {subtask:?}: {error}"),
     }
 }
 
@@ -262,6 +262,6 @@ mod tests {
         ]);
         let failures = logs_containing("Failed to report to Yituliu");
         assert_eq!(failures.len(), 1);
-        assert!(!failures[0].contains(&url), "{failures:?}");
+        assert!(failures[0].contains(&url), "{failures:?}");
     }
 }

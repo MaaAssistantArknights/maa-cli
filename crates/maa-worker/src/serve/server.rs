@@ -5,6 +5,7 @@ use std::{
 };
 
 use log::warn;
+use maa_callback::{Callback, Message};
 use maa_run_types::{ConnectionEvent, ConnectionFailure, CoreEvent};
 use maa_types::{MessageKind, TaskType, primitive::AsstTaskId};
 
@@ -182,38 +183,45 @@ impl<C: Core, W: Write> Server<C, W> {
     }
 
     fn message(&mut self, kind: MessageKind, text: &str) {
-        let Ok(content) = serde_json::from_str::<serde_json::Value>(text) else {
+        let Ok(callback) = Callback::decode(kind, text) else {
             return;
         };
-        if kind == MessageKind::AsyncCallInfo {
-            self.finish_call(content["details"]["ret"] == true);
-            return;
+        match callback.message {
+            Message::AsyncCallInfo(info) => {
+                self.finish_call(info.details.ret);
+                return;
+            }
+            Message::Malformed(MessageKind::AsyncCallInfo) => {
+                self.finish_call(false);
+                return;
+            }
+            _ => {}
         }
 
-        // A zero or missing ID cannot be attributed to a task. Discard late or invalid IDs
+        // A zero or missing ID cannot be attributed to a task. Discard late messages
         // before they can affect the connection, the active task or the report sender.
-        let running = match content.get("taskid") {
-            None => None,
-            Some(id) if id == 0 => None,
-            Some(id) => {
+        let running = match callback.task_id {
+            0 => None,
+            id => {
                 let Some(task) = self.running.as_mut().filter(|task| id == task.id) else {
                     return;
                 };
                 Some(task)
             }
         };
-        if kind == MessageKind::ReportRequest {
-            if let Ok(request) = serde_json::from_value(content) {
+        match callback.message {
+            Message::ReportRequest(request) => {
                 self.send(&Response::Report(request), &[]);
-            } else {
-                // A deserialization error could quote a user ID.
-                warn!("MaaCore requested a report in an unknown format");
+                return;
             }
-            return;
+            Message::Malformed(MessageKind::ReportRequest) => {
+                warn!("MaaCore requested a report in an unknown format");
+                return;
+            }
+            _ => {}
         }
 
-        let Some(message) = callback::event(kind, &content, running.as_ref().map(|r| r.kind))
-        else {
+        let Some(message) = callback::event(callback, running.as_ref().map(|r| r.kind)) else {
             return;
         };
         let task_id = running.map(|task| {
@@ -353,7 +361,7 @@ mod tests {
                 "UnsupportedPlayTools: NeedUpgrade",
             ),
             ("TouchModeNotAvailable", "", "TouchModeNotAvailable"),
-            ("ConnectFailed", "adb shell private", "ConnectFailed"),
+            ("ConnectFailed", "Device busy", "ConnectFailed: Device busy"),
         ] {
             server.call = Some(Call::Connect(None));
             let content = json!({
@@ -379,14 +387,14 @@ mod tests {
     }
 
     #[test]
-    fn private_data_stays_out_of_events_even_before_a_task() {
+    fn route_callbacks_without_an_active_task() {
         let mut server = server();
         let mut send =
             |kind, content: serde_json::Value| server.message(kind, &content.to_string());
         send(
             MessageKind::SubTaskExtraInfo,
             json!({
-                "taskid":0, "what":"AccountSwitch", "details":{"account_name":"secret"}, "uuid":"private",
+                "taskid":0, "what":"AccountSwitch", "details":{"account_name":"张三"}, "uuid":"private",
             }),
         );
         send(
@@ -400,6 +408,12 @@ mod tests {
         );
         send(MessageKind::Unknown(43210), json!({"account":"private"}));
         send(MessageKind::Unknown(43210), json!({"taskid":8}));
+        for id in [json!(8), json!("8"), json!(null)] {
+            send(
+                MessageKind::SubTaskExtraInfo,
+                json!({"taskid":id, "what":"UseMedicine","details":{"count":"private"}}),
+            );
+        }
         send(
             MessageKind::SubTaskExtraInfo,
             json!({"what":"UseMedicine","details":{"count":"private"}}),
@@ -418,7 +432,7 @@ mod tests {
 
         let mut reader = server.output.as_slice();
         for expected in [
-            CoreEvent::AccountSwitched("s****t".into()),
+            CoreEvent::AccountSwitched("张三".into()),
             CoreEvent::Connection(ConnectionEvent::UuidGot),
             CoreEvent::Connection(ConnectionEvent::Failed(ConnectionFailure::ConnectFailed {
                 reason: None,

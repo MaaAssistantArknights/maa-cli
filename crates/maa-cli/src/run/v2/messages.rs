@@ -214,9 +214,9 @@ mod tests {
                 "UnsupportedResolution: Not 16:9 (1920 × 1200)",
             ),
             (
-                AccountSwitched("1**4".into()),
+                AccountSwitched("1234".into()),
                 Info,
-                "Switched to account 1**4",
+                "Switched to account 1234",
             ),
             (BattleStarted, Info, "Mission started"),
             (

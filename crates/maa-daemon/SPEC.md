@@ -33,7 +33,7 @@ maa-executor    在一台设备上执行运行和操作
 4. 提交运行的连接断开后，该运行被取消，除非提交时要求它在后台执行。其他连接断开不影响运行。
 5. 客户端读取缓慢不影响运行。
 6. 收到运行结束的通知后，可以立即提交这台设备的下一次运行或直接操作。不保留设备时，设备锁也已经释放。
-7. 状态、消息和错误中不包含账号和上报使用的用户 ID，除非客户端将它们写入显示名称。
+7. 订阅者可以看到提交方指定的会话名称和游戏中切换到的账号名。任务参数和上报请求不进入订阅消息。
 8. 相同的 `DeviceSpec` 和 `RunPlan`，通过 Daemon 执行与直接使用 `maa-executor` 执行的过程相同。
 
 ### 资源占用
@@ -48,7 +48,7 @@ maa-executor    在一台设备上执行运行和操作
 
 ```rust
 struct Submission {
-    name: String,           // 用于显示，例如 `run daily`，不能包含账号
+    name: String,           // 用于显示，例如 `run daily`
     device: DeviceSpec,
     plan: RunPlan,
     when_busy: WhenBusy,

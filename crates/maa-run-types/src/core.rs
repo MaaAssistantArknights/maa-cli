@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, fmt};
 
-use maa_types::{MessageKind, TaskType};
+use maa_types::{MessageKind, OperBox, Room, TaskType};
 use serde::{Deserialize, Serialize};
 
 /// A task or device event that can be displayed or replayed by a client.
@@ -25,7 +25,7 @@ pub enum CoreEvent {
         during_login: bool,
         after_battle: bool,
     },
-    /// The account name is already masked.
+    /// The name shown on the game's account selection screen.
     AccountSwitched(String),
     GameStartFailed,
     CopilotFileReadError,
@@ -124,7 +124,7 @@ pub enum CoreEvent {
     OperBox(OperBox),
 }
 
-/// A controller event. Device identifiers and commands stay in the worker.
+/// A controller event.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionEvent {
@@ -148,7 +148,7 @@ impl ConnectionEvent {
     }
 }
 
-/// A connection problem with a recognized reason, if available.
+/// A connection problem with the reason provided by MaaCore, if available.
 ///
 /// MaaCore may still succeed with a fallback configuration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,84 +201,9 @@ pub struct StageDrop {
     pub quantity: u32,
 }
 
-/// A room in the base, numbered from zero within a facility type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Room {
-    pub facility: Facility,
-    pub index: u32,
-}
-
-/// A type of room in the base, named as in MaaCore.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-pub enum Facility {
-    Control,
-    Mfg,
-    Trade,
-    Power,
-    Office,
-    Reception,
-    Dorm,
-    Processing,
-    Training,
-    Recycle,
-    #[serde(other)]
-    Unknown,
-}
-
-impl fmt::Display for Facility {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Control => "Control",
-            Self::Mfg => "Mfg",
-            Self::Trade => "Trade",
-            Self::Power => "Power",
-            Self::Office => "Office",
-            Self::Reception => "Reception",
-            Self::Dorm => "Dorm",
-            Self::Processing => "Processing",
-            Self::Training => "Training",
-            Self::Recycle => "Recycle",
-            Self::Unknown => "Unknown",
-        })
-    }
-}
-
 /// Recognized depot quantities by item ID, including intermediate results.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Depot {
     pub done: bool,
     pub data: BTreeMap<String, u64>,
-}
-
-/// Recognized operators, including intermediate results.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OperBox {
-    pub done: bool,
-    pub all_opers: Vec<Operator>,
-    pub own_opers: Vec<OwnedOperator>,
-}
-
-/// An operator in the catalog against which the roster was recognized.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Operator {
-    pub id: String,
-    pub name: String,
-    pub name_en: String,
-    pub name_jp: String,
-    pub name_kr: String,
-    pub name_tw: String,
-    pub rarity: i32,
-    pub own: bool,
-}
-
-/// The recognized progression of an owned operator.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OwnedOperator {
-    pub id: String,
-    pub name: String,
-    pub own: bool,
-    pub elite: i32,
-    pub level: i32,
-    pub potential: i32,
-    pub rarity: i32,
 }

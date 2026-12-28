@@ -63,7 +63,7 @@ maa run daily -S stage=1-7 # 提前回答 id 為 stage 的輸入
 `--dry-run` 列出每個帳號將要執行的任務和最終的參數，以及跳過某個任務的原因，不會連線裝置。修改任務檔案後，可以先用它檢查結果：
 
 ```text
-Account 1**4
+Account 1234
 - StartUp
 - Fight: {"stage":"CE-6","client_type":"Official","server":"CN"}
   overrides[0] applies
@@ -71,7 +71,7 @@ Account 1**4
 Close the game
 ```
 
-帳號和上報使用的 ID 只顯示首尾的字元。
+預覽會顯示設定中的帳號和上報 ID。
 
 ### 定時執行
 
@@ -191,7 +191,7 @@ total drops: 採購憑證 × 83, 龍門幣 × 1440
 
 預設只輸出警告和錯誤。`-v` 會輸出任務的進度，每多寫一個 `v` 會更加詳細，例如 `-vv`，`-q` 則相反。也可以透過環境變數 `MAA_LOG` 設定日誌級別，可用的值為 `Error`、`Warn`、`Info`、`Debug` 和 `Trace`。
 
-使用 v2 的 profile 時，指令和 `maa watch` 顯示相同的任務事件。切換帳號時會隱藏帳號資訊。即使使用 `Trace`，maa-cli 也不會印出 MaaCore 的回呼原文或回報請求。在 `Trace` 層級，`Unknown` 表示無法辨識的回呼，`Malformed` 表示已辨識的回呼缺少必要資料或格式有誤。兩者只顯示訊息類別。
+使用 v2 的 profile 時，指令和 `maa watch` 顯示相同的任務事件。切換帳號時會顯示 MaaCore 從遊戲畫面辨識出的帳號名稱。即使使用 `Trace`，maa-cli 也不會印出 MaaCore 的回呼原文或回報請求。在 `Trace` 層級，`Unknown` 表示無法辨識的回呼，`Malformed` 表示已辨識的回呼缺少必要資料或格式有誤。兩者只顯示訊息類別。
 
 日誌預設輸出到終端。`--log-file` 將日誌寫入日誌目錄中以目前時間命名的檔案，`--log-file=<路徑>` 寫入指定的檔案。日誌目錄可以透過 `maa dir log` 取得。
 
