@@ -52,15 +52,6 @@ pub fn weekdays(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
-pub fn timezone(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({
-        "anyOf": [
-            { "enum": ["Local", "Game"] },
-            { "type": "integer", "minimum": -12, "maximum": 14 },
-        ],
-    })
-}
-
 pub fn answers(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
         "type": "object",
@@ -74,22 +65,18 @@ fn required(fields: &[&str]) -> Vec<Value> {
     schemas.collect()
 }
 
-pub fn single_condition(schema: &mut Schema) {
-    let conditions = [
-        &["weekdays"][..],
-        &["divisor"],
-        &["time_from", "time_until"],
-        &["date_from", "date_until"],
-        &["on_side_story"],
-        &["all"],
-        &["any"],
-        &["not"],
-    ];
-    let any_of = |fields: &[&str]| json!({ "anyOf": required(fields) });
-    let timed = any_of(&conditions[..4].concat());
-    let dependencies = json!({ "remainder": ["divisor"], "timezone": timed });
-    schema.insert("oneOf".to_owned(), conditions.map(any_of).to_vec().into());
-    schema.insert("dependencies".to_owned(), dependencies);
+pub fn time_range(schema: &mut Schema) {
+    schema.insert(
+        "anyOf".to_owned(),
+        required(&["time_from", "time_until"]).into(),
+    );
+}
+
+pub fn date_range(schema: &mut Schema) {
+    schema.insert(
+        "anyOf".to_owned(),
+        required(&["date_from", "date_until"]).into(),
+    );
 }
 
 /// The top-level `tasks` can only be omitted if every session has its own.

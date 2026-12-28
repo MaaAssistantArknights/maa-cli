@@ -192,7 +192,6 @@ struct RawProfile {
 #[serde(default, deny_unknown_fields)]
 struct RawBehavior {
     /// How often to log in again after the game went offline.
-    #[serde(with = "AutoReconnectDef")]
     auto_reconnect: AutoReconnect,
     /// Whether to pause the game while deploying operators.
     deployment_with_pause: bool,
@@ -205,18 +204,6 @@ impl Default for RawBehavior {
             deployment_with_pause: false,
         }
     }
-}
-
-#[derive(Deserialize)]
-#[cfg_attr(
-    any(test, feature = "schema"),
-    derive(serde::Serialize, schemars::JsonSchema)
-)]
-#[serde(remote = "AutoReconnect", rename_all = "lowercase")]
-enum AutoReconnectDef {
-    Never,
-    Once,
-    Always,
 }
 
 #[derive(Default, Deserialize)]

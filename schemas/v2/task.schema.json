@@ -1094,129 +1094,126 @@
       ]
     },
     "Condition": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "weekdays": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "enum": [
-              "Mon",
-              "Tue",
-              "Wed",
-              "Thu",
-              "Fri",
-              "Sat",
-              "Sun",
-              "Monday",
-              "Tuesday",
-              "Wednesday",
-              "Thursday",
-              "Friday",
-              "Saturday",
-              "Sunday"
-            ]
-          },
-          "description": "Met on these weekdays."
-        },
-        "divisor": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 1,
-          "description": "Met on the days whose number, which is 1 for 0001-01-01, leaves `remainder` when divided by\nthis."
-        },
-        "remainder": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0,
-          "description": "Less than `divisor`, 0 if omitted."
-        },
-        "time_from": {
-          "type": "string",
-          "description": "Met from this time on, such as `16:00`.",
-          "pattern": "^\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
-        },
-        "time_until": {
-          "type": "string",
-          "description": "Met before this time, which is on the next day if it is earlier than `time_from`.",
-          "pattern": "^\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
-        },
-        "date_from": {
-          "type": "string",
-          "description": "Met from this date and time on, such as `2026-12-24T16:00`.",
-          "pattern": "^\\d{4}-\\d{1,2}-\\d{1,2}T\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
-        },
-        "date_until": {
-          "type": "string",
-          "description": "Met before this date and time, such as `2026-12-24T16:00`.",
-          "pattern": "^\\d{4}-\\d{1,2}-\\d{1,2}T\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
-        },
-        "on_side_story": {
-          "type": "boolean",
-          "description": "Met while a side story is open, or while none is open if this is `false`."
-        },
-        "all": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/Condition"
-          },
-          "description": "Met if all of these are met.",
-          "minItems": 1
-        },
-        "any": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/Condition"
-          },
-          "description": "Met if at least one of these is met.",
-          "minItems": 1
-        },
-        "not": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Condition"
-            }
-          ],
-          "description": "Met if this is not met."
-        },
-        "timezone": {
-          "anyOf": [
-            {
-              "enum": [
-                "Local",
-                "Game"
-              ]
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "weekdays": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "Mon",
+                  "Tue",
+                  "Wed",
+                  "Thu",
+                  "Fri",
+                  "Sat",
+                  "Sun",
+                  "Monday",
+                  "Tuesday",
+                  "Wednesday",
+                  "Thursday",
+                  "Friday",
+                  "Saturday",
+                  "Sunday"
+                ]
+              },
+              "description": "Met on these weekdays."
             },
-            {
+            "timezone": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Local",
+                    "Game"
+                  ]
+                },
+                {
+                  "type": "integer",
+                  "minimum": -12,
+                  "maximum": 14
+                }
+              ],
+              "description": "`Local`, `Game` or the hours ahead of UTC, `Local` if omitted. Only `Game` starts days at 04:00."
+            }
+          },
+          "required": [
+            "weekdays"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "divisor": {
               "type": "integer",
-              "minimum": -12,
-              "maximum": 14
+              "format": "uint32",
+              "minimum": 1,
+              "description": "Met on the days whose number, which is 1 for 0001-01-01, leaves `remainder` when\ndivided by this."
+            },
+            "remainder": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "description": "Less than `divisor`, 0 if omitted.",
+              "default": 0
+            },
+            "timezone": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Local",
+                    "Game"
+                  ]
+                },
+                {
+                  "type": "integer",
+                  "minimum": -12,
+                  "maximum": 14
+                }
+              ],
+              "description": "`Local`, `Game` or the hours ahead of UTC, `Local` if omitted. Only `Game` starts days at 04:00."
             }
+          },
+          "required": [
+            "divisor"
           ],
-          "description": "`Local`, `Game` or the hours ahead of UTC, `Local` if omitted. Only `Game` starts days at\n04:00."
-        }
-      },
-      "oneOf": [
-        {
-          "anyOf": [
-            {
-              "required": [
-                "weekdays"
-              ]
-            }
-          ]
+          "description": "Met if the number of days since the Common Era (0001-01-01 is 1) has the given remainder."
         },
         {
-          "anyOf": [
-            {
-              "required": [
-                "divisor"
-              ]
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "time_from": {
+              "type": "string",
+              "description": "Met from this time on, such as `16:00`.",
+              "pattern": "^\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+            },
+            "time_until": {
+              "type": "string",
+              "description": "Met before this time, which is on the next day if it is earlier than `time_from`.",
+              "pattern": "^\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+            },
+            "timezone": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Local",
+                    "Game"
+                  ]
+                },
+                {
+                  "type": "integer",
+                  "minimum": -12,
+                  "maximum": 14
+                }
+              ],
+              "description": "`Local`, `Game` or the hours ahead of UTC, `Local` if omitted. Only `Game` starts days at 04:00."
             }
-          ]
-        },
-        {
+          },
+          "description": "Crosses midnight if `time_from` is later than `time_until`.",
           "anyOf": [
             {
               "required": [
@@ -1231,6 +1228,36 @@
           ]
         },
         {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "date_from": {
+              "type": "string",
+              "description": "Met from this date and time on, such as `2026-12-24T16:00`.",
+              "pattern": "^\\d{4}-\\d{1,2}-\\d{1,2}T\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+            },
+            "date_until": {
+              "type": "string",
+              "description": "Met before this date and time, such as `2026-12-24T16:00`.",
+              "pattern": "^\\d{4}-\\d{1,2}-\\d{1,2}T\\d{1,2}:\\d{1,2}(:\\d{1,2})?$"
+            },
+            "timezone": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Local",
+                    "Game"
+                  ]
+                },
+                {
+                  "type": "integer",
+                  "minimum": -12,
+                  "maximum": 14
+                }
+              ],
+              "description": "`Local`, `Game` or the hours ahead of UTC, `Local` if omitted. Only `Game` starts days at 04:00."
+            }
+          },
           "anyOf": [
             {
               "required": [
@@ -1245,81 +1272,70 @@
           ]
         },
         {
-          "anyOf": [
-            {
-              "required": [
-                "on_side_story"
-              ]
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "on_side_story": {
+              "type": "boolean",
+              "description": "Met while a side story is open, or while none is open if this is `false`."
             }
+          },
+          "required": [
+            "on_side_story"
           ]
         },
         {
-          "anyOf": [
-            {
-              "required": [
-                "all"
-              ]
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Condition"
+              },
+              "description": "Met if all of these are met.",
+              "minItems": 1
             }
+          },
+          "required": [
+            "all"
           ]
         },
         {
-          "anyOf": [
-            {
-              "required": [
-                "any"
-              ]
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Condition"
+              },
+              "description": "Met if at least one of these is met.",
+              "minItems": 1
             }
+          },
+          "required": [
+            "any"
           ]
         },
         {
-          "anyOf": [
-            {
-              "required": [
-                "not"
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "not": {
+              "description": "Met if this is not met.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Condition"
+                }
               ]
             }
+          },
+          "required": [
+            "not"
           ]
         }
       ],
-      "dependencies": {
-        "remainder": [
-          "divisor"
-        ],
-        "timezone": {
-          "anyOf": [
-            {
-              "required": [
-                "weekdays"
-              ]
-            },
-            {
-              "required": [
-                "divisor"
-              ]
-            },
-            {
-              "required": [
-                "time_from"
-              ]
-            },
-            {
-              "required": [
-                "time_until"
-              ]
-            },
-            {
-              "required": [
-                "date_from"
-              ]
-            },
-            {
-              "required": [
-                "date_until"
-              ]
-            }
-          ]
-        }
-      },
       "description": "When to execute a task or apply an override."
     },
     "Params": {

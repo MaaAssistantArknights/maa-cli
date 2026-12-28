@@ -577,12 +577,24 @@
       }
     },
     "AutoReconnect": {
-      "type": "string",
-      "enum": [
-        "never",
-        "once",
-        "always"
-      ]
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "never",
+          "description": "The remaining tasks of the session are skipped."
+        },
+        {
+          "type": "string",
+          "const": "once",
+          "description": "The game logs in again, but only once per session."
+        },
+        {
+          "type": "string",
+          "const": "always",
+          "description": "The game logs in again every time."
+        }
+      ],
+      "description": "The reaction to the game going offline.\n\nLogging in again repeats the login of the session, and then continues with the interrupted\ntask. The reason for going offline is unknown: if someone else has logged in to the same\naccount, logging in again ends their session."
     },
     "Advanced": {
       "type": "object",

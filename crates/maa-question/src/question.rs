@@ -268,23 +268,12 @@ pub struct Select<T> {
     id: Option<CowStr>,
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     description: Option<CowStr>,
-    #[cfg_attr(
-        feature = "serde",
-        serde(skip_serializing_if = "Option::is_none", serialize_with = "one_based")
-    )]
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     default_index: Option<usize>,
     #[cfg_attr(feature = "serde", serde(rename = "options"))]
     choices: Vec<Choice<T>>,
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "std::ops::Not::not"))]
     allow_custom: bool,
-}
-
-#[cfg(feature = "serde")]
-fn one_based<S: serde::Serializer>(
-    index: &Option<usize>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    serde::Serialize::serialize(&index.map(|index| index + 1), serializer)
 }
 
 impl<T> Select<T> {
@@ -315,7 +304,7 @@ impl<T> Select<T> {
         if !(1..=self.choices.len()).contains(&index) {
             return None;
         }
-        self.default_index = Some(index - 1);
+        self.default_index = Some(index);
         Some(self)
     }
 }
@@ -352,7 +341,8 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
     question_methods!();
 
     fn default_answer(&self) -> Option<T> {
-        self.default_index.map(|i| self.choices[i].value.clone())
+        self.default_index
+            .map(|i| self.choices[i - 1].value.clone())
     }
 
     fn parse_literal(&self, value: &str) -> Result<T, String> {
@@ -373,7 +363,7 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
             if let Some(description) = &choice.description {
                 write!(writer, " ({description})")?;
             }
-            if self.default_index == Some(i) {
+            if self.default_index == Some(i + 1) {
                 write!(writer, " [default]")?;
             }
             writeln!(writer)?;
@@ -384,10 +374,7 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select
 
         let description = self.description().unwrap_or("one of the options");
         let prompt = match self.default_index {
-            Some(i) => format!(
-                "Please select {description} by number [Enter for option {}]",
-                i + 1
-            ),
+            Some(i) => format!("Please select {description} by number [Enter for option {i}]"),
             None => format!("Please select {description} by number"),
         };
         let selection = terminal.read(

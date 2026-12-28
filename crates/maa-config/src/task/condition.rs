@@ -14,45 +14,98 @@ use serde_json::Value;
 ///
 /// It is displayed as in the YAML file. Ranges include their start and exclude their end.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+// Schemars describes these variants; serde still parses through `RawCondition`.
 #[cfg_attr(
     any(test, feature = "schema"),
     derive(schemars::JsonSchema),
-    schemars(with = "RawCondition")
+    schemars(untagged, deny_unknown_fields, !try_from)
 )]
 #[cfg_attr(
     any(test, feature = "schema"),
     schemars(description = "When to execute a task or apply an override.")
 )]
 #[serde(try_from = "RawCondition")]
-pub struct Condition(Kind);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Kind {
+pub enum Condition {
     Weekdays {
+        /// Met on these weekdays.
+        #[cfg_attr(
+            any(test, feature = "schema"),
+            schemars(schema_with = "crate::schema::weekdays")
+        )]
         weekdays: Vec<Weekday>,
+        #[cfg_attr(any(test, feature = "schema"), schemars(default))]
         timezone: TimeZone,
     },
     /// Met if the number of days since the Common Era (0001-01-01 is 1) has the given remainder.
     Cycle {
+        /// Met on the days whose number, which is 1 for 0001-01-01, leaves `remainder` when
+        /// divided by this.
         divisor: NonZeroU32,
+        /// Less than `divisor`, 0 if omitted.
+        #[cfg_attr(any(test, feature = "schema"), schemars(default))]
         remainder: u32,
+        #[cfg_attr(any(test, feature = "schema"), schemars(default))]
         timezone: TimeZone,
     },
-    /// Crosses midnight if `from` is later than `until`.
+    /// Crosses midnight if `time_from` is later than `time_until`.
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(transform = crate::schema::time_range)
+    )]
     Time {
-        from: Option<Time>,
-        until: Option<Time>,
+        /// Met from this time on, such as `16:00`.
+        #[cfg_attr(
+            any(test, feature = "schema"),
+            schemars(with = "Option<String>", regex(pattern = crate::schema::TIME))
+        )]
+        time_from: Option<Time>,
+        /// Met before this time, which is on the next day if it is earlier than `time_from`.
+        #[cfg_attr(
+            any(test, feature = "schema"),
+            schemars(with = "Option<String>", regex(pattern = crate::schema::TIME))
+        )]
+        time_until: Option<Time>,
+        #[cfg_attr(any(test, feature = "schema"), schemars(default))]
         timezone: TimeZone,
     },
+    #[cfg_attr(
+        any(test, feature = "schema"),
+        schemars(transform = crate::schema::date_range)
+    )]
     Date {
-        from: Option<DateTime>,
-        until: Option<DateTime>,
+        /// Met from this date and time on, such as `2026-12-24T16:00`.
+        #[cfg_attr(
+            any(test, feature = "schema"),
+            schemars(with = "Option<String>", regex(pattern = crate::schema::DATE))
+        )]
+        date_from: Option<DateTime>,
+        /// Met before this date and time, such as `2026-12-24T16:00`.
+        #[cfg_attr(
+            any(test, feature = "schema"),
+            schemars(with = "Option<String>", regex(pattern = crate::schema::DATE))
+        )]
+        date_until: Option<DateTime>,
+        #[cfg_attr(any(test, feature = "schema"), schemars(default))]
         timezone: TimeZone,
     },
-    OnSideStory(bool),
-    All(Vec<Condition>),
-    Any(Vec<Condition>),
-    Not(Box<Condition>),
+    OnSideStory {
+        /// Met while a side story is open, or while none is open if this is `false`.
+        on_side_story: bool,
+    },
+    All {
+        /// Met if all of these are met.
+        #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
+        all: Vec<Condition>,
+    },
+    Any {
+        /// Met if at least one of these is met.
+        #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
+        any: Vec<Condition>,
+    },
+    Not {
+        /// Met if this is not met.
+        not: Box<Condition>,
+    },
 }
 
 /// The time zone of a condition.
@@ -69,51 +122,41 @@ pub enum TimeZone {
     Utc(i8),
 }
 
+#[cfg(any(test, feature = "schema"))]
+impl schemars::JsonSchema for TimeZone {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "TimeZone".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "anyOf": [
+                { "enum": ["Local", "Game"] },
+                { "type": "integer", "minimum": -12, "maximum": 14 },
+            ],
+            "description": "`Local`, `Game` or the hours ahead of UTC, `Local` if omitted. Only `Game` starts days at 04:00.",
+        })
+    }
+}
+
 #[derive(Deserialize)]
-#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
-#[cfg_attr(any(test, feature = "schema"), schemars(transform = crate::schema::single_condition))]
 #[serde(deny_unknown_fields)]
 struct RawCondition {
-    /// Met on these weekdays.
-    #[cfg_attr(
-        any(test, feature = "schema"),
-        schemars(default, schema_with = "crate::schema::weekdays")
-    )]
     weekdays: Option<Vec<String>>,
-    /// Met on the days whose number, which is 1 for 0001-01-01, leaves `remainder` when divided by
-    /// this.
-    #[cfg_attr(any(test, feature = "schema"), schemars(range(min = 1)))]
     divisor: Option<u32>,
-    /// Less than `divisor`, 0 if omitted.
     remainder: Option<u32>,
-    /// Met from this time on, such as `16:00`.
-    #[cfg_attr(any(test, feature = "schema"), schemars(regex(pattern = crate::schema::TIME)))]
     time_from: Option<String>,
-    /// Met before this time, which is on the next day if it is earlier than `time_from`.
-    #[cfg_attr(any(test, feature = "schema"), schemars(regex(pattern = crate::schema::TIME)))]
     time_until: Option<String>,
-    /// Met from this date and time on, such as `2026-12-24T16:00`.
-    #[cfg_attr(any(test, feature = "schema"), schemars(regex(pattern = crate::schema::DATE)))]
     date_from: Option<String>,
-    /// Met before this date and time, such as `2026-12-24T16:00`.
-    #[cfg_attr(any(test, feature = "schema"), schemars(regex(pattern = crate::schema::DATE)))]
     date_until: Option<String>,
-    /// Met while a side story is open, or while none is open if this is `false`.
     on_side_story: Option<bool>,
-    /// Met if all of these are met.
-    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     all: Option<Vec<Condition>>,
-    /// Met if at least one of these is met.
-    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     any: Option<Vec<Condition>>,
-    /// Met if this is not met.
     not: Option<Box<Condition>>,
-    /// `Local`, `Game` or the hours ahead of UTC, `Local` if omitted. Only `Game` starts days at
-    /// 04:00.
-    #[cfg_attr(
-        any(test, feature = "schema"),
-        schemars(default, schema_with = "crate::schema::timezone")
-    )]
     timezone: Option<Value>,
 }
 
@@ -129,7 +172,7 @@ impl TryFrom<RawCondition> for Condition {
 
         let mut timed = Vec::new();
         if let Some(weekdays) = raw.weekdays {
-            timed.push(Kind::Weekdays {
+            timed.push(Self::Weekdays {
                 weekdays: non_empty("weekdays", weekdays)?
                     .iter()
                     .map(|name| parse_weekday(name))
@@ -143,7 +186,7 @@ impl TryFrom<RawCondition> for Condition {
             if remainder >= divisor.get() {
                 return Err("`remainder` must be less than `divisor`".to_owned());
             }
-            timed.push(Kind::Cycle {
+            timed.push(Self::Cycle {
                 divisor,
                 remainder,
                 timezone,
@@ -157,9 +200,9 @@ impl TryFrom<RawCondition> for Condition {
             if from == until {
                 return Err("`time_from` and `time_until` cannot be the same".to_owned());
             }
-            timed.push(Kind::Time {
-                from,
-                until,
+            timed.push(Self::Time {
+                time_from: from,
+                time_until: until,
                 timezone,
             });
         }
@@ -169,9 +212,9 @@ impl TryFrom<RawCondition> for Condition {
             if from.zip(until).is_some_and(|(from, until)| from >= until) {
                 return Err("`date_from` must be before `date_until`".to_owned());
             }
-            timed.push(Kind::Date {
-                from,
-                until,
+            timed.push(Self::Date {
+                date_from: from,
+                date_until: until,
                 timezone,
             });
         }
@@ -180,18 +223,25 @@ impl TryFrom<RawCondition> for Condition {
         }
 
         let mut conditions = timed;
-        conditions.extend(raw.on_side_story.map(Kind::OnSideStory));
+        conditions.extend(
+            raw.on_side_story
+                .map(|on_side_story| Self::OnSideStory { on_side_story }),
+        );
         if let Some(all) = raw.all {
-            conditions.push(Kind::All(non_empty("all", all)?));
+            conditions.push(Self::All {
+                all: non_empty("all", all)?,
+            });
         }
         if let Some(any) = raw.any {
-            conditions.push(Kind::Any(non_empty("any", any)?));
+            conditions.push(Self::Any {
+                any: non_empty("any", any)?,
+            });
         }
-        conditions.extend(raw.not.map(Kind::Not));
+        conditions.extend(raw.not.map(|not| Self::Not { not }));
 
         match conditions.pop() {
             None => Err("a condition cannot be empty".to_owned()),
-            Some(condition) if conditions.is_empty() => Ok(Self(condition)),
+            Some(condition) if conditions.is_empty() => Ok(condition),
             Some(_) => Err(
                 "only one condition is allowed here, combine several with `all` or `any`"
                     .to_owned(),
@@ -239,15 +289,21 @@ fn parse_timezone(value: &Value) -> Result<TimeZone, String> {
     }
     value
         .as_i64()
-        .and_then(|hours| i8::try_from(hours).ok())
-        .filter(|hours| (-12..=14).contains(hours))
-        .map(TimeZone::Utc)
+        .and_then(TimeZone::from_hours)
         .ok_or_else(|| {
             "`timezone` must be `Local`, `Game` or a UTC offset from -12 to 14".to_owned()
         })
 }
 
 impl TimeZone {
+    /// Returns the UTC time zone at an offset in hours, if it is from -12 to 14.
+    pub fn from_hours(hours: i64) -> Option<Self> {
+        i8::try_from(hours)
+            .ok()
+            .filter(|hours| (-12..=14).contains(hours))
+            .map(Self::Utc)
+    }
+
     /// The last field of a displayed condition, omitted for local time.
     fn suffix(self) -> String {
         match self {
@@ -314,18 +370,18 @@ impl Condition {
         clock: &Clock,
         on_side_story: &mut impl FnMut() -> Result<bool, E>,
     ) -> Result<bool, E> {
-        Ok(match &self.0 {
-            Kind::Weekdays { weekdays, timezone } => {
+        Ok(match self {
+            Self::Weekdays { weekdays, timezone } => {
                 weekdays.contains(&clock.day(*timezone).weekday())
             }
-            Kind::Cycle {
+            Self::Cycle {
                 divisor,
                 remainder,
                 timezone,
             } => clock.remainder(*divisor, *timezone) == *remainder,
-            Kind::Time {
-                from,
-                until,
+            Self::Time {
+                time_from: from,
+                time_until: until,
                 timezone,
             } => {
                 let now = clock.time(*timezone).time();
@@ -334,29 +390,31 @@ impl Condition {
                     _ => in_range(now, *from, *until),
                 }
             }
-            Kind::Date {
-                from,
-                until,
+            Self::Date {
+                date_from: from,
+                date_until: until,
                 timezone,
             } => in_range(clock.time(*timezone), *from, *until),
-            Kind::OnSideStory(expected) => on_side_story()? == *expected,
-            Kind::All(conditions) => {
-                for condition in conditions {
+            Self::OnSideStory {
+                on_side_story: expected,
+            } => on_side_story()? == *expected,
+            Self::All { all } => {
+                for condition in all {
                     if !condition.is_met(clock, on_side_story)? {
                         return Ok(false);
                     }
                 }
                 true
             }
-            Kind::Any(conditions) => {
-                for condition in conditions {
+            Self::Any { any } => {
+                for condition in any {
                     if condition.is_met(clock, on_side_story)? {
                         return Ok(true);
                     }
                 }
                 false
             }
-            Kind::Not(condition) => !condition.is_met(clock, on_side_story)?,
+            Self::Not { not } => !not.is_met(clock, on_side_story)?,
         })
     }
 }
@@ -372,8 +430,8 @@ fn days_from_ce(day: Date) -> u32 {
 
 impl fmt::Display for Condition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
-            Kind::Weekdays { weekdays, timezone } => {
+        match self {
+            Self::Weekdays { weekdays, timezone } => {
                 f.write_str("weekdays: [")?;
                 for (i, weekday) in weekdays.iter().enumerate() {
                     let separator = if i == 0 { "" } else { ", " };
@@ -381,7 +439,7 @@ impl fmt::Display for Condition {
                 }
                 write!(f, "]{}", timezone.suffix())
             }
-            Kind::Cycle {
+            Self::Cycle {
                 divisor,
                 remainder,
                 timezone,
@@ -389,20 +447,32 @@ impl fmt::Display for Condition {
                 let suffix = timezone.suffix();
                 write!(f, "divisor: {divisor}, remainder: {remainder}{suffix}")
             }
-            Kind::Time {
-                from,
-                until,
+            Self::Time {
+                time_from,
+                time_until,
                 timezone,
-            } => fmt_range(f, "time", from.as_ref(), until.as_ref(), *timezone),
-            Kind::Date {
-                from,
-                until,
+            } => fmt_range(
+                f,
+                "time",
+                time_from.as_ref(),
+                time_until.as_ref(),
+                *timezone,
+            ),
+            Self::Date {
+                date_from,
+                date_until,
                 timezone,
-            } => fmt_range(f, "date", from.as_ref(), until.as_ref(), *timezone),
-            Kind::OnSideStory(expected) => write!(f, "on_side_story: {expected}"),
-            Kind::All(conditions) => fmt_list(f, "all", conditions),
-            Kind::Any(conditions) => fmt_list(f, "any", conditions),
-            Kind::Not(condition) => write!(f, "not: {{ {condition} }}"),
+            } => fmt_range(
+                f,
+                "date",
+                date_from.as_ref(),
+                date_until.as_ref(),
+                *timezone,
+            ),
+            Self::OnSideStory { on_side_story } => write!(f, "on_side_story: {on_side_story}"),
+            Self::All { all } => fmt_list(f, "all", all),
+            Self::Any { any } => fmt_list(f, "any", any),
+            Self::Not { not } => write!(f, "not: {{ {not} }}"),
         }
     }
 }
