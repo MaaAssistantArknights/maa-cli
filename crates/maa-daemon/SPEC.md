@@ -67,7 +67,7 @@ enum WhenBusy {
 
 ### 路径
 
-`DeviceSpec` 和任务参数中的路径都是绝对路径，因为 Daemon 的当前目录和 `PATH` 可能与客户端不同。`adb_path` 同样如此，默认的 `adb` 由客户端按自身的 `PATH` 解析。PlayCover 不使用 ADB，`adb_path` 为空。`library` 可以只是文件名，此时由系统查找动态库。
+`DeviceSpec` 和任务参数中的路径都是绝对路径，因为 Daemon 的当前目录和 `PATH` 可能与客户端不同。`adb_path` 同样如此，默认的 `adb` 由客户端按自身的 `PATH` 解析。PlayCover 不使用 ADB，没有 `adb_path`。`library` 可以只是文件名，此时由系统查找动态库。
 
 ### 设备
 

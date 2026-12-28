@@ -119,7 +119,7 @@ impl<C: Core, W: Write> Server<C, W> {
 
             Request::Connect(connection) => {
                 self.connected = false;
-                self.core.connect(&connection)?;
+                self.core.connect((&connection).into())?;
                 self.call = Some(Call::Connect(None));
                 return Ok(None);
             }

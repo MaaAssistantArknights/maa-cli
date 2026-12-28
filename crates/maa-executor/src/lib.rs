@@ -12,6 +12,7 @@
 //!
 //! `SPEC.md` describes the behavior, and `DESIGN.md` how it works.
 
+mod connection;
 mod control;
 mod device;
 mod env;
@@ -24,11 +25,11 @@ mod run;
 mod testing;
 
 pub use control::DeviceLock;
-pub use device::{Device, Executor, check_device, device_dir};
+pub use device::{Device, Executor, address_dir, check_device, device_dir};
 pub use env::EnvError;
 pub use error::{Error, Result};
 pub use maa_run_types::{
-    AutoReconnect, Behavior, Connection, CoreSpec, DetectedTags, DeviceSpec, Env, EnvPlan,
+    AutoReconnect, Behavior, Connection, CoreSpec, DetectedTags, DeviceKind, DeviceSpec, EnvPlan,
     Exploration, ExplorationOutcome, Facility, FightDetail, InfrastDetail, InfrastRoom, ItemDrop,
     Login, OcrDevice, Outcome, Phase, RecruitAction, RecruitDetail, RoguelikeDetail, RunEvent,
     RunEvent as Event, RunPlan, RunStatus, SessionPlan, SessionStatus, StopEnv, TaskDetail,

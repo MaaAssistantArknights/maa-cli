@@ -99,7 +99,6 @@ fn broken_cli_config_only_blocks_commands_that_require_it() -> std::io::Result<(
 
     sandbox.run(&["dir", "config"]);
     sandbox.run(&["version", "cli"]);
-    sandbox.run(&["init"]);
 
     let output = sandbox.maa(&["hot-update"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -243,7 +242,7 @@ fn remainder() {
     assert!(is_current(&[], "Local"));
 
     sandbox.write("profiles/default.toml", PROFILE_V2);
-    let global = "version = 2\nclient_type = 'YoStarEN'\ndevice.type = 'ADB'";
+    let global = "version = 2\nclient_type = 'YoStarEN'\ndevice.type = 'Generic'";
     sandbox.write("profiles/global.toml", global);
     assert!(is_current(&[], "4"));
     assert!(is_current(&["-p", "global"], "-11"));
@@ -265,7 +264,7 @@ fn closedown_succeeds_if_the_game_is_not_running() {
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     assert_eq!(sandbox.run(&["closedown"]), "");
 
-    let device = "device = { type = 'ADB', adb_path = 'missing-adb', address = '127.0.0.1:1' }";
+    let device = "device = { type = 'Generic', adb_path = 'missing-adb', address = '127.0.0.1:1' }";
     sandbox.write("profiles/adb.toml", &format!("version = 2\n{device}"));
     let stderr = sandbox.fail(&["closedown", "-p", "adb"]);
     assert!(stderr.contains("`missing-adb` was not found"), "{stderr}");
@@ -290,7 +289,7 @@ fn automatic_avd_library() -> std::io::Result<()> {
 
     sandbox.write(
         "profiles/default.toml",
-        &format!("{profile}\nextras = false"),
+        &format!("{profile}\ncontroller = {{ type = 'ADB' }}"),
     );
     assert!(!run().contains("ModAVDExtras"));
     sandbox.write("profiles/default.toml", profile);
@@ -335,7 +334,7 @@ fn start_named_avd() -> std::io::Result<()> {
         .find(|&port| TcpListener::bind(("127.0.0.1", port)).is_ok())
         .ok_or(std::io::ErrorKind::AddrInUse)?;
     let profile = format!(
-        "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-{port}'\nlifecycle = 'manual'\nextras = false"
+        "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-{port}'\nlifecycle = 'manual'\ncontroller = {{ type = 'ADB' }}"
     );
     sandbox.write("profiles/default.toml", &profile);
     let run = |action| {
@@ -743,40 +742,18 @@ fn wait_for_log(log: &Path, text: &str, process: &mut Child) {
 }
 
 #[test]
-fn init_preserves_existing_profile_on_eof() -> std::io::Result<()> {
-    let sandbox = Sandbox::new();
-    let profile = sandbox.dir("config/profiles/default.json");
-    fs::create_dir_all(sandbox.dir("config/profiles"))?;
-    let original = r#"{"connection":{"preset":"PlayCover"}}"#;
-    fs::write(&profile, original)?;
-
-    let answers = sandbox.dir("answers");
-    fs::write(&answers, "1\n5\n")?;
-    let output = sandbox
-        .command(&["init", "--force"])
-        .stdin(fs::File::open(answers)?)
-        .output()?;
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("input ended"), "{stderr}");
-    assert_eq!(fs::read_to_string(profile)?, original);
-    Ok(())
-}
-
-#[test]
-fn init_and_convert() {
+fn create_and_convert_a_profile() {
     let sandbox = Sandbox::new();
 
-    sandbox.run(&["init"]);
-    let profile = sandbox.dir("config").join("profiles").join("default.toml");
-    assert!(profile.exists());
-    // The preset commands need a profile of config v2.
+    // The profile that the error suggests works as it is.
+    let mut fight = sandbox.command(&["fight", "--dry-run"]);
+    let output = fight.env("RUST_BACKTRACE", "0").output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let (_, example) = stderr.split_once("example:\n\n").unwrap();
+    sandbox.write("profiles/default.toml", example);
     sandbox.run(&["fight", "--dry-run"]);
 
-    // An existing profile is not overwritten without --force
-    assert!(!sandbox.maa(&["init"]).status.success());
-    sandbox.run(&["init", "--force"]);
-
+    let profile = sandbox.dir("config").join("profiles").join("default.toml");
     let json = sandbox.dir("default.json");
     sandbox.run(&["convert", profile.to_str().unwrap(), json.to_str().unwrap()]);
     let converted: serde_json::Value =
@@ -925,7 +902,10 @@ fn migrate_wpf_without_activity_data() {
 #[test]
 fn migrate_wpf_creates_tasks_of_config_v2() {
     let sandbox = Sandbox::new();
-    sandbox.run(&["init"]);
+    sandbox.write(
+        "profiles/default.toml",
+        "version = 2\ndevice.type = 'Generic'",
+    );
     fs::write(
         sandbox.dir("gui.json"),
         r#"{
@@ -955,7 +935,7 @@ version = 2
 account = "1234"
 
 [device]
-type = "ADB"
+type = "Generic"
 address = "127.0.0.1:5555"
 
 [report.penguin]
@@ -1192,7 +1172,7 @@ fn commands_check_the_version_of_config() {
         assert!(stderr.contains(expected), "{stderr}");
     };
 
-    assert_error(&["run", "daily"], "There is no profile `default` in ");
+    assert_error(&["run", "daily"], "There is no profile `default`, create ");
     sandbox.write("profiles/old.toml", "version = 1\n[connection]");
     assert_error(&["run", "daily", "-p", "old"], "old.toml uses config v1");
     for command in [&["fight"][..], &["device", "stop"]] {
@@ -1312,8 +1292,10 @@ esac
     screen.resize(screen.len() + 1920 * 1080 * 4, 0xff);
     fs::write(sandbox.dir("screen"), screen).unwrap();
 
-    let connection = format!("adb_path = {adb:?}\ntouch_mode = 'Adb'\nconfig = 'General'\n[report");
-    let profile = PROFILE_V2.replace("[report", &connection);
+    let device = format!(
+        "adb_path = {adb:?}\n[device.controller]\ntype = 'ADB'\ntouch_mode = 'ADB'\nconfig = 'General'\n[report"
+    );
+    let profile = PROFILE_V2.replace("[report", &device);
     sandbox.write("profiles/default.toml", &profile);
     sandbox.write("tasks/daily.toml", TASKS_V2);
     sandbox.write("cli.toml", "resource.auto_update = false");

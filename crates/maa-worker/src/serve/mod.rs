@@ -13,12 +13,13 @@ use crate::{
     protocol::{self, Greeting, Launch, PROTOCOL_VERSION, Response, Value},
 };
 
+mod connection;
 mod core;
 mod server;
 mod stdio;
 
-pub(crate) use self::core::Core;
 use self::server::{Input, Server};
+pub(crate) use self::{connection::ConnectParams, core::Core};
 
 /// Runs the worker process.
 ///

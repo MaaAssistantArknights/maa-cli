@@ -16,7 +16,7 @@ MaaCore 子进程
 | `maa-executor` 的职责 | 上层的职责 |
 | --- | --- |
 | 持有设备锁 | 设备被占用时等待或报错 |
-| 启动和停止 Waydroid 和 AVD，启动 PlayCover 的游戏 | 读取配置，询问用户，选择资源和 MaaCore 版本 |
+| 启动和停止模拟器和 Waydroid，启动 PlayCover 的游戏 | 读取配置，询问用户，选择资源和 MaaCore 版本 |
 | 启动、更换和关闭 Worker，重新连接设备 | 关闭空闲的设备 |
 | 登录和关闭游戏，安排任务的执行顺序，处理失败 | 决定登录的账号，生成任务参数 |
 | 收集任务的结果和详情 | 显示日志和汇总，决定退出码 |
@@ -32,20 +32,13 @@ MaaCore 子进程
 
 ## 3. 输入
 
-`DeviceSpec` 指定 MaaCore 和设备，`RunPlan` 指定要执行的任务。两者由 [maa-run-types](../maa-run-types/SPEC.md) 的 `plan` 功能提供，`maa-executor` 也导出这些类型。两者只包含最终值，执行层不读取配置。登录和关闭游戏使用的 `StartUp` 和 `CloseDown` 由执行层生成，客户端类型取自 `connection`。
+`DeviceSpec` 指定 MaaCore 和设备，`RunPlan` 指定要执行的任务。两者由 [maa-run-types](../maa-run-types/SPEC.md) 的 `plan` 功能提供，`maa-executor` 也导出这些类型。执行层不读取配置。客户端在提交前确定控制器及其参数，执行层在环境就绪后补齐运行时信息。
 
 ```rust
 struct DeviceSpec {
     core: CoreSpec,               // MaaCore 和资源
-    connection: Connection,       // 地址、客户端类型、触控方式等
-    environment: Option<Env>,     // 可以启动和停止的环境，None 表示没有
-}
-
-enum Env {
-    Waydroid,
-    Avd { name: String, emulator: String, args: Vec<String> },
-    MuMu { manager: String, index: u16 },
-    LdPlayer { manager: String, index: u16 },
+    client_type: ClientType,     // 登录、切号和关闭游戏使用的客户端
+    device: DeviceKind,          // 环境及该设备可用的控制器
 }
 
 struct RunPlan {
@@ -87,15 +80,13 @@ enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 
 `TaskParams` 的每个变体对应一种 MaaCore 任务。序列化后，`TaskPlan` 在同一层包含 `name`、`type` 和 `params`，例如 `{"name":"daily","type":"Fight","params":{"times":3}}`。未设置的参数省略，未知参数保留。
 
-`CoreSpec` 的定义见 `maa-worker` 的 [SPEC.md](../maa-worker/SPEC.md) 第 3 节，`Connection` 的定义见其 Rustdoc。
+`DeviceKind` 限定控制器的选择。`Generic` 和 Waydroid 使用普通 ADB，PlayCover 使用 PlayTools，AVD、MuMu 和雷电可选各自的增强控制器或普通 ADB。执行器将完整的 `Connection` 交给 Worker。具体类型见 [maa-run-types](../maa-run-types/SPEC.md#设备与连接)。
 
-使用 Waydroid、MuMu 和雷电时，`connection.address` 必须为空。其他情况下不能为空。`Env::Avd` 的 `name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。
+使用 Waydroid、MuMu 和雷电时，由环境确定 ADB 地址。AVD 有 `launch` 时，`name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。没有 `launch` 时只连接已有设备。
 
 Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指定实例。MuMu 的 ADB 地址由 MuMuManager 提供。雷电的地址为 `emulator-N`，其中 `N = 5554 + 2 × index`。启用雷电截图增强时，执行器将该实例的进程 ID 传给 MaaCore。
 
 若 `args` 中没有 `-gpu`，执行层在启动模拟器时默认使用 `-gpu host`，仅在 Linux 上 `DISPLAY` 未设置或为空时使用 `-gpu auto`。不显示窗口时，`auto` 使用软件渲染，而在没有 X 显示服务器的 Linux 上，`host` 会导致模拟器在启动时挂起。
-
-`connection.touch_mode` 为 `MacPlayTools` 时，设备是 PlayCover 中的游戏。它没有环境，见第 8 节。
 
 ## 4. 操作
 

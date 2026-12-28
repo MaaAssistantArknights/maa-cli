@@ -21,7 +21,7 @@ use crate::{Connection, CoreSpec, Event, Rejected, ReportRequest, Task};
 
 /// The version of the protocol. It must be increased when a message changes in a way that the other
 /// side cannot understand.
-pub(crate) const PROTOCOL_VERSION: u32 = 2;
+pub(crate) const PROTOCOL_VERSION: u32 = 3;
 
 pub(crate) const HEADER_LEN: usize = 8;
 const MAX_LEN: usize = 32 * 1024 * 1024;

@@ -9,37 +9,61 @@ client_type = "Official"
 # account = "1234"
 
 [device]
-# "ADB", "AVD", "MuMuPro" (macOS), "MuMu", "LDPlayer", "Androws" (Windows), "Waydroid" (Linux) or "PlayCover" (macOS)
-type = "ADB"
-# Serial number or network address of the device.
-# For "ADB" and unnamed "AVD", exactly one device must be online if the address is omitted.
+# "Generic" is any device connected through ADB. "MuMuPro" (macOS) and "Androws" (Windows) take the
+# same settings, but know the address and the adb of the emulator.
+type = "Generic"
+# Serial number or network address. Omit for "Generic" if exactly one device is online.
 address = "127.0.0.1:5555"
 adb_path = "adb"
-# "MaaTouch" (default), "MiniTouch", "ADB" or "MaaFwAdb"
+
+# How to capture the screen and send input. Omit the whole table to use the defaults of the device.
+[device.controller]
+type = "ADB"
+# "MaaTouch" (default), "MiniTouch" or "ADB"
 touch_mode = "MaaTouch"
 # Use the ADB client of MaaCore instead of `adb_path` where possible
 adb_lite = false
 # Name of a connection config of MaaCore, selected automatically if left out
 # config = "General"
 
-# On Windows, replace [device] above with the following for MuMu or LDPlayer.
+# To use one of the following examples, replace both [device] and [device.controller] above.
+
+# On Windows, MuMu and LDPlayer use their own controllers for fast screenshots.
 # [device]
 # type = "MuMu" # or "LDPlayer"
-# path = 'C:\Program Files\Netease\MuMu' # installation directory
+# path = 'C:\Program Files\Netease\MuMu' # installation directory, detected if left out
 # index = 0
 # lifecycle = "auto" # "auto", "keep" or "manual"
-# extras = true # use fast screenshots when supported
 
-# For the Android Emulator, replace [device] above with the following.
+# AVD uses the bundled ModAVDExtras library or downloads it on supported platforms.
 # [device]
 # type = "AVD"
-# avd_name = "demo" # omit to connect without starting or stopping the emulator
 # address = "emulator-5554"
-# lifecycle = "auto" # "auto", "keep" or "manual", only with avd_name
+# sdk_path = "~/Android/Sdk" # optional, contains platform-tools/adb and emulator/emulator
+# avd_name = "demo" # omit this and the next three settings to connect to a running emulator
+# lifecycle = "auto" # "auto", "keep" or "manual"
 # window = false # whether to show a window when starting the emulator
 # gpu = "host" # option -gpu when starting the emulator, for example "auto" or "software"
-# sdk_path = "~/Android/Sdk" # optional, contains platform-tools/adb and emulator/emulator
-# extras = true # use bundled ModAVDExtras or download it on first use
+
+# For AVD, MuMu or LDPlayer, add this table to disable enhancements.
+# Use it with GuestAngle to skip ModAVDExtras lookup and download.
+# [device.controller]
+# type = "ADB"
+
+# PlayCover (macOS)
+# [device]
+# type = "PlayCover"
+# address = "127.0.0.1:1717"
+#
+# [device.controller]
+# type = "PlayTools"
+# screencap_mode = "Default" # "Default", "BGR" or "SCK"
+
+# Waydroid (Linux) detects its address automatically.
+# [device]
+# type = "Waydroid"
+# lifecycle = "auto"
+# adb_path = "adb"
 
 [behavior]
 # Log in again after the game went offline: "never", "once" for each account (default) or "always"

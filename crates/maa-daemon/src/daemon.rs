@@ -7,7 +7,7 @@ use std::{
 
 use jiff::Timestamp;
 use maa_executor::{Executor, device_dir};
-use maa_run_types::{DeviceSpec, Env, RunStatus, Submission, WhenBusy};
+use maa_run_types::{AvdController, DeviceKind, DeviceSpec, RunStatus, Submission, WhenBusy};
 use tokio::{
     sync::{Notify, mpsc, oneshot},
     task::JoinHandle,
@@ -249,11 +249,7 @@ impl Daemon {
     ) -> Result<oneshot::Receiver<Result<T>>> {
         check(&spec)?;
         let locks = maa_worker::lock_shared(&spec.core)?;
-        let dir = device_dir(
-            &self.executor.state_dir,
-            spec.environment.as_ref(),
-            &spec.connection.address,
-        );
+        let dir = device_dir(&self.executor.state_dir, &spec.device);
         let device = dir.file_name().unwrap_or_default().to_string_lossy();
         // The runs are executed in the order of their IDs, so this stays locked until the end.
         let mut queues = lock(&self.queues);
@@ -343,28 +339,48 @@ fn check(spec: &DeviceSpec) -> Result<()> {
     maa_executor::check_device(spec).map_err(invalid)?;
 
     let core = &spec.core;
-    let adb = Path::new(&spec.connection.adb_path);
-    // PlayCover does not use adb.
-    let adb = Some(adb).filter(|path| !path.as_os_str().is_empty());
     // The system searches for the library if it is only a name.
-    let library = Some(&*core.library).filter(|path| path.parent() != Some(Path::new("")));
-    let emulator = match &spec.environment {
-        Some(Env::MuMu { manager, .. } | Env::LdPlayer { manager, .. }) => Some(Path::new(manager)),
-        Some(Env::Avd { emulator, .. }) => Some(Path::new(emulator)),
-        _ => None,
-    };
-    let mut paths = library
-        .into_iter()
-        .chain(core.resources.iter().chain(&core.locks).map(AsRef::as_ref))
-        .chain(adb)
-        .chain(emulator);
-    match paths.find(|path| !path.is_absolute()) {
-        Some(path) => Err(Error::InvalidSpec(format!(
+    if core.library.parent() != Some(Path::new("")) {
+        absolute(&core.library)?;
+    }
+    for path in core.resources.iter().chain(&core.locks) {
+        absolute(path)?;
+    }
+    match &spec.device {
+        DeviceKind::Generic(adb) => absolute(&adb.adb.adb_path)?,
+        DeviceKind::Avd {
+            adb,
+            launch,
+            controller,
+        } => {
+            absolute(&adb.adb_path)?;
+            if let Some(launch) = launch {
+                absolute(&launch.emulator)?;
+            }
+            if let AvdController::ModAvd { root: Some(root) } = controller {
+                absolute(root)?;
+            }
+        }
+        DeviceKind::MuMu { instance, .. } | DeviceKind::LdPlayer { instance, .. } => {
+            absolute(&instance.adb_path)?;
+            absolute(&instance.manager)?;
+            absolute(&instance.path)?;
+        }
+        DeviceKind::Waydroid { adb_path, .. } => absolute(adb_path)?,
+        DeviceKind::PlayCover(_) => {}
+    }
+    Ok(())
+}
+
+fn absolute(path: impl AsRef<Path>) -> Result<()> {
+    let path = path.as_ref();
+    if !path.is_absolute() {
+        return Err(Error::InvalidSpec(format!(
             "the path {} is not absolute",
             path.display()
-        ))),
-        None => Ok(()),
+        )));
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -373,7 +389,7 @@ mod tests {
     use std::fs;
 
     use maa_executor::Error as DeviceError;
-    use maa_run_types::{Outcome, TaskState};
+    use maa_run_types::{Adb, AdbTouchMode, AvdLaunch, Outcome, PlayTools, TaskState};
     use tokio::time::sleep;
 
     use super::*;
@@ -381,6 +397,13 @@ mod tests {
         Waiting,
         testing::{IDLE_TIMEOUT, Program, finish, outcome, wait_for, wait_for_task, wait_until},
     };
+
+    fn adb(spec: &mut DeviceSpec) -> &mut Adb {
+        let DeviceKind::Generic(adb) = &mut spec.device else {
+            panic!("expected an ADB device")
+        };
+        adb
+    }
 
     #[tokio::test]
     async fn one_run_after_the_other_on_each_device() {
@@ -520,7 +543,7 @@ mod tests {
         assert_eq!(program.count_calls("a", "load"), 1);
         run().await;
         assert_eq!(program.count_calls("a", "load"), 2);
-        spec.connection.adb_lite = true;
+        adb(&mut spec).adb.adb_lite = true;
         daemon.screenshot(spec.clone()).await.unwrap();
         assert_eq!(program.count_calls("a", "load"), 3);
         // An invalid position leaves the connection intact.
@@ -593,24 +616,21 @@ mod tests {
     #[tokio::test]
     async fn changes_need_another_worker() {
         let program = Program::new();
-        let run = async |adb_lite, extras| {
+        let run = async |adb_lite, touch_mode| {
             let mut submission = program.submission("a", "x");
-            submission.device.connection.adb_lite = adb_lite;
-            submission.device.connection.extras = extras;
+            let controller = adb(&mut submission.device);
+            controller.adb.adb_lite = adb_lite;
+            controller.touch_mode = touch_mode;
             let mut run = program.submit(submission).await.unwrap();
             assert_eq!(outcome(&finish(&mut run).await), Outcome::Succeeded);
             program.count_calls("a", "load")
         };
-        assert_eq!(run(false, None).await, 1);
-        assert_eq!(run(true, None).await, 2);
-        let extras = Some(serde_json::Map::from_iter([(
-            "root".to_owned(),
-            "dir".into(),
-        )]));
-        assert_eq!(run(true, extras.clone()).await, 3);
-        assert_eq!(run(true, extras.clone()).await, 3);
+        assert_eq!(run(false, AdbTouchMode::MaaTouch).await, 1);
+        assert_eq!(run(true, AdbTouchMode::MaaTouch).await, 2);
+        assert_eq!(run(true, AdbTouchMode::MiniTouch).await, 3);
+        assert_eq!(run(true, AdbTouchMode::MiniTouch).await, 3);
         fs::write(program.dir.path().join("core/resource/tasks.json"), "{}").unwrap();
-        assert_eq!(run(true, extras).await, 4);
+        assert_eq!(run(true, AdbTouchMode::MiniTouch).await, 4);
         program.daemon.shutdown().await;
     }
 
@@ -641,7 +661,7 @@ mod tests {
 
         // The client goes away while the previous device is being closed.
         let mut submission = submission();
-        submission.device.connection.adb_lite = true;
+        adb(&mut submission.device).adb.adb_lite = true;
         tokio::select! {
             biased;
             _ = program.submit(submission) => {}
@@ -723,17 +743,29 @@ mod tests {
             program.submit(submission).await.map(drop).unwrap_err()
         };
         let invalid: [&dyn Fn(&mut DeviceSpec); 6] = [
-            &|spec| spec.connection.address.clear(),
-            &|spec| spec.environment = Some(Env::Waydroid),
+            &|spec| adb(spec).adb.address.clear(),
             &|spec| {
-                spec.connection.address = "emulator-5554".to_owned();
-                spec.environment = Some(Env::Avd {
-                    name: "demo".to_owned(),
-                    emulator: "emulator".to_owned(),
-                    args: vec![],
-                });
+                spec.device = DeviceKind::PlayCover(PlayTools {
+                    address: String::new(),
+                    screencap_mode: Default::default(),
+                })
             },
-            &|spec| spec.connection.adb_path = "adb".to_owned(),
+            &|spec| {
+                let mut endpoint = adb(spec).adb.clone();
+                endpoint.address = "emulator-5554".to_owned();
+                spec.device = DeviceKind::Avd {
+                    adb: endpoint,
+                    controller: AvdController::Adb {
+                        touch_mode: Default::default(),
+                    },
+                    launch: Some(AvdLaunch {
+                        name: "demo".to_owned(),
+                        emulator: "emulator".to_owned(),
+                        args: vec![],
+                    }),
+                };
+            },
+            &|spec| adb(spec).adb.adb_path = "adb".to_owned(),
             &|spec| spec.core.library = "core/library".into(),
             &|spec| spec.core.resources.push("resources".into()),
         ];
@@ -746,11 +778,13 @@ mod tests {
         assert!(matches!(error, Error::VersionRemoved));
         assert!(program.daemon.list().is_empty());
 
-        // PlayCover does not use adb.
-        let mut submission = program.submission("a", "x");
-        submission.device.connection.adb_path.clear();
-        let mut run = program.submit(submission).await.unwrap();
-        assert_eq!(outcome(&finish(&mut run).await), Outcome::Succeeded);
+        // PlayCover has no ADB path to validate.
+        let mut spec = program.spec("a");
+        spec.device = DeviceKind::PlayCover(PlayTools {
+            address: "127.0.0.1:1".into(),
+            screencap_mode: Default::default(),
+        });
+        check(&spec).unwrap();
         program.daemon.shutdown().await;
     }
 

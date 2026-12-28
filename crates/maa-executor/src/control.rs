@@ -6,13 +6,12 @@ use std::{
 };
 
 use log::warn;
-use maa_worker::{
-    Connection, Error as WorkerError, Event, Events, Launcher, Rejected, Task, Worker,
-};
+use maa_worker::{Error as WorkerError, Event, Events, Launcher, Rejected, Task, Worker};
 use tokio::time::timeout;
 
 use crate::{
-    DeviceSpec, Env,
+    DeviceKind, DeviceSpec,
+    connection::connect_to,
     device::dir_name,
     env::{Environment, MayStart, Target, WindowsStatus},
     error::{Error, Result, describe},
@@ -37,7 +36,7 @@ pub(crate) struct Control {
     /// It stays here even if an operation is abandoned, so that whoever loads MaaCore again or
     /// unlocks the device first waits for the end of the process.
     pub loaded: Option<Loaded>,
-    /// MuMu can also be controlled through an ordinary ADB profile.
+    /// MuMu's dynamic address can also be used by a generic ADB profile.
     pub adb_lock: Option<(String, DeviceLock)>,
     /// The lock of the device. It is the last field, so that the worker is dropped before the
     /// device is unlocked.
@@ -58,7 +57,7 @@ pub(crate) struct Loaded {
 pub(crate) enum State {
     /// The worker has not been connected yet.
     New,
-    /// The worker is connected to the device with this address and optional LDPlayer PID.
+    /// The worker is connected to this instance of the device.
     Connected(Target),
     /// The worker is only kept to be shut down properly.
     Broken,
@@ -119,7 +118,7 @@ impl Control {
         Ok(result?)
     }
 
-    /// Makes sure that MaaCore can connect, and returns the address and optional LDPlayer PID.
+    /// Makes sure that MaaCore can connect to the current instance.
     ///
     /// `started_env` is set if this starts the environment, even if something else fails.
     pub async fn ensure_running(
@@ -146,7 +145,9 @@ impl Control {
         {
             loaded.state = State::Broken;
         }
-        if matches!(self.spec.environment, Some(Env::MuMu { .. })) {
+        if let Target::Windows(target) = target
+            && matches!(self.spec.device, DeviceKind::MuMu { .. })
+        {
             let name = dir_name(&target.address);
             if let Some((previous, _)) = &self.adb_lock {
                 if *previous == name {
@@ -168,7 +169,7 @@ impl Control {
         };
         match emulator.query().await {
             Ok(WindowsStatus::Ready(target)) => {
-                self.update_target(&target).await?;
+                self.update_target(&Target::Windows(target)).await?;
                 Ok(true)
             }
             status => {
@@ -207,13 +208,7 @@ impl Control {
                 loaded.state = State::Broken;
             }
         }
-        let mut connection = Connection {
-            address: target.address.clone(),
-            ..self.spec.connection.clone()
-        };
-        if let (Some(pid), Some(extras)) = (target.pid, &mut connection.extras) {
-            extras.insert("pid".to_owned(), pid.into());
-        }
+        let connection = connect_to(&self.spec, &target)?;
         let loaded = self.load().await?;
         if loaded.state == State::New {
             loaded.state = State::Broken;

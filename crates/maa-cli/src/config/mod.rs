@@ -198,8 +198,6 @@ pub mod migrate;
 
 pub mod cli;
 
-pub mod init;
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {

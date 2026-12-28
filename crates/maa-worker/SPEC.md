@@ -46,6 +46,8 @@ let (worker, events) = launcher.launch(&core, &user_dir, report).await?;
 
 `CoreSpec` 和 `Connection` 来自 [maa-run-types](../maa-run-types/SPEC.md) 的 `device` 功能。`CoreSpec` 的任何一项改变时，都需要更换 Worker。`user_dir` 是 MaaCore 存放日志和缓存的目录，不能由两个 Worker 同时使用。
 
+`connect` 接收包含客户端类型和控制器的 `Connection`。调用方在连接前确定设备地址、模拟器实例编号和雷电进程 ID 等运行时参数。Worker 根据控制器设置 MaaCore 的触控方式、连接配置和额外参数。控制器及其增强功能是否可用取决于 MaaCore 的构建和运行环境。
+
 `launch` 返回 `Worker` 和 `Events`，分别用于执行操作和接收事件，两者可以同时使用。同一时间只能执行一个操作。
 
 | 操作 | 作用 | 任务运行期间 | 时限 |

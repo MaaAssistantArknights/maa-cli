@@ -11,6 +11,8 @@
 //! or `device` for device settings alone. Session names and account switch events can
 //! contain account names.
 
+#[cfg(feature = "device")]
+mod controller;
 mod detail;
 #[cfg(feature = "device")]
 mod device;
@@ -19,18 +21,26 @@ mod info;
 mod plan;
 mod status;
 
+#[cfg(feature = "device")]
+pub use controller::{
+    Adb, AdbConnection, AdbTouchMode, Connection, Controller, MuMuTouchMode, PlayTools,
+    ScreencapMode,
+};
 pub use detail::{
     DetectedTags, Exploration, ExplorationOutcome, FightDetail, InfrastDetail, InfrastRoom,
     ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, TaskDetail,
 };
 #[cfg(feature = "device")]
-pub use device::{Connection, CoreSpec, DeviceSpec, Env, OcrDevice};
+pub use device::{
+    AvdController, AvdLaunch, CoreSpec, DeviceKind, DeviceSpec, LdPlayerController, MuMuController,
+    OcrDevice, WindowsInstance,
+};
 pub use info::{RunId, RunInfo, RunMessage, Waiting};
 pub use maa_callback as callback;
 #[cfg(feature = "plan")]
 pub use maa_task_params::TaskParams;
 #[cfg(feature = "device")]
-pub use maa_types::{ClientType, TouchMode};
+pub use maa_types::ClientType;
 pub use maa_types::{Facility, MessageKind, OperBox, Operator, OwnedOperator, Room, TaskType};
 #[cfg(feature = "plan")]
 pub use plan::{

@@ -9,7 +9,8 @@ use std::{
     time::Duration,
 };
 
-use maa_types::{ClientType, TaskType, TouchMode};
+use maa_run_types::{Adb, AdbConnection, AdbTouchMode, Controller};
+use maa_types::{ClientType, TaskType};
 use serde_json::json;
 
 use crate::{
@@ -52,16 +53,23 @@ pub(crate) fn spec(locks: &[PathBuf]) -> CoreSpec {
     }
 }
 
+pub(crate) fn adb(address: &str) -> AdbConnection {
+    AdbConnection {
+        adb_path: "adb".to_owned(),
+        address: address.to_owned(),
+        adb_lite: false,
+    }
+}
+
 /// The address tells [`FakeCore`](fake::FakeCore) what to do.
 pub(crate) fn connection(address: &str) -> Connection {
     Connection {
-        adb_path: "adb".to_owned(),
-        address: address.to_owned(),
-        config: "General".to_owned(),
-        extras: None,
         client_type: ClientType::Official,
-        touch_mode: TouchMode::MaaTouch,
-        adb_lite: false,
+        controller: Controller::Adb(Adb {
+            adb: adb(address),
+            config: "General".to_owned(),
+            touch_mode: AdbTouchMode::MaaTouch,
+        }),
     }
 }
 

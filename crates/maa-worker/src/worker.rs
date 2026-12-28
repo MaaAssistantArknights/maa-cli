@@ -624,6 +624,7 @@ mod tests {
         EventKind::{self, TaskChainCompleted, TaskChainStart, TaskChainStopped},
         Failure, SubTaskError,
     };
+    use maa_run_types::{ClientType, Controller};
     use maa_types::primitive::AsstTaskId;
     use tokio::{task::JoinSet, time::sleep};
 
@@ -715,11 +716,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let launched = testing::launch_with("fake", dir.path(), &[], Timeouts::default()).await;
         let (mut worker, _events) = launched.unwrap();
-        let mut device = connection("emulator-5554");
-        device.extras = Some(serde_json::from_str(r#"{"root":"dir"}"#).unwrap());
+        let device = Connection {
+            client_type: ClientType::Official,
+            controller: Controller::ModAvd {
+                adb: testing::adb("emulator-5554"),
+                root: "dir".to_owned(),
+            },
+        };
         worker.connect(&device).await.unwrap();
         let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
-        let expected = r#"extras General {"root":"dir"}"#;
+        let expected = r#"extras ModAVD {"root":"dir"}"#;
         assert_eq!(calls, format!("load\n{expected}\nconnect emulator-5554\n"));
     }
 
