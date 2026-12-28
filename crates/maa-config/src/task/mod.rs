@@ -208,7 +208,7 @@ struct TaskTemplate<P: Default, I: Default, C> {
     params: P,
     /// The parameters to ask for before the run.
     #[serde(default)]
-    inputs: Ordered<I>,
+    inputs: I,
     /// Changes to `params` and `inputs` under a condition.
     #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     overrides: Option<Vec<RawOverride<P, C>>>,
@@ -229,28 +229,7 @@ struct RawOverride<P, C> {
     condition: Condition,
     params: Option<P>,
     /// The fields to change in inputs of the task, or new inputs.
-    inputs: Option<Ordered<C>>,
-}
-
-// The order of questions is the order in the file, including unknown parameters.
-#[derive(Default)]
-#[cfg_attr(
-    any(test, feature = "schema"),
-    derive(schemars::JsonSchema),
-    schemars(with = "T")
-)]
-struct Ordered<T> {
-    fields: T,
-    keys: Vec<String>,
-}
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Ordered<T> {
-    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
-        let map = Map::deserialize(de)?;
-        let keys = map.keys().cloned().collect();
-        let fields = with_path(Value::Object(map)).map_err(D::Error::custom)?;
-        Ok(Self { fields, keys })
-    }
+    inputs: Option<C>,
 }
 
 fn to_map(fields: impl Serialize) -> Result<Map<String, Value>, String> {
@@ -258,28 +237,6 @@ fn to_map(fields: impl Serialize) -> Result<Map<String, Value>, String> {
         unreachable!("parameter structs serialize as objects")
     };
     Ok(map)
-}
-
-impl<T: Into<BTreeMap<String, Input>>> Ordered<T> {
-    fn into_template(self, params: Map<String, Value>) -> Result<ParamsTemplate, String> {
-        let mut fields = self.fields.into();
-        let questions = self.keys.into_iter().map(|key| {
-            let input = fields.remove(&key).expect("a question for every input key");
-            (key, input)
-        });
-        ParamsTemplate::from_inputs(params, questions).map_err(|error| error.to_string())
-    }
-}
-
-impl<T: Serialize> Ordered<T> {
-    fn into_map(self) -> Result<Map<String, Value>, String> {
-        let mut values = to_map(self.fields)?;
-        Ok(self
-            .keys
-            .into_iter()
-            .filter_map(|key| values.swap_remove(&key).map(|value| (key, value)))
-            .collect())
-    }
 }
 
 fn default_true() -> bool {
@@ -383,7 +340,8 @@ where
     C: Serialize + Default,
 {
     fn into_task(self, kind: TaskType) -> Result<Task, String> {
-        let params = self.inputs.into_template(to_map(self.params)?)?;
+        let params = ParamsTemplate::from_inputs(to_map(self.params)?, self.inputs.into())
+            .map_err(|error| error.to_string())?;
         let mut unknown = BTreeSet::new();
         let mut collect_unknown = |template: &ParamsTemplate| {
             let fixed = template.params().keys().map(String::as_str);
@@ -433,7 +391,7 @@ impl<P: Serialize + Default, C: Serialize + Default> TryFrom<RawOverride<P, C>> 
             condition: raw.condition,
             params: ParamsLayer::new(
                 to_map(raw.params.unwrap_or_default())?,
-                raw.inputs.unwrap_or_default().into_map()?,
+                to_map(raw.inputs.unwrap_or_default())?,
             )
             .map_err(|err| err.to_string())?,
         })
@@ -506,8 +464,8 @@ type = "FIGHT"
 name = "daily"
 if = { time_from = "16:00" }
 params.series = 0
-inputs.stage = { id = "stage", options = ["1-7", "CE-6"], default_index = 1 }
 inputs.medicine = { default = 1 }
+inputs.stage = { id = "stage", options = ["1-7", "CE-6"], default_index = 1 }
 override_strategy = "merge"
 
 [[tasks.overrides]]
@@ -526,54 +484,6 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
         )
         .unwrap();
         assert_eq!(toml, yaml);
-        let inputs = toml.tasks[0].params.inputs();
-        assert!(inputs.map(|(name, _)| name).eq(["stage", "medicine"]));
-    }
-
-    #[test]
-    fn overrides_keep_question_order_and_omitted_fields() {
-        use maa_question::Resolver;
-
-        let file: TaskFile = yaml_serde::from_str(
-            r#"
-version: 2
-tasks:
-  - type: Fight
-    inputs:
-      z: { default: 3 }
-      times: { default: 1 }
-      a: { default: false }
-      stage: { id: stage, options: [CE-5, CE-6], default_index: 2, allow_custom: true }
-    overrides:
-      - if: { weekdays: [Tue] }
-        inputs:
-          extra: { default: 2.5 }
-          stage: { allow_custom: false }
-          medicine: { default: 0 }
-"#,
-        )
-        .unwrap();
-        let task = &file.tasks[0];
-        let params = task.params.with_layer(&task.overrides[0].params).unwrap();
-        assert!(
-            params
-                .inputs()
-                .map(|(name, _)| name)
-                .eq(["z", "times", "a", "stage", "extra", "medicine"])
-        );
-        let values = params.resolve(&mut Resolver::batch()).unwrap();
-        assert_eq!(
-            Value::Object(values),
-            serde_json::json!({
-                "z": 3, "times": 1, "a": false, "stage": "CE-6", "extra": 2.5, "medicine": 0
-            })
-        );
-        let mut preset =
-            Resolver::batch().with_presets([("stage".to_owned(), "1-7".to_owned())].into());
-        assert!(matches!(
-            params.resolve(&mut preset),
-            Err(maa_question::Error::InvalidPreset { .. })
-        ));
     }
 
     #[test]
@@ -697,7 +607,7 @@ tasks:
             (
                 "{ type: Fight, overrides: [{ if: { weekdays: [Mon] }, params: {} }, \
                  { if: { weekdays: [Tue] }, inputs: { medicine: { default: '1' } } }] }",
-                "tasks[0]: tasks: overrides[1].inputs: medicine: invalid type: string \"1\", expected i64",
+                "tasks[0]: tasks: overrides[1].inputs.medicine: invalid type: string \"1\", expected i64",
             ),
         ] {
             assert_error(&format!("{{ version: 2, tasks: [{task}] }}"), expected);
@@ -741,7 +651,7 @@ tasks:
             ),
             (
                 "inputs: { medicine: { default: '1' } }",
-                "tasks[0]: tasks: inputs: medicine: unknown variant `string`, expected `int`",
+                "tasks[0]: tasks: inputs.medicine: unknown variant `string`, expected `int`",
             ),
             (
                 "overrides: [{ if: { weekdays: [Mon] }, params: { stage: 1 } }]",

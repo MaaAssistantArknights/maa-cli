@@ -320,6 +320,7 @@ impl Evaluation<'_> {
         }
 
         let (mut template, overrides) = self.apply_overrides(location, task)?;
+        template.sort_inputs(task.kind);
         let mut answers = template
             .inputs()
             .map(|(name, input)| Answer {
@@ -588,6 +589,61 @@ sessions:
             condition.to_string(),
             "time_from: \"16:00:00\", timezone: Game"
         );
+    }
+
+    #[test]
+    fn questions_follow_parameter_order_after_overrides() {
+        let run = Run::new(
+            r#"
+version: 2
+tasks:
+  - type: Fight
+    inputs:
+      z: { default: 3 }
+      times: { default: 1 }
+      a: { default: false }
+      stage: { id: stage, options: [CE-5, CE-6], default_index: 2, allow_custom: true }
+      enable: { default: true }
+    overrides:
+      - if: { weekdays: [Tue], timezone: Game }
+        inputs:
+          extra: { default: 2.5 }
+          stage: { allow_custom: false }
+          medicine: { default: 0 }
+"#,
+        );
+        let accounts = run
+            .with(&mut Resolver::io(
+                &mut "y\n\n1\n2\ny\n3.5\n4\n".as_bytes(),
+                &mut Vec::new(),
+            ))
+            .unwrap();
+        let TaskOutcome::Planned {
+            params, answers, ..
+        } = &accounts[0].tasks[0].outcome
+        else {
+            panic!("the task is not skipped");
+        };
+        assert!(
+            answers
+                .iter()
+                .map(|answer| answer.param.as_str())
+                .eq(["enable", "stage", "medicine", "times", "a", "extra", "z"])
+        );
+        assert_eq!(
+            json!(params.as_params()),
+            json!({
+                "enable": true, "stage": "CE-6", "medicine": 1, "times": 2,
+                "a": true, "extra": 3.5, "z": 4, "client_type": "Official", "server": "CN"
+            })
+        );
+        assert!(matches!(
+            run.answer("stage", "1-7").with(&mut Resolver::batch()),
+            Err(EvaluateError::Input {
+                source: maa_question::Error::InvalidPreset { .. },
+                ..
+            })
+        ));
     }
 
     #[test]

@@ -62,6 +62,7 @@
 
 use indexmap::IndexMap;
 use maa_question::{Error, Resolver};
+use maa_types::TaskType;
 use serde_json::{Map, Value};
 
 use crate::input::Input;
@@ -133,7 +134,7 @@ impl ParamsLayer {
 }
 
 impl ParamsTemplate {
-    /// Builds a template from the declared questions, in the order they appear in the file.
+    /// Builds a template from the supplied questions.
     pub fn from_inputs(
         params: Map<String, Value>,
         inputs: impl IntoIterator<Item = (String, Input)>,
@@ -156,7 +157,7 @@ impl ParamsTemplate {
     ///
     /// Objects in `params` are merged recursively, and an input that exists already keeps the
     /// fields that the layer does not mention. Anything else is replaced, including an input by a
-    /// value and the other way around. New inputs are asked for after the existing ones.
+    /// value and the other way around. New inputs are appended.
     pub fn with_layer(&self, layer: &ParamsLayer) -> Result<Self, ParseError> {
         let mut template = self.clone();
         for (name, value) in &layer.params {
@@ -173,6 +174,17 @@ impl ParamsTemplate {
             template.inputs.insert(name.clone(), input);
         }
         Ok(template)
+    }
+
+    /// Orders questions by parameter declaration, followed by unknown parameters by name.
+    pub fn sort_inputs(&mut self, kind: TaskType) {
+        let rank = |name: &str| {
+            crate::known(kind)
+                .position(|(key, _)| key == name)
+                .unwrap_or(usize::MAX)
+        };
+        self.inputs
+            .sort_unstable_by(|a, _, b, _| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
     }
 
     /// Returns the parameters that are not asked for.

@@ -935,8 +935,8 @@ type = "Fight"
 params = { series = 1 }
 
 [tasks.inputs]
-stage = { id = "stage", options = ["1-7", "CE-6"], default_index = 1 }
 medicine = { id = "medicine", default = 0 }
+stage = { id = "stage", options = ["1-7", "CE-6"], default_index = 1 }
 
 [[tasks.overrides]]
 if = { date_from = "2020-01-01T00:00:00" }
