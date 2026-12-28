@@ -585,6 +585,7 @@ fn device_of_another_program() {
 fn daemon_of_another_version() {
     use std::os::unix::net::UnixListener;
 
+    use maa_daemon::PROTOCOL;
     use serde_json::json;
 
     let sandbox = Sandbox::new();
@@ -599,23 +600,32 @@ fn daemon_of_another_version() {
         let restarting = json!({"error":{"message":"try later", "data":"restarting"}});
         let ok = json!({"result": {}});
         for (protocol, replies) in [
-            (1, vec![
+            (PROTOCOL, vec![
                 ("daemon.restart", refused.clone()),
                 ("run.submit", submitted),
             ]),
-            (1, vec![("run.list", json!({"result": []}))]),
-            (2, vec![("daemon.restart", refused)]),
-            (2, vec![("daemon.restart", ok.clone())]),
-            (1, vec![("device.click", restarting)]),
-            (1, vec![("device.click", ok)]),
+            (PROTOCOL, vec![("run.list", json!({"result": []}))]),
+            (PROTOCOL + 1, vec![("daemon.restart", refused)]),
+            (PROTOCOL + 1, vec![("daemon.restart", ok.clone())]),
+            (PROTOCOL, vec![("device.click", restarting)]),
+            (PROTOCOL, vec![("device.click", ok)]),
         ] {
             let (mut client, _) = listener.accept().unwrap();
             let mut requests = BufReader::new(client.try_clone().unwrap()).lines();
-            let hello = json!({"result":{"protocol":protocol, "server":"maa-cli/0.0.0"}});
+            // Builds with the same program version may use different protocols.
+            let server = if protocol == PROTOCOL {
+                "maa-cli/0.0.0"
+            } else {
+                concat!("maa-cli/", env!("MAA_VERSION"))
+            };
+            let hello = json!({"result":{"protocol":protocol, "server":server}});
             for (method, mut answer) in std::iter::once(("hello", hello)).chain(replies) {
                 let line = requests.next().unwrap().unwrap();
                 let request: serde_json::Value = serde_json::from_str(&line).unwrap();
                 assert_eq!(request["method"], method);
+                if method == "hello" {
+                    assert_eq!(request["params"]["protocol"], PROTOCOL);
+                }
                 answer["jsonrpc"] = json!("2.0");
                 answer["id"] = request["id"].clone();
                 writeln!(client, "{answer}").unwrap();
@@ -909,7 +919,7 @@ fn migrate_wpf_creates_tasks_of_config_v2() {
     sandbox.run(&["migrate", "wpf", "gui.json", "config/tasks/daily.toml"]);
     assert_eq!(
         sandbox.run(&["run", "daily", "--dry-run"]),
-        r#"Account m**n
+        r#"Account main
 - StartUp
 - Fight: {"stage":"CE-6","series":0,"client_type":"Official","server":"CN"}
 "#
@@ -980,19 +990,19 @@ fn preview_task_file_of_v2() {
     sandbox.write("profiles/default.toml", PROFILE_V2);
     sandbox.write("tasks/daily.toml", TASKS_V2);
 
-    let report = r#""client_type":"Official","server":"CN","report_to_penguin":true,"penguin_id":"1******8""#;
+    let report = r#""client_type":"Official","server":"CN","report_to_penguin":true,"penguin_id":"12345678""#;
     let skipped = r#"skipped, condition not met: date_until: "2020-01-01T00:00:00""#;
     assert_eq!(
         sandbox.run(&["run", "daily", "--dry-run", "-S", "medicine=1"]),
         format!(
-            r#"Account 1**4
+            r#"Account 1234
 - StartUp
 - Fight: {{"stage":"1-7","medicine":1,"times":2,"series":1,{report}}}
   overrides[0] applies
   stage comes from its input
   medicine comes from `--set`
 - Mall (shop): {skipped}
-Account 5**8
+Account 5678
 - StartUp
 - Fight: {{"stage":"CE-6","medicine":1,"times":2,"series":1,{report}}}
   overrides[0] applies
@@ -1111,13 +1121,13 @@ fn preset_commands() {
         "{stdout}"
     );
     assert!(stdout.contains(r#""stage":"1-7""#), "{stdout}");
-    assert!(stdout.contains(r#""penguin_id":"1******8""#), "{stdout}");
+    assert!(stdout.contains(r#""penguin_id":"12345678""#), "{stdout}");
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("current account of the game"), "{stderr}");
 
     assert_eq!(
         sandbox.run(&["startup", "--dry-run"]),
-        "Account 1**4\n- StartUp\n"
+        "Account 1234\n- StartUp\n"
     );
     assert_eq!(sandbox.run(&["closedown", "--dry-run"]), "Close the game\n");
     // Only an environment can be started and stopped apart from the game.
@@ -1350,11 +1360,10 @@ esac
         let stderr = fs::read_to_string(&log).unwrap();
         assert!(!output.status.success());
         assert!(stderr.contains("Interrupted by user!"), "{stderr}");
-        assert!(stderr.contains("Account 1**4"), "{stderr}");
-        assert!(!stderr.contains("1234"), "{stderr}");
+        assert!(stderr.contains("Account 1234"), "{stderr}");
         let summary = String::from_utf8_lossy(&output.stdout);
         assert!(summary.contains(" Stopped\n"), "{summary}");
-        assert!(summary.contains("Account 5**8\n"), "{summary}");
+        assert!(summary.contains("Account 5678\n"), "{summary}");
         assert!(summary.contains("[Fight] Unstarted\n"), "{summary}");
         if let Some(daemon) = &mut daemon {
             assert!(sandbox.run(&["watch", "1"]).ends_with(&*summary));

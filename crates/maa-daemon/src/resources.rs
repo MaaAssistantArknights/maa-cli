@@ -1,6 +1,6 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use maa_executor::CoreSpec;
+use maa_run_types::CoreSpec;
 use walkdir::{DirEntry, WalkDir};
 
 /// Returns a value that changes whenever a file that MaaCore loads resources from does.

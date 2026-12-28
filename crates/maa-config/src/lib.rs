@@ -4,7 +4,7 @@
 //!
 //! A [`Profile`](profile::Profile) describes the device and the game client, a
 //! [`TaskFile`](task::TaskFile) what to do for each account. Together they become the
-//! [`DeviceSpec`](maa_executor::DeviceSpec) and the [`RunPlan`](maa_executor::RunPlan) for
+//! [`DeviceSpec`](maa_run_types::DeviceSpec) and the [`RunPlan`](maa_run_types::RunPlan) for
 //! `maa-executor`, in which all conditions are decided and all questions are answered.
 //!
 //! Both can be deserialized from TOML, YAML or JSON. Finding the files, MaaCore and its resources

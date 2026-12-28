@@ -6,8 +6,8 @@ use std::{
 };
 
 use jiff::Timestamp;
-use maa_executor::{DeviceSpec, Env, Executor, RunPlan, RunStatus, device_dir};
-use serde::{Deserialize, Serialize};
+use maa_executor::{Executor, device_dir};
+use maa_run_types::{DeviceSpec, Env, RunStatus, Submission, WhenBusy};
 use tokio::{
     sync::{Notify, mpsc, oneshot},
     task::JoinHandle,
@@ -24,34 +24,6 @@ pub(crate) type SharedRuns = Arc<Mutex<Runs>>;
 /// Locks a mutex. Nothing that holds one leaves the data in an invalid state if it panics.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A plan to execute on a device.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Submission {
-    /// The name to display, for example `run daily`. Every client can see it, so it must not
-    /// contain an account.
-    pub name: String,
-    /// The device to use. All paths must be absolute, including the one of adb. Only the library
-    /// can be a file name that the system searches for.
-    pub device: DeviceSpec,
-    /// The plan to execute.
-    pub plan: RunPlan,
-    /// What to do if the device is in use.
-    pub when_busy: WhenBusy,
-    /// Whether the run goes on without its client.
-    pub detached: bool,
-}
-
-/// What to do with a run whose device is used by another run or program.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WhenBusy {
-    /// The run waits until the device is available.
-    Queue,
-    /// The run is refused, because it depends on what the game shows right now.
-    Fail,
 }
 
 /// A run that a client has submitted.
@@ -276,7 +248,7 @@ impl Daemon {
         prepare: impl FnOnce(&str, oneshot::Sender<Result<T>>) -> Result<Action>,
     ) -> Result<oneshot::Receiver<Result<T>>> {
         check(&spec)?;
-        let locks = spec.core.lock_shared()?;
+        let locks = maa_worker::lock_shared(&spec.core)?;
         let dir = device_dir(
             &self.executor.state_dir,
             spec.environment.as_ref(),
@@ -368,7 +340,7 @@ async fn answer<T>(queued: Result<oneshot::Receiver<Result<T>>>) -> Result<T> {
 
 fn check(spec: &DeviceSpec) -> Result<()> {
     let invalid = |error: maa_executor::Error| Error::InvalidSpec(error.to_string());
-    spec.check().map_err(invalid)?;
+    maa_executor::check_device(spec).map_err(invalid)?;
 
     let core = &spec.core;
     let adb = Path::new(&spec.connection.adb_path);
@@ -400,7 +372,8 @@ fn check(spec: &DeviceSpec) -> Result<()> {
 mod tests {
     use std::fs;
 
-    use maa_executor::{Error as DeviceError, Outcome, TaskState};
+    use maa_executor::Error as DeviceError;
+    use maa_run_types::{Outcome, TaskState};
     use tokio::time::sleep;
 
     use super::*;

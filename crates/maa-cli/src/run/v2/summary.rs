@@ -1,7 +1,7 @@
 use std::fmt;
 
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
-use maa_executor::{RunStatus, TaskState, TaskStatus};
+use maa_run_types::{RunStatus, TaskState, TaskStatus};
 
 const LINE_SEP: &str = "----------------------------------------";
 
@@ -72,7 +72,7 @@ impl fmt::Display for Summary<'_> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_executor::{Phase, SessionStatus};
+    use maa_run_types::{Phase, SessionStatus};
     use maa_types::TaskType;
 
     use super::*;
@@ -99,7 +99,7 @@ mod tests {
             phase: Phase::Running,
             sessions: vec![
                 SessionStatus {
-                    name: Some("1**4".to_owned()),
+                    name: Some("1234".to_owned()),
                     tasks: vec![
                         task(TaskType::StartUp, TaskState::Succeeded, [
                             start,
@@ -109,7 +109,7 @@ mod tests {
                     ],
                 },
                 SessionStatus {
-                    name: Some("5**8".to_owned()),
+                    name: Some("5678".to_owned()),
                     tasks: vec![task(TaskType::StartUp, TaskState::Skipped, [None, None])],
                 },
             ],
@@ -124,10 +124,10 @@ mod tests {
             summary.to_string(),
             [
                 "Summary\n",
-                "Account 1**4\n",
+                "Account 1234\n",
                 "[StartUp] 10:00:00 - 10:01:05 (1m 5s) Completed\n",
                 "[shop] 10:00:00 - Unknown\n",
-                "Account 5**8\n",
+                "Account 5678\n",
                 "[StartUp] Unstarted\n",
             ]
             .join(separator)

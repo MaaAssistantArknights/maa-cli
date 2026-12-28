@@ -7,9 +7,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use maa_executor::{
-    AutoReconnect, Behavior, Connection, CoreSpec, DeviceSpec, EnvPlan, Executor, Outcome, Phase,
-    RunPlan, SessionPlan, TaskPlan, TaskState,
+use maa_executor::Executor;
+use maa_run_types::{
+    AutoReconnect, Behavior, Connection, CoreSpec, DeviceSpec, EnvPlan, Outcome, Phase, RunPlan,
+    SessionPlan, TaskPlan, TaskState,
 };
 use maa_types::{ClientType, TaskType, TouchMode};
 use maa_worker::fake;
@@ -72,7 +73,7 @@ impl Program {
     pub fn submission(&self, address: &str, task: &str) -> Submission {
         let task = TaskPlan {
             name: None,
-            params: maa_executor::TaskParams::from_params(
+            params: maa_run_types::TaskParams::from_params(
                 TaskType::Custom,
                 Map::from_iter([("name".to_owned(), Value::from(task))]),
             )

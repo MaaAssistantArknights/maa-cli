@@ -1,8 +1,49 @@
-use maa_task_params::{StartUp, TaskParams};
-use maa_types::ClientType;
+use maa_task_params::TaskParams;
+use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
-use crate::TaskPosition;
+use crate::{DeviceSpec, Phase, RunStatus, SessionStatus, TaskPosition, TaskStatus};
+
+/// The complete `params` of a daemon's `run.submit` request.
+///
+/// ```
+/// use maa_run_types::{DeviceSpec, RunPlan, Submission, WhenBusy};
+///
+/// fn params(device: DeviceSpec, plan: RunPlan) -> serde_json::Result<String> {
+///     serde_json::to_string(&Submission {
+///         name: "run daily".into(),
+///         device,
+///         plan,
+///         when_busy: WhenBusy::Queue,
+///         detached: false,
+///     })
+/// }
+/// ```
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Submission {
+    /// The name to display to clients, for example `run daily`.
+    pub name: String,
+    /// The device to use. All paths must be absolute, including the one of adb. Only the library
+    /// can be a file name that the system searches for.
+    pub device: DeviceSpec,
+    /// The plan to execute.
+    pub plan: RunPlan,
+    /// What to do if the device is in use.
+    pub when_busy: WhenBusy,
+    /// Whether the run goes on without its client.
+    pub detached: bool,
+}
+
+/// What to do with a run whose device is used by another run or program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhenBusy {
+    /// The run waits until the device is available.
+    Queue,
+    /// The run is refused, because it depends on what the game shows right now.
+    Fail,
+}
 
 /// The sessions to execute on a device, and what to do before and after them.
 ///
@@ -25,9 +66,34 @@ pub struct RunPlan {
     pub behavior: Behavior,
 }
 
+impl RunStatus {
+    /// Returns the initial status for following a plan without exposing its parameters.
+    pub fn new(plan: &RunPlan) -> Self {
+        let sessions = plan.sessions.iter().map(|session| {
+            let login = session
+                .login
+                .iter()
+                .map(|_| TaskStatus::new(None, TaskType::StartUp));
+            let tasks = session
+                .tasks
+                .iter()
+                .map(|task| TaskStatus::new(task.name.clone(), task.params.kind()));
+            SessionStatus {
+                name: session.name.clone(),
+                tasks: login.chain(tasks).collect(),
+            }
+        });
+        Self {
+            phase: Phase::Waiting,
+            sessions: sessions.collect(),
+            errors: Vec::new(),
+        }
+    }
+}
+
 impl RunPlan {
     /// Returns the positions of all tasks in order, including the logins.
-    pub(crate) fn positions(&self) -> impl Iterator<Item = TaskPosition> {
+    pub fn positions(&self) -> impl Iterator<Item = TaskPosition> {
         let sessions = self.sessions.iter().enumerate();
         sessions.flat_map(|(session, plan)| {
             let count = usize::from(plan.login.is_some()) + plan.tasks.len();
@@ -55,22 +121,6 @@ pub struct SessionPlan {
 pub struct Login {
     /// The account to switch to, or `None` to stay with the current one.
     pub account: Option<String>,
-}
-
-impl Login {
-    /// Returns the task that starts the game of this client and logs in.
-    pub(crate) fn task(&self, client_type: ClientType) -> TaskPlan {
-        TaskPlan {
-            name: None,
-            params: StartUp {
-                start_game_enabled: Some(true),
-                client_type: Some(client_type.to_str().to_owned()),
-                account_name: self.account.clone(),
-                ..Default::default()
-            }
-            .into(),
-        }
-    }
 }
 
 /// A task and its parameters.
@@ -138,9 +188,62 @@ pub enum StopEnv {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use serde_json::{from_value, json};
+    use serde_json::{Map, from_value, json};
 
     use super::*;
+    use crate::TaskState;
+
+    fn task(kind: TaskType) -> TaskPlan {
+        TaskPlan {
+            name: Some(format!("my {kind}")),
+            params: crate::TaskParams::from_params(kind, Map::new()).unwrap(),
+        }
+    }
+
+    /// Two sessions, of which only the first one logs in.
+    #[test]
+    fn initial_status() {
+        let session = |name: &str, login, tasks: &[TaskType]| SessionPlan {
+            name: Some(name.to_owned()),
+            login,
+            tasks: tasks.iter().copied().map(task).collect(),
+        };
+        let plan = RunPlan {
+            sessions: vec![
+                session(
+                    "a",
+                    Some(Login {
+                        account: Some("secret".into()),
+                    }),
+                    &[TaskType::Fight, TaskType::Mall],
+                ),
+                session("b", None, &[TaskType::Fight]),
+            ],
+            close_game: false,
+            environment: EnvPlan::default(),
+            behavior: Behavior {
+                auto_reconnect: AutoReconnect::Never,
+                deployment_with_pause: false,
+            },
+        };
+        let status = RunStatus::new(&plan);
+        assert!(!json!(status).to_string().contains("secret"));
+        assert_eq!(status.phase, Phase::Waiting);
+        let names: Vec<_> = status
+            .sessions
+            .iter()
+            .map(|session| {
+                let tasks = session.tasks.iter().map(|task| task.name.as_deref());
+                (session.name.as_deref(), tasks.collect::<Vec<_>>())
+            })
+            .collect();
+        assert_eq!(names, [
+            (Some("a"), vec![None, Some("my Fight"), Some("my Mall")]),
+            (Some("b"), vec![Some("my Fight")]),
+        ]);
+        let mut tasks = status.sessions.iter().flat_map(|session| &session.tasks);
+        assert!(tasks.all(|task| task.state == TaskState::Pending));
+    }
 
     #[test]
     fn task_wire_format() {

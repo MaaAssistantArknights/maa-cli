@@ -402,7 +402,7 @@ fn run_task(state: &State, messages: &Sender<(MessageKind, Value)>, offline: &Pa
             "offline" => fs::remove_file(offline).unwrap(),
             "report" => {
                 let details = json!({
-                    "subtask": "ReportToNobody",
+                    "subtask": "ReportToPenguinStats",
                     "url": params["url"],
                     "headers": {},
                     "body": "{}",

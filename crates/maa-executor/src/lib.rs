@@ -13,38 +13,26 @@
 //! `SPEC.md` describes the behavior, and `DESIGN.md` how it works.
 
 mod control;
-mod detail;
 mod device;
 mod env;
 mod error;
-mod mask;
-mod plan;
 mod remaining;
 mod report;
 mod run;
-mod spec;
-mod status;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod testing;
 
 pub use control::DeviceLock;
-pub use detail::{
-    DetectedTags, Exploration, ExplorationOutcome, Facility, FightDetail, InfrastDetail,
-    InfrastRoom, ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, TaskDetail,
-};
-pub use device::{Device, Executor, device_dir};
+pub use device::{Device, Executor, check_device, device_dir};
 pub use env::EnvError;
 pub use error::{Error, Result};
-pub use maa_task_params::TaskParams;
-pub use maa_worker::{
-    Connection, CoreMessage, CoreSpec, Error as WorkerError, Frame, Launcher, Lost, OcrDevice,
-    Rejected,
+pub use maa_run_types::{
+    AutoReconnect, Behavior, Connection, CoreSpec, DetectedTags, DeviceSpec, Env, EnvPlan,
+    Exploration, ExplorationOutcome, Facility, FightDetail, InfrastDetail, InfrastRoom, ItemDrop,
+    Login, OcrDevice, Outcome, Phase, RecruitAction, RecruitDetail, RoguelikeDetail, RunEvent,
+    RunEvent as Event, RunPlan, RunStatus, SessionPlan, SessionStatus, StopEnv, TaskDetail,
+    TaskParams, TaskPlan, TaskPosition, TaskState, TaskStatus, callback,
 };
-pub use mask::mask;
-pub use plan::{AutoReconnect, Behavior, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan};
+pub use maa_worker::{Error as WorkerError, Frame, Launcher, Lost, Rejected};
 pub use run::{Events, Run};
-pub use spec::{DeviceSpec, Env};
-pub use status::{
-    Event, Outcome, Phase, RunStatus, SessionStatus, TaskPosition, TaskState, TaskStatus,
-};

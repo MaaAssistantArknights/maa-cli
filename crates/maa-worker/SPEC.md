@@ -15,7 +15,7 @@ MaaCore 的行为以 `206c9f591` 的源码为准。
 | 连接设备 | 决定何时重新连接，启动和停止 Waydroid、PlayCover |
 | 检查任务参数，开始和停止单个任务 | 安排任务的执行顺序，处理失败 |
 | 判断任务已经结束 | 判断任务的结果，汇总掉落等详情 |
-| 转发 MaaCore 的消息 | 显示日志，发送上报 |
+| 校验回调归属，生成公开事件，单独交付上报请求 | 显示日志，发送上报 |
 | 锁住正在使用的 MaaCore 和资源 | 保证一台设备只由一个程序控制 |
 
 ## 2. 保证
@@ -23,7 +23,7 @@ MaaCore 的行为以 `206c9f591` 的源码为准。
 1. 每次成功的 `start` 对应且只对应一个 `Finished`。例外情况是中途调用 `shutdown` 或 `kill`、Worker 失效，以及任务始终没有停止。
 2. `Finished` 之后不再有属于该任务的消息。
 3. 事件的顺序与 MaaCore 发出的顺序一致。
-4. 任务参数和 MaaCore 的消息保留原文。
+4. 任务参数原样交给 MaaCore。回调原文仅在子进程中处理。
 5. `shutdown`、`kill`、`core_version` 或失败的 `launch` 返回时，子进程已经退出。
 6. 父进程以任何方式退出后，子进程立即退出，即使 MaaCore 正在阻塞。
 7. 子进程崩溃前完整写出的消息都可以读取。
@@ -41,10 +41,10 @@ struct CoreSpec {
 }
 
 let version = launcher.core_version(&core.library).await?;
-let (worker, events) = launcher.launch(&core, &user_dir).await?;
+let (worker, events) = launcher.launch(&core, &user_dir, report).await?;
 ```
 
-`CoreSpec` 的任何一项改变时，都需要更换 Worker。`user_dir` 是 MaaCore 存放日志和缓存的目录，不能由两个 Worker 同时使用。
+`CoreSpec` 和 `Connection` 来自 [maa-run-types](../maa-run-types/SPEC.md) 的 `device` 功能。`CoreSpec` 的任何一项改变时，都需要更换 Worker。`user_dir` 是 MaaCore 存放日志和缓存的目录，不能由两个 Worker 同时使用。
 
 `launch` 返回 `Worker` 和 `Events`，分别用于执行操作和接收事件，两者可以同时使用。同一时间只能执行一个操作。
 
@@ -86,16 +86,21 @@ let (worker, events) = launcher.launch(&core, &user_dir).await?;
 
 ## 4. 事件
 
-`Events::recv` 返回 MaaCore 的消息（`Message`）或任务结束事件（`Finished`）。子进程退出并且所有事件读完后，返回 `None`。
+`Events::recv` 返回 `Message(maa_callback::Event)` 或任务结束事件 `Finished`。子进程退出并且所有事件读完后，返回 `None`。
 
-### 转发的消息
+### 回调归属和内容
 
-| 消息 | 处理 |
+| 回调 | 处理 |
 | --- | --- |
-| 包含任务编号（`taskid`） | 只转发属于当前任务的消息 |
-| 没有编号，或编号为 0 | 转发，但不能归属于特定任务 |
-| `ReportRequest` 和未知类型 | 转发 |
-| `AsyncCallInfo`、`Destroyed` | 不转发 |
+| 编号属于当前任务 | 事件携带该任务的编号 |
+| 没有编号，或编号为 0 | 事件不归属于特定任务 |
+| 编号无效或属于其他任务 | 丢弃 |
+| `AsyncCallInfo`、`Destroyed` | 仅在子进程内处理 |
+| `ReportRequest` | 只交给 `launch` 指定的上报处理函数，不进入事件流 |
+
+Worker 转发任务链和子任务的开始、完成、停止、错误与附加信息。无法解析的 JSON 和无效的回调头会被丢弃。任务编号有效但必需的消息内容无法解码时，事件保留编号并标记为 `Malformed`。
+
+事件携带 MaaCore 提供的设备标识、任务链和原因等字段。任务编号匹配时，Worker 用当前任务类型补全缺失的任务链名称。回调原文留在子进程内。
 
 `StartUp` 的子任务没有编号。作业文件有错误时，MaaCore 通过没有编号的消息说明原因，该消息可能在 `check` 返回之后到达。
 
@@ -116,6 +121,8 @@ MaaCore 只有在通过 ADB 连接时才报告断开。PlayCover 断开后，任
 
 连接是否成功以 `connect` 的结果为准。找不到指定的连接配置时，MaaCore 会先发出 `ConnectFailed` 消息，再使用通用配置继续连接。
 
+`ConnectionInfo` 中的连接失败消息和 `connect` 失败时返回的错误保留问题类别、MaaCore 给出的失败原因和不受支持的屏幕尺寸。分辨率探测失败后又收到通用的连接失败提示时，错误保留更具体的探测失败原因。
+
 ## 5. 上层的责任
 
 - 父进程和子进程可以使用不同版本的程序，但 Worker 协议版本必须相同。`launch` 在版本不同时返回错误。协议包括子进程的启动方式，更新后的程序必须仍能按原来的参数和环境启动。
@@ -126,7 +133,7 @@ MaaCore 只有在通过 ADB 连接时才报告断开。PlayCover 断开后，任
 - 任务在 `stop` 之后长时间没有停止时调用 `kill`，建议的时限为 60 秒。
 - 出错后建议更换 Worker，而不是重新连接。更换只多约 0.2 秒，而 MaaCore 不一定能从错误中恢复。
 - `CloseDown` 任务的参数中需要指定客户端类型，它不使用连接时的客户端类型。
-- 不将 `ReportRequest` 写入日志，因为其中包含用户 ID。
+- `launch` 的上报处理函数必须立即返回，耗时的操作应在后台完成。不需要上报时可以传入 `drop`。`ReportRequest` 可能包含用户 ID，不能写入日志。
 - `launch` 和 `core_version` 返回之前，对使用的快照持有共享锁，见第 6 节。
 
 ## 6. 快照和锁
@@ -135,6 +142,6 @@ MaaCore 只有在通过 ADB 连接时才报告断开。PlayCover 断开后，任
 
 子进程对 `CoreSpec::locks` 中的文件持有共享锁，直到退出，表示对应的快照正在使用。文件不存在或已被独占时，说明快照正在被删除，`launch` 返回 `VersionRemoved`。在 Windows 上，进程退出后锁可能延迟释放，因此删除快照时遇到占用应跳过，留待下次删除。
 
-子进程在加锁之前，快照可能被删除，因此上层需要先持有共享锁，直到 `launch` 返回。上层不能持有独占锁，否则子进程会认为快照正在被删除。`core_version` 的子进程不加锁，同样由上层持有共享锁，直到它返回。
+子进程在加锁之前，快照可能被删除，因此上层需要先持有共享锁，直到 `launch` 返回。可以调用 `maa_worker::lock_shared(&core)` 获取这些锁。上层不能持有独占锁，否则子进程会认为快照正在被删除。`core_version` 的子进程不加锁，同样由上层持有共享锁，直到它返回。
 
 设备锁不属于这个 crate，由上层持有。上层被强制结束时，设备锁先于子进程释放。子进程随后立即退出，通常早于新程序加载完 MaaCore，但不能完全保证。

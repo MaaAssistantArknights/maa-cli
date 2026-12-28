@@ -3,10 +3,9 @@ use std::fmt;
 use maa_config::task::{
     AccountTasks, Answer, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome,
 };
-use maa_executor::{Login, RunPlan, StopEnv, mask};
+use maa_run_types::{Login, RunPlan, StopEnv};
 use maa_task_params::TaskParams;
 use maa_types::TaskType;
-use serde_json::Value;
 
 /// What a run would do, for `--dry-run`.
 pub struct Preview<'a> {
@@ -69,14 +68,8 @@ fn write_kind(f: &mut fmt::Formatter, kind: TaskType, name: Option<&str>) -> fmt
     Ok(())
 }
 
-/// Writes the parameters, but hides most of the report IDs.
 fn write_params(f: &mut fmt::Formatter, params: &TaskParams) -> fmt::Result {
-    let mut params = serde_json::to_value(params.as_params()).map_err(|_| fmt::Error)?;
-    for name in ["penguin_id", "yituliu_id"] {
-        if let Some(Value::String(secret)) = params.get_mut(name) {
-            *secret = mask(secret);
-        }
-    }
+    let params = serde_json::to_string(&params.as_params()).map_err(|_| fmt::Error)?;
     writeln!(f, ": {params}")
 }
 

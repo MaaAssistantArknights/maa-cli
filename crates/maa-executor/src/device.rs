@@ -41,8 +41,7 @@ impl Executor {
     /// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
     /// - [`Error::Lock`]: The directory of the device could not be created or locked.
     pub fn open(&self, spec: DeviceSpec) -> Result<Device> {
-        spec.check()?;
-        let env = Environment::new(&spec)?;
+        let env = checked_environment(&spec)?;
         self.lock(spec, env)
     }
 
@@ -66,6 +65,33 @@ impl Executor {
             run: None,
         })
     }
+}
+
+/// Checks everything that does not depend on the state of the device.
+///
+/// [`Executor::open`](crate::Executor::open) does this as well.
+///
+/// # Errors
+///
+/// - [`Error::InvalidSpec`]: The address is missing or must not be set.
+/// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
+pub fn check_device(spec: &DeviceSpec) -> Result<()> {
+    checked_environment(spec).map(drop)
+}
+
+fn checked_environment(spec: &DeviceSpec) -> Result<Environment> {
+    match (&spec.environment, spec.connection.address.is_empty()) {
+        (Some(Env::Waydroid | Env::MuMu { .. } | Env::LdPlayer { .. }), false) => {
+            return Err(Error::InvalidSpec(
+                "the environment chooses the address, so it cannot be set",
+            ));
+        }
+        (None, true) => {
+            return Err(Error::InvalidSpec("the address is missing"));
+        }
+        _ => {}
+    }
+    Ok(Environment::new(spec)?)
 }
 
 /// A device that no other program can control.
@@ -236,7 +262,7 @@ mod tests {
         for environment in [env, ld] {
             let mut spec = spec("emulator-5554");
             spec.environment = Some(environment);
-            assert!(matches!(spec.check(), Err(Error::InvalidSpec(_))));
+            assert!(matches!(check_device(&spec), Err(Error::InvalidSpec(_))));
         }
     }
 
@@ -269,7 +295,7 @@ mod tests {
                 emulator: "emulator".to_owned(),
                 args: vec![],
             });
-            assert_eq!(spec.check().is_ok(), valid, "{address}");
+            assert_eq!(check_device(&spec).is_ok(), valid, "{address}");
         }
     }
 

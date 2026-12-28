@@ -12,6 +12,7 @@ base64 = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
 maa-executor = { workspace = true }
+maa-run-types = { workspace = true, features = ["plan"] }
 maa-worker = { workspace = true }
 same-file = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }

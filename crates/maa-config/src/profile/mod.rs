@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use device::DeviceConfig;
 pub use error::Error;
 use log::warn;
-use maa_executor::{
+use maa_run_types::{
     AutoReconnect, Behavior, CoreSpec, DeviceSpec, OcrDevice, RunPlan, SessionPlan,
 };
 use maa_types::ClientType;
@@ -303,7 +303,7 @@ impl TryFrom<RawProfile> for Profile {
 mod tests {
     use std::fs;
 
-    use maa_executor::{Connection, Env, EnvPlan, StopEnv};
+    use maa_run_types::{Connection, Env, EnvPlan, StopEnv};
     use maa_types::TouchMode;
     use serde_json::json;
     use tempfile::TempDir;
