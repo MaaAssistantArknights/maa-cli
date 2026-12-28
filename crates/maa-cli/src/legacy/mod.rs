@@ -254,7 +254,7 @@ fn setup_core(cx: &RunContext) -> Result<()> {
     Assistant::set_user_dir(dirs.state().ensure()?).context("Failed to set user directory!")?;
 
     cx.profile.static_options.apply()?;
-    cx.profile.resources.load(dirs.hot_update_resource())?;
+    cx.profile.resources.load()?;
 
     Ok(())
 }

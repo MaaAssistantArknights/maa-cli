@@ -35,7 +35,7 @@ use tokio::select;
 use self::follow::Interrupt;
 pub use self::{follow::ActiveRun, summary::Summary};
 use super::{
-    CommonArgs, Files, migrate_legacy_tasks_json,
+    CommonArgs, Files,
     preset::{Preset, PresetContext},
 };
 use crate::{
@@ -312,10 +312,6 @@ impl<'a> Runner<'a> {
                 .map(Snapshot::lock_path)
                 .collect(),
         })?;
-        for dir in &spec.core.resources {
-            let hot_update = self.app.dirs().hot_update_resource();
-            migrate_legacy_tasks_json(&dir.join("resource"), hot_update)?;
-        }
         // Resolve paths in the submitting process, which can have a different environment
         // from the daemon.
         match &mut spec.device {
