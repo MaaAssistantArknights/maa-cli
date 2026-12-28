@@ -22,7 +22,7 @@ v2 支援依序登入多個帳號，並在執行任務前檢查設定。0.9 將�
 ### 安裝和更新
 
 - **Linux 預先編譯版**需要 glibc 2.39 或更高版本。舊系統可以用 [Homebrew](01-install.md#套件管理員) 安裝或[從原始碼編譯](01-install.md#從原始碼編譯)。
-- **從原始碼編譯**時，移除 `--features` 中的 `git2`、`vendored-openssl` 和 `vendored-libgit2`。內建 Git 現在始終啟用。
+- **從原始碼編譯**時，移除 `--features` 中的 `git2`。內建 Git 現在始終啟用。
 - **透過 SSH 更新資源**時，系統需要安裝 `ssh`。刪除舊設定中的 `passphrase`，改用 ssh-agent 或在終端機輸入密碼。
 - **指令稿中引用安裝路徑**時，用 `maa dir library`、`maa dir resource` 和 `maa dir hot-update` 取得目前路徑。更新後，MaaCore 和資源所在的目錄可能會變。
 
@@ -30,154 +30,83 @@ v2 支援依序登入多個帳號，並在執行任務前檢查設定。0.9 將�
 
 ## 移轉 v1 設定
 
-從 0.8.0-beta.2 起，已移除逐一轉換檔案的 `maa migrate v1` 指令。先用 `maa dir config` 找到設定目錄，再檢查指令稿、排程和常用指令，確認每個任務搭配哪一份 profile。保留原始檔案，另取新檔名存放 v2 設定。若只改副檔名，maa-cli [只會讀取其中一份](03-profile.md#檔案格式)。
+用 `maa dir config` 找到設定目錄。保留原始檔案，為新檔案取不同的名稱。新的 profile 和任務檔案都要在最上層寫 `version: 2`（TOML 用 `version = 2`）。
 
-### 兩個任務共用一份 v1 profile
+### 寫入 [profile](03-profile.md)（`profiles/`）
 
-以下範例中，`maa run daily` 和 `maa run jp` 使用同一台 ADB 裝置。前者使用陸服官方版，匿名向企鵝物流回報。後者使用日服，不回報。兩個任務都在已開啟的遊戲中執行，結束後保持遊戲開啟。
+| v1 中的位置 | v2 profile |
+| --- | --- |
+| `connection.preset` | `device.type`。一般 ADB 連線用 `Generic`，其他預設見[裝置](04-devices.md) |
+| `connection.address`、`connection.adb_path` | `device.address`、`device.adb_path`。自動取得位址時省略 `address` |
+| `connection.config` | `device.controller.config` |
+| `instance_options.touch_mode` | `device.controller.touch_mode`。`MacPlayTools` 改用 `device.type = "PlayCover"`，省略 `touch_mode` |
+| `instance_options.adb_lite_enabled` | `device.controller.adb_lite` |
+| `instance_options.kill_adb_on_exit` | 刪除，v2 沒有對應設定 |
+| `instance_options.deployment_with_pause` | `behavior.deployment_with_pause` |
+| `resource.global_resource`、`resource.platform_diff_resource` | 刪除，由 `client_type` 和 `device.type` 決定 |
+| `resource.user_resource` | `advanced.user_resource` |
+| `static_options.cpu_ocr`、`static_options.gpu_ocr` | `advanced.inference_engine`。CPU 用 `"cpu"`，GPU 選擇器寫成字串，如 `"webgpu:0"` |
+| `behavior.auto_reconnect` | `true` 改為 `"always"`，`false` 改為 `"never"`。省略時從每次重新登入改為[每個帳號最多一次](03-profile.md#斷線後重新登入) |
+| 任務檔案中的 `client_type` 或 `params.client_type` | `client_type`。刪除任務中的 `params.server`，回報伺服器由用戶端決定 |
+| `StartUp` 的 `params.account_name` | [`account`](03-profile.md#帳號)。多個帳號改在任務檔案的 [`sessions`](06-tasks.md#多個帳號) 中分別寫 `account`，並啟用 `start_game` |
+| `params.report_to_penguin`、`params.penguin_id` | `report.penguin.enable`、`report.penguin.id` |
+| `params.report_to_yituliu`、`params.yituliu_id` | `report.yituliu.enable`、`report.yituliu.id` |
 
-`profiles/default.yaml`
-
-```yaml
-connection:
-  preset: ADB
-  address: "127.0.0.1:5555"
-```
-
-`tasks/daily.yaml`
-
-```yaml
-client_type: Official
-tasks:
-  - type: Fight
-    params:
-      times: { default: 2 }
-      report_to_penguin: true
-    variants:
-      - condition: { type: Weekday, weekdays: [Mon, Wed], timezone: Official }
-        params: { stage: "1-7" }
-      - condition: { type: Weekday, weekdays: [Tue, Thu], timezone: Official }
-        params: { stage: CE-6 }
-```
-
-`tasks/jp.yaml`
-
-```yaml
-client_type: YoStarJP
-tasks:
-  - type: Fight
-    params:
-      stage: { alternatives: ["1-7", "1-8"], default_index: 1 }
-      times: 1
-```
-
-### 依用戶端和回報設定拆分 profile
-
-v2 把用戶端和回報設定移到 profile 中。為這兩組設定各建立一份 profile，執行時用 `-p` 選擇。即使用戶端相同，只要回報開關或 ID 不同，也要分開設定。若原本指定了帳號，請核對 [`account`](03-profile.md#帳號) 或 [`sessions`](06-tasks.md#多個帳號)，並設定 `start_game: true` 以啟用登入。
+使用 ADB 控制器時，設定 `device.controller.type` 為 `ADB`。用戶端、[回報](03-profile.md#回報)開關或 ID 不同時，請分別建立 profile，用 `-p` 選擇。
 
 繁中服請設定 `client_type: txwy`。繁中服不支援回報，請略過 `report` 設定。
 
-`profiles/cn.yaml`
+v2 不再支援 `MaaFwAdb` 觸控模式。請改用 `MaaTouch`。如果原來使用 `MaaFwAdb` 加速模擬器截圖，請在 profile 中選擇[對應的模擬器類型](04-devices.md)。
 
-```yaml
-version: 2
-client_type: Official
-device:
-  type: Generic
-  address: "127.0.0.1:5555"
-  controller: { type: ADB, touch_mode: MiniTouch }
-behavior: { auto_reconnect: always }
-report:
-  penguin: { enable: true }
-```
+### 寫入[任務檔案](06-tasks.md)（`tasks/`）
 
-`profiles/jp.yaml`
+| v1 中的位置 | v2 任務檔案 |
+| --- | --- |
+| `StartUp` 和 `CloseDown` 任務，或 `startup` 和 `closedown` | 刪除這兩類任務，改在檔案最上層設定 `start_game` 和 `close_game`。兩者預設都是 `true`，原本不啟動或不關閉遊戲的要明確設為 `false` |
+| `params` | 固定值留在 `params`。需要提問的參數移到同一層的 [`inputs`](06-tasks.md#執行時輸入參數)，同一參數只寫一處 |
+| `alternatives` | 改為 `options`。`default_index` 仍從 1 開始，原本省略且想預設選第一項的要寫 `default_index: 1` |
+| `deps` | 刪除 `deps`。v2 無法依其他參數的回答決定是否提問，請將不同選項分開設定。 |
+| `variants` | 只有一個分支時，把條件寫在任務的 [`if`](06-tasks.md#條件)，參數併入 `params`。多個分支用 [`overrides`](06-tasks.md#依條件修改參數)，每項寫 `if` 和 `params` |
+| `strategy` | `override_strategy` (`first` / `merge`) |
 
-```yaml
-version: 2
-client_type: YoStarJP
-device:
-  type: Generic
-  address: "127.0.0.1:5555"
-  controller: { type: ADB, touch_mode: MiniTouch }
-behavior: { auto_reconnect: always }
-```
+**請注意略過任務的條件。** v1 沒有符合的分支時會略過任務。v2 沒有符合的 `overrides` 時仍會使用基本參數執行。若要保留略過行為，在任務的 `if` 中用 `any` 列出所有分支的條件。若有無條件分支，省略任務的 `if`。
 
-### 改寫條件和提問
+各分支要問的問題不同時，拆成 `if` 條件互斥的任務。
 
-`daily` 只在遊戲日期的週一到週四執行。v1 沒有符合條件的 `variants` 時會跳過任務，v2 沒有符合條件的 `overrides` 時仍會按基本參數執行。因此先用 `if` 限定執行日期，再用 `overrides` 把週二、週四的關卡改成 CE-6。把次數從 `params` 移到 `inputs`，直接按 Enter 鍵仍為 2 次。
+| 條件中的 `type` | `if` 中的寫法（刪除 `type`） |
+| --- | --- |
+| `Always` | 任務本身省略 `if`。若是 `first` 的最後一個備用分支，用 `not` 反轉前面條件的 `any` |
+| `Weekday` | `weekdays` |
+| `DayMod` | `divisor`、`remainder` |
+| `Time` + `start`、`end` | `time_from`、`time_until` |
+| `DateTime` + `start`、`end` | `date_from`、`date_until` |
+| `OnSideStory` | `on_side_story: true`。刪除 `client`，活動依 profile 的 `client_type` 判斷 |
+| `And` / `Combined` + `conditions` | `all` |
+| `Or` + `conditions` | `any` |
+| `Not` + `condition` | `not` |
 
-`tasks/daily-v2.yaml`
-
-```yaml
-version: 2
-start_game: false
-close_game: false
-tasks:
-  - type: Fight
-    if: { weekdays: [Mon, Tue, Wed, Thu], timezone: Game }
-    params: { stage: "1-7" }
-    inputs:
-      times: { default: 2 }
-    overrides:
-      - if: { weekdays: [Tue, Thu], timezone: Game }
-        params: { stage: CE-6 }
-```
-
-如果原本用 `strategy: merge` 合併多個符合條件的項目，改用 `override_strategy: merge`，並保持原有順序。若不同條件下要問不同的問題，請拆成多個 `if` 條件互斥的任務。
-
-`jp` 的關卡選項從 `alternatives` 改寫到 `options`。`default_index` 仍從 1 開始，固定次數留在 `params`。
-
-`tasks/jp-v2.yaml`
-
-```yaml
-version: 2
-start_game: false
-close_game: false
-tasks:
-  - type: Fight
-    params: { times: 1 }
-    inputs:
-      stage: { options: ["1-7", "1-8"], default_index: 1 }
-```
+`timezone` 原本填用戶端名稱的改為 `Game`，依 profile 中的用戶端計算。原本省略或填整數的維持不變。
 
 ### 比對試執行結果
 
 在 0.8 中分別預覽新舊組合。以下指令用 `--batch` 選擇預設答案。沒有預設值或需要核對其他選項時，請移除 `--batch`，在終端機中輸入相同的答案。透過管線傳入答案時，v2 會自動進入批次模式，忽略管線輸入。
 
 ```bash
-maa run daily --dry-run --batch -vv
-maa run daily-v2 -p cn --dry-run --batch
-maa run jp --dry-run --batch -vv
-maa run jp-v2 -p jp --dry-run --batch
+maa run daily -p default --dry-run --batch -vv
+maa run daily-v2 -p default-v2 --dry-run --batch
 ```
 
 v1 需要先安裝 MaaCore 和資源。摘要中的 `Unstarted` 表示任務並未實際執行，參數請查看 `-vv` 輸出到標準錯誤的 `Adding task` 記錄。v2 會直接印出計畫。請依序核對任務、關卡、次數、用戶端和回報設定，無需逐行比對文字。預覽只反映當下的條件，記得分別檢查按基本參數執行、套用覆寫和跳過任務的情況。
 
-`--dry-run` 不會連線到裝置，請另外核對觸控模式和斷線後重新登入的設定。上面的兩份新 profile 都明確指定了 `MiniTouch` 和 `auto_reconnect: always`。只有在 maa-cli 啟動遊戲時，斷線後才會自動重新登入，因此範例中設定了 `start_game: false` 的任務不會自動重新登入。確認無誤後，再更新指令稿和排程中的任務名稱與 `-p` 參數。
+`--dry-run` 不會連線到裝置。請另外核對觸控模式。v2 只有在本次執行中啟動遊戲才會自動重新登入，`start_game: false` 時即使設為 `"always"` 也不會重新登入。確認後再更新指令稿和排程中的任務名稱及 `-p` 參數。
 
 ### 請 AI Agent 協助移轉
 
 ```text
-請閱讀 https://github.com/MaaAssistantArknights/maa-cli/blob/v0.8.0-beta.2/docs/zh-TW/09-migration.md 協助我把 maa-cli 的 v1 設定移轉到 v2。先用 maa dir config 找到並閱讀整個設定目錄，檢查相關的指令稿和排程，列出實際使用的任務和 profile 組合。
+先執行 maa --version，用對應的版本標籤（Nightly 用 nightly）取代 <ref>，再閱讀 https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/<ref>/docs/zh-TW/09-migration.md 協助我把 maa-cli 的 v1 設定移轉到 v2。先用 maa dir config 找到並閱讀整個設定目錄，檢查相關的指令稿和排程，列出實際使用的任務和 profile 組合。
 保留所有原始檔案，另取新檔名儲存 v2 設定。遇到帳號、登入、回報或消耗理智藥、源石等資源的設定，先問我再決定。請勿在回覆中貼出完整帳號或回報 ID。
 分別用 --dry-run -vv 預覽舊設定、用 --dry-run 預覽新設定，給出相同的答案，逐項比對任務和參數。列出差異、未檢查的條件和無法從預覽驗證的行為。不要實際執行任務，也不要修改指令稿或排程。
 ```
-
-### v1 和 v2 的區別
-
-| v1 | v2 |
-| --- | --- |
-| `variants` 決定任務參數，沒有符合的項目時跳過任務 | 用 [`if`](06-tasks.md#條件) 決定是否執行，用 [`overrides`](06-tasks.md#依條件修改參數) 修改參數 |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }`，不接受用戶端名稱 |
-| `StartUp` 和 `CloseDown` 任務，或 `startup` 和 `closedown` | [`start_game` 和 `close_game`](06-tasks.md#啟動與關閉遊戲)，預設在任務開始前啟動遊戲、結束後關閉遊戲 |
-| 需要互動輸入的參數寫在 `params` 中 | 改寫在 [`inputs`](06-tasks.md#執行時輸入參數) 中 |
-| `StartUp` 的 `account_name` | profile 的 [`account`](03-profile.md#帳號) 或任務檔案的 [`sessions`](06-tasks.md#多個帳號) |
-| `[connection]` 和 `preset` | [`[device]`](04-devices.md) 和 `type`。觸控模式在 `[device.controller]` 中設定，預設值取決於裝置類型 |
-| `[resource]` 中的 `global_resource` 和 `platform_diff_resource` | 由 [`client_type`](03-profile.md#用戶端) 和裝置類型決定 |
-| 每次斷線都重新登入 | [`behavior.auto_reconnect`](03-profile.md#斷線後重新登入) 預設為 `"once"`，每個帳號最多重新登入一次 |
-
-v2 不再支援 `MaaFwAdb` 觸控模式。請改用 `MaaTouch`。如果原來使用 `MaaFwAdb` 加速模擬器截圖，請在 profile 中選擇[對應的模擬器類型](04-devices.md)。
 
 ## 移轉 `cli.toml` 中的資源設定
 

@@ -178,7 +178,17 @@ pub(crate) fn task_file(app: &AppContext, path: &Path) -> PathBuf {
     find_config_file(&path).unwrap_or(path)
 }
 
-const MIGRATION_GUIDE: &str = "https://github.com/MaaAssistantArknights/maa-cli/blob/v0.8.0-beta.2/docs/en-US/09-migration.md#migrate-v1-files";
+fn migration_guide() -> String {
+    let version = &*crate::state::CLI_VERSION;
+    let tag = if version.pre.starts_with("nightly.") {
+        "nightly".to_owned()
+    } else {
+        format!("v{version}")
+    };
+    format!(
+        "https://github.com/MaaAssistantArknights/maa-cli/blob/{tag}/docs/en-US/09-migration.md#migrate-v1-files"
+    )
+}
 
 /// Runs a task file, which must have the same version as the profile.
 ///
@@ -199,8 +209,9 @@ pub fn run_custom(
     }
     if runner.is_some() {
         bail!(
-            "The profile uses config v2, but the task file {} does not. See {MIGRATION_GUIDE}",
-            file.display()
+            "The profile uses config v2, but the task file {} does not. See {}",
+            file.display(),
+            migration_guide()
         );
     }
     if !answers.is_empty() {
@@ -211,9 +222,10 @@ pub fn run_custom(
     }
     if version == Some(None) {
         warn!(
-            "{} uses config v1, which 0.9 will not support. See {MIGRATION_GUIDE} or set \
+            "{} uses config v1, which 0.9 will not support. See {} or set \
              `version` to 1 to hide this warning",
-            file.display()
+            file.display(),
+            migration_guide()
         );
     }
     legacy::run(app, &file, args)

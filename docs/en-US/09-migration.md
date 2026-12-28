@@ -22,7 +22,7 @@ v2 supports multiple accounts in sequence and checks your configuration before r
 ### Installation and updates
 
 - **Prebuilt Linux binaries** require glibc 2.39 or later. On older systems, use [Homebrew](01-install.md#package-managers) or [build from source](01-install.md#build-from-source).
-- **Building from source**: Remove `git2`, `vendored-openssl`, and `vendored-libgit2` from `--features`. Built-in Git support is always enabled.
+- **Building from source**: Remove `git2` from `--features`. Built-in Git support is always enabled.
 - **Resource updates over SSH**: Install `ssh`. Remove `passphrase` from your old settings and use `ssh-agent` or enter the passphrase in the terminal.
 - **Installation paths in scripts**: Get current paths with `maa dir library`, `maa dir resource`, and `maa dir hot-update`. Updates may change where MaaCore and resources live.
 
@@ -30,152 +30,81 @@ On the first update, 0.8 installs MaaCore and resources in new directories and k
 
 ## Migrate v1 files
 
-Version 0.8.0-beta.2 removed `maa migrate v1`, which converted one file at a time. Run `maa dir config` to find your configuration directory. Check your scripts, schedules, and usual commands to see which profile each task uses. Keep the originals and give the v2 files new names. Changing just the extension won't work because maa-cli [reads only one file](03-profile.md#file-formats) per name.
+Run `maa dir config` to locate your files. Keep the originals and use different names for the new files. Set `version: 2` at the top level of both the profile and the task file (`version = 2` in TOML).
 
-### Two tasks sharing a v1 profile
+### [Profile](03-profile.md) settings (`profiles/`)
 
-In this example, `maa run daily` and `maa run jp` use the same ADB device. The first runs on the official mainland China server and reports anonymously to Penguin Statistics. The second runs on the Japanese server with reporting disabled. Both expect the game to be running and leave it open when they finish.
+| Where to find it in v1 | v2 profile |
+| --- | --- |
+| `connection.preset` | `device.type`. Use `Generic` for standard ADB or the appropriate [device type](04-devices.md). |
+| `connection.address`, `connection.adb_path` | `device.address`, `device.adb_path`. Omit `address` for devices that detect it automatically. |
+| `connection.config` | `device.controller.config` |
+| `instance_options.touch_mode` | `device.controller.touch_mode`. For `MacPlayTools`, set `device.type = "PlayCover"` and omit `touch_mode`. |
+| `instance_options.adb_lite_enabled` | `device.controller.adb_lite` |
+| `instance_options.kill_adb_on_exit` | Remove this field. v2 has no equivalent. |
+| `instance_options.deployment_with_pause` | `behavior.deployment_with_pause` |
+| `resource.global_resource`, `resource.platform_diff_resource` | Remove both. `client_type` and `device.type` select the resources. |
+| `resource.user_resource` | `advanced.user_resource` |
+| `static_options.cpu_ocr`, `static_options.gpu_ocr` | `advanced.inference_engine`. Use `"cpu"` for CPU or a GPU selector string such as `"webgpu:0"`. |
+| `behavior.auto_reconnect` | Change `true` to `"always"` and `false` to `"never"`. The default changes from every disconnect to [once per account](03-profile.md#reconnecting-after-a-disconnect). |
+| `client_type` or `params.client_type` in a task file | `client_type`. Remove `params.server` from tasks. The client determines the reporting server. |
+| `params.account_name` in `StartUp` | [`account`](03-profile.md#accounts). For multiple accounts, set `account` in each entry of [`sessions`](06-tasks.md#multiple-accounts) in the task file. Enable `start_game` to log in. |
+| `params.report_to_penguin`, `params.penguin_id` | `report.penguin.enable`, `report.penguin.id` |
+| `params.report_to_yituliu`, `params.yituliu_id` | `report.yituliu.enable`, `report.yituliu.id` |
 
-`profiles/default.yaml`
+For an ADB controller, set `device.controller.type` to `ADB`. If the client, [reporting](03-profile.md#reporting) settings or IDs differ, create separate profiles and select one with `-p`.
 
-```yaml
-connection:
-  preset: ADB
-  address: "127.0.0.1:5555"
-```
+v2 no longer supports `MaaFwAdb` touch mode. Use `MaaTouch` instead. If you used `MaaFwAdb` for faster screenshots, choose the [matching emulator type](04-devices.md) in your profile.
 
-`tasks/daily.yaml`
+### [Task file](06-tasks.md) settings (`tasks/`)
 
-```yaml
-client_type: Official
-tasks:
-  - type: Fight
-    params:
-      times: { default: 2 }
-      report_to_penguin: true
-    variants:
-      - condition: { type: Weekday, weekdays: [Mon, Wed], timezone: Official }
-        params: { stage: "1-7" }
-      - condition: { type: Weekday, weekdays: [Tue, Thu], timezone: Official }
-        params: { stage: CE-6 }
-```
+| Where to find it in v1 | v2 task file |
+| --- | --- |
+| `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | Remove these tasks and set `start_game` and `close_game` at the top level. Both default to `true`. Set each action you previously skipped to `false`. |
+| `params` | Keep fixed values in `params`. Move prompts to [`inputs`](06-tasks.md#runtime-inputs) alongside `params`. Each parameter belongs in only one of the two. |
+| `alternatives` | Rename to `options`. `default_index` still starts at 1. Set `default_index: 1` to keep the implicit first choice from v1. |
+| `deps` | Remove `deps`. v2 cannot make a prompt depend on another answer. Configure the alternatives separately. |
+| `variants` | For one variant, put the condition in the task's [`if`](06-tasks.md#conditions) and merge its parameters into `params`. For multiple variants, use [`overrides`](06-tasks.md#conditional-overrides) with `if` and `params` in each entry. |
+| `strategy` | `override_strategy` (`first` / `merge`) |
 
-`tasks/jp.yaml`
+**Check when tasks should be skipped.** v1 skips a task when no variant matches. v2 runs it with the base parameters when no override matches. To preserve the skip, list all branch conditions under `any` in the task's `if`. Omit the task's `if` if a variant always matches.
 
-```yaml
-client_type: YoStarJP
-tasks:
-  - type: Fight
-    params:
-      stage: { alternatives: ["1-7", "1-8"], default_index: 1 }
-      times: 1
-```
+`overrides` only sets fixed values. For different prompts per branch, use separate tasks with mutually exclusive `if` conditions.
 
-### Separate profiles for different clients and reporting settings
+| Condition `type` | Fields in `if` (remove `type`) |
+| --- | --- |
+| `Always` | Omit the task's `if`. For a final fallback under `first`, wrap the preceding conditions in `any` and negate it with `not`. |
+| `Weekday` | `weekdays` |
+| `DayMod` | `divisor`, `remainder` |
+| `Time` + `start`, `end` | `time_from`, `time_until` |
+| `DateTime` + `start`, `end` | `date_from`, `date_until` |
+| `OnSideStory` | `on_side_story: true`. Remove `client`. The profile's `client_type` determines which events to check. |
+| `And` / `Combined` + `conditions` | `all` |
+| `Or` + `conditions` | `any` |
+| `Not` + `condition` | `not` |
 
-In v2, the profile specifies the game client and reporting settings. Create a profile for each combination and select it with `-p`. Even if two tasks use the same client, they need separate profiles if only one reports results or they use different reporting IDs. If you specified an account in v1, check [`account`](03-profile.md#accounts) or [`sessions`](06-tasks.md#multiple-accounts) and enable login with `start_game: true`.
-
-`profiles/cn.yaml`
-
-```yaml
-version: 2
-client_type: Official
-device:
-  type: Generic
-  address: "127.0.0.1:5555"
-  controller: { type: ADB, touch_mode: MiniTouch }
-behavior: { auto_reconnect: always }
-report:
-  penguin: { enable: true }
-```
-
-`profiles/jp.yaml`
-
-```yaml
-version: 2
-client_type: YoStarJP
-device:
-  type: Generic
-  address: "127.0.0.1:5555"
-  controller: { type: ADB, touch_mode: MiniTouch }
-behavior: { auto_reconnect: always }
-```
-
-### Conditions and prompts
-
-`daily` runs Monday through Thursday by the in-game calendar. In v1, maa-cli skips the task if none of the `variants` match. In v2, it runs the task with the base parameters if none of the `overrides` match. Use `if` to limit the days the task runs, then use `overrides` to switch to CE-6 on Tuesdays and Thursdays. Move `times` from `params` to `inputs` so pressing Enter still selects two runs.
-
-`tasks/daily-v2.yaml`
-
-```yaml
-version: 2
-start_game: false
-close_game: false
-tasks:
-  - type: Fight
-    if: { weekdays: [Mon, Tue, Wed, Thu], timezone: Game }
-    params: { stage: "1-7" }
-    inputs:
-      times: { default: 2 }
-    overrides:
-      - if: { weekdays: [Tue, Thu], timezone: Game }
-        params: { stage: CE-6 }
-```
-
-If you used `strategy: merge` to combine multiple matches, use `override_strategy: merge` and keep the original order. If different conditions call for different prompts, split the task into separate tasks with mutually exclusive `if` conditions.
-
-For `jp`, move the stage choices from `alternatives` to `options`. The first choice still has `default_index: 1`. Keep the fixed run count in `params`.
-
-`tasks/jp-v2.yaml`
-
-```yaml
-version: 2
-start_game: false
-close_game: false
-tasks:
-  - type: Fight
-    params: { times: 1 }
-    inputs:
-      stage: { options: ["1-7", "1-8"], default_index: 1 }
-```
+Replace a client name in `timezone` with `Game` to use the profile's client. Keep integer offsets and omitted time zones unchanged.
 
 ### Comparing dry runs
 
 Use maa-cli 0.8 to preview each task with its old and new profiles. These commands use `--batch` to select the default answers. If a prompt has no default or you want to check other choices, omit `--batch` and enter the same answers in a terminal for both versions. Piping answers into v2 automatically enables batch mode and ignores the piped input.
 
 ```bash
-maa run daily --dry-run --batch -vv
-maa run daily-v2 -p cn --dry-run --batch
-maa run jp --dry-run --batch -vv
-maa run jp-v2 -p jp --dry-run --batch
+maa run daily -p default --dry-run --batch -vv
+maa run daily-v2 -p default-v2 --dry-run --batch
 ```
 
 v1 requires MaaCore and its resources to be installed. `Unstarted` in the summary means the task didn't run. Look for the parameters in the `Adding task` messages that `-vv` writes to standard error. v2 prints the plan directly. Compare the task order, stages, run counts, clients, and reporting settings. The output formats differ, and each preview only covers the current conditions. Check cases where the task runs with its base parameters, uses an override, or gets skipped.
 
-`--dry-run` doesn't connect to the device. Check the touch mode and reconnection policy separately. Both new profiles explicitly set `MiniTouch` and `auto_reconnect: always`. Automatic login after a disconnect only works when maa-cli starts the game, so it won't apply to these tasks with `start_game: false`. Once you've verified the new files, update the task names and `-p` arguments in your scripts and schedules.
+`--dry-run` doesn't connect to the device. Check touch mode separately. v2 only logs in again if it started the game during this run. With `start_game: false`, even `"always"` has no effect. After verification, update task names and `-p` arguments in scripts and schedules.
 
 ### Migration with an AI agent
 
 ```text
-Read https://github.com/MaaAssistantArknights/maa-cli/blob/v0.8.0-beta.2/docs/en-US/09-migration.md and help me migrate my maa-cli configuration from v1 to v2. Run maa dir config, read the entire configuration directory, and check related scripts and scheduled tasks. List the actual task and profile combinations.
+Run maa --version and replace <ref> with the matching tag (nightly for Nightly builds). Read https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/<ref>/docs/en-US/09-migration.md and help me migrate my maa-cli configuration from v1 to v2. Run maa dir config, read the entire configuration directory, and check related scripts and scheduled tasks. List the actual task and profile combinations.
 Keep all original files and give the v2 files new names. Ask me before deciding how to handle accounts, login, reporting, or settings that spend resources such as Sanity potions or Originite Prime. Don't include full account or reporting IDs in your reply.
 Preview the old files with --dry-run -vv and the new files with --dry-run. Use the same answers and compare each task and its parameters. List differences, conditions you didn't cover, and behavior the previews can't verify. Don't run tasks for real or change any scripts or schedules.
 ```
-
-### Differences between v1 and v2
-
-| v1 | v2 |
-| --- | --- |
-| `variants` sets parameters and skips the task if nothing matches | [`if`](06-tasks.md#conditions) decides whether to run; [`overrides`](06-tasks.md#conditional-overrides) changes parameters. |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }` (client names are not accepted). |
-| `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | [`start_game` and `close_game`](06-tasks.md#starting-and-closing-the-game) launch the game before tasks and close it afterward by default. |
-| Interactive parameters in `params` | Move these to [`inputs`](06-tasks.md#runtime-inputs). |
-| `account_name` in `StartUp` | [`account`](03-profile.md#accounts) in the profile or [`sessions`](06-tasks.md#multiple-accounts) in the task file |
-| `[connection]` and `preset` | [`[device]`](04-devices.md) and `type`. Set touch mode in `[device.controller]`. Its default depends on device type. |
-| `global_resource` and `platform_diff_resource` in `[resource]` | Determined by [`client_type`](03-profile.md#game-clients) and device type |
-| Log back in after every disconnect | [`behavior.auto_reconnect`](03-profile.md#reconnecting-after-a-disconnect) defaults to `"once"`, at most one retry per account. |
-
-v2 no longer supports `MaaFwAdb` touch mode. Use `MaaTouch` instead. If you used `MaaFwAdb` for faster screenshots, choose the [matching emulator type](04-devices.md) in your profile.
 
 ## Migrate resource settings in `cli.toml`
 

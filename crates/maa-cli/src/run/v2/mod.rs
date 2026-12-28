@@ -76,7 +76,7 @@ impl<'a> Runner<'a> {
         bail!(
             "The profile {} uses config v1, but config v2 is required. See {}",
             find_profile(app, args)?.display(),
-            super::MIGRATION_GUIDE
+            super::migration_guide()
         )
     }
 
