@@ -22,9 +22,9 @@ How does this PR solve it? Focus on design choices that are not obvious from the
 ## 影响与验证 / Impact and testing
 
 <!--
-用户能感受到什么变化：命令行行为、配置格式、平台支持等。breaking change 请明确写出，纯内部改动写“无”。有用户可见变化时，请同步更新 `crates/maa-cli/docs/` 下所有语言的文档。
+用户能感受到什么变化：命令行行为、配置格式、平台支持等。breaking change 请明确写出，纯内部改动写“无”。有用户可见变化时，请同步更新 `docs/` 下所有语言的文档。
 可以简要说明 CI 之外做了哪些验证；涉及设备连接或平台相关的改动，请说明在哪些平台或设备上实际测试过。
-What will users notice: CLI behavior, config format, platform support? Call out breaking changes explicitly; write "None" for internal-only changes. Update the docs under `crates/maa-cli/docs/` in every language for user-visible changes.
+What will users notice: CLI behavior, config format, platform support? Call out breaking changes explicitly; write "None" for internal-only changes. Update the docs under `docs/` in every language for user-visible changes.
 Briefly note any verification beyond CI. For changes involving device connections or platform-specific behavior, say which platforms or devices you tested on.
 -->
 

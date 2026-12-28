@@ -13,11 +13,13 @@
 ![Beta Release Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2FMaaAssistantArknights%2Fmaa-cli%2Fraw%2Fversion%2Fbeta.json&query=%24.version&prefix=v&label=beta)
 ![Nightly Release Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2FMaaAssistantArknights%2Fmaa-cli%2Fraw%2Fversion%2Falpha.json&query=%24.version&prefix=v&label=nightly)
 
-[简体中文](crates/maa-cli/docs/zh-CN/intro.md)
-| [繁體中文](crates/maa-cli/docs/zh-TW/intro.md)
-| [English](crates/maa-cli/docs/en-US/intro.md)
-| [日本語](crates/maa-cli/docs/ja-JP/intro.md)
-| [한국어](crates/maa-cli/docs/ko-KR/intro.md)
+[![Ask DeepWiki](https://img.shields.io/badge/-Ask_DeepWiki-blue?logo=readthedocs&logoColor=white&labelColor=black)](https://deepwiki.com/MaaAssistantArknights/maa-cli)
+
+[简体中文](docs/zh-CN/README.md)
+| [繁體中文](docs/zh-TW/intro.md)
+| [English](docs/en-US/intro.md)
+| [日本語](docs/ja-JP/intro.md)
+| [한국어](docs/ko-KR/intro.md)
 
 [MAA][maa-home] 的命令行工具，自动完成明日方舟的日常任务。
 
@@ -27,39 +29,49 @@
 
 ## 功能
 
-- **预定义任务**：一条命令执行一个任务，例如 `maa fight 1-7` 刷理智，`maa copilot prts://12345` 抄作业。
+- **预定义任务**：一条命令执行一个任务，例如 `maa fight 1-7` 进行理智作战，`maa copilot prts://12345` 按照作业自动战斗。
 - **自定义任务**：将日常任务写在一个文件中，用 `maa run daily` 依次执行。支持条件、运行时输入和多个账号。
-- **多种设备**：支持安卓模拟器和真机、macOS 上的 PlayCover、Linux 上的 Waydroid。
+- **多种设备**：支持 Windows 上的 MuMu 和雷电模拟器、macOS 上的 MuMu 模拟器 Pro 和 PlayCover、Linux 上的 Waydroid，以及 Android Emulator，也可以通过 ADB 连接其他模拟器和真机。
 - **安装和更新**：安装和更新 MaaCore、资源以及 maa-cli 自身。
 
 ## 快速开始
 
-在 macOS 上使用 Homebrew 安装，其他系统参见[安装](crates/maa-cli/docs/zh-CN/install.md)。Linux 的预编译版本需要 glibc 2.39 或更高版本。
+以下命令适用于 Linux 和 macOS，其中 Linux 需要 glibc 2.39 或更高版本。Windows 和其他安装方式见[安装](docs/zh-CN/01-install.md)。
 
 ```bash
-brew install MaaAssistantArknights/tap/maa-cli
-maa install                # 安装 MaaCore 和资源
-maa init                   # 选择游戏客户端和连接方式
-maa startup                # 启动游戏并登录
-maa fight 1-7 --times 1    # 刷一次 1-7
+# 安装 maa-cli
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash
+# 安装 MaaCore 和资源
+maa install
+# 创建 profile，这里以 macOS 上的 MuMu 模拟器 Pro 为例
+maa init MuMuPro
+# 启动游戏并登录
+maa startup
+```
+
+`maa init` 后面是设备类型，按你的设备选择。完整的设备列表和接下来的步骤见[快速开始](docs/zh-CN/02-quickstart.md)。
+
+如果你使用 AI agent，可以复制以下内容发送给它，让它按照[这份说明](docs/agent.md)帮你完成设置：
+
+```text
+阅读 https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/docs/agent.md，帮我设置 maa-cli。
 ```
 
 ## 文档
 
-- [安装](crates/maa-cli/docs/zh-CN/install.md)
-- [使用](crates/maa-cli/docs/zh-CN/usage.md)
-- [配置](crates/maa-cli/docs/zh-CN/config.md)
-- [自定义任务](crates/maa-cli/docs/zh-CN/tasks.md)
-- [CLI 配置](crates/maa-cli/docs/zh-CN/cli-config.md)
-- [从 0.7 升级](crates/maa-cli/docs/zh-CN/migration.md)
-- [常见问题](crates/maa-cli/docs/zh-CN/faq.md)
-
-[![Ask DeepWiki](https://img.shields.io/badge/-Ask_DeepWiki-blue?logo=readthedocs&logoColor=white&labelColor=black)](https://deepwiki.com/MaaAssistantArknights/maa-cli)
+1. [安装](docs/zh-CN/01-install.md)
+2. [快速开始](docs/zh-CN/02-quickstart.md)
+3. [配置](docs/zh-CN/03-profile.md)
+4. [设备](docs/zh-CN/04-devices.md)
+5. [命令](docs/zh-CN/05-commands.md)
+6. [自定义任务](docs/zh-CN/06-tasks.md)
+7. [定时运行和后台服务](docs/zh-CN/07-background.md)
+8. [更新](docs/zh-CN/08-update.md)
+9. [从 0.7 升级](docs/zh-CN/09-migration.md)
+10. [常见问题](docs/zh-CN/10-faq.md)
 
 ## 参与开发
 
 请参考[贡献指南](CONTRIBUTING.md)和[开发文档](DEVELOPMENT.md)。
-
-由于本项目当前维护者不具备 Windows 环境，对 Windows 平台及相关功能的支持较为有限，**因此我们非常欢迎并迫切需要对 Windows 相关部分的贡献**。
 
 [maa-home]: https://github.com/MaaAssistantArknights/MaaAssistantArknights/

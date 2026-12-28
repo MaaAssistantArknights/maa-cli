@@ -120,4 +120,4 @@ check_interval = 600
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api"` | 下載的地址 |
 | `check_interval` | `600` | 檢查更新的最短間隔，單位為秒。`0` 表示每次都檢查 |
 
-[example-config]: ../../config_examples
+[example-config]: ../../crates/maa-cli/config_examples

@@ -120,4 +120,4 @@ check_interval = 600
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api"` | 다운로드 주소 |
 | `check_interval` | `600` | 업데이트를 확인하는 최소 간격(초). `0`이면 매번 확인 |
 
-[example-config]: ../../config_examples
+[example-config]: ../../crates/maa-cli/config_examples

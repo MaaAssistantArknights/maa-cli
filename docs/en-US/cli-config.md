@@ -120,4 +120,4 @@ Every run updates the events and a few urgent changes of resources, regardless o
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api"` | The address to download from |
 | `check_interval` | `600` | The shortest time in seconds between two checks for updates. `0` always checks |
 
-[example-config]: ../../config_examples
+[example-config]: ../../crates/maa-cli/config_examples
