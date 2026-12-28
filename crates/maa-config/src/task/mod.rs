@@ -768,16 +768,5 @@ tasks:
             assert_error(&yaml("Fight"), expected);
             assert!(yaml_serde::from_str::<TaskFile>(&yaml("Mall")).is_ok());
         }
-
-        let raw: TaskDefinition = yaml_serde::from_str(
-            "{ type: Fight, params: { enable: true, stage: '', series: -1, drops: { '1': 1 }, \
-             medicines: 1 }, inputs: { times: { type: int }, DrGrandet: { default: false } } }",
-        )
-        .unwrap();
-        let task = raw.into_task().unwrap();
-        assert_eq!(
-            maa_task_params::check(task.kind, &task.params),
-            Ok(vec!["medicines".to_owned()])
-        );
     }
 }

@@ -42,7 +42,7 @@ mod schema;
 pub mod template;
 
 #[cfg(feature = "template")]
-pub use field::{Kind, check, known};
+pub use field::{Kind, known};
 #[cfg(feature = "template")]
 pub use input::*;
 #[cfg(feature = "template")]
