@@ -35,8 +35,6 @@ tasks:
 
 需要在結束後保留遊戲時，將 `close_game` 設為 `false`。需要直接操作目前的遊戲時，將 `start_game` 設為 `false`，這時同樣預設在結束後關閉遊戲。
 
-使用 `Generic` 和 [MaaFw 的 Linux 控制單元](config.md#maafw) 時，請手動啟動和關閉遊戲，將 `start_game` 和 `close_game` 都設為 `false`。
-
 `tasks` 中不能使用 `StartUp` 和 `CloseDown`。只需要啟動或者關閉遊戲時，使用 `maa startup` 和 `maa closedown`。
 
 ## 條件

@@ -1397,12 +1397,6 @@ mod tests {
                     .calls("waydroid")
                     .contains("/run/user/42/wayland-test")
             );
-            assert!(matches!(
-                program
-                    .executor
-                    .open(crate::testing::spec("192.168.240.112:5555")),
-                Err(Error::InUse)
-            ));
             device.close().await;
 
             // A standalone close must not load MaaCore or connect to the compositor.

@@ -107,6 +107,9 @@ too_many_lines = "allow"
 [workspace.metadata.typos.files]
 extend-exclude = ["CHANGELOG.md"]
 
+[workspace.metadata.typos.default.extend-identifiers]
+eis_socket_path = "eis_socket_path" # MaaFramework's EIS socket setting
+
 [workspace.metadata.typos.type.md.extend-words]
 zink = "zink" # Mesa's OpenGL driver for Vulkan
 

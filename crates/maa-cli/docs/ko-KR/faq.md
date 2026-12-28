@@ -3,8 +3,8 @@
 ## 기기에 연결할 수 없음
 
 1. 에뮬레이터와 게임이 켜져 있는지 확인합니다. `maa startup`을 제외한 사전 정의 작업은 게임을 시작하지 않습니다.
-2. ADB로 연결할 때는 `adb devices`를 실행하여 기기가 표시되고 상태가 `device`인지 확인합니다. 기기가 표시되지 않으면 먼저 `adb connect <주소>`를 실행합니다. [에뮬레이터 포트][emulator-ports]는 인스턴스마다 다를 수 있습니다. 주소를 지정했다면 `device.controller.address`(AVD는 `device.address`)를 확인하세요.
-3. PlayCover를 사용할 때는 MaaTools가 활성화되어 있고 `device.controller.address`의 포트가 게임 창의 제목 표시줄에 표시된 것과 같은지 확인합니다.
+2. ADB로 연결할 때는 `adb devices`를 실행하여 기기가 표시되고 상태가 `device`인지 확인합니다. 기기가 표시되지 않으면 먼저 `adb connect <주소>`를 실행합니다. [에뮬레이터의 포트][emulator-ports]가 profile의 `address`와 다를 수 있으며, 에뮬레이터를 여러 개 실행하면 포트가 각각 다릅니다.
+3. PlayCover를 사용할 때는 MaaTools가 활성화되어 있고 `address`의 포트가 게임 창의 제목 표시줄에 표시된 것과 같은지 확인합니다.
 4. 해상도를 16:9 비율, 1280x720 이상으로 설정합니다. 로그에 `UnsupportedResolution`이 있으면 지원하지 않는 해상도입니다.
 5. `-vv`를 추가하여 다시 실행하거나 [MaaCore의 로그](usage.md#maacore의-로그)를 확인합니다.
 

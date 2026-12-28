@@ -239,15 +239,18 @@ mod tests {
                     "resources": ["/share/maa"],
                     "locks": [],
                 },
-                "connection": {
+                "client_type": "Official",
+                "device": {
+                    "type": "Waydroid",
                     "adb_path": "/bin/adb",
-                    "address": "",
-                    "config": "Waydroid",
-                    "client_type": "Official",
-                    "touch_mode": "maatouch",
-                    "adb_lite": false,
+                    "controller": {
+                        "ADB": {
+                            "config": "Waydroid",
+                            "touch_mode": "MaaTouch",
+                            "adb_lite": false,
+                        },
+                    },
                 },
-                "environment": "Waydroid",
             },
             "plan": {
                 "sessions": [{
@@ -268,7 +271,9 @@ mod tests {
             "",
             "/device",
             "/device/core",
-            "/device/connection",
+            "/device/device",
+            "/device/device/controller",
+            "/device/device/controller/ADB",
             "/plan",
             "/plan/environment",
             "/plan/behavior",

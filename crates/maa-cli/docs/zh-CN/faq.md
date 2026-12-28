@@ -3,8 +3,8 @@
 ## 无法连接设备
 
 1. 确认模拟器和游戏已经启动。除 `maa startup` 外的预定义任务不会启动游戏。
-2. 使用 ADB 连接时，运行 `adb devices` 确认能看到设备，并且状态为 `device`。没有看到设备时，先运行 `adb connect <地址>`。[模拟器的端口][emulator-ports]可能因实例而异。如果指定了地址，请核对 `device.controller.address`（AVD 用 `device.address`）。
-3. 使用 PlayCover 时，确认已经启用 MaaTools，并且 `device.controller.address` 中的端口与游戏窗口标题栏中的相同。
+2. 使用 ADB 连接时，运行 `adb devices` 确认能看到设备，并且状态为 `device`。没有看到设备时，先运行 `adb connect <地址>`。[模拟器的端口][emulator-ports]可能与 profile 中的 `address` 不同，多开时每个模拟器的端口也不同。
+3. 使用 PlayCover 时，确认已经启用 MaaTools，并且 `address` 中的端口与游戏窗口标题栏中的相同。
 4. 将分辨率设置为 16:9，并且不低于 1280x720。日志中出现 `UnsupportedResolution` 说明分辨率不受支持。
 5. 使用 `-vv` 再次运行，或者查看 [MaaCore 的日志](usage.md#maacore-的日志)。
 

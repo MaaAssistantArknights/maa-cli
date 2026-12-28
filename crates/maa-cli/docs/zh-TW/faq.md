@@ -3,8 +3,8 @@
 ## 無法連線裝置
 
 1. 確認模擬器和遊戲已經啟動。除 `maa startup` 外的預先定義任務不會啟動遊戲。
-2. 使用 ADB 連線時，執行 `adb devices` 確認能看到裝置，並且狀態為 `device`。沒有看到裝置時，先執行 `adb connect <地址>`。[模擬器的連接埠][emulator-ports]可能因執行個體而異。若有指定位址，請核對 `device.controller.address`（AVD 用 `device.address`）。
-3. 使用 PlayCover 時，確認已經啟用 MaaTools，並且 `device.controller.address` 中的連接埠與遊戲視窗標題列中的相同。
+2. 使用 ADB 連線時，執行 `adb devices` 確認能看到裝置，並且狀態為 `device`。沒有看到裝置時，先執行 `adb connect <地址>`。[模擬器的連接埠][emulator-ports]可能與 profile 中的 `address` 不同，多開時每個模擬器的連接埠也不同。
+3. 使用 PlayCover 時，確認已經啟用 MaaTools，並且 `address` 中的連接埠與遊戲視窗標題列中的相同。
 4. 將解析度設定為 16:9，並且不低於 1280x720。日誌中出現 `UnsupportedResolution` 說明解析度不受支援。
 5. 使用 `-vv` 再次執行，或者查看 [MaaCore 的日誌](usage.md#maacore-的日誌)。
 

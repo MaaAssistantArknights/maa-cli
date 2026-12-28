@@ -9,7 +9,7 @@
 | The prebuilt binaries for Linux need glibc 2.39 or newer | [Build from source](install.md#build-from-source) on older systems |
 | [Predefined tasks](usage.md#predefined-tasks) such as `maa fight` need a profile of v2 | Create one with `maa init`, or [migrate](#migrate-config-v1) yours |
 | `maa startup`, `maa closedown` and `maa fight` have no options for the client, the account and the reports any more | Set them in the [profile](config.md#profile) |
-| Both v1 and v2 reject `-a` and `--addr` | Set `connection.address` in v1 or `device.controller.address` in v2 (`device.address` for AVD). Use `-p <name>` to select the profile in scripts and scheduled tasks |
+| Both v1 and v2 reject `-a` and `--addr` | Set `connection.address` (v1) or `device.address` (v2) in the profile. Use `-p <name>` to select it in scripts and scheduled tasks |
 | Files in `overlays/` are not read any more, and a predefined task fails if there is one for it | Move the parameters to the command line or to a [custom task](tasks.md), and delete the file |
 | `maa init` creates a profile of v2, in TOML format by default | If you have task files of v1, choose another name with `--name`, or migrate them first |
 | `maa migrate wpf` creates task files of v2 | Use them with a profile of v2 |
@@ -62,8 +62,7 @@ If a task file does something that v2 cannot do, such as asking for the client, 
 | `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | [`start_game` and `close_game`](tasks.md#start-and-close-the-game), by default the game is started before all tasks and closed after them |
 | Parameters to ask for are in `params` | They are in [`inputs`](tasks.md#inputs) |
 | `account_name` of `StartUp` | [`account`](config.md#account) of the profile, or [`sessions`](tasks.md#several-accounts) of the task file |
-| `[connection]` with `preset` | Set `type` in [`[device]`](config.md#devices). For a regular ADB connection, choose `Generic` and put connection settings in `[device.controller]` |
-| `touch_mode` in `[instance_options]` | `device.controller.touch_mode` now defaults to `MaaTouch` instead of `MiniTouch`. For `MaaFwAdb`, migration prints a message and selects `MaaTouch` |
+| `[connection]` with `preset` | [`[device]`](config.md#devices) with `type`, and the default touch mode is `MaaTouch` instead of `MiniTouch` |
 | `global_resource` and `platform_diff_resource` in `[resource]` | Decided by [`client_type`](config.md#client) and the type of the device |
 | Always logs in again after the connection is lost | [`behavior.auto_reconnect`](config.md#other-options) is `"once"` for each account by default |
 

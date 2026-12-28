@@ -120,7 +120,7 @@ Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指�
 - PlayCover 的游戏未运行时，`screenshot` 和 `click` 同样报错。
 - 同一时间只能有一次运行。运行期间，除 `close` 以外的方法返回 `Busy`。
 - `screenshot` 和 `click` 优先使用已有的连接，失败时重新连接并重试一次，因此设备可能收到两次点击。首次连接后的失败不重试。
-- 运行、截图或点击复用连接前，执行器重新查询 MuMu 的地址、雷电的进程 ID 或 Waydroid 的地址和显示套接字。发生变化时重新连接。查询失败时本次操作报错，后续操作不再复用旧连接。
+- 运行、截图或点击复用连接前，执行器重新查询 MuMu 的地址或雷电的进程 ID。发生变化时重新连接。查询失败时本次操作报错，后续操作不再复用旧连接。使用 Linux 控制单元的 Waydroid 还会核对会话的地址和显示套接字。
 - `close` 不返回错误。MaaCore 未能正常退出时记录警告，并照常释放设备。
 - 丢弃一个操作的 future 即取消该操作，之后仍可使用设备。`close` 除外，丢弃它的 future 等同于丢弃 `Device`。
 - 取消运行使用 `Run::cancel` 或 `close`。
@@ -283,7 +283,7 @@ Waydroid 固定使用 `waydroid`，MuMu 使用 `mumu-<index>`。`Generic` 的 Li
 
 设备锁是 `device.lock` 上的独占锁，从 `open` 持有到 `close`，程序退出时由系统释放。不经过 `Executor` 而控制设备或修改设备目录时，先通过 `DeviceLock::new(device_dir(..))` 获取同一个锁，例如执行 v1 配置和 `maa cleanup`。`device.lock` 不能删除，否则后来的程序会锁住另一个新建的文件，设备锁随之失效。
 
-MuMu 和 Waydroid 就绪后，执行器还会锁定其 ADB 地址，防止通过普通 ADB 同时操作同一实例。地址变化时释放旧地址的锁，关闭设备时释放所有锁。
+MuMu 实例就绪后，执行器还会锁定其 ADB 地址，防止通过普通 ADB 同时操作同一实例。地址已被占用时，连接和停止操作都会失败。地址变化时释放旧地址的锁，关闭设备时释放所有锁。
 
 Linux 控制单元可以通过 UInput 影响整个宿主机。Waydroid 使用它时还要持有 `linux-display` 的锁，和 `Generic` 互斥。
 

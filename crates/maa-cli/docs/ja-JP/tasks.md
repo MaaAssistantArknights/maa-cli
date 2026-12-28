@@ -35,8 +35,6 @@ tasks:
 
 終了後もゲームを残すには、`close_game` を `false` にします。現在のゲームをそのまま操作するには、`start_game` を `false` にします。この場合も、デフォルトでは終了後にゲームを終了します。
 
-`Generic` で [MaaFw の Linux 制御ユニット](config.md#maafw)を使う場合は、ゲームを手動で起動・終了し、`start_game` と `close_game` を両方とも `false` にしてください。
-
 `tasks` に `StartUp` と `CloseDown` は使用できません。ゲームの起動または終了だけを行う場合は、`maa startup` と `maa closedown` を使用します。
 
 ## 条件

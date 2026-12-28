@@ -70,47 +70,54 @@ Profile 位于 `$MAA_CONFIG_DIR/profiles` 目录中。默认使用 `default`，�
 
 ### 设备
 
-`[device]` 中的 `type` 必填，指定要操作的设备。`[device.controller]` 决定如何截图和操作设备。使用默认设置时可以省略整个表，否则必须填写控制器的 `type`。
+`device.type` 指定设备的类型：
 
-| `device.type` | 设备 | 默认控制器 | 其他控制器 |
-| --- | --- | --- | --- |
-| `Generic` | 安卓模拟器、真机或独立的 Wayland 显示环境 | `ADB` | [`MaaFw`](#maafw) |
-| `MuMuPro` | macOS 上的 MuMu 模拟器 Pro | `ADB` | — |
-| `Androws` | Windows 上的腾讯应用宝 | `ADB` | — |
-| `MuMu` | MuMu (Windows) | `MuMu` | `ADB` |
-| `LDPlayer` | 雷电模拟器 (Windows) | `LDPlayer` | `ADB` |
-| `AVD` | Android Emulator 或 ModAVD | `ModAVD` | `ADB` |
-| `PlayCover` | macOS 上通过 PlayCover 运行的 iOS 客户端 | `PlayTools` | — |
-| `Waydroid` | Linux 上的 Waydroid | `ADB` | [`MaaFw`](#maafw) |
+| `type` | 设备 | `address` 的默认值 |
+| --- | --- | --- |
+| `ADB` | 可以通过 ADB 连接的任意模拟器或者真机 | 唯一在线的设备 |
+| `AVD` | Android Emulator 或 ModAVD | 指定 `avd_name` 时为 `emulator-5554`，否则为唯一在线的设备 |
+| `MuMu` | MuMu (Windows) | 由 MuMuManager 获取，不能设置 |
+| `LDPlayer` | 雷电模拟器 (Windows) | 根据 `index` 确定，不能设置 |
+| `MuMuPro` | macOS 上的 MuMu 模拟器 Pro | `127.0.0.1:16384` |
+| `Androws` | Windows 上的腾讯应用宝 | `127.0.0.1:5555` |
+| `Waydroid` | Linux 上的 Waydroid | 自动获取，不能设置 |
+| `PlayCover` | macOS 上通过 PlayCover 运行的 iOS 客户端 | `127.0.0.1:1717` |
 
 #### 模拟器和真机
-
-要通过地址或序列号连接 ADB 设备，选择 `Generic`。只有一台设备在线时，可以省略整个 `[device.controller]`。
 
 ```toml
 version = 2
 
 [device]
-type = "Generic"
-
-[device.controller]
 type = "ADB"
 address = "127.0.0.1:5555"
+adb_path = "/path/to/adb"
 ```
 
-`MuMuPro` 和 `Androws` 会查找模拟器自带的 `adb`，默认地址分别为 `127.0.0.1:16384` 和 `127.0.0.1:5555`。这两种预设和 `Generic` 的 ADB 设置都写在 `[device.controller]` 中。
+不同的模拟器使用不同的端口，参见[模拟器端口][emulator-ports]。也可以使用 `adb devices` 列出的序列号，例如 `emulator-5554`。只有一台设备在线时可以省略 `address`。没有设置 `adb_path` 时使用环境变量 `PATH` 中的 `adb`，大多数模拟器也自带 `adb`。
+
+`MuMuPro` 和 `Androws` 使用模拟器自带的 `adb`，通常不需要设置其他字段：
+
+```toml
+version = 2
+
+[device]
+type = "MuMuPro"
+```
+
+`ADB`、`MuMuPro`、`Androws` 和 `Waydroid` 接受以下字段。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `address` | 见上文 | [模拟器地址和端口][emulator-ports]，或 `adb devices` 列出的序列号，例如 `emulator-5554` |
-| `adb_path` | `PATH` 中或模拟器自带的 `adb` | `adb` 可执行文件的路径 |
-| `touch_mode` | `MaaTouch` | [触控模式][touch-modes]，也可以选 `MiniTouch` 或 `ADB` |
-| `adb_lite` | `false` | 尽可能使用 MaaCore 内置的 ADB 客户端 |
-| `config` | 根据设备和系统自动选择 | MaaCore 资源中 `config.json` 的 `configName`，通常不需要设置 |
+| `address` | 见上表 | 设备的地址或者序列号。`Waydroid` 不支持 |
+| `adb_path` | `adb` 或者模拟器自带的 `adb` | `adb` 可执行文件的路径 |
+| `touch_mode` | `MaaTouch` | [触控模式][touch-modes]，可选值为 `MaaTouch`、`MiniTouch`、`ADB` 和 `MaaFwAdb` |
+| `adb_lite` | `false` | 使用 MaaCore 自带的 ADB 客户端代替 `adb` |
+| `config` | 由设备类型和系统决定 | MaaCore 的连接配置，通常不需要设置。可选值为 MaaCore 资源中 `config.json` 的 `configName` |
 
 #### MuMu / 雷电模拟器 (Windows)
 
-`maa init` 会尝试从 Windows 注册表检测安装目录。按回车接受检测结果，或输入其他目录。
+`maa init` 会尝试从 Windows 注册表检测安装目录。按回车接受检测结果，或输入其他目录。选择实例编号和是否启用快速截图即可，无需填写 ADB 地址。
 
 ```toml
 version = 2
@@ -120,15 +127,14 @@ type = "MuMu"
 path = 'C:\Program Files\Netease\MuMu'
 index = 0
 lifecycle = "auto"
+extras = true
 ```
 
 将 `path` 设为模拟器安装目录，`index` 设为实例编号（默认为 0）。使用雷电时，改为 `type = "LDPlayer"`，并将 `path` 指向包含 `ldconsole.exe` 的目录。请开启本地 ADB 调试。
 
 MuMu 和雷电都不接受 `address`。MuMu 由管理器提供 ADB 地址。雷电使用 `emulator-` 加上 `5554 + 2 × index`，例如 1 号实例使用 `emulator-5556`。雷电 9 和 14 的同号实例会使用同一端口，请勿同时启动。
 
-默认使用与模拟器同名的控制器，MaaCore 会比较增强截图和 ADB 截图的速度，选择最快的方式。要禁用增强截图，在 `[device.controller]` 中设置 `type = "ADB"`。两种方式都按 [Waydroid](#waydroid) 的 `lifecycle` 规则启停模拟器。
-
-专用控制器和普通 ADB 都只能设置 `touch_mode` 和 `adb_lite`。雷电默认使用 `MiniTouch`，MuMu 默认使用 `MaaTouch`。使用 `MuMu` 专用控制器时，还可以设置 `touch_mode = "MuMu"` 启用原生触控，选择其他触控模式仍可使用增强截图。
+启动游戏的任务按 [Waydroid](#waydroid) 的 `lifecycle` 规则启动和停止模拟器。`extras` 默认为 `true`，允许 MaaCore 测试模拟器的快速截图接口并选择最快的方式。设为 `false` 可禁用截图增强，不影响自动启动。`adb_lite` 默认为 `false`。
 
 #### Android Emulator
 
@@ -140,16 +146,18 @@ type = "AVD"
 avd_name = "demo"
 ```
 
-以下字段写在 `[device]` 中。
+`AVD` 接受以下字段，不支持 `ADB` 的其他字段。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `avd_name` | | 要启动的虚拟设备，`emulator -list-avds` 可以列出名称。不设置时，只连接已经运行的模拟器 |
-| `address` | 指定 `avd_name` 时为 `emulator-5554`，否则为唯一在线的设备 | `emulator-` 加控制台的端口。设置 `avd_name` 时，使用该端口启动 |
+| `address` | 见上表 | `emulator-` 加控制台的端口。设置 `avd_name` 时，使用该端口启动 |
 | `lifecycle` | `auto` | 是否启动和停止模拟器，可选值与 [Waydroid](#waydroid) 相同。只能与 `avd_name` 一起使用 |
 | `window` | `false` | 由 maa-cli 启动时是否显示模拟器的窗口 |
 | `gpu` | `host` | 由 maa-cli 启动时的渲染方式，即模拟器的 `-gpu` 参数。`host` 使用显卡，显卡或驱动不支持时可以改为 `software`。Linux 上没有 `DISPLAY` 时默认为 `auto`。该设置优先于虚拟设备自己的设置 |
 | `sdk_path` | 自动查找 | Android SDK 的目录。默认依次使用 `ANDROID_HOME`、Android Studio 的默认目录和 `PATH` 中的 `adb`、`emulator`。ModAVD 填写其根目录下的 `sdk` |
+| `extras` | `true` | 使用 ModAVDExtras 加速截图和触控。设为 `false` 时不查找也不下载该库 |
+| `adb_lite` | `false` | 使用 MaaCore 自带的 ADB 客户端代替 `adb` |
 
 `maa device start` 和 `maa device stop` 也可以启动和停止设置了 `avd_name` 的模拟器。
 
@@ -157,16 +165,9 @@ avd_name = "demo"
 
 在没有桌面的 Linux 上，`auto` 使用软件渲染，CPU 占用较高。要使用显卡，可以通过 `GALLIUM_DRIVER=zink xvfb-run -a` 运行 maa，需要安装 Xvfb 和显卡的 Mesa 驱动。
 
-默认的 `ModAVD` 控制器只能设置 `adb_lite`，触控由控制器自动处理。maa-cli 先在 Android SDK 上一级目录的 `extras/` 中查找 ModAVD 自带的 [ModAVDExtras][modavd]。MaaCore（v6.23.0 起）通过该库直接读取模拟器画面，并通过控制台触控。
+启用 `extras` 时，maa-cli 先在 Android SDK 上一级目录的 `extras/` 中查找 ModAVD 自带的 [ModAVDExtras][modavd]。MaaCore（v6.23.0 起）通过该库直接读取模拟器画面，并通过控制台触控。模拟器启用了 `GuestAngle` 功能时，使用该库会使模拟器崩溃或截图全黑，需要设置 `extras = false`。
 
 在 Apple Silicon Mac、Windows x86-64 和 Linux x86-64（glibc 2.34 起）上，找不到自带的库时，maa-cli 使用数据目录（`maa dir data`）下的 `modavd/v1.0.2/extras/`。首次需要时自动下载并校验 SHA-256，`--dry-run` 不下载。下载或校验失败时，maa-cli 会发出警告，改用较慢的 ADB 截图，下次运行时重试。其他平台不自动下载。
-
-启用了 `GuestAngle` 时，使用该库可能导致模拟器崩溃或截图全黑。在 profile 中加入以下设置可跳过库的查找和下载，改用普通 ADB。此时控制器只接受 `touch_mode` 和 `adb_lite`。
-
-```toml
-[device.controller]
-type = "ADB"
-```
 
 #### PlayCover
 
@@ -177,9 +178,6 @@ version = 2
 
 [device]
 type = "PlayCover"
-
-[device.controller]
-type = "PlayTools"
 address = "127.0.0.1:1717" # 默认值
 screencap_mode = "Default" # 截图方式，可选值为 "Default"、"BGR" 和 "SCK"
 ```
@@ -198,8 +196,6 @@ type = "Waydroid"
 lifecycle = "auto"
 ```
 
-Waydroid 自动获取地址，不能设置 `address`。如需指定 `adb_path`，请写在 `[device]` 中。默认的 `ADB` 控制器可在 `[device.controller]` 中设置 `config`、`touch_mode` 和 `adb_lite`。
-
 `maa startup` 和[启动游戏](tasks.md#启动和关闭游戏)的自定义任务可以自动启动 Waydroid，其他任务要求它已经运行。`lifecycle` 指定是否启动和停止它：
 
 | `lifecycle` | Waydroid 没有运行时 | 任务文件关闭游戏时 |
@@ -210,58 +206,6 @@ Waydroid 自动获取地址，不能设置 `address`。如需指定 `adb_path`�
 
 `maa device start` 和 `maa device stop` 可以手动启动和停止 Waydroid，不受 `lifecycle` 影响。停止 Waydroid 时，游戏随之关闭。
 
-#### MaaFw
-
-##### Linux
-
-截图和输入默认使用 `Wlr`，作用于整个显示输出，可能误操作宿主桌面。**请只在专用的隔离显示环境中使用 `Wlr`。**
-
-`Generic` 使用 `WAYLAND_DISPLAY`，也可以用 `wayland_display` 指定 Wayland 套接字。`target_is_pc` 默认为 `false`。请手动启动和关闭游戏，并在[任务文件](tasks.md#启动和关闭游戏)中将 `start_game` 和 `close_game` 都设为 `false`。
-
-`Waydroid` 的套接字必须与 Waydroid 会话一致，`target_is_pc` 固定为 `false`。游戏仍由 `adb` 启停。
-
-以下示例改用 `PipeWire` 截图和 `UInput` 输入，请将套接字、节点编号和分辨率换成实际值。
-
-```toml
-version = 2
-
-[device]
-type = "Generic"
-
-[device.controller]
-type = "MaaFw"
-control_unit = "Linux"
-wayland_display = "wayland-maa"
-
-[device.controller.screencap]
-type = "PipeWire"
-node_id = 42
-
-[device.controller.input]
-type = "UInput"
-width = 1280
-height = 720
-```
-
-`PipeWire` 的 `node_id` 和 `UInput` 的 `width`、`height` 都必须为正整数。`UInput` 的 `device_path` 默认为 `/dev/uinput`。也可以将 `[device.controller.input]` 的内容换为 `type = "Libei"` 和 `socket_path`，指定输入套接字的路径。
-
-##### AndroidNative
-
-只有 `Generic` 可以选择 `AndroidNative`，需要 Android 运行环境。`library_path` 和 `screen_resolution` 必填，`display_id` 默认为 `0`，`force_stop` 默认为 `false`。
-
-```toml
-version = 2
-
-[device]
-type = "Generic"
-
-[device.controller]
-type = "MaaFw"
-control_unit = "AndroidNative"
-library_path = "/path/to/library"
-screen_resolution = { width = 1280, height = 720 }
-```
-
 ### 客户端
 
 `client_type` 指定游戏客户端，默认为官服：
@@ -271,7 +215,7 @@ version = 2
 client_type = "YoStarJP"
 
 [device]
-type = "Generic"
+type = "ADB"
 ```
 
 | `client_type` | 客户端 | 时区 | 切换账号 | 上报 |

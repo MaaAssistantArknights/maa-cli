@@ -37,7 +37,7 @@ pub(crate) struct Control {
     /// It stays here even if an operation is abandoned, so that whoever loads MaaCore again or
     /// unlocks the device first waits for the end of the process.
     pub loaded: Option<Loaded>,
-    /// A dynamic ADB address can also be accessed through a generic ADB profile.
+    /// MuMu's dynamic address can also be used by a generic ADB profile.
     pub adb_lock: Option<(String, DeviceLock)>,
     pub _display_lock: Option<DeviceLock>,
     /// The lock of the device. It is the last field, so that the worker is dropped before the
@@ -122,15 +122,13 @@ impl Control {
     }
 
     /// Recheck the instance before using ADB, even if there is no connected worker.
-    pub async fn close_game(&mut self) -> Result<()> {
+    pub async fn close_game(&self) -> Result<()> {
         let Environment::Waydroid(waydroid) = &self.env else {
             return Err(Error::InvalidSpec("ADB game control requires Waydroid"));
         };
-        let waydroid = waydroid.clone();
         let (address, _) = waydroid
             .ensure_running(false, &mut false, crate::env::START_LIMIT)
             .await?;
-        self.lock_adb(&address).await?;
         waydroid
             .game(&address, self.spec.client_type.to_package(), false)
             .await?;
@@ -166,7 +164,7 @@ impl Control {
             .and_then(|target| self.resolve_display(target));
         *started_env |= started && self.env.exists();
         if started
-            || (matches!(self.env, Environment::Windows(_) | Environment::Waydroid(_))
+            || ((matches!(self.env, Environment::Windows(_)) || self.uses_adb_for_game())
                 && target.is_err())
         {
             self.disconnect();
@@ -208,27 +206,20 @@ impl Control {
         {
             loaded.state = State::Broken;
         }
-        let address = match target {
-            Target::Windows(instance) if matches!(self.spec.device, DeviceKind::MuMu { .. }) => {
-                &instance.address
+        if let Target::Windows(target) = target
+            && matches!(self.spec.device, DeviceKind::MuMu { .. })
+        {
+            let name = dir_name(&target.address);
+            if let Some((previous, _)) = &self.adb_lock {
+                if *previous == name {
+                    return Ok(());
+                }
+                self.unload().await;
+                self.adb_lock = None;
             }
-            Target::Waydroid { address, .. } => address,
-            _ => return Ok(()),
-        };
-        self.lock_adb(address).await
-    }
-
-    async fn lock_adb(&mut self, address: &str) -> Result<()> {
-        let name = dir_name(address);
-        if let Some((previous, _)) = &self.adb_lock {
-            if *previous == name {
-                return Ok(());
-            }
-            self.unload().await;
-            self.adb_lock = None;
+            let lock = DeviceLock::new(&self.user_dir.with_file_name(&name))?;
+            self.adb_lock = Some((name, lock));
         }
-        let lock = DeviceLock::new(&self.user_dir.with_file_name(&name))?;
-        self.adb_lock = Some((name, lock));
         Ok(())
     }
 
@@ -253,11 +244,6 @@ impl Control {
         self.disconnect();
         if matches!(self.env, Environment::Windows(_)) && !self.refresh_environment().await? {
             return Ok(());
-        }
-        if let Environment::Waydroid(session) = &self.env
-            && let Some(address) = session.active_address().await?
-        {
-            self.lock_adb(&address).await?;
         }
         Ok(self.env.stop().await?)
     }
@@ -324,7 +310,7 @@ impl Control {
                 Environment::Windows(_) => {
                     self.refresh_environment().await?;
                 }
-                Environment::Waydroid(_) => {
+                Environment::Waydroid(_) if self.uses_adb_for_game() => {
                     self.ensure_running(MayStart::default(), &mut false).await?;
                 }
                 _ => {}

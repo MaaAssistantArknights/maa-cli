@@ -32,7 +32,7 @@ impl Executor {
     /// Opens a device and locks it, so that no other program can control it.
     ///
     /// This returns immediately. MaaCore is loaded when it is needed for the first time.
-    /// For `MuMu` and Waydroid, the ADB address is locked once it is known. An operation can
+    /// For `MuMu`, the ADB address is locked once it is known. An operation can
     /// still fail with [`Error::InUse`] if another program already controls that address.
     ///
     /// # Errors

@@ -249,14 +249,6 @@ impl Waydroid {
         }
     }
 
-    /// An active session can be stopped without unfreezing it or waiting for Android to boot.
-    pub async fn active_address(&self) -> Result<Option<String>> {
-        match super::limited(QUERY_LIMIT, "the Waydroid session", self.status()).await? {
-            Status::Running(ip, _) => Ok(Some(format!("{ip}:5555"))),
-            _ => Ok(None),
-        }
-    }
-
     pub async fn is_running(&self) -> Result<bool> {
         Ok(self.status().await? != Status::Stopped)
     }

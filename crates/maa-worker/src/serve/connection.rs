@@ -157,19 +157,25 @@ fn maafw_extras(unit: &MaaFw) -> Value {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::num::NonZeroU32;
-
-    use maa_run_types::{
-        Adb, AndroidNative, ClientType, LinuxControl, PlayTools, ScreenResolution,
-    };
+    use maa_run_types::{Adb, AdbTouchMode as Touch, ClientType, PlayTools};
 
     use super::*;
 
-    fn connection(controller: Controller) -> Connection {
-        Connection {
+    fn check(controller: Controller, config: &str, mode: &str, extras: Option<Value>) {
+        let connection = Connection {
             client_type: ClientType::Txwy,
             controller,
-        }
+        };
+        let params = ConnectParams::from(&connection);
+        assert_eq!(params.client_type, "txwy");
+        let endpoint = match connection.controller {
+            Controller::PlayTools(_) => ("", "localhost:1717", false),
+            Controller::MaaFw(_) => ("", "", false),
+            _ => ("sdk/adb", "emulator-5558", true),
+        };
+        assert_eq!((params.adb_path, params.address, params.adb_lite), endpoint);
+        assert_eq!((params.config, params.touch_mode), (config, mode));
+        assert_eq!(params.extras, extras);
     }
 
     #[test]
@@ -179,43 +185,27 @@ mod tests {
             address: "emulator-5558".into(),
             adb_lite: true,
         };
-        let check = |controller, config: &str, touch: &str, extras: Option<Value>| {
-            let connection = connection(controller);
-            let params = ConnectParams::from(&connection);
-            assert_eq!(params.client_type, "txwy");
-            assert_eq!(
-                (params.adb_path, params.address),
-                ("sdk/adb", "emulator-5558")
-            );
-            assert!(params.adb_lite);
-            assert_eq!((params.config, params.touch_mode), (config, touch));
-            assert_eq!(params.extras, extras);
-        };
         let mumu = |touch_mode| Controller::MuMu {
             adb: adb(),
             path: "MuMu".into(),
             index: 2,
             touch_mode,
         };
-        for (touch_mode, mumu_mode, expected) in [
-            (AdbTouchMode::Adb, MuMuTouchMode::Adb, "adb"),
-            (
-                AdbTouchMode::MiniTouch,
-                MuMuTouchMode::MiniTouch,
-                "minitouch",
-            ),
-            (AdbTouchMode::MaaTouch, MuMuTouchMode::MaaTouch, "maatouch"),
+        for (touch_mode, mumu_mode, name) in [
+            (Touch::Adb, MuMuTouchMode::Adb, "adb"),
+            (Touch::MiniTouch, MuMuTouchMode::MiniTouch, "minitouch"),
+            (Touch::MaaTouch, MuMuTouchMode::MaaTouch, "maatouch"),
         ] {
             let controller = Adb {
                 adb: adb(),
                 config: "Androws".into(),
                 touch_mode,
             };
-            check(Controller::Adb(controller), "Androws", expected, None);
+            check(Controller::Adb(controller), "Androws", name, None);
             check(
                 mumu(mumu_mode),
                 "MuMuEmulator12",
-                expected,
+                name,
                 Some(json!({"path": "MuMu", "index": 2})),
             );
         }
@@ -225,90 +215,76 @@ mod tests {
             "MumuExtras",
             Some(json!({"path": "MuMu", "index": 2, "touch": true})),
         );
+        let ld = Controller::LdPlayer {
+            adb: adb(),
+            path: "LD".into(),
+            index: 2,
+            pid: 88u32.try_into().unwrap(),
+            touch_mode: Touch::MiniTouch,
+        };
         check(
-            Controller::LdPlayer {
-                adb: adb(),
-                path: "LD".into(),
-                index: 2,
-                pid: NonZeroU32::new(88).unwrap(),
-                touch_mode: AdbTouchMode::MiniTouch,
-            },
+            ld,
             "LDPlayer",
             "minitouch",
             Some(json!({"path": "LD", "index": 2, "pid": 88})),
         );
-        check(
-            Controller::ModAvd {
-                adb: adb(),
-                root: "avd".into(),
-            },
-            "ModAVD",
-            "ModAvdExtras",
-            Some(json!({"root": "avd"})),
-        );
+        let avd = Controller::ModAvd {
+            adb: adb(),
+            root: "avd".into(),
+        };
+        check(avd, "ModAVD", "ModAvdExtras", Some(json!({"root": "avd"})));
     }
 
     #[test]
     fn play_tools() {
-        for (screencap_mode, expected) in [
+        for (screencap_mode, config) in [
             (ScreencapMode::Default, "CompatMac"),
             (ScreencapMode::Bgr, "MacBGR"),
             (ScreencapMode::Sck, "MacSCK"),
         ] {
-            let connection = connection(Controller::PlayTools(PlayTools {
+            let play = PlayTools {
                 address: "localhost:1717".into(),
                 screencap_mode,
-            }));
-            let params = ConnectParams::from(&connection);
-            assert_eq!((params.adb_path, params.address), ("", "localhost:1717"));
-            assert!(!params.adb_lite);
-            assert_eq!(
-                (params.config, params.touch_mode),
-                (expected, "MacPlayTools")
-            );
-            assert_eq!(params.extras, None);
+            };
+            check(Controller::PlayTools(play), config, "MacPlayTools", None);
         }
     }
 
     #[test]
     fn maafw_control_units() {
-        let check = |unit, extras| {
-            let connection = connection(Controller::MaaFw(unit));
-            let params = ConnectParams::from(&connection);
-            assert_eq!((params.config, params.touch_mode), ("MaaFw", "MaaFw"));
-            assert_eq!((params.adb_path, params.address), ("", ""));
-            assert!(!params.adb_lite);
-            assert_eq!(params.extras, Some(extras));
-        };
-        let width = NonZeroU32::new(1920).unwrap();
-        let height = NonZeroU32::new(1080).unwrap();
-        let linux = |target_is_pc, control| MaaFw::Linux {
-            target_is_pc,
-            control,
-        };
+        use maa_run_types::{AndroidNative, LinuxControl, ScreenResolution};
+
+        let unit = |unit, extras| check(Controller::MaaFw(unit), "MaaFw", "MaaFw", Some(extras));
+        let width = 1920u32.try_into().unwrap();
+        let height = 1080u32.try_into().unwrap();
         let wlr = LinuxControl {
             wayland_display: Some("/run/wayland-1".into()),
             ..LinuxControl::default()
         };
-        check(
+        let linux = |target_is_pc, control| MaaFw::Linux {
+            target_is_pc,
+            control,
+        };
+        unit(
             linux(false, wlr.clone()),
             json!({
                 "control_unit": "MaaLinuxControlUnit", "target_is_pc": false,
                 "screencap_method": 1, "input_method": 1, "wlr_socket_path": "/run/wayland-1",
             }),
         );
-        check(
-            linux(true, LinuxControl {
-                wayland_display: None,
-                screencap: LinuxScreencap::PipeWire {
-                    node_id: NonZeroU32::new(42).unwrap(),
-                },
-                input: LinuxInput::UInput {
-                    device_path: "/dev/custom".into(),
-                    width,
-                    height,
-                },
-            }),
+        let pipewire = LinuxControl {
+            wayland_display: None,
+            screencap: LinuxScreencap::PipeWire {
+                node_id: 42u32.try_into().unwrap(),
+            },
+            input: LinuxInput::UInput {
+                device_path: "/dev/custom".into(),
+                width,
+                height,
+            },
+        };
+        unit(
+            linux(true, pipewire),
             json!({
                 "control_unit": "MaaLinuxControlUnit", "target_is_pc": true,
                 "screencap_method": 4, "pw_node_id": 42,
@@ -316,26 +292,28 @@ mod tests {
                 "uinput_screen_width": 1920, "uinput_screen_height": 1080,
             }),
         );
-        check(
-            linux(false, LinuxControl {
-                input: LinuxInput::Libei {
-                    socket_path: "/run/eis".into(),
-                },
-                ..wlr
-            }),
+        let libei = LinuxControl {
+            input: LinuxInput::Libei {
+                socket_path: "/run/eis".into(),
+            },
+            ..wlr
+        };
+        unit(
+            linux(false, libei),
             json!({
                 "control_unit": "MaaLinuxControlUnit", "target_is_pc": false,
                 "screencap_method": 1, "wlr_socket_path": "/run/wayland-1",
                 "input_method": 4, "eis_socket_path": "/run/eis",
             }),
         );
-        check(
-            MaaFw::AndroidNative(AndroidNative {
-                library_path: "libbridge.so".into(),
-                screen_resolution: ScreenResolution { width, height },
-                display_id: 3,
-                force_stop: true,
-            }),
+        let native = AndroidNative {
+            library_path: "libbridge.so".into(),
+            screen_resolution: ScreenResolution { width, height },
+            display_id: 3,
+            force_stop: true,
+        };
+        unit(
+            MaaFw::AndroidNative(native),
             json!({
                 "control_unit": "MaaAndroidNativeControlUnit", "library_path": "libbridge.so",
                 "screen_resolution": {"width": 1920, "height": 1080}, "display_id": 3, "force_stop": true,
