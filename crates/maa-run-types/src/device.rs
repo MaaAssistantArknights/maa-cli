@@ -43,6 +43,12 @@ pub enum DeviceKind {
         touch_mode: AdbTouchMode,
     },
     PlayCover(PlayTools),
+    Win32 {
+        /// Absolute executable path for launch, or discover an existing Arknights.exe.
+        path: Option<String>,
+        window_name: Option<String>,
+        controller: crate::Win32Methods,
+    },
 }
 
 impl DeviceKind {
@@ -69,6 +75,7 @@ impl DeviceKind {
             ],
             Self::Waydroid { adb_path, .. } => [Some(adb_path), None, None],
             Self::PlayCover(_) => [None; 3],
+            Self::Win32 { path, .. } => [path.as_ref(), None, None],
         };
         paths.into_iter().flatten().map(Path::new)
     }

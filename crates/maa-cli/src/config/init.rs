@@ -12,6 +12,9 @@ const DEVICE: &str = "# {device}";
 /// The types of devices, named as in a profile.
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 pub enum Device {
+    /// Native Arknights PC client on Windows
+    #[value(name = "Win32")]
+    Win32,
     /// MuMu on Windows
     #[value(name = "MuMu")]
     MuMu,
@@ -41,6 +44,7 @@ pub enum Device {
 impl Device {
     fn template(self) -> String {
         let device = match self {
+            Self::Win32 => include_str!("../../../../examples/profiles/Win32.toml"),
             Self::MuMu => include_str!("../../../../examples/profiles/MuMu.toml"),
             Self::LdPlayer => include_str!("../../../../examples/profiles/LDPlayer.toml"),
             Self::Androws => include_str!("../../../../examples/profiles/Androws.toml"),

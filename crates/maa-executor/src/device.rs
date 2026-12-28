@@ -187,6 +187,8 @@ pub fn device_dir(state_dir: &Path, device: &DeviceKind) -> PathBuf {
         DeviceKind::Generic(adb) => dir_name(&adb.adb.address),
         DeviceKind::Avd { adb, .. } => dir_name(&adb.address),
         DeviceKind::PlayCover(play) => dir_name(&play.address),
+        // One desktop lock also covers profiles targeting the same window by different selectors.
+        DeviceKind::Win32 { .. } => "win32".to_owned(),
         DeviceKind::MuMu { instance, .. } => format!("mumu-{}", instance.index),
         DeviceKind::LdPlayer { instance, .. } => dir_name(&ldplayer_address(instance.index)),
         DeviceKind::Waydroid { .. } => "waydroid".to_owned(),

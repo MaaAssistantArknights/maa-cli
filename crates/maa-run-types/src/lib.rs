@@ -24,7 +24,7 @@ mod status;
 #[cfg(feature = "device")]
 pub use controller::{
     Adb, AdbConnection, AdbTouchMode, Connection, Controller, MuMuTouchMode, PlayTools,
-    ScreencapMode,
+    ScreencapMode, Win32Keyboard, Win32Methods, Win32Mouse, Win32Screencap,
 };
 pub use detail::{
     DetectedTags, Exploration, ExplorationOutcome, FightDetail, InfrastDetail, InfrastRoom,

@@ -10,6 +10,7 @@ Find your device below and run `maa init <device-type>` to create a profile. For
 | [`LDPlayer`](#ldplayer) | LDPlayer on Windows |
 | [`Androws`](#mumuplayer-pro-and-tencent-app-store) | Tencent App Store on Windows |
 | [`MuMuPro`](#mumuplayer-pro-and-tencent-app-store) | MuMuPlayer Pro on macOS |
+| [`Win32`](#win32) | Native Windows client |
 | [`PlayCover`](#playcover) | iOS client via PlayCover on macOS |
 | [`Waydroid`](#waydroid) | Waydroid on Linux |
 | [`AVD`](#android-emulator) | Android Emulator, including ModAVD |
@@ -70,6 +71,27 @@ address = "127.0.0.1:16384"
 For Tencent App Store on Windows, use `type = "Androws"`. Remove `address` to use the default `127.0.0.1:5555`, or enter the actual address.
 
 By default, maa-cli uses the bundled `adb`. For Tencent App Store, it looks for `adb.exe` in the installation directory first, then tries `adb` on your `PATH`. To use another version, set `adb_path` under `[device]`.
+
+## Win32
+
+Run `maa init Win32` to create a profile. By default the CLI attaches to a running `Arknights.exe`. Use `window_name` to match an exact window title. Multiple matches cause an error.
+
+```toml
+version = 2
+
+[device]
+type = "Win32"
+# path = 'C:\Program Files\Hypergryph Launcher\games\Arknights\Arknights.exe'
+# window_name = "明日方舟"
+
+[device.controller]
+type = "Win32"
+screencap_method = "FramePool"
+mouse_method = "PostMessageWithWindowPos"
+keyboard_method = "SendMessage"
+```
+
+Set `path` to the absolute path of the game executable to allow `maa startup` and tasks with login to launch it. `maa screencap` and `maa click` require a running game. Use `maa closedown` to request a normal exit. `maa device start/stop` is unavailable. Windows may block input and close requests if the game runs at a higher privilege level than the executor.
 
 ## PlayCover
 

@@ -172,6 +172,11 @@ impl Core for FakeCore {
     }
 
     fn connect(&self, params: ConnectParams<'_>) -> CoreResult<()> {
+        let ConnectParams::Connect(params) = params else {
+            self.log("attach window");
+            self.call_info(true);
+            return Ok(());
+        };
         let address = params.address;
         if let Some(extras) = params.extras {
             self.log(&format!("extras {} {extras}", params.config));

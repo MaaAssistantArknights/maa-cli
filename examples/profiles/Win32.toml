@@ -1,0 +1,11 @@
+[device]
+type = "Win32"
+# Attach to a running Arknights.exe, or set its full path to allow startup.
+# path = 'C:\Program Files\Hypergryph Launcher\games\Arknights\Arknights.exe'
+# window_name = "明日方舟"
+
+[device.controller]
+type = "Win32"
+# screencap_method = "FramePool"
+# mouse_method = "PostMessageWithWindowPos"
+# keyboard_method = "SendMessage"

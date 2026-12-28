@@ -122,8 +122,11 @@ impl Profile {
         } = installation;
         let client = client_type.to_resource();
         let client = client.map(|name| Path::new("global").join(name));
-        let platform = matches!(self.device, DeviceConfig::PlayCover { .. })
-            .then(|| "platform_diff/iOS".into());
+        let platform = match self.device {
+            DeviceConfig::PlayCover { .. } => Some("platform_diff/iOS".into()),
+            DeviceConfig::Win32 { .. } => Some("platform_diff/PC".into()),
+            _ => None,
+        };
         let mut dirs = resources.clone();
         for path in client.into_iter().chain(platform) {
             let found = maa_dirs::global_path(&resources, path.join("resource"));
@@ -521,6 +524,23 @@ mod tests {
             })
         );
         Ok(())
+    }
+
+    #[test]
+    fn win32_profile() {
+        let (root, installation) = installation(&["data/resource/platform_diff/PC/resource"]);
+        let profile = with_device("{ type = 'Win32' }");
+        assert!(!profile.has_environment());
+        let spec = profile.device_spec(installation).unwrap();
+        assert!(matches!(spec.device, DeviceKind::Win32 {
+            path: None,
+            window_name: None,
+            ..
+        }));
+        assert_eq!(
+            spec.core.resources.last(),
+            Some(&root.path().join("data/resource/platform_diff/PC"))
+        );
     }
 
     #[test]

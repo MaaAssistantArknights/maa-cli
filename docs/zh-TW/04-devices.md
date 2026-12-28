@@ -10,6 +10,7 @@
 | [`LDPlayer`](#雷電模擬器) | Windows 上的雷電模擬器 |
 | [`Androws`](#mumu-模擬器-pro-和騰訊應用寶) | Windows 上的騰訊應用寶 |
 | [`MuMuPro`](#mumu-模擬器-pro-和騰訊應用寶) | macOS 上的 MuMu 模擬器 Pro |
+| [`Win32`](#win32) | Windows 原生客戶端 |
 | [`PlayCover`](#playcover) | macOS 上透過 PlayCover 執行的 iOS 用戶端 |
 | [`Waydroid`](#waydroid) | Linux 上的 Waydroid |
 | [`AVD`](#android-emulator) | Android Emulator，包括 ModAVD |
@@ -70,6 +71,27 @@ address = "127.0.0.1:16384"
 Windows 上的騰訊應用寶使用 `type = "Androws"`。請刪除範例中的 `address` 以使用預設位址 `127.0.0.1:5555`，或改為實際位址。
 
 預設使用模擬器內附的 `adb`。對於騰訊應用寶，maa-cli 先在安裝目錄中尋找 `adb.exe`，找不到時再使用 `PATH` 中的 `adb`。要使用其他版本，在 `[device]` 中用 `adb_path` 指定路徑。
+
+## Win32
+
+用 `maa init Win32` 建立設定。預設連接已開啟的 `Arknights.exe`，可用 `window_name` 精確比對視窗標題。符合多個視窗時會報錯。
+
+```toml
+version = 2
+
+[device]
+type = "Win32"
+# path = 'C:\Program Files\Hypergryph Launcher\games\Arknights\Arknights.exe'
+# window_name = "明日方舟"
+
+[device.controller]
+type = "Win32"
+screencap_method = "FramePool"
+mouse_method = "PostMessageWithWindowPos"
+keyboard_method = "SendMessage"
+```
+
+若要讓 `maa startup` 或含登入的任務啟動遊戲，請將 `path` 設為遊戲執行檔的絕對路徑。`maa screencap` 和 `maa click` 只連接執行中的遊戲。用 `maa closedown` 請求正常退出，不支援 `maa device start/stop`。權限不同可能導致無法點擊或關閉遊戲。
 
 ## PlayCover
 

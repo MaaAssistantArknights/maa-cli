@@ -28,6 +28,11 @@ fn windows(instance: &WindowsInstance, address: String) -> AdbConnection {
 
 pub(crate) fn connect_to(spec: &DeviceSpec, target: &Target) -> Result<Connection> {
     let controller = match (&spec.device, target) {
+        (DeviceKind::Win32 { controller, .. }, Target::Win32 { hwnd, pid }) => Controller::Win32 {
+            hwnd: *hwnd,
+            pid: *pid,
+            methods: *controller,
+        },
         (DeviceKind::Generic(settings), Target::Fixed) => Controller::Adb(settings.clone()),
         (DeviceKind::PlayCover(play), Target::Fixed) => Controller::PlayTools(play.clone()),
         (

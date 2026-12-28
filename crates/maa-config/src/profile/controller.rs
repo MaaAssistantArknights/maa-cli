@@ -131,3 +131,16 @@ impl Default for PlayCoverConfig {
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(tag = "type", deny_unknown_fields)]
+pub(super) enum Win32Config {
+    Win32(maa_run_types::Win32Methods),
+}
+
+impl Default for Win32Config {
+    fn default() -> Self {
+        Self::Win32(Default::default())
+    }
+}
