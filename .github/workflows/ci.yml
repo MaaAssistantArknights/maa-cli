@@ -60,6 +60,7 @@ jobs:
               - "rustfmt.toml"
               - "codecov.yml"
               - ".cargo/config.toml"
+              - ".github/test.sh"
               - ".github/workflows/ci.yml"
 
   typos:
@@ -120,8 +121,7 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@v2
       - name: Test
-        run: |
-          cargo x test --clippy  --install-core
+        run: .github/test.sh --clippy
 
   build-android:
     name: Build (Android, ${{ matrix.arch }})
@@ -283,8 +283,7 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - name: Coverage
-        run: |
-          cargo x test --coverage all --install-core
+        run: .github/test.sh --coverage all
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7
         with:
