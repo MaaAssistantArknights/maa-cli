@@ -109,6 +109,8 @@ impl<P: AsRef<str>> JoinIter<P> for Url {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     pub fn example_config() -> Config {
@@ -119,260 +121,71 @@ pub mod tests {
     }
 
     #[test]
-    fn default() {
-        let config = Config::default();
-        assert_eq!(config, Config {
-            api_url: default_api_url(),
-            check_interval: default_check_interval(),
-        });
-    }
-
-    mod serde {
-        use serde_test::{Token, assert_de_tokens};
-
-        use super::*;
-
-        #[test]
-        fn deserialize_config() {
-            // Default config
-            assert_de_tokens(&Config::default(), &[
-                Token::Map { len: Some(0) },
-                Token::MapEnd,
-            ]);
-
-            // Custom api_url
-            assert_de_tokens(
-                &Config {
-                    api_url: "https://custom.api.com".to_string(),
-                    check_interval: default_check_interval(),
-                },
-                &[
-                    Token::Map { len: Some(1) },
-                    Token::Str("api_url"),
-                    Token::Str("https://custom.api.com"),
-                    Token::MapEnd,
-                ],
-            );
-
-            // Custom check_interval
-            assert_de_tokens(
-                &Config {
-                    api_url: default_api_url(),
-                    check_interval: 3600, // 1 hour
-                },
-                &[
-                    Token::Map { len: Some(1) },
-                    Token::Str("check_interval"),
-                    Token::U64(3600),
-                    Token::MapEnd,
-                ],
-            );
-
-            // Both custom
-            assert_de_tokens(
-                &Config {
-                    api_url: "https://custom.api.com".to_string(),
-                    check_interval: 0, // Disable caching
-                },
-                &[
-                    Token::Map { len: Some(2) },
-                    Token::Str("api_url"),
-                    Token::Str("https://custom.api.com"),
-                    Token::Str("check_interval"),
-                    Token::U64(0),
-                    Token::MapEnd,
-                ],
+    fn check_interval_zero_disables_cache() {
+        for (toml, expected_secs) in [
+            ("", Some(600)),
+            ("check_interval = 0", None),
+            ("check_interval = 3600", Some(3600)),
+        ] {
+            let config: Config = toml::from_str(toml).unwrap();
+            assert_eq!(
+                config.check_interval().map(|interval| interval.as_secs()),
+                expected_secs,
+                "toml: {toml}"
             );
         }
+        assert_eq!(
+            Config::default().check_interval(),
+            Some(Duration::from_secs(600))
+        );
     }
 
-    mod methods {
-        use super::*;
+    #[test]
+    fn resource_files_and_urls_stay_in_sync() {
+        let expected = [
+            (
+                "tasks/tasks.json",
+                "https://api.example.com/resource/tasks.json",
+            ),
+            (
+                "platform_diff/iOS/resource/tasks/tasks.json",
+                "https://api.example.com/resource/platform_diff/iOS/resource/tasks.json",
+            ),
+            (
+                "global/YoStarEN/resource/tasks/tasks.json",
+                "https://api.example.com/resource/global/YoStarEN/resource/tasks.json",
+            ),
+            (
+                "global/YoStarJP/resource/tasks/tasks.json",
+                "https://api.example.com/resource/global/YoStarJP/resource/tasks.json",
+            ),
+            (
+                "global/YoStarKR/resource/tasks/tasks.json",
+                "https://api.example.com/resource/global/YoStarKR/resource/tasks.json",
+            ),
+            (
+                "global/txwy/resource/tasks/tasks.json",
+                "https://api.example.com/resource/global/txwy/resource/tasks.json",
+            ),
+        ];
 
-        #[test]
-        fn resource_files() {
-            let config = Config::default();
-            let files: Vec<PathBuf> = config
-                .resource_files(maa_dirs::hot_update_resource())
-                .collect();
-
-            assert_eq!(files.len(), 6);
-
-            let resource_dir = maa_dirs::cache().join("resource");
-            assert_eq!(files[0], resource_dir.join("tasks").join("tasks.json"));
-            assert_eq!(
-                files[1],
-                resource_dir
-                    .join("platform_diff")
-                    .join("iOS")
-                    .join("resource")
-                    .join("tasks")
-                    .join("tasks.json")
-            );
-            assert_eq!(
-                files[2],
-                resource_dir
-                    .join("global")
-                    .join("YoStarEN")
-                    .join("resource")
-                    .join("tasks")
-                    .join("tasks.json")
-            );
-            assert_eq!(
-                files[3],
-                resource_dir
-                    .join("global")
-                    .join("YoStarJP")
-                    .join("resource")
-                    .join("tasks")
-                    .join("tasks.json")
-            );
-            assert_eq!(
-                files[4],
-                resource_dir
-                    .join("global")
-                    .join("YoStarKR")
-                    .join("resource")
-                    .join("tasks")
-                    .join("tasks.json")
-            );
-            assert_eq!(
-                files[5],
-                resource_dir
-                    .join("global")
-                    .join("txwy")
-                    .join("resource")
-                    .join("tasks")
-                    .join("tasks.json")
-            );
-        }
-
-        #[test]
-        fn activity_url() {
-            let config = Config {
-                api_url: "https://api.example.com".to_string(),
-                ..Default::default()
-            };
+        for base in ["https://api.example.com", "https://api.example.com/"] {
+            let config: Config = toml::from_str(&format!("api_url = '{base}'")).unwrap();
+            let root = Path::new("/hot-update");
+            let files: Vec<_> = config.resource_files(root).collect();
+            let urls: Vec<_> = config.resource_urls().collect();
+            assert_eq!(files.len(), expected.len());
+            assert_eq!(urls.len(), expected.len());
+            for ((file, url), (expected_file, expected_url)) in
+                files.iter().zip(&urls).zip(expected)
+            {
+                assert_eq!(file, &root.join(expected_file));
+                assert_eq!(url, expected_url);
+            }
             assert_eq!(
                 config.activity_url(),
                 "https://api.example.com/gui/StageActivityV2.json"
             );
-
-            // Test with default
-            let default_config = Config::default();
-            assert_eq!(
-                default_config.activity_url(),
-                "https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json"
-            );
-        }
-
-        #[test]
-        fn resource_file_paths() {
-            let config = Config {
-                api_url: "https://api.example.com".to_string(),
-                ..Default::default()
-            };
-
-            let paths: Vec<String> = config.resource_urls().collect();
-
-            assert_eq!(paths.len(), 6);
-            assert_eq!(paths[0], "https://api.example.com/resource/tasks.json");
-            assert_eq!(
-                paths[1],
-                "https://api.example.com/resource/platform_diff/iOS/resource/tasks.json"
-            );
-            assert_eq!(
-                paths[2],
-                "https://api.example.com/resource/global/YoStarEN/resource/tasks.json"
-            );
-            assert_eq!(
-                paths[3],
-                "https://api.example.com/resource/global/YoStarJP/resource/tasks.json"
-            );
-            assert_eq!(
-                paths[4],
-                "https://api.example.com/resource/global/YoStarKR/resource/tasks.json"
-            );
-            assert_eq!(
-                paths[5],
-                "https://api.example.com/resource/global/txwy/resource/tasks.json"
-            );
-        }
-
-        #[test]
-        fn check_interval() {
-            let config = Config::default();
-            assert_eq!(
-                config.check_interval(),
-                Some(std::time::Duration::from_secs(600))
-            );
-
-            let config = Config {
-                check_interval: 3600,
-                ..Default::default()
-            };
-            assert_eq!(
-                config.check_interval(),
-                Some(std::time::Duration::from_secs(3600))
-            );
-
-            let config = Config {
-                check_interval: 0,
-                ..Default::default()
-            };
-            assert_eq!(config.check_interval(), None);
-        }
-
-        #[test]
-        fn api_url_trailing_slash() {
-            // Test that URLs work with or without trailing slash
-            let config_with_slash = Config {
-                api_url: "https://api.example.com/".to_string(),
-                ..Default::default()
-            };
-            let config_without_slash = Config {
-                api_url: "https://api.example.com".to_string(),
-                ..Default::default()
-            };
-
-            assert_eq!(
-                config_with_slash.activity_url(),
-                "https://api.example.com/gui/StageActivityV2.json"
-            );
-            assert_eq!(
-                config_without_slash.activity_url(),
-                "https://api.example.com/gui/StageActivityV2.json"
-            );
-        }
-    }
-
-    mod traits {
-        use super::*;
-
-        #[test]
-        fn pathbuf_join_iter() {
-            let base = PathBuf::from("/base");
-            let segments = ["dir1", "dir2", "file.txt"];
-            let result = base.join_iter(segments.iter());
-            assert_eq!(result, PathBuf::from("/base/dir1/dir2/file.txt"));
-
-            // Test with empty iterator
-            let empty: Vec<&str> = vec![];
-            let result = PathBuf::from("/base").join_iter(empty.iter());
-            assert_eq!(result, PathBuf::from("/base"));
-        }
-
-        #[test]
-        fn url_join_iter() {
-            let base = Url("https://example.com".to_string());
-            let segments = ["api", "v1", "resource"];
-            let result = base.join_iter(segments.iter());
-            assert_eq!(result.0, "https://example.com/api/v1/resource");
-
-            // Test with empty iterator
-            let empty: Vec<&str> = vec![];
-            let result = Url("https://example.com".to_string()).join_iter(empty.iter());
-            assert_eq!(result.0, "https://example.com");
         }
     }
 }

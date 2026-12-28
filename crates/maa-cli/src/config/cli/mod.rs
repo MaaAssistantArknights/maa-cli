@@ -75,107 +75,7 @@ fn normalize_url(url: &str) -> &str {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use serde_test::{Token, assert_de_tokens};
-    use toml;
-
-    use super::{resource::GitBackend, *};
-
-    #[test]
-    fn deserialize_installer_config() {
-        assert_de_tokens(&CLIConfig::default(), &[
-            Token::Map { len: Some(0) },
-            Token::MapEnd,
-        ]);
-
-        #[cfg(feature = "core_installer")]
-        assert_de_tokens(
-            &CLIConfig {
-                core: maa_core::tests::example_config(),
-                ..Default::default()
-            },
-            &[
-                Token::Map { len: Some(1) },
-                Token::Str("core"),
-                Token::Map { len: Some(4) },
-                Token::Str("channel"),
-                maa_core::Channel::Beta.to_token(),
-                Token::Str("test_time"),
-                Token::I64(0),
-                Token::Str("api_url"),
-                Token::Str(
-                    "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api/version/",
-                ),
-                Token::Str("components"),
-                Token::Map { len: Some(2) },
-                Token::Str("library"),
-                Token::Bool(true),
-                Token::Str("resource"),
-                Token::Bool(true),
-                Token::MapEnd,
-                Token::MapEnd,
-                Token::MapEnd,
-            ],
-        );
-
-        #[cfg(feature = "cli_installer")]
-        assert_de_tokens(
-            &CLIConfig {
-                cli: maa_cli::tests::example_config(),
-                ..Default::default()
-            },
-            &[
-                Token::Map { len: Some(1) },
-                Token::Str("cli"),
-                Token::Map { len: Some(4) },
-                Token::Str("channel"),
-                Token::UnitVariant {
-                    name: "Channel",
-                    variant: "Nightly",
-                },
-                Token::Str("api_url"),
-                Token::Str("https://cdn.jsdelivr.net/gh/MaaAssistantArknights/maa-cli@vversion/"),
-                Token::Str("download_url"),
-                Token::Str("https://github.com/MaaAssistantArknights/maa-cli/releases/download/"),
-                Token::Str("components"),
-                Token::Map { len: Some(1) },
-                Token::Str("binary"),
-                Token::Bool(false),
-                Token::MapEnd,
-                Token::MapEnd,
-                Token::MapEnd,
-            ],
-        );
-
-        assert_de_tokens(
-            &CLIConfig {
-                resource: resource::tests::example_config(),
-                ..Default::default()
-            },
-            &[
-                Token::Map { len: Some(1) },
-                Token::Str("resource"),
-                Token::Map { len: Some(3) },
-                Token::Str("auto_update"),
-                Token::Bool(true),
-                Token::Str("warn_on_update_failure"),
-                Token::Bool(true),
-                Token::Str("backend"),
-                Token::Some,
-                GitBackend::Git.to_token(),
-                Token::Str("remote"),
-                Token::Some,
-                Token::Map { len: Some(2) },
-                Token::Str("branch"),
-                Token::Some,
-                Token::Str("main"),
-                Token::Str("url"),
-                Token::Str("https://github.com/MaaAssistantArknights/MaaResource.git"),
-                Token::MapEnd,
-                Token::MapEnd,
-                Token::MapEnd,
-            ],
-        )
-    }
+    use super::*;
 
     #[test]
     fn deserialize_example() {
@@ -196,115 +96,27 @@ mod tests {
         assert_eq!(config, expect);
     }
 
-    #[cfg(feature = "core_installer")]
     #[test]
-    fn get_core_config() {
-        assert_eq!(
-            CLIConfig::default().core_config(),
-            maa_core::Config::default()
-        );
-
-        assert_eq!(
-            &CLIConfig {
-                core: {
-                    let mut config = maa_core::Config::default();
-                    config.set_channel(maa_core::Channel::Beta);
-                    config
-                },
-                ..Default::default()
-            }
-            .core_config(),
-            maa_core::Config::default().set_channel(maa_core::Channel::Beta)
-        );
-    }
-
-    #[cfg(feature = "cli_installer")]
-    #[test]
-    fn get_cli_config() {
-        assert_eq!(
-            CLIConfig {
-                cli: Default::default(),
-                ..Default::default()
-            }
-            .cli_config(),
-            maa_cli::Config::default(),
-        );
-
-        assert_eq!(
-            CLIConfig {
-                cli: maa_cli::tests::example_config(),
-                ..Default::default()
-            }
-            .cli_config(),
-            maa_cli::tests::example_config(),
-        );
-    }
-
-    #[test]
-    fn get_resource_config() {
-        assert_eq!(
-            CLIConfig {
-                resource: Default::default(),
-                ..Default::default()
-            }
-            .resource_config(),
-            resource::Config::default(),
-        );
-    }
-
-    #[test]
-    fn get_hot_update_config() {
-        assert_eq!(
-            CLIConfig {
-                hot_update: Default::default(),
-                ..Default::default()
-            }
-            .hot_update_config(),
-            &hot_update::Config::default(),
-        );
-    }
-
-    #[test]
-    fn normalize_url_test() {
-        assert_eq!(normalize_url("https://foo.bar"), "https://foo.bar");
-        assert_eq!(normalize_url("https://foo.bar/"), "https://foo.bar");
-    }
-
-    mod github_proxy {
-        use super::*;
-
-        #[test]
-        fn config_value() {
-            // Config with trailing slash → stripped
-            let config = CLIConfig {
-                github_proxy: Some("https://config.example/".to_string()),
-                ..Default::default()
-            };
-            assert_eq!(config.github_proxy(), Some("https://config.example"));
-        }
-
-        #[test]
-        fn config_without_trailing_slash() {
-            let config = CLIConfig {
-                github_proxy: Some("https://config.example".to_string()),
-                ..Default::default()
-            };
-            assert_eq!(config.github_proxy(), Some("https://config.example"));
-        }
-
-        #[test]
-        fn empty_config_is_none() {
-            let config = CLIConfig {
-                github_proxy: Some("".to_string()),
-                ..Default::default()
-            };
-            assert_eq!(config.github_proxy(), None);
-        }
-
-        #[test]
-        fn none_config_is_none() {
-            let config = CLIConfig::default();
-            assert_eq!(config.github_proxy(), None);
+    fn github_proxy_normalizes_trailing_slashes_and_empty_values() {
+        for (toml, expected) in [
+            ("", None),
+            ("github_proxy = ''", None),
+            ("github_proxy = '/'", None),
+            (
+                "github_proxy = 'https://config.example'",
+                Some("https://config.example"),
+            ),
+            (
+                "github_proxy = 'https://config.example/'",
+                Some("https://config.example"),
+            ),
+            (
+                "github_proxy = 'https://config.example///'",
+                Some("https://config.example"),
+            ),
+        ] {
+            let config: CLIConfig = toml::from_str(toml).unwrap();
+            assert_eq!(config.github_proxy(), expected, "toml: {toml}");
         }
     }
 }

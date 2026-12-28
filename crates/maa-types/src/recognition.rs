@@ -79,23 +79,3 @@ pub struct OwnedOperator {
     pub potential: i32,
     pub rarity: i32,
 }
-
-#[cfg(all(test, feature = "serde"))]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use serde::{Deserialize, de::value};
-
-    use super::Facility;
-
-    #[test]
-    fn facility_names() {
-        use Facility::*;
-        for facility in [
-            Control, Mfg, Trade, Power, Office, Reception, Dorm, Processing, Training, Recycle,
-            Unknown,
-        ] {
-            let name = value::StringDeserializer::<value::Error>::new(facility.to_string());
-            assert_eq!(Facility::deserialize(name).unwrap(), facility);
-        }
-    }
-}

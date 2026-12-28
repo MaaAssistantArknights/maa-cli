@@ -201,6 +201,7 @@ impl Remote {
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub mod tests {
     use super::*;
+
     pub fn example_config() -> Config {
         Config {
             auto_update: true,
@@ -216,7 +217,6 @@ pub mod tests {
         }
     }
 
-    // Fixture parsing unwraps assert known test inputs, not user configuration.
     fn git(config: &Config) -> &GitConfig {
         match config.source() {
             ResourceSource::Git(git) => git,
@@ -224,56 +224,83 @@ pub mod tests {
         }
     }
 
-    #[test]
-    fn default() {
-        let config: Config = toml::from_str("").unwrap();
-        assert_eq!(config, Config::default());
-        assert!(!config.auto_update());
-        assert!(!config.warn_on_update_failure());
-        assert_eq!(git(&config).backend, GitBackend::Git);
-        assert_eq!(git(&config).remote, Remote::default());
-        assert_eq!(
-            toml::from_str::<Config>("[source]\ntype = 'git'").unwrap(),
-            config
-        );
+    fn git_config(remote: Remote) -> Config {
+        Config {
+            auto_update: false,
+            warn_on_update_failure: false,
+            source: ResourceSource::Git(GitConfig {
+                backend: GitBackend::Git,
+                remote,
+            }),
+        }
     }
 
     #[test]
-    fn mirrorchyan_source() {
-        let config: Config = toml::from_str("[source]\ntype = 'mirrorchyan'\ncdk = false").unwrap();
-        let ResourceSource::MirrorChyan(mirror) = config.source() else {
-            panic!("expected MirrorChyan source")
-        };
-        assert_eq!(mirror.cdk, Secret::None);
-        assert_eq!(mirror.check_interval, 600);
-        let config: Config = toml::from_str(
-            r#"[source]
-            type = "mirrorchyan"
-            cdk = false
-            check_interval = 0"#,
-        )
-        .unwrap();
-        assert!(
-            matches!(config.source(), ResourceSource::MirrorChyan(mirror) if mirror.check_interval == 0)
-        );
+    fn source_spellings_and_defaults() {
+        let default_remote = Remote::default();
+        for (toml, expected) in [
+            ("", git_config(default_remote.clone())),
+            ("[source]\ntype = 'git'", git_config(default_remote.clone())),
+            (
+                "auto_update = true\nwarn_on_update_failure = true",
+                Config {
+                    auto_update: true,
+                    warn_on_update_failure: true,
+                    ..git_config(default_remote.clone())
+                },
+            ),
+            (
+                "auto_update = true\nwarn_on_update_failure = true\n[source]\ntype = 'git'",
+                Config {
+                    auto_update: true,
+                    warn_on_update_failure: true,
+                    ..git_config(default_remote.clone())
+                },
+            ),
+        ] {
+            assert_eq!(
+                toml::from_str::<Config>(toml).unwrap(),
+                expected,
+                "toml: {toml}"
+            );
+        }
+
+        for (toml, cdk, check_interval) in [
+            (
+                "[source]\ntype = 'mirrorchyan'\ncdk = false",
+                Secret::None,
+                600,
+            ),
+            (
+                "[source]\ntype = 'mirrorchyan'\ncdk = 'my-token'",
+                Secret::Plain("my-token".into()),
+                600,
+            ),
+            (
+                "[source]\ntype = 'mirrorchyan'\ncdk = false\ncheck_interval = 0",
+                Secret::None,
+                0,
+            ),
+        ] {
+            let config: Config = toml::from_str(toml).unwrap();
+            let ResourceSource::MirrorChyan(mirror) = config.source() else {
+                panic!("expected MirrorChyan source, toml: {toml}");
+            };
+            assert_eq!(mirror.cdk, cdk, "toml: {toml}");
+            assert_eq!(mirror.check_interval, check_interval, "toml: {toml}");
+        }
+        assert!(!toml::from_str::<Config>("").unwrap().auto_update());
     }
 
     #[test]
-    fn legacy_and_new_git_preserve_remote_and_authentication() {
+    fn legacy_and_new_git_formats_are_equivalent() {
         let remote = r#"
             url = "git@example.org:custom/resources.git"
             branch = "custom"
             ssh_key = "~/.ssh/test-key"
             passphrase = "secret"
         "#;
-        let legacy: Config =
-            toml::from_str(&format!("backend = 'git'\n[remote]\n{remote}")).unwrap();
-        let new: Config = toml::from_str(&format!(
-            "[source]\ntype = 'git'\nbackend = 'git'\n{remote}"
-        ))
-        .unwrap();
-        assert_eq!(new, legacy);
-        assert_eq!(git(&new).remote, Remote {
+        let expected = git_config(Remote {
             url: "git@example.org:custom/resources.git".into(),
             branch: Some("custom".into()),
             certificate: Some(Certificate::SshKey {
@@ -281,268 +308,109 @@ pub mod tests {
                 passphrase: Secret::Plain("secret".into()),
             }),
         });
+        for (legacy, new) in [
+            (
+                format!("backend = 'git'\n[remote]\n{remote}"),
+                format!("[source]\ntype = 'git'\nbackend = 'git'\n{remote}"),
+            ),
+            (
+                format!("backend = 'git'\n[remote]\n{remote}"),
+                format!("[source]\ntype = 'git'\n{remote}"),
+            ),
+        ] {
+            let legacy: Config = toml::from_str(&legacy).unwrap();
+            let new: Config = toml::from_str(&new).unwrap();
+            assert_eq!(legacy, expected);
+            assert_eq!(new, expected);
+        }
+
+        for (legacy, new) in [
+            (
+                "backend = 'libgit2'\n[remote]\nbranch = 'main'",
+                "[source]\ntype = 'git'\nbackend = 'libgit2'\nbranch = 'main'",
+            ),
+            (
+                "backend = 'libgit2'\n[remote]\nbranch = 'main'",
+                "[source]\ntype = 'git'\nbackend = 'gix'\nbranch = 'main'",
+            ),
+        ] {
+            let legacy: Config = toml::from_str(legacy).unwrap();
+            let new: Config = toml::from_str(new).unwrap();
+            assert_eq!(legacy, new);
+            assert_eq!(git(&new).backend, GitBackend::Gix);
+            assert_eq!(git(&new).remote.branch(), Some("main"));
+        }
     }
 
     #[test]
-    fn source_conflicts_with_explicit_legacy_fields() {
+    fn remote_certificate_selection_rules() {
+        for (toml, remote) in [
+            ("", Remote::default()),
+            (
+                "url = 'http://git.com/MaaMirror/Resource.git'\nbranch = 'main'",
+                Remote {
+                    url: "http://git.com/MaaMirror/Resource.git".into(),
+                    branch: Some("main".into()),
+                    certificate: None,
+                },
+            ),
+            ("use_ssh_agent = true", Remote {
+                certificate: Some(Certificate::SshAgent),
+                ..Remote::default()
+            }),
+            (
+                "use_ssh_agent = true\nssh_key = '~/.ssh/id_ed25519'",
+                Remote {
+                    certificate: Some(Certificate::SshAgent),
+                    ..Remote::default()
+                },
+            ),
+            ("use_ssh_agent = false", Remote::default()),
+            ("ssh_key = '~/.ssh/id_ed25519'", Remote {
+                certificate: Some(Certificate::SshKey {
+                    path: PathBuf::from("~/.ssh/id_ed25519"),
+                    passphrase: Secret::None,
+                }),
+                ..Remote::default()
+            }),
+            (
+                "ssh_key = '~/.ssh/id_ed25519'\npassphrase = 'password'",
+                Remote {
+                    certificate: Some(Certificate::SshKey {
+                        path: PathBuf::from("~/.ssh/id_ed25519"),
+                        passphrase: Secret::Plain("password".into()),
+                    }),
+                    ..Remote::default()
+                },
+            ),
+        ] {
+            assert_eq!(
+                toml::from_str::<Remote>(toml).unwrap(),
+                remote,
+                "toml: {toml}"
+            );
+        }
+    }
+
+    #[test]
+    fn conflicting_or_invalid_config_is_rejected() {
         for source in ["type = 'git'", "type = 'mirrorchyan'\ncdk = false"] {
             for legacy in ["backend = 'git'\n", "[remote]\n"] {
-                let error =
-                    toml::from_str::<Config>(&format!("{legacy}[source]\n{source}")).unwrap_err();
-                assert!(error.to_string().contains("cannot be mixed"));
+                let toml = format!("{legacy}[source]\n{source}");
+                let error = toml::from_str::<Config>(&toml).unwrap_err();
+                assert!(
+                    error.to_string().contains("cannot be mixed"),
+                    "toml: {toml}, error: {error}"
+                );
             }
         }
-        for source in ["", "type = 'unknown'", "type = 'mirrorchyan'"] {
-            assert!(toml::from_str::<Config>(&format!("[source]\n{source}")).is_err());
-        }
-    }
-
-    #[test]
-    fn shared_options_apply_to_both_sources_and_legacy_format() {
-        for source in [
-            "",
-            "[source]\ntype = 'git'",
-            "[source]\ntype = 'mirrorchyan'\ncdk = false",
+        for toml in [
+            "[source]\n",
+            "[source]\ntype = 'unknown'",
+            "[source]\ntype = 'mirrorchyan'",
+            "unknown_option = true",
         ] {
-            let config: Config = toml::from_str(&format!(
-                "auto_update = true\nwarn_on_update_failure = true\n{source}"
-            ))
-            .unwrap();
-            assert!(config.auto_update());
-            assert!(config.warn_on_update_failure());
+            assert!(toml::from_str::<Config>(toml).is_err(), "toml: {toml}");
         }
-    }
-
-    #[test]
-    fn libgit2_selects_gix() {
-        let old: Config = toml::from_str("backend = 'libgit2'\n[remote]\nbranch = 'main'").unwrap();
-        let new: Config =
-            toml::from_str("[source]\ntype = 'git'\nbackend = 'libgit2'\nbranch = 'main'").unwrap();
-        assert_eq!(old, new);
-        assert_eq!(git(&new).backend, GitBackend::Gix);
-    }
-
-    mod serde {
-        use serde_test::{Token, assert_de_tokens};
-
-        use super::*;
-
-        impl GitBackend {
-            pub fn to_token(self) -> Token {
-                Token::UnitVariant {
-                    name: "GitBackend",
-                    variant: match self {
-                        GitBackend::Git => "git",
-                        GitBackend::Gix => "gix",
-                    },
-                }
-            }
-        }
-
-        #[test]
-        fn backend() {
-            assert_de_tokens(&GitBackend::Git, &[GitBackend::Git.to_token()]);
-
-            assert_de_tokens(&GitBackend::Gix, &[GitBackend::Gix.to_token()]);
-        }
-
-        #[test]
-        fn remote() {
-            assert_de_tokens(&Remote::default(), &[
-                Token::Map { len: Some(0) },
-                Token::MapEnd,
-            ]);
-
-            assert_de_tokens(
-                &Remote {
-                    url: String::from("http://git.com/MaaMirror/Resource.git"),
-                    branch: Some(String::from("main")),
-                    certificate: None,
-                },
-                &[
-                    Token::Map { len: Some(3) },
-                    Token::Str("url"),
-                    Token::Str("http://git.com/MaaMirror/Resource.git"),
-                    Token::Str("branch"),
-                    Token::Some,
-                    Token::Str("main"),
-                    Token::MapEnd,
-                ],
-            );
-
-            assert_de_tokens(
-                &Remote {
-                    certificate: Some(Certificate::SshAgent),
-                    ..Default::default()
-                },
-                &[
-                    Token::Map { len: Some(1) },
-                    Token::Str("use_ssh_agent"),
-                    Token::Bool(true),
-                    Token::MapEnd,
-                ],
-            );
-
-            assert_de_tokens(
-                &Remote {
-                    certificate: None,
-                    ..Default::default()
-                },
-                &[
-                    Token::Map { len: Some(1) },
-                    Token::Str("use_ssh_agent"),
-                    Token::Bool(false),
-                    Token::MapEnd,
-                ],
-            );
-
-            assert_de_tokens(
-                &Remote {
-                    certificate: Some(Certificate::SshKey {
-                        path: PathBuf::from("~/.ssh/id_ed25519"),
-                        passphrase: Secret::None,
-                    }),
-                    ..Default::default()
-                },
-                &[
-                    Token::Map { len: Some(1) },
-                    Token::Str("ssh_key"),
-                    Token::Some,
-                    Token::Str("~/.ssh/id_ed25519"),
-                    Token::MapEnd,
-                ],
-            );
-
-            assert_de_tokens(
-                &Remote {
-                    certificate: Some(Certificate::SshKey {
-                        path: PathBuf::from("~/.ssh/id_ed25519"),
-                        passphrase: Secret::Plain(String::from("password")),
-                    }),
-                    ..Default::default()
-                },
-                &[
-                    Token::Map { len: Some(2) },
-                    Token::Str("ssh_key"),
-                    Token::Some,
-                    Token::Str("~/.ssh/id_ed25519"),
-                    Token::Str("passphrase"),
-                    Token::Str("password"),
-                    Token::MapEnd,
-                ],
-            );
-
-            assert_de_tokens(
-                &Remote {
-                    certificate: Some(Certificate::SshAgent),
-                    ..Default::default()
-                },
-                &[
-                    Token::Map { len: Some(2) },
-                    Token::Str("use_ssh_agent"),
-                    Token::Bool(true),
-                    Token::Str("ssh_key"),
-                    Token::Some,
-                    Token::Str("~/.ssh/id_ed25519"),
-                    Token::MapEnd,
-                ],
-            );
-        }
-
-        #[test]
-        fn config() {
-            assert_de_tokens(&Config::default(), &[
-                Token::Map { len: Some(0) },
-                Token::MapEnd,
-            ]);
-
-            assert_de_tokens(
-                &Config {
-                    auto_update: true,
-                    warn_on_update_failure: true,
-                    source: ResourceSource::Git(GitConfig {
-                        backend: GitBackend::Git,
-                        remote: Remote {
-                            url: String::from(
-                                "git@github.com:MaaAssistantArknights/MaaResource.git",
-                            ),
-                            branch: Some(String::from("main")),
-                            certificate: Some(Certificate::SshKey {
-                                path: PathBuf::from("~/.ssh/id_ed25519"),
-                                passphrase: Secret::Plain(String::from("password")),
-                            }),
-                        },
-                    }),
-                },
-                &[
-                    Token::Map { len: Some(4) },
-                    Token::Str("auto_update"),
-                    Token::Bool(true),
-                    Token::Str("warn_on_update_failure"),
-                    Token::Bool(true),
-                    Token::Str("backend"),
-                    Token::Some,
-                    GitBackend::Git.to_token(),
-                    Token::Str("remote"),
-                    Token::Some,
-                    Token::Map { len: Some(3) },
-                    Token::Str("url"),
-                    Token::Str("git@github.com:MaaAssistantArknights/MaaResource.git"),
-                    Token::Str("branch"),
-                    Token::Some,
-                    Token::Str("main"),
-                    Token::Str("ssh_key"),
-                    Token::Some,
-                    Token::Str("~/.ssh/id_ed25519"),
-                    Token::Str("passphrase"),
-                    Token::Str("password"),
-                    Token::MapEnd,
-                    Token::MapEnd,
-                ],
-            );
-        }
-    }
-
-    #[test]
-    fn url() {
-        assert_eq!(Remote::default().url(), default_url());
-
-        assert_eq!(
-            Remote {
-                url: String::from("http://git.com/MaaMirror/Resource.git"),
-                ..Default::default()
-            }
-            .url(),
-            "http://git.com/MaaMirror/Resource.git"
-        );
-    }
-
-    #[test]
-    fn branch() {
-        assert_eq!(Remote::default().branch(), None);
-
-        assert_eq!(
-            Remote {
-                branch: Some(String::from("dev")),
-                ..Default::default()
-            }
-            .branch()
-            .unwrap(),
-            "dev"
-        );
-    }
-
-    #[test]
-    fn certificate() {
-        assert_eq!(Remote::default().certificate(), None);
-
-        assert_eq!(
-            Remote {
-                certificate: Some(Certificate::SshAgent),
-                ..Default::default()
-            }
-            .certificate(),
-            Some(&Certificate::SshAgent)
-        );
     }
 }

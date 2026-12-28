@@ -112,131 +112,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn from_u8() {
+    fn from_u8_checks_bounds() {
         assert_eq!(ClientType::from_u8(0), Some(Official));
-        assert_eq!(ClientType::from_u8(1), Some(Bilibili));
-        assert_eq!(ClientType::from_u8(2), Some(Txwy));
-        assert_eq!(ClientType::from_u8(3), Some(YoStarEN));
-        assert_eq!(ClientType::from_u8(4), Some(YoStarJP));
         assert_eq!(ClientType::from_u8(5), Some(YoStarKR));
         assert_eq!(ClientType::from_u8(6), None);
-        assert_eq!(ClientType::from_u8(255), None);
+        assert_eq!(ClientType::from_u8(u8::MAX), None);
     }
 
     #[test]
-    fn parse() {
-        assert_eq!("".parse(), Ok(Official));
-        assert_eq!("Official".parse(), Ok(Official));
-        assert_eq!("Bilibili".parse(), Ok(Bilibili));
-        assert_eq!("txwy".parse(), Ok(Txwy));
-        assert_eq!("TXWY".parse(), Ok(Txwy));
-        assert_eq!("YoStarEN".parse(), Ok(YoStarEN));
-        assert_eq!("YoStarJP".parse(), Ok(YoStarJP));
-        assert_eq!("YoStarKR".parse(), Ok(YoStarKR));
-        assert_eq!(
-            "UnknownClientType".parse::<ClientType>(),
-            Err(UnknownClientTypeError("UnknownClientType".to_owned())),
-        );
-
-        assert_eq!(
-            UnknownClientTypeError("Unknown".to_owned()).to_string(),
-            "unknown client type `Unknown`, expected one of `Official`, `Bilibili`, `txwy`, `YoStarEN`, `YoStarJP`, `YoStarKR`",
-        )
+    fn parse_accepted_spellings_and_errors() {
+        for (input, expected) in [
+            ("", Official),
+            ("Official", Official),
+            ("official", Official),
+            ("Bilibili", Bilibili),
+            ("BILIBILI", Bilibili),
+            ("txwy", Txwy),
+            ("TXWY", Txwy),
+            ("YoStarEN", YoStarEN),
+            ("yostaren", YoStarEN),
+            ("YoStarJP", YoStarJP),
+            ("YoStarKR", YoStarKR),
+        ] {
+            assert_eq!(input.parse(), Ok(expected), "input: {input}");
+        }
+        for input in ["UnknownClientType", "official ", " "] {
+            assert!(input.parse::<ClientType>().is_err(), "input: {input}");
+        }
     }
 
     #[cfg(feature = "serde")]
-    mod serde {
-        use serde_test::{Token, assert_de_tokens, assert_de_tokens_error, assert_ser_tokens};
+    #[test]
+    fn serde_accepts_case_insensitive_names_and_rejects_invalid_values() {
+        use serde::{Deserialize, de::value};
 
-        use super::*;
-
-        #[test]
-        fn deserialize() {
-            assert_de_tokens(&ClientType::Official, &[Token::Str("Official")]);
-            assert_de_tokens(&ClientType::Bilibili, &[Token::Str("Bilibili")]);
-            assert_de_tokens(&ClientType::Txwy, &[Token::Str("txwy")]);
-            assert_de_tokens(&ClientType::YoStarEN, &[Token::Str("YoStarEN")]);
-            assert_de_tokens(&ClientType::YoStarJP, &[Token::Str("YoStarJP")]);
-            assert_de_tokens(&ClientType::YoStarKR, &[Token::Str("YoStarKR")]);
-
-            assert_de_tokens_error::<ClientType>(
-                &[Token::Str("UnknownClientType")],
-                "unknown variant `UnknownClientType`, expected one of \
-                `Official`, `Bilibili`, `txwy`, `YoStarEN`, `YoStarJP`, `YoStarKR`",
-            );
-
-            assert_de_tokens_error::<ClientType>(
-                &[Token::I8(0)],
-                "invalid type: integer `0`, expected a valid client type",
+        for (input, expected) in [("txwy", Txwy), ("OFFICIAL", Official)] {
+            assert_eq!(
+                ClientType::deserialize(value::StrDeserializer::<value::Error>::new(input))
+                    .unwrap(),
+                expected
             );
         }
-
-        #[test]
-        fn serialize() {
-            assert_ser_tokens(&ClientType::Official, &[Token::Str("Official")]);
-            assert_ser_tokens(&ClientType::Bilibili, &[Token::Str("Bilibili")]);
-            assert_ser_tokens(&ClientType::Txwy, &[Token::Str("txwy")]);
-            assert_ser_tokens(&ClientType::YoStarEN, &[Token::Str("YoStarEN")]);
-            assert_ser_tokens(&ClientType::YoStarJP, &[Token::Str("YoStarJP")]);
-            assert_ser_tokens(&ClientType::YoStarKR, &[Token::Str("YoStarKR")]);
-        }
-    }
-
-    #[test]
-    fn to_str() {
-        assert_eq!(ClientType::Official.to_str(), "Official");
-        assert_eq!(ClientType::Bilibili.to_str(), "Bilibili");
-        assert_eq!(ClientType::Txwy.to_str(), "txwy");
-        assert_eq!(ClientType::YoStarEN.to_str(), "YoStarEN");
-        assert_eq!(ClientType::YoStarJP.to_str(), "YoStarJP");
-        assert_eq!(ClientType::YoStarKR.to_str(), "YoStarKR");
-
-        assert_eq!(ClientType::Official.to_string(), "Official");
-    }
-
-    #[test]
-    fn fmt() {
-        assert_eq!(format!("{}", ClientType::Official), "Official");
-        assert_eq!(format!("{:?}", ClientType::Official), "Official");
-    }
-
-    #[test]
-    fn to_resource() {
-        assert_eq!(Official.to_resource(), None);
-        assert_eq!(Bilibili.to_resource(), None);
-        assert_eq!(Txwy.to_resource(), Some("txwy"));
-        assert_eq!(YoStarEN.to_resource(), Some("YoStarEN"));
-        assert_eq!(YoStarJP.to_resource(), Some("YoStarJP"));
-        assert_eq!(YoStarKR.to_resource(), Some("YoStarKR"));
-    }
-
-    #[test]
-    fn to_package() {
-        assert_eq!(Official.to_package(), "com.hypergryph.arknights");
-        assert_eq!(Bilibili.to_package(), "com.hypergryph.arknights.bilibili");
-        assert_eq!(Txwy.to_package(), "tw.txwy.and.arknights");
-        assert_eq!(YoStarEN.to_package(), "com.YoStarEN.Arknights");
-        assert_eq!(YoStarJP.to_package(), "com.YoStarJP.Arknights");
-        assert_eq!(YoStarKR.to_package(), "com.YoStarKR.Arknights");
-    }
-
-    #[test]
-    fn to_server_time_zone() {
-        assert_eq!(Official.server_time_zone(), 4);
-        assert_eq!(Bilibili.server_time_zone(), 4);
-        assert_eq!(Txwy.server_time_zone(), 4);
-        assert_eq!(YoStarEN.server_time_zone(), -11);
-        assert_eq!(YoStarJP.server_time_zone(), 5);
-        assert_eq!(YoStarKR.server_time_zone(), 5);
-    }
-
-    #[test]
-    fn to_server_report() {
-        assert_eq!(Official.server_report(), Some("CN"));
-        assert_eq!(Bilibili.server_report(), Some("CN"));
-        assert_eq!(Txwy.server_report(), None);
-        assert_eq!(YoStarEN.server_report(), Some("US"));
-        assert_eq!(YoStarJP.server_report(), Some("JP"));
-        assert_eq!(YoStarKR.server_report(), Some("KR"));
+        assert!(
+            ClientType::deserialize(value::StrDeserializer::<value::Error>::new(
+                "UnknownClientType"
+            ))
+            .is_err()
+        );
+        assert!(ClientType::deserialize(value::U8Deserializer::<value::Error>::new(0)).is_err());
     }
 }

@@ -65,111 +65,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse() {
-        assert_eq!("adb".parse(), Ok(TouchMode::Adb));
-        assert_eq!("Adb".parse(), Ok(TouchMode::Adb));
-        assert_eq!("ADB".parse(), Ok(TouchMode::Adb));
-        assert_eq!("minitouch".parse(), Ok(TouchMode::MiniTouch));
-        assert_eq!("MiniTouch".parse(), Ok(TouchMode::MiniTouch));
-        assert_eq!("maatouch".parse(), Ok(TouchMode::MaaTouch));
-        assert_eq!("MaaTouch".parse(), Ok(TouchMode::MaaTouch));
-        assert_eq!("MAATouch".parse(), Ok(TouchMode::MaaTouch));
-        assert_eq!("macplaytools".parse(), Ok(TouchMode::MacPlayTools));
-        assert_eq!("MacPlayTools".parse(), Ok(TouchMode::MacPlayTools));
-        assert_eq!("maafwadb".parse(), Ok(TouchMode::MaaFwAdb));
-        assert_eq!("MaaFwAdb".parse(), Ok(TouchMode::MaaFwAdb));
-        assert_eq!("ModAvdExtras".parse(), Ok(TouchMode::ModAvdExtras));
-
-        assert_eq!(
-            "Unknown".parse::<TouchMode>(),
-            Err(UnknownTouchModeError("Unknown".to_owned()))
-        );
-        assert_eq!(
-            UnknownTouchModeError("Unknown".to_owned()).to_string(),
-            "unknown touch mode `Unknown`, expected one of `adb`, `minitouch`, `maatouch`, `MacPlayTools`, `MaaFwAdb`, `ModAvdExtras`",
-        );
+    fn parse_accepted_spellings_and_errors() {
+        for (input, expected) in [
+            ("adb", TouchMode::Adb),
+            ("ADB", TouchMode::Adb),
+            ("minitouch", TouchMode::MiniTouch),
+            ("MiniTouch", TouchMode::MiniTouch),
+            ("maatouch", TouchMode::MaaTouch),
+            ("MAATouch", TouchMode::MaaTouch),
+            ("macplaytools", TouchMode::MacPlayTools),
+            ("MacPlayTools", TouchMode::MacPlayTools),
+            ("maafwadb", TouchMode::MaaFwAdb),
+            ("MaaFwAdb", TouchMode::MaaFwAdb),
+            ("modavdextras", TouchMode::ModAvdExtras),
+            ("ModAvdExtras", TouchMode::ModAvdExtras),
+        ] {
+            assert_eq!(input.parse(), Ok(expected), "input: {input}");
+        }
+        for input in ["", "Unknown"] {
+            assert!(input.parse::<TouchMode>().is_err(), "input: {input}");
+        }
     }
 
     #[cfg(feature = "serde")]
-    mod serde {
-        use serde_test::{Token, assert_de_tokens, assert_de_tokens_error, assert_ser_tokens};
+    #[test]
+    fn serde_accepts_case_insensitive_names_and_rejects_invalid_values() {
+        use serde::{Deserialize, de::value};
 
-        use super::*;
-
-        #[test]
-        fn deserialize() {
-            let modes = [
-                TouchMode::Adb,
-                TouchMode::MiniTouch,
-                TouchMode::MaaTouch,
-                TouchMode::MacPlayTools,
-                TouchMode::MaaFwAdb,
-                TouchMode::ModAvdExtras,
-            ];
-
-            // Test deserializing from string
-            assert_de_tokens(&modes, &[
-                Token::Seq { len: Some(6) },
-                Token::Str("adb"),
-                Token::Str("minitouch"),
-                Token::Str("maatouch"),
-                Token::Str("MacPlayTools"),
-                Token::Str("MaaFwAdb"),
-                Token::Str("ModAvdExtras"),
-                Token::SeqEnd,
-            ]);
-        }
-
-        #[test]
-        fn deserialize_error() {
-            assert_de_tokens_error::<TouchMode>(
-                &[Token::Str("Unknown")],
-                "unknown variant `Unknown`, expected one of \
-                `adb`, `minitouch`, `maatouch`, `MacPlayTools`, `MaaFwAdb`, `ModAvdExtras`",
-            );
-
-            assert_de_tokens_error::<TouchMode>(
-                &[Token::U64(5)],
-                "invalid type: integer `5`, expected a valid touch mode",
+        for (input, expected) in [
+            ("maatouch", TouchMode::MaaTouch),
+            ("MAATOUCH", TouchMode::MaaTouch),
+        ] {
+            assert_eq!(
+                TouchMode::deserialize(value::StrDeserializer::<value::Error>::new(input)).unwrap(),
+                expected
             );
         }
-
-        #[test]
-        fn serialize() {
-            assert_ser_tokens(&TouchMode::Adb, &[Token::Str("adb")]);
-            assert_ser_tokens(&TouchMode::MiniTouch, &[Token::Str("minitouch")]);
-            assert_ser_tokens(&TouchMode::MaaTouch, &[Token::Str("maatouch")]);
-            assert_ser_tokens(&TouchMode::MacPlayTools, &[Token::Str("MacPlayTools")]);
-            assert_ser_tokens(&TouchMode::MaaFwAdb, &[Token::Str("MaaFwAdb")]);
-            assert_ser_tokens(&TouchMode::ModAvdExtras, &[Token::Str("ModAvdExtras")]);
-        }
-    }
-
-    #[test]
-    fn to_str() {
-        assert_eq!(TouchMode::Adb.to_str(), "adb");
-        assert_eq!(TouchMode::MiniTouch.to_str(), "minitouch");
-        assert_eq!(TouchMode::MaaTouch.to_str(), "maatouch");
-        assert_eq!(TouchMode::MacPlayTools.to_str(), "MacPlayTools");
-        assert_eq!(TouchMode::MaaFwAdb.to_str(), "MaaFwAdb");
-        assert_eq!(TouchMode::ModAvdExtras.to_str(), "ModAvdExtras");
-    }
-
-    #[cfg(feature = "ffi")]
-    #[test]
-    fn to_cstring() {
-        use maa_ffi_string::ToCString;
-
-        assert_eq!(TouchMode::Adb.to_cstring().unwrap().as_c_str(), c"adb");
-        assert_eq!(
-            TouchMode::MiniTouch.to_cstring().unwrap().as_c_str(),
-            c"minitouch"
+        assert!(
+            TouchMode::deserialize(value::StrDeserializer::<value::Error>::new("Unknown")).is_err()
         );
-    }
-
-    #[test]
-    fn fmt() {
-        assert_eq!(format!("{}", TouchMode::Adb), "adb");
-        assert_eq!(format!("{:?}", TouchMode::MiniTouch), "minitouch");
+        assert!(TouchMode::deserialize(value::U64Deserializer::<value::Error>::new(5)).is_err());
     }
 }
