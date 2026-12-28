@@ -60,7 +60,6 @@ jobs:
               - "rustfmt.toml"
               - "codecov.yml"
               - ".cargo/config.toml"
-              - ".github/test.sh"
               - ".github/workflows/ci.yml"
 
   typos:
@@ -121,7 +120,11 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@v2
       - name: Test
-        run: .github/test.sh --clippy
+        if: runner.environment == 'github-hosted'
+        run: cargo x test --clippy --install-core
+      - name: Test with preinstalled MaaCore
+        if: runner.environment == 'self-hosted'
+        run: XDG_DATA_HOME="${MAA_TEST_DATA_HOME:?MaaCore is not preinstalled}" cargo x test --clippy
 
   build-android:
     name: Build (Android, ${{ matrix.arch }})
@@ -283,7 +286,11 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - name: Coverage
-        run: .github/test.sh --coverage all
+        if: runner.environment == 'github-hosted'
+        run: cargo x test --coverage all --install-core
+      - name: Coverage with preinstalled MaaCore
+        if: runner.environment == 'self-hosted'
+        run: XDG_DATA_HOME="${MAA_TEST_DATA_HOME:?MaaCore is not preinstalled}" cargo x test --coverage all
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7
         with:
