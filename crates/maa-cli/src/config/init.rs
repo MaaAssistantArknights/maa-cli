@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use maa_json_ext::{Value, insert, object};
+use maa_json_ext::{Map, Value, insert, object};
 use maa_question::{Choice, Confirm, Inquiry, Resolver, Select};
 
 use super::{Filetype, FromFile, is_v2, read_version};
@@ -18,8 +18,9 @@ fn select(
     resolver: &mut Resolver<'_>,
     description: &'static str,
     choices: &[(&str, &'static str)],
-    default_index: usize,
+    default: &str,
 ) -> Result<String> {
+    let default_index = choices.iter().position(|&(value, _)| value == default);
     let choices = choices.iter().map(|&(value, hint)| {
         let choice = Choice::new(value.to_owned());
         if hint.is_empty() {
@@ -29,7 +30,7 @@ fn select(
         }
     });
     Ok(Select::<String>::new(choices)
-        .and_then(|question| question.with_default_index(default_index))
+        .and_then(|question| question.with_default_index(default_index? + 1))
         .with_context(|| format!("Invalid default for {description}"))?
         .with_description(description)
         .resolve(resolver)?)
@@ -83,65 +84,98 @@ fn emulator_path(kind: &str) -> Option<String> {
     None
 }
 
-fn device(resolver: &mut Resolver<'_>) -> Result<Value> {
+/// Returns the device and whether to ask for the remaining advanced options.
+fn device(resolver: &mut Resolver<'_>) -> Result<(Value, bool)> {
     let kind = select(
         resolver,
         "device type",
         &[
             ("MuMuPro", "macOS"),
             ("PlayCover", "macOS"),
-            ("Waydroid", "Linux"),
+            ("Waydroid", "Linux, ADB, configure MaaFw manually"),
             ("Androws", "Windows, Tencent Androws emulator"),
-            ("ADB", ""),
+            ("Generic", "ADB, configure MaaFw manually"),
             ("AVD", "Android Emulator or ModAVD"),
             ("MuMu", "Windows"),
             ("LDPlayer", "Windows"),
         ],
-        5,
+        "Generic",
     )?;
-    let mut device = object!("type" => kind.as_str());
-    if kind == "ADB" {
-        insert!(device, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
+    let mut device = Map::new();
+    insert!(device, "type" => kind.as_str());
+    let (default, hint) = match kind.as_str() {
+        "MuMu" | "LDPlayer" => {
+            let path = Inquiry::<String>::new().with_description("emulator installation directory");
+            #[cfg(windows)]
+            let path = match emulator_path(&kind) {
+                Some(default) => path.with_default(default),
+                None => path,
+            };
+            let path = path.resolve(resolver)?;
+            let index = Inquiry::new()
+                .with_description("instance index")
+                .with_default(0u16)
+                .resolve(resolver)?;
+            insert!(device, "path" => path, "index" => @if_some (index != 0).then_some(index));
+            (kind.as_str(), Some("fast screenshots"))
+        }
+        "AVD" => {
+            insert!(device,
+                "avd_name" => @if_some override_value(resolver, "AVD name to start and stop", "none")?,
+                "sdk_path" => @if_some override_value(resolver, "Android SDK directory", "auto")?,
+            );
+            (
+                "ModAVD",
+                Some("fast screenshots and input, download ModAVDExtras if needed"),
+            )
+        }
+        "PlayCover" => ("PlayTools", None),
+        _ => ("ADB", None),
+    };
+    let controller_type = match hint {
+        Some(hint) => select(
+            resolver,
+            "controller",
+            &[(default, hint), ("ADB", "")],
+            default,
+        )?,
+        None => default.to_owned(),
+    };
+    let mut controller = Map::new();
+    insert!(controller, "type" => controller_type);
+    if kind == "Generic" {
+        insert!(controller, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
     }
-    if matches!(kind.as_str(), "MuMu" | "LDPlayer") {
-        let path = Inquiry::<String>::new().with_description("emulator installation directory");
-        #[cfg(windows)]
-        let path = match emulator_path(&kind) {
-            Some(default) => path.with_default(default),
-            None => path,
-        };
-        let path = path.resolve(resolver)?;
-        let index = Inquiry::new()
-            .with_description("instance index")
-            .with_default(0u16)
-            .resolve(resolver)?;
-        let extras = confirm(resolver, "enable fast screenshots", true)?;
-        insert!(device, "path" => path, "index" => index, "extras" => extras);
-        return Ok(device);
-    }
-    if kind == "AVD" {
-        insert!(device,
-            "avd_name" => @if_some override_value(resolver, "AVD name to start and stop", "none")?,
-            "sdk_path" => @if_some override_value(resolver, "Android SDK directory", "auto")?,
-            "extras" => confirm(resolver, "enable ModAVDExtras (download if needed)", true)?,
-        );
-    }
-    // The address of Waydroid is only known while it is running.
-    if kind != "Waydroid" {
-        let default = if device["avd_name"].is_string() {
+    if !matches!(kind.as_str(), "Waydroid" | "MuMu" | "LDPlayer") {
+        let default = if device.contains_key("avd_name") {
             "emulator-5554"
         } else {
             "auto"
         };
         let address = override_value(resolver, "address to connect", default)?;
-        insert!(device, "address" => @if_some address);
+        let target = if kind == "AVD" {
+            &mut device
+        } else {
+            &mut controller
+        };
+        insert!(*target, "address" => @if_some address);
     }
-    Ok(device)
+    let advanced = confirm(resolver, "setup advanced options", false)?;
+    if advanced {
+        controller_options(resolver, &kind, &mut controller)?;
+    }
+    if controller["type"] != default || controller.len() > 1 {
+        insert!(device, "controller" => controller);
+    }
+    Ok((device.into(), advanced))
 }
 
-/// Asks for the options of a device that have a suitable default.
-fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()> {
-    if device["type"] == "PlayCover" {
+fn controller_options(
+    resolver: &mut Resolver<'_>,
+    kind: &str,
+    controller: &mut Map<String, Value>,
+) -> Result<()> {
+    if controller["type"] == "PlayTools" {
         let mode = select(
             resolver,
             "screencap mode",
@@ -150,40 +184,43 @@ fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()>
                 ("BGR", ""),
                 ("SCK", "ScreenCaptureKit of macOS"),
             ],
-            1,
+            "Default",
         )?;
-        insert!(*device, "screencap_mode" => mode);
+        if mode != "Default" {
+            insert!(*controller, "screencap_mode" => mode);
+        }
         return Ok(());
     }
-    let lite = "enable ADB Lite (a lightweight ADB implementation)";
-    if device["type"] == "MuMu" || device["type"] == "LDPlayer" || device["type"] == "AVD" {
-        insert!(*device, "adb_lite" => confirm(resolver, lite, false)?);
-        return Ok(());
-    }
-    let touch_mode = select(
-        resolver,
-        "touch mode",
-        &[
+    if controller["type"] != "ModAVD" {
+        let mut modes = vec![
             ("ADB", "most compatible but slow"),
             ("MiniTouch", "faster but may not work on some devices"),
             (
                 "MaaTouch",
                 "rewrite of MiniTouch, fast and compatible with most devices",
             ),
-            (
-                "MaaFwAdb",
-                "use MaaFramework ADB controller for emulator extras support",
-            ),
-        ],
-        3,
-    )?;
-    let config = "configuration name to connect (auto for most cases)";
-    insert!(
-        *device,
-        "touch_mode" => touch_mode,
-        "adb_lite" => confirm(resolver, lite, false)?,
-        "config" => @if_some override_value(resolver, config, "auto")?,
-    );
+        ];
+        if controller["type"] == "MuMu" {
+            modes.push(("MuMu", "native touch input"));
+        }
+        let default = if kind == "LDPlayer" {
+            "MiniTouch"
+        } else {
+            "MaaTouch"
+        };
+        let mode = select(resolver, "touch mode", &modes, default)?;
+        if mode != default {
+            insert!(*controller, "touch_mode" => mode);
+        }
+    }
+    let lite = "enable ADB Lite (a lightweight ADB implementation)";
+    if confirm(resolver, lite, false)? {
+        insert!(*controller, "adb_lite" => true);
+    }
+    if matches!(kind, "Generic" | "MuMuPro" | "Androws" | "Waydroid") {
+        let config = "configuration name to connect (auto for most cases)";
+        insert!(*controller, "config" => @if_some override_value(resolver, config, "auto")?);
+    }
     Ok(())
 }
 
@@ -199,16 +236,14 @@ fn profile(resolver: &mut Resolver<'_>) -> Result<Value> {
             ("YoStarJP", "Japanese"),
             ("YoStarKR", "Korean"),
         ],
-        1,
+        "Official",
     )?;
-    let mut device = device(resolver)?;
-    let mut profile = object!("version" => 2, "client_type" => client);
-    if !confirm(resolver, "setup advanced options", false)? {
-        insert!(profile, "device" => device);
+    let (device, advanced) = device(resolver)?;
+    let mut profile = object!("version" => 2, "client_type" => client, "device" => device);
+    if !advanced {
         return Ok(profile);
     }
 
-    device_options(resolver, &mut device)?;
     let pause = confirm(resolver, "deploy operator with pause", false)?;
     let engine =
         "inference engine, cpu or a GPU like webgpu:0 (make sure your MAA Core supports it)";
@@ -220,7 +255,6 @@ fn profile(resolver: &mut Resolver<'_>) -> Result<Value> {
     )?;
     insert!(
         profile,
-        "device" => device,
         "behavior" => object!("deployment_with_pause" => pause),
         "advanced" => object!(
             "inference_engine" => @if_some engine,
@@ -329,7 +363,7 @@ mod test {
         let expected = json!({
             "version": 2,
             "client_type": "Official",
-            "device": {"type": "ADB"},
+            "device": {"type": "Generic"},
         });
         assert_eq!(profile(&mut Resolver::batch())?, expected);
         assert_profile(&"\n".repeat(5), expected);
@@ -338,11 +372,7 @@ mod test {
             json!({
                 "version": 2,
                 "client_type": "Official",
-                "device": {
-                    "type": "ADB",
-                    "touch_mode": "MaaTouch",
-                    "adb_lite": false,
-                },
+                "device": {"type": "Generic"},
                 "behavior": {"deployment_with_pause": false},
                 "advanced": {"user_resource": false},
             }),
@@ -352,25 +382,32 @@ mod test {
 
     #[test]
     fn answers() {
-        for (choice, kind) in [(7, "MuMu"), (8, "LDPlayer")] {
+        for (choice, kind, touch) in [(7, "MuMu", "MaaTouch"), (8, "LDPlayer", "MiniTouch")] {
             assert_profile(
                 &format!("1\n{choice}\n~/Emulator\n2\n\nn\n"),
                 json!({
-                    "version":2,"client_type":"Official","device":{"type":kind,"path":"~/Emulator","index":2,"extras":true}
+                    "version": 2,
+                    "client_type": "Official",
+                    "device": {"type": kind, "path": "~/Emulator", "index": 2},
                 }),
             );
             assert_profile(
-                &format!("1\n{choice}\n~/Emulator\n\nn\ny\ny\nn\n\nn\n"),
+                &format!("1\n{choice}\n~/Emulator\n\nADB\ny\n{touch}\ny\nn\n\nn\n"),
                 json!({
-                    "version":2,"client_type":"Official",
-                    "device":{"type":kind,"path":"~/Emulator","index":0,"extras":false,"adb_lite":true},
-                    "behavior":{"deployment_with_pause":false},
-                    "advanced":{"user_resource":false}
+                    "version": 2,
+                    "client_type": "Official",
+                    "device": {
+                        "type": kind,
+                        "path": "~/Emulator",
+                        "controller": {"type": "ADB", "adb_lite": true},
+                    },
+                    "behavior": {"deployment_with_pause": false},
+                    "advanced": {"user_resource": false},
                 }),
             );
         }
         assert_profile(
-            "1\n6\ndemo\n~/sdk\nn\nemulator-5582\ny\ny\nn\n\nn\n",
+            "1\n6\ndemo\n~/sdk\nADB\nemulator-5582\ny\nMiniTouch\ny\nn\n\nn\n",
             json!({
                 "version": 2,
                 "client_type": "Official",
@@ -378,9 +415,8 @@ mod test {
                     "type": "AVD",
                     "avd_name": "demo",
                     "sdk_path": "~/sdk",
-                    "extras": false,
                     "address": "emulator-5582",
-                    "adb_lite": true,
+                    "controller": {"type": "ADB", "touch_mode": "MiniTouch", "adb_lite": true},
                 },
                 "behavior": {"deployment_with_pause": false},
                 "advanced": {"user_resource": false},
@@ -392,12 +428,15 @@ mod test {
                 "version": 2,
                 "client_type": "YoStarEN",
                 "device": {
-                    "type": "ADB",
-                    "adb_path": "/local/adb",
-                    "address": "127.0.0.1:5555",
-                    "touch_mode": "ADB",
-                    "adb_lite": true,
-                    "config": "Custom",
+                    "type": "Generic",
+                    "controller": {
+                        "type": "ADB",
+                        "adb_path": "/local/adb",
+                        "address": "127.0.0.1:5555",
+                        "touch_mode": "ADB",
+                        "adb_lite": true,
+                        "config": "Custom",
+                    },
                 },
                 "behavior": {"deployment_with_pause": true},
                 "advanced": {"inference_engine": "webgpu:0", "user_resource": true},
@@ -410,8 +449,11 @@ mod test {
                 "client_type": "Official",
                 "device": {
                     "type": "PlayCover",
-                    "address": "127.0.0.1:1717",
-                    "screencap_mode": "SCK",
+                    "controller": {
+                        "type": "PlayTools",
+                        "address": "127.0.0.1:1717",
+                        "screencap_mode": "SCK",
+                    },
                 },
                 "behavior": {"deployment_with_pause": false},
                 "advanced": {"inference_engine": "cpu", "user_resource": false},
