@@ -9,7 +9,6 @@ license.workspace = true
 constcat = { workspace = true }
 directories = { workspace = true }
 dunce = { workspace = true }
-log = { workspace = true }
 
 [dev-dependencies]
 tempfile.workspace = true

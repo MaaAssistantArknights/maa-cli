@@ -4,7 +4,7 @@ use std::{
     borrow::Cow,
     env::consts,
     ffi::{OsStr, OsString},
-    fs::{create_dir, create_dir_all, remove_dir_all},
+    fs::create_dir_all,
     path::{Path, PathBuf},
     sync::LazyLock,
 };
@@ -457,12 +457,6 @@ pub trait Ensure: Sized {
     /// Return the path itself if it exists or created successfully.
     /// Otherwise, return an error.
     fn ensure(self) -> Result<Self, Self::Error>;
-
-    /// Ensure the dir is empty, create it if not.
-    ///
-    /// Return the path itself if it exists or created successfully.
-    /// If the dir is not empty, remove all files in it.
-    fn ensure_clean(self) -> Result<Self, Self::Error>;
 }
 
 impl Ensure for &Path {
@@ -472,29 +466,6 @@ impl Ensure for &Path {
         if !self.exists() {
             create_dir_all(self)?;
         }
-        Ok(self)
-    }
-
-    fn ensure_clean(self) -> Result<Self, Self::Error> {
-        if self.exists() {
-            let mut ret = remove_dir_all(self);
-            for i in 1..=3 {
-                if let Err(err) = &ret {
-                    log::warn!(
-                        "Failed to remove dir {} due to {err}, retry {i} times",
-                        self.display()
-                    );
-                    std::thread::sleep(std::time::Duration::from_secs(1));
-                    ret = remove_dir_all(self);
-                } else {
-                    break;
-                }
-            }
-            ret?;
-        } else if let Some(parent) = self.parent() {
-            parent.ensure()?;
-        }
-        create_dir(self)?;
         Ok(self)
     }
 }
@@ -529,20 +500,6 @@ where
         }
     }
     paths
-}
-
-/// Ensure the given str is a name instead of a path.
-///
-/// # Panics
-///
-/// Panics if the given str is a string containing path separator.
-#[allow(dead_code, reason = "This function is only called at compile time")]
-fn ensure_name(name: &str) -> &str {
-    assert!(
-        !name.contains(std::path::is_separator),
-        "The given name should not contain path separator"
-    );
-    name
 }
 
 #[cfg(test)]
@@ -972,7 +929,7 @@ mod tests {
 
         let test_root = test_root.path();
         let test_dir = test_root.join("test");
-        assert_eq!(test_root.ensure_clean().unwrap(), test_root);
+        assert_eq!(test_root.ensure().unwrap(), test_root);
         assert!(!test_dir.exists());
         assert_eq!(test_dir.ensure().unwrap(), test_dir);
         assert!(test_dir.exists());
@@ -986,8 +943,8 @@ mod tests {
         let test_dir2 = test_root.join("test2");
         let test_file = test_dir1.join("test");
 
-        test_dir1.ensure_clean().unwrap();
-        test_dir2.ensure_clean().unwrap();
+        test_dir1.ensure().unwrap();
+        test_dir2.ensure().unwrap();
 
         std::fs::File::create(&test_file).unwrap();
 
@@ -1020,19 +977,5 @@ mod tests {
             }),
             Vec::<PathBuf>::new()
         );
-    }
-
-    #[test]
-    fn ensure_name_ok() {
-        assert_eq!(ensure_name("foo"), "foo");
-    }
-
-    #[test]
-    #[should_panic]
-    fn ensure_name_fail() {
-        #[cfg(unix)]
-        ensure_name("foo/bar");
-        #[cfg(windows)]
-        ensure_name("foo\\bar");
     }
 }

@@ -44,30 +44,29 @@ macro_rules! link {
             )+
         }
 
-        use ::std::sync::RwLock;
+        use ::std::sync::OnceLock;
 
-        static SHARED_LIBRARY: RwLock<Option<SharedLibrary>> = RwLock::new(None);
+        static SHARED_LIBRARY: OnceLock<SharedLibrary> = OnceLock::new();
 
-        /// Load the shared library of MaaCore from the given path in this thread.
+        /// Load the shared library of MaaCore from the given path.
+        ///
+        /// Does nothing if a library is already loaded.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if the shared library or its symbols cannot be loaded.
         pub fn load(path: impl AsFilename) -> Result<(), libloading::Error> {
+            if SHARED_LIBRARY.get().is_some() {
+                return Ok(());
+            }
             let lib = SharedLibrary::new(path)?;
-
-            // Unwrap: The RwLock only errors if it is poisoned, which should never happen.
-            SHARED_LIBRARY.write().unwrap().replace(lib);
-
+            let _ = SHARED_LIBRARY.set(lib);
             Ok(())
         }
 
-        /// Unload the shared library of MaaCore in this thread.
-        pub fn unload() {
-            // Unwrap: The RwLock only errors if it is poisoned, which should never happen.
-            SHARED_LIBRARY.write().unwrap().take();
-        }
-
-        /// Check if the shared library of MaaCore is loaded in this thread.
+        /// Check if the shared library of MaaCore is loaded.
         pub fn loaded() -> bool {
-            // Unwrap: The RwLock only errors if it is poisoned, which should never happen.
-            SHARED_LIBRARY.read().unwrap().is_some()
+            SHARED_LIBRARY.get().is_some()
         }
 
         $(
@@ -79,13 +78,13 @@ macro_rules! link {
             ///
             /// # Panics
             ///
-            /// This function will panic if the shared library is not loaded in this thread.
+            /// This function will panic if the shared library is not loaded.
             $(#[$attr])*
             #[allow(non_snake_case, reason = "FFI functions are named in PascalCase")]
             pub unsafe fn $name($($pname: $pty), *) $(-> $ret)* {
-                match SHARED_LIBRARY.read().expect("Failed to lock shared library").as_ref() {
+                match SHARED_LIBRARY.get() {
                     Some(lib) => lib.$name($($pname), *),
-                    None => panic!("MaaCore in not loaded"),
+                    None => panic!("MaaCore is not loaded"),
                 }
             }
         )+

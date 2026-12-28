@@ -24,6 +24,7 @@ Assistant::set_user_dir("/path/to/user/dir")?;
 Assistant::load_resource("/path/to/maa")?;
 ```
 
+MaaCore is loaded only once and stays loaded; later calls to `load()` do nothing.
 Without the `runtime` feature, `load()` is a no-op and MaaCore is linked at
 link time instead.
 
