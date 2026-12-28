@@ -14,7 +14,6 @@ log = { workspace = true }
 maa-executor = { workspace = true }
 maa-run-types = { workspace = true, features = ["plan"] }
 maa-worker = { workspace = true }
-same-file = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }

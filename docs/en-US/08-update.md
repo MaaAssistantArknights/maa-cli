@@ -12,6 +12,8 @@ If you installed MaaCore or maa-cli through a package manager, use the same pack
 
 Updates won't interrupt active tasks. If a download fails, the installed version still works. To modify resources, use [custom resources](03-profile.md#custom-resources) instead of editing the installation directory.
 
+If you use the background service, wait for all tasks to finish after updating maa-cli, then [restart the service manually](07-background.md#after-updating-maa-cli).
+
 ## Release channels
 
 MaaCore and maa-cli default to stable releases. A channel on the command line applies only to that update:

@@ -353,12 +353,8 @@ async fn device(app: &AppContext, profile: Option<String>) -> Result<(Files, Dev
 pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Result<()> {
     let png = worker::block_on(async {
         let (_files, spec) = device(app, profile).await?;
-        if let Some(png) = daemon::execute(app, async |mut client| {
-            client.screenshot(spec.clone()).await
-        })
-        .await?
-        {
-            return anyhow::Ok(png);
+        if let Some(mut client) = daemon::connect(app).await? {
+            return anyhow::Ok(client.screenshot(spec).await?);
         }
         let local = Daemon::new(daemon::executor(app)?, Duration::ZERO);
         let result = local.screenshot(spec).await;
@@ -380,12 +376,8 @@ pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Resu
 pub fn click(app: &AppContext, profile: Option<String>, x: i32, y: i32) -> Result<()> {
     worker::block_on(async {
         let (_files, spec) = device(app, profile).await?;
-        if let Some(()) = daemon::execute(app, async |mut client| {
-            client.click(spec.clone(), x, y).await
-        })
-        .await?
-        {
-            return Ok(());
+        if let Some(mut client) = daemon::connect(app).await? {
+            return Ok(client.click(spec, x, y).await?);
         }
         let local = Daemon::new(daemon::executor(app)?, Duration::ZERO);
         let result = local.click(spec, x, y).await;

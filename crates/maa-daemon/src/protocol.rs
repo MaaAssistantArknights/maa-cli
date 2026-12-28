@@ -58,7 +58,6 @@ pub(crate) struct Answer {
 
 #[derive(Deserialize)]
 pub(crate) struct AnswerError {
-    pub data: Option<String>,
     pub message: String,
 }
 
@@ -157,8 +156,6 @@ impl From<Error> for RpcError {
                 Error::Busy => "busy",
                 Error::Device(_) => "device_failed",
                 Error::NotFound(_) => "not_found",
-                Error::RestartRefused(_) => "restart_refused",
-                Error::Restarting => "restarting",
                 Error::ShuttingDown => "shutting_down",
             }),
         }

@@ -25,7 +25,7 @@ const FAREWELL: Duration = Duration::from_secs(5);
 /// they can be sent, so they do not take up memory.
 const PENDING: usize = 16;
 
-/// Serves clients until shutdown is requested by `shutdown` or a client.
+/// Serves clients until `shutdown` completes.
 ///
 /// Clients can still follow their runs until these have ended. `name` is the name and version of
 /// this program, for example `maa-cli/0.8.0`.
@@ -40,10 +40,7 @@ pub async fn serve(
     let (closing, closed) = watch::channel(false);
     let mut connections = JoinSet::new();
     let mut end = pin!(async {
-        select! {
-            () = shutdown => {}
-            () = daemon.restart_requested.notified() => {}
-        }
+        shutdown.await;
         daemon.shutdown().await;
     });
     loop {
@@ -169,7 +166,6 @@ impl Connection {
                     &"`hello` must be the first request",
                 )),
             ),
-            ("daemon.restart", _) => response(id, self.restart(&request)),
             (_, Some(client)) if !client.compatible => {
                 response::<Empty>(id, Err(RpcError::protocol_mismatch()))
             }
@@ -253,9 +249,6 @@ impl Connection {
 
     fn hello(&mut self, request: &Request) -> Result<HelloResult, RpcError> {
         let hello: Hello = request.params()?;
-        if self.daemon.restarting() {
-            return Err(crate::Error::Restarting.into());
-        }
         self.client = Some(Client {
             name: hello.client,
             compatible: hello.protocol == PROTOCOL,
@@ -264,12 +257,6 @@ impl Connection {
             protocol: PROTOCOL,
             server: self.name.to_string(),
         })
-    }
-
-    fn restart(&self, request: &Request) -> Result<Empty, RpcError> {
-        let Empty {} = request.params()?;
-        self.daemon.restart()?;
-        Ok(Empty {})
     }
 
     fn list(&self, request: &Request) -> Result<Vec<Arc<RunInfo>>, RpcError> {
@@ -507,15 +494,7 @@ mod tests {
 
     #[tokio::test]
     async fn other_version_of_the_protocol() {
-        use std::fs;
-
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("maa");
-        fs::write(&path, "old").unwrap();
-        let server = Server::start_with(|mut executor| {
-            executor.launcher = maa_worker::Launcher::new(&path, ["worker"]);
-            Daemon::new(executor, Duration::ZERO).managed().unwrap()
-        });
+        let server = Server::start();
         let mut client = server.connect().await;
         client.hello(PROTOCOL + 1).await;
         for method in [
@@ -531,31 +510,13 @@ mod tests {
             assert_eq!(error["code"], -32000);
             assert_eq!(error["data"], "protocol_mismatch", "{method}");
         }
-        let error = client
-            .request("daemon.restart", json!({}))
-            .await
-            .unwrap_err();
-        assert_eq!(error["code"], -32000);
-        assert_eq!(error["data"], "restart_refused");
-        assert_ne!(error["message"].as_str().unwrap(), "");
-        fs::rename(&path, dir.path().join("old")).unwrap();
-        fs::write(path, "new").unwrap();
-        assert_eq!(
-            client.request("daemon.restart", json!({})).await,
-            Ok(json!({}))
-        );
-        assert_eq!(client.receive().await, None);
+        server.stop().await;
     }
 
     #[tokio::test]
     async fn invalid_requests() {
         let server = Server::start();
         let mut client = server.connect().await;
-        let error = client
-            .request("daemon.restart", json!({}))
-            .await
-            .unwrap_err();
-        assert_eq!(error["code"], INVALID_REQUEST);
         let error = client.request("run.list", json!({})).await.unwrap_err();
         assert_eq!(error["code"], INVALID_REQUEST);
         client.hello(PROTOCOL).await;
@@ -582,13 +543,7 @@ mod tests {
                 -32000,
                 json!("device_failed"),
             ),
-            (
-                "daemon.restart",
-                json!({"force":true}),
-                INVALID_PARAMS,
-                json!(null),
-            ),
-            ("x", json!({}), METHOD_NOT_FOUND, json!(null)),
+            ("daemon.restart", json!({}), METHOD_NOT_FOUND, json!(null)),
             ("run.submit", unknown_field, INVALID_PARAMS, json!(null)),
             ("run.list", json!({"id": 1}), INVALID_PARAMS, json!(null)),
             ("run.cancel", json!({"id": 1}), -32000, json!("not_found")),

@@ -45,10 +45,8 @@ pub enum ActiveRun {
 impl ActiveRun {
     /// Submits a run to the daemon, or starts it in this process if there is no daemon.
     pub async fn submit(app: &AppContext, submission: Submission) -> Result<Self> {
-        if let Some(run) =
-            daemon::execute(app, async |client| client.submit(&submission).await).await?
-        {
-            return Ok(Self::Remote(run));
+        if let Some(client) = daemon::connect(app).await? {
+            return Ok(Self::Remote(client.submit(&submission).await?));
         }
         if submission.detached {
             bail!("`--detach` requires a running daemon");

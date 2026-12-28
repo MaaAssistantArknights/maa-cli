@@ -33,11 +33,7 @@ pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
     };
     match command {
         ServiceCommand::Install { idle_timeout } => {
-            let mut args = vec![
-                "daemon".to_owned(),
-                "serve".to_owned(),
-                "--managed".to_owned(),
-            ];
+            let mut args = vec!["daemon".to_owned(), "serve".to_owned()];
             if let Some(seconds) = idle_timeout {
                 args.push(format!("--idle-timeout={seconds}"));
             }
@@ -72,15 +68,6 @@ pub fn run(cx: &AppContext, command: ServiceCommand) -> Result<()> {
 
     service.start()?;
     wait(30, running).context("The daemon did not start. Run `maa daemon serve` to see why")
-}
-
-/// Starts the service after the daemon has exited to restart, which Task Scheduler does not do on
-/// its own.
-#[cfg(windows)]
-pub fn start_again() -> Result<()> {
-    let service = Service::new("daemon")?;
-    wait(30, || Ok(service.ready()?))?;
-    Ok(service.start()?)
 }
 
 pub fn schedule(cx: &AppContext, command: ScheduleCommand) -> Result<()> {
