@@ -170,19 +170,19 @@ Windows では `inference_engine` を `"0"` にすると DirectML 経由で GPU 
 それ以外のプロファイルには、ファイルの先頭に `"$schema"` を追加します。
 
 ```toml
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/profile.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/profile.schema.json"
 ```
 
 YAML のタスクファイルでは、先頭行のコメントでスキーマを指定します。
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/task.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/task.schema.json
 ```
 
 `cli.toml` では、最上位（最初のテーブルヘッダーの前）に `"$schema"` を追加します。
 
 ```toml
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/cli.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/cli.schema.json"
 ```
 
 [example-config]: ../../examples

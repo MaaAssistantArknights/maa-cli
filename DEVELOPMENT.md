@@ -36,7 +36,7 @@ CLI 用 `anyhow` 给错误补充操作上下文，库用 `thiserror` 等方式�
 
 ## 文档规范
 
-修改命令或配置行为时同步更新用户文档。`schemas/` 中的 JSON Schema 在准备稳定版发布时自动生成，不必随功能改动提交，可用 `cargo x schema` 在本地查看生成结果。文档以简体中文为主，英文为辅。其他语言尽量同步翻译，暂时无法翻译时可用简体中文占位。Markdown 每段写在一行，段内换行用 `<br>`，避免行尾空格。使用 `markdownlint-cli2` 检查。
+修改命令或配置行为时同步更新用户文档。稳定版发布后由工作流自动更新 [`schemas` 分支](https://github.com/MaaAssistantArknights/maa-cli/tree/schemas)上的 JSON Schema。可用 `cargo x schema` 在本地的 `schemas/` 目录查看生成结果，无需提交。文档以简体中文为主，英文为辅。其他语言尽量同步翻译，暂时无法翻译时可用简体中文占位。Markdown 每段写在一行，段内换行用 `<br>`，避免行尾空格。使用 `markdownlint-cli2` 检查。
 
 ### 契约与设计
 

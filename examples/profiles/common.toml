@@ -1,4 +1,4 @@
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/profile.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/profile.schema.json"
 version = 2
 
 # "Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP" or "YoStarKR"
