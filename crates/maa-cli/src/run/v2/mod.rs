@@ -24,8 +24,8 @@ use maa_config::{
 use maa_daemon::{Daemon, Submission, WhenBusy};
 use maa_question::Resolver;
 use maa_run_types::{
-    AutoReconnect, DeviceSpec, Env, EnvPlan, Login, RunInfo, RunPlan, SessionPlan, StopEnv,
-    TaskPlan,
+    AutoReconnect, AvdController, DeviceKind, DeviceSpec, EnvPlan, Login, RunInfo, RunPlan,
+    SessionPlan, StopEnv, TaskPlan,
 };
 use maa_snapshot::Snapshot;
 use maa_task_params::Task;
@@ -51,13 +51,25 @@ use crate::{
 fn find_profile(app: &AppContext, args: &CommonArgs) -> Result<PathBuf> {
     let name = args.profile.as_deref().unwrap_or("default");
     let dir = app.dirs().config().join("profiles");
-    find_config_file(dir.join(name)).with_context(|| {
+    let path = dir.join(name);
+    find_config_file(&path).with_context(|| {
         format!(
-            "There is no profile `{name}` in {}, create one with `maa init`",
-            dir.display()
+            "There is no profile `{name}`, create {} with the game client and the device, for \
+             example:\n\n{EXAMPLE}",
+            path.with_extension("toml").display()
         )
     })
 }
+
+const EXAMPLE: &str = r#"version = 2
+# Or "Bilibili", "txwy", "YoStarEN", "YoStarJP" or "YoStarKR"
+client_type = "Official"
+
+[device]
+# Or "MuMu", "LDPlayer", "Androws" (Windows), "MuMuPro", "PlayCover" (macOS), "Waydroid" (Linux)
+# or "AVD". "Generic" uses the only device that is connected through ADB.
+type = "Generic"
+"#;
 
 /// Everything that a command with a profile of config v2 depends on.
 pub struct Runner<'a> {
@@ -316,23 +328,34 @@ impl<'a> Runner<'a> {
             let hot_update = self.app.dirs().hot_update_resource();
             migrate_legacy_tasks_json(&dir.join("resource"), hot_update)?;
         }
-        // The daemon can have another `PATH`. PlayCover does not use adb.
-        let adb = &mut spec.connection.adb_path;
-        if !adb.is_empty() {
-            *adb = find_program(adb).with_context(|| {
-                format!(
-                    "`{adb}` was not found, install it or set `device.adb_path` in the profile, \
-                     which is `device.sdk_path` for an AVD"
-                )
-            })?;
-        }
-        if let Some(Env::Avd { emulator, .. }) = &mut spec.environment {
-            *emulator = find_program(emulator).with_context(|| {
-                format!("`{emulator}` was not found, install the Android Emulator or set `device.sdk_path`")
-            })?;
-        }
-        if self.profile.auto_avd_extras() && spec.connection.extras.is_none() {
-            spec.connection.extras = installer::modavd::extras(self.app).await;
+        // Resolve paths in the submitting process, which can have a different environment
+        // from the daemon.
+        match &mut spec.device {
+            DeviceKind::Generic(adb) => {
+                resolve_adb(&mut adb.adb.adb_path, "device.adb_path")?;
+            }
+            DeviceKind::Avd {
+                adb,
+                launch,
+                controller,
+            } => {
+                resolve_adb(&mut adb.adb_path, "device.sdk_path")?;
+                if let Some(launch) = launch {
+                    launch.emulator = find_program(&launch.emulator).with_context(|| {
+                        format!("`{}` was not found, install the Android Emulator or set `device.sdk_path`", launch.emulator)
+                    })?;
+                }
+                if let AvdController::ModAvd { root } = controller
+                    && root.is_none()
+                {
+                    *root = installer::modavd::extras(self.app).await;
+                }
+            }
+            DeviceKind::MuMu { instance, .. } | DeviceKind::LdPlayer { instance, .. } => {
+                resolve_adb(&mut instance.adb_path, "device.path")?;
+            }
+            DeviceKind::Waydroid { adb_path, .. } => resolve_adb(adb_path, "device.adb_path")?,
+            DeviceKind::PlayCover(_) => {}
         }
         Ok(spec)
     }
@@ -405,6 +428,13 @@ pub fn click(app: &AppContext, profile: Option<String>, x: i32, y: i32) -> Resul
         local.shutdown().await;
         Ok(result?)
     })?
+}
+
+fn resolve_adb(adb: &mut String, setting: &str) -> Result<()> {
+    *adb = find_program(adb).with_context(|| {
+        format!("`{adb}` was not found, install it or set `{setting}` in the profile")
+    })?;
+    Ok(())
 }
 
 /// Returns the absolute path of a program, which is searched for in `PATH` if it is only a name.

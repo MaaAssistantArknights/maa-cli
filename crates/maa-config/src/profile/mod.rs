@@ -1,13 +1,13 @@
 //! The device, the game client, the default account and the reports.
 
 mod adb;
+mod controller;
 mod device;
 mod error;
 
 use std::path::{Path, PathBuf};
 
 use device::DeviceConfig;
-pub use device::avd_extras;
 pub use error::Error;
 use log::warn;
 use maa_run_types::{
@@ -106,14 +106,14 @@ impl Profile {
 
     /// Returns the device with all defaults filled in.
     ///
-    /// This runs `adb devices` for an `ADB` device or unnamed `AVD` without an address.
+    /// This runs `adb devices` for a generic ADB device or unnamed `AVD` without an address.
     ///
     /// # Errors
     ///
     /// Returns an error if device discovery fails or an emulator path cannot be resolved as UTF-8.
     pub fn device_spec(&self, installation: Installation) -> Result<DeviceSpec, Error> {
         let client_type = self.context.client_type;
-        let (connection, environment) = self.device.resolve(client_type, adb::online_device)?;
+        let device = self.device.resolve(adb::online_device)?;
 
         let Installation {
             library,
@@ -122,8 +122,8 @@ impl Profile {
         } = installation;
         let client = client_type.to_resource();
         let client = client.map(|name| Path::new("global").join(name));
-        let platform =
-            matches!(self.device, DeviceConfig::PlayCover(_)).then(|| "platform_diff/iOS".into());
+        let platform = matches!(self.device, DeviceConfig::PlayCover { .. })
+            .then(|| "platform_diff/iOS".into());
         let mut dirs = resources.clone();
         for path in client.into_iter().chain(platform) {
             let found = maa_dirs::global_path(&resources, path.join("resource"));
@@ -144,8 +144,8 @@ impl Profile {
                     .collect(),
                 locks,
             },
-            connection,
-            environment,
+            client_type,
+            device,
         })
     }
 }
@@ -303,8 +303,9 @@ impl TryFrom<RawProfile> for Profile {
 mod tests {
     use std::fs;
 
-    use maa_run_types::{Connection, Env, EnvPlan, StopEnv};
-    use maa_types::TouchMode;
+    use maa_run_types::{
+        Adb, AdbConnection, AdbTouchMode, AvdController, AvdLaunch, DeviceKind, EnvPlan, StopEnv,
+    };
     use serde_json::json;
     use tempfile::TempDir;
 
@@ -316,9 +317,11 @@ mod tests {
         account = "1234"
 
         [device]
-        type = "ADB"
+        type = "Generic"
         address = "127.0.0.1:5555"
         adb_path = "/opt/adb"
+        [device.controller]
+        type = "ADB"
         touch_mode = "MiniTouch"
         adb_lite = true
         config = "General"
@@ -371,12 +374,15 @@ mod tests {
             "client_type": "YoStarKR",
             "account": "1234",
             "device": {
-                "type": "ADB",
+                "type": "Generic",
                 "address": "127.0.0.1:5555",
                 "adb_path": "/opt/adb",
-                "touch_mode": "MiniTouch",
-                "adb_lite": true,
-                "config": "General",
+                "controller": {
+                    "type": "ADB",
+                    "touch_mode": "MiniTouch",
+                    "adb_lite": true,
+                    "config": "General",
+                },
             },
             "behavior": { "auto_reconnect": "always", "deployment_with_pause": true },
             "advanced": { "inference_engine": "webgpu:0", "user_resource": true },
@@ -417,57 +423,49 @@ mod tests {
                     .into(),
                 locks: vec![root.path().join("lock")],
             },
-            connection: Connection {
-                adb_path: "/opt/adb".to_owned(),
-                address: "127.0.0.1:5555".to_owned(),
+            client_type: ClientType::YoStarKR,
+            device: DeviceKind::Generic(Adb {
+                adb: AdbConnection {
+                    adb_path: "/opt/adb".to_owned(),
+                    address: "127.0.0.1:5555".to_owned(),
+                    adb_lite: true,
+                },
                 config: "General".to_owned(),
-                extras: None,
-                client_type: ClientType::YoStarKR,
-                touch_mode: TouchMode::MiniTouch,
-                adb_lite: true,
-            },
-            environment: None,
+                touch_mode: AdbTouchMode::MiniTouch,
+            }),
         });
     }
 
     #[test]
     fn avd_with_extras() -> Result<(), Box<dyn std::error::Error>> {
-        use std::env::consts::{DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX};
+        use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
 
         let (root, installation) = installation(&["sdk", "extras"]);
         let sdk = root.path().join("sdk");
-        let device =
-            format!("type = 'AVD', address = 'emulator-5554', sdk_path = {sdk:?}, adb_lite = true");
-        let profile = with_device(&format!("{{ {device} }}"));
-        assert!(profile.auto_avd_extras());
-        let spec = profile.device_spec(installation.clone())?;
-        assert_eq!(spec.environment, None);
-        assert_eq!(spec.connection.address, "emulator-5554");
-        assert_eq!(
-            Path::new(&spec.connection.adb_path),
-            sdk.join("platform-tools").join(format!("adb{EXE_SUFFIX}"))
-        );
-        assert!(spec.connection.adb_lite);
-        assert_eq!(spec.connection.config, "ModAVD");
-        assert_eq!(spec.connection.touch_mode, TouchMode::ModAvdExtras);
-        assert!(spec.connection.extras.is_none());
-
+        let device = format!("type = 'AVD', address = 'emulator-5554', sdk_path = {sdk:?}");
+        let controller = |options: &str| {
+            let profile = with_device(&format!("{{ {device} {options} }}"));
+            let DeviceKind::Avd { controller, .. } =
+                profile.device_spec(installation.clone()).unwrap().device
+            else {
+                panic!("expected AVD");
+            };
+            controller
+        };
+        assert_eq!(controller(""), AvdController::ModAvd { root: None });
         fs::write(
             root.path()
                 .join(format!("extras/{DLL_PREFIX}modavd_extras{DLL_SUFFIX}")),
             [],
         )?;
-        let spec = profile.device_spec(installation.clone())?;
-        assert_eq!(json!(spec.connection.extras), json!({"root": root.path()}));
-
-        let disabled = with_device(&format!("{{ {device}, extras = false }}"));
-        assert!(!disabled.auto_avd_extras());
-        assert!(
-            disabled
-                .device_spec(installation)?
-                .connection
-                .extras
-                .is_none()
+        assert_eq!(controller(""), AvdController::ModAvd {
+            root: Some(root.path().display().to_string())
+        });
+        assert_eq!(
+            controller(", controller = { type = 'ADB' }"),
+            AvdController::Adb {
+                touch_mode: AdbTouchMode::MaaTouch
+            }
         );
         Ok(())
     }
@@ -486,7 +484,9 @@ mod tests {
             let profile = with_device(&format!("{{ type = 'AVD', avd_name = 'demo', {options} }}"));
             let (_root, installation) = installation(&[]);
             let spec = profile.device_spec(installation).unwrap();
-            assert!(matches!(spec.environment, Some(Env::Avd { args, .. }) if args == expected));
+            assert!(
+                matches!(spec.device, DeviceKind::Avd { launch: Some(AvdLaunch { args, .. }), .. } if args == expected)
+            );
         }
     }
 
@@ -496,16 +496,19 @@ mod tests {
         let (_root, installation) = installation(&[]);
         let spec = profile.device_spec(installation)?;
         assert!(profile.has_environment());
-        assert_eq!(spec.connection.address, "emulator-5554");
+        let DeviceKind::Avd { adb, launch, .. } = spec.device else {
+            panic!("expected AVD")
+        };
+        assert_eq!(adb.address, "emulator-5554");
         let sdk = maa_dirs::expand_tilde(Path::new("~/sdk"));
         let exe = std::env::consts::EXE_SUFFIX;
         assert_eq!(
-            Path::new(&spec.connection.adb_path),
+            Path::new(&adb.adb_path),
             sdk.join(format!("platform-tools/adb{exe}"))
         );
         assert_eq!(
-            spec.environment,
-            Some(Env::Avd {
+            launch,
+            Some(AvdLaunch {
                 name: "demo".to_owned(),
                 emulator: sdk
                     .join("emulator")
@@ -533,7 +536,7 @@ mod tests {
         assert!(!profile.uses_user_resource());
 
         let spec = profile.device_spec(installation).unwrap();
-        assert_eq!(spec.environment, None);
+        assert!(matches!(spec.device, DeviceKind::PlayCover(_)));
         assert_eq!(spec.core.ocr, None);
         assert_eq!(
             spec.core.resources,
@@ -543,7 +546,7 @@ mod tests {
 
     #[test]
     fn overrides_take_precedence() {
-        let mut profile = with_device("{ type = 'ADB', address = 'original' }");
+        let mut profile = with_device("{ type = 'Generic', address = 'original' }");
         let original = profile.clone();
         profile.apply(Overrides::default());
         assert_eq!(profile, original);
@@ -556,7 +559,9 @@ mod tests {
         assert_eq!(profile.behavior.auto_reconnect, AutoReconnect::Never);
         let (_root, installation) = installation(&[]);
         let spec = profile.device_spec(installation).unwrap();
-        assert_eq!(spec.connection.address, "original");
+        assert!(
+            matches!(spec.device, DeviceKind::Generic(Adb { adb, .. }) if adb.address == "original")
+        );
     }
 
     #[test]
@@ -595,7 +600,7 @@ mod tests {
                 false,
                 StopEnv::Never,
             ),
-            ("{ type = 'ADB' }", false, StopEnv::Never),
+            ("{ type = 'Generic' }", false, StopEnv::Never),
             ("{ type = 'PlayCover' }", false, StopEnv::Never),
         ] {
             assert_eq!(environment(device, true, true), EnvPlan { start, stop });
@@ -611,31 +616,31 @@ mod tests {
     #[test]
     fn invalid_profiles() {
         for (profile, expected) in [
-            ("device.type = 'ADB'", "missing field `version`"),
+            ("device.type = 'Generic'", "missing field `version`"),
             (
-                "version = 1\ndevice.type = 'ADB'",
+                "version = 1\ndevice.type = 'Generic'",
                 "unsupported version 1, expected 2",
             ),
             ("version = 2", "missing field `device`"),
             (
-                "version = 2\ninherits = 'default'\ndevice.type = 'ADB'",
+                "version = 2\ninherits = 'default'\ndevice.type = 'Generic'",
                 "unknown field `inherits`, expected one of `version`, `client_type`, `account`, \
                  `device`, `behavior`, `advanced`, `report`, `$schema`",
             ),
             (
-                "version = 2\ndevice.type = 'ADB'\nbehavior.auto_reconnect = 'yes'",
+                "version = 2\ndevice.type = 'Generic'\nbehavior.auto_reconnect = 'yes'",
                 "unknown variant `yes`, expected one of `never`, `once`, `always`",
             ),
             (
-                "version = 2\naccount = ''\ndevice.type = 'ADB'",
+                "version = 2\naccount = ''\ndevice.type = 'Generic'",
                 "`account` cannot be empty",
             ),
             (
-                "version = 2\nclient_type = 'YoStarEN'\naccount = '1'\ndevice.type = 'ADB'",
+                "version = 2\nclient_type = 'YoStarEN'\naccount = '1'\ndevice.type = 'Generic'",
                 "client type `YoStarEN` does not support switching accounts, remove `account`",
             ),
             (
-                "version = 2\nclient_type = 'txwy'\ndevice.type = 'ADB'\n\
+                "version = 2\nclient_type = 'txwy'\ndevice.type = 'Generic'\n\
                  report.penguin.enable = true",
                 "client type `txwy` does not support reports, disable `report.penguin`",
             ),

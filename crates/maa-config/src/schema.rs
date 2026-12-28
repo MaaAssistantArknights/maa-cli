@@ -33,15 +33,6 @@ pub fn client_type(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "enum": ClientType::VARIANTS })
 }
 
-pub fn touch_mode(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "enum": ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"] })
-}
-
-/// Returns the default as it is spelled in the schema, which is not how MaaCore spells it.
-pub fn default_touch_mode() -> &'static str {
-    "MaaTouch"
-}
-
 #[cfg(test)]
 fn task_types() -> impl Iterator<Item = TaskType> {
     let is_supported = |kind: &TaskType| !matches!(kind, TaskType::StartUp | TaskType::CloseDown);
@@ -210,53 +201,65 @@ fn profiles() {
     let example = include_str!("../../maa-cli/config_examples/profiles/default.toml");
     let example: Value = toml::from_str(example).unwrap();
     let mut valid = profiles(&[
-        "device: { type: ADB }",
+        "device: { type: Generic }",
+        "device: { type: MuMu }",
         "device: { type: MuMu, path: ~/MuMu, index: 2, lifecycle: keep }",
-        "device: { type: LDPlayer, path: ~/LDPlayer, extras: false }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, controller: { type: ADB } }",
         "device: { type: AVD }",
-        "device: { type: AVD, extras: false }",
-        "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, adb_lite: true, extras: true }",
+        "device: { type: AVD, controller: { type: ADB } }",
+        "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, controller: { type: ModAVD, adb_lite: true } }",
         "\
 $schema: ./profile.schema.json
 client_type: txwy
 account: '1234'
 device:
-  type: ADB
+  type: Generic
   address: emulator-5554
   adb_path: adb
-  touch_mode: MaaFwAdb
-  adb_lite: true
-  config: CompatMac
+  controller:
+    type: ADB
+    touch_mode: MaaTouch
+    adb_lite: true
+    config: CompatMac
 behavior: { auto_reconnect: never, deployment_with_pause: true }
 advanced: { inference_engine: 'webgpu:0', user_resource: true }",
         "\
-device: { type: Waydroid, touch_mode: ADB, lifecycle: keep }
+device: { type: Waydroid, lifecycle: keep, controller: { type: ADB, touch_mode: ADB } }
 report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
-        "device: { type: PlayCover, address: '127.0.0.1:1717', screencap_mode: SCK }",
-        "device: { type: MuMuPro, touch_mode: MiniTouch }",
-        "device: { type: Androws, touch_mode: MaaTouch }",
+        "device: { type: PlayCover, address: '127.0.0.1:1717', controller: { type: PlayTools, screencap_mode: SCK } }",
+        "device: { type: MuMuPro, address: '127.0.0.1:16416', controller: { type: ADB, touch_mode: MiniTouch } }",
+        "device: { type: Androws, controller: { type: ADB, touch_mode: MaaTouch } }",
+        "device: { type: MuMu, path: ~/MuMu, controller: { type: MuMu, touch_mode: MuMu } }",
     ]);
     valid.push(example.to_string());
     assert_accepted::<Profile>(valid, true, true);
 
-    let adb = "device: { type: ADB }";
+    let adb = "device: { type: Generic }";
     assert_accepted::<Profile>([adb, &format!("version: 1\n{adb}")], false, false);
     let mut invalid = profiles(&[
         "",
         "device: { address: emulator-5554 }",
         "device: { type: Emulator }",
-        "device: { type: ADB, lifecycle: auto }",
-        "device: { type: MuMu }",
+        "device: { type: ADB }",
+        "device: { type: Generic, lifecycle: auto }",
+        "device: { type: Generic, controller: {} }",
+        "device: { type: Generic, controller: { type: MuMu } }",
+        "device: { type: Generic, controller: { type: ADB, touch_mode: MaaFwAdb } }",
+        "device: { type: Generic, controller: { type: MaaFw } }",
+        "device: { type: Generic, controller: { type: ADB, address: emulator-5554 } }",
+        "device: { type: MuMu, path: ~/MuMu, controller: { type: ADB, touch_mode: MuMu } }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, controller: { type: LDPlayer, address: emulator-5554 } }",
+        "device: { type: MuMu, path: '' }",
         "device: { type: MuMu, path: ~/MuMu, address: '127.0.0.1:16416' }",
         "device: { type: LDPlayer, path: ~/LDPlayer, address: emulator-5554 }",
         "device: { type: LDPlayer, path: ~/LDPlayer, index: -1 }",
-        "device: { type: ADB, extras: ~/modavd }",
+        "device: { type: AVD, extras: false }",
         "device: { type: AVD, config: General }",
         "device: { type: AVD, extras: ~/modavd }",
         "device: { type: AVD, adb_path: adb }",
         "device: { type: AVD, avd_name: '' }",
         "device: { type: AVD, touch_mode: MaaTouch }",
-        "device: { type: ADB, touch_mode: Mouse }",
+        "device: { type: Generic, controller: { type: ADB, touch_mode: Mouse } }",
         "device: { type: Waydroid, address: '127.0.0.1:5555' }",
         "device: { type: PlayCover, adb_path: adb }",
     ]);
@@ -277,15 +280,16 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "device: { type: AVD, lifecycle: keep }",
         "device: { type: AVD, window: false }",
         "device: { type: AVD, gpu: host }",
-        "client_type: YoStarEN\naccount: '1234'\ndevice: { type: ADB }",
-        "client_type: txwy\nreport: { penguin: { enable: true } }\ndevice: { type: ADB }",
+        "client_type: YoStarEN\naccount: '1234'\ndevice: { type: Generic }",
+        "client_type: txwy\nreport: { penguin: { enable: true } }\ndevice: { type: Generic }",
     ]);
     assert_accepted::<Profile>(unsupported, true, false);
 
-    let default = "version: 2\ndevice: { type: ADB }";
-    let explicit = default.replace("ADB", &format!("ADB, touch_mode: {}", default_touch_mode()));
+    let default = "version: 2\ndevice: { type: Generic }";
+    let explicit =
+        "version: 2\ndevice: { type: Generic, controller: { type: ADB, touch_mode: MaaTouch } }";
     let parse = |yaml: &str| yaml_serde::from_str::<Profile>(yaml).unwrap();
-    assert_eq!(parse(default), parse(&explicit));
+    assert_eq!(parse(default), parse(explicit));
 }
 
 #[test]

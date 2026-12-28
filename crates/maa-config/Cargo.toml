@@ -26,6 +26,7 @@ thiserror = { workspace = true }
 winreg = { workspace = true }
 
 [dev-dependencies]
+maa-run-types = { workspace = true, features = ["schema"] }
 boon = { workspace = true }
 maa-task-params = { workspace = true, features = ["schema"] }
 schemars = { workspace = true }
@@ -34,7 +35,7 @@ toml = { workspace = true }
 yaml_serde = { workspace = true }
 
 [features]
-schema = ["dep:schemars", "maa-task-params/schema"]
+schema = ["dep:schemars", "maa-task-params/schema", "maa-run-types/schema"]
 
 [lints]
 workspace = true

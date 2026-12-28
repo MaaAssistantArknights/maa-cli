@@ -277,24 +277,6 @@ pub(crate) enum Command {
     /// config directory. It can be used to add new tasks, profiles, and other configurations.
     #[command(verbatim_doc_comment)]
     Import(crate::config::import::ImportOptions),
-    /// Initialize configurations for maa-cli
-    Init {
-        /// Name of the profile
-        ///
-        /// The name of the profile to initialize.
-        /// If not specified, the default profile will be initialized.
-        #[arg(short, long)]
-        name: Option<PathBuf>,
-        /// Format of the configuration file
-        ///
-        /// The type of the configuration file to save can be one of "toml", "yaml" and "json".
-        /// If not specified, default to "toml".
-        #[arg(short, long)]
-        format: Option<config::Filetype>,
-        /// Force to initialize even if the profile already exists
-        #[arg(long)]
-        force: bool,
-    },
     /// Generate completion script for given shell
     Complete { shell: Shell },
     /// Generate man page
@@ -1000,41 +982,6 @@ mod test {
                 force: true,
                 config_type: config::import::ConfigType::Profile,
             }) if src == "path" && name == "custom"
-        );
-    }
-
-    #[test]
-    fn init() {
-        assert_matches!(parse_from(["maa", "init"]).command, Command::Init {
-            name: None,
-            format: None,
-            force: false,
-        });
-
-        assert_matches!(
-            parse_from(["maa", "init", "--name", "name"]).command,
-            Command::Init {
-                name: Some(name),
-                ..
-            } if name == Path::new("name")
-        );
-
-        assert_matches!(
-            parse_from(["maa", "init", "--format", "yaml"]).command,
-            Command::Init {
-                format: Some(config::Filetype::Yaml),
-                ..
-            }
-        );
-
-        assert_matches!(parse_from(["maa", "init", "-ft"]).command, Command::Init {
-            format: Some(config::Filetype::Toml),
-            ..
-        });
-
-        assert_matches!(
-            parse_from(["maa", "init", "--force"]).command,
-            Command::Init { force: true, .. }
         );
     }
 

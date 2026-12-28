@@ -292,7 +292,7 @@ impl Execution {
             session: index,
             task,
         };
-        let client_type = self.control.spec.connection.client_type;
+        let client_type = self.control.spec.client_type;
         let login = session
             .login
             .as_ref()
@@ -379,7 +379,7 @@ impl Execution {
                 "this device has no environment to start or stop".to_owned(),
             ));
         }
-        let client_type = self.control.spec.connection.client_type;
+        let client_type = self.control.spec.client_type;
         let mut core_tasks = Vec::new();
         for session in &plan.sessions {
             if let Some(login) = &session.login {
@@ -606,7 +606,7 @@ impl Execution {
             return Ok(());
         }
         self.progress.emit(Event::Phase(Phase::Finishing));
-        let client_type = self.control.spec.connection.client_type;
+        let client_type = self.control.spec.client_type;
         let close = TaskPlan {
             name: None,
             params: CloseDown {
@@ -691,7 +691,7 @@ async fn cancellation(cancelled: &mut watch::Receiver<bool>) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_types::{TaskType, TouchMode};
+    use maa_types::TaskType;
 
     use super::{TaskState::*, *};
     use crate::testing::{
@@ -1292,9 +1292,9 @@ mod tests {
     mod waydroid {
         use super::*;
         use crate::{
-            Device, Env, EnvError,
+            Device, EnvError,
             env::{Environment, FakeWaydroid, START_WAYDROID},
-            testing::spec,
+            testing::waydroid_spec,
         };
 
         const START: &str = "waydroid session start\n";
@@ -1306,8 +1306,7 @@ mod tests {
 
         fn open(program: &Program, start: &str) -> (Device, FakeWaydroid) {
             let fake = FakeWaydroid::stopped(start);
-            let mut spec = spec("");
-            spec.environment = Some(Env::Waydroid);
+            let spec = waydroid_spec();
             let env = Environment::Waydroid(fake.waydroid.clone());
             (program.executor.lock(spec, env).unwrap(), fake)
         }
@@ -1418,9 +1417,12 @@ mod tests {
     async fn playcover_game_is_only_started_to_log_in() {
         let program = Program::new();
         let mut spec = spec("127.0.0.1:1");
-        spec.connection.touch_mode = TouchMode::MacPlayTools;
+        spec.device = maa_run_types::DeviceKind::PlayCover(maa_run_types::PlayTools {
+            address: "127.0.0.1:1".into(),
+            screencap_mode: Default::default(),
+        });
         // It cannot be started, so a mistake does not open the real game.
-        spec.connection.client_type = ClientType::Bilibili;
+        spec.client_type = ClientType::Bilibili;
         let mut device = program.executor.open(spec).unwrap();
         for (login, expected) in [
             ("a", "client Bilibili is not available on the App Store"),

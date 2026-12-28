@@ -162,7 +162,7 @@ pub enum AutoReconnect {
 
 /// What to do with the environment of the device, for example a Waydroid session.
 ///
-/// Anything but the default requires a device with an [environment](crate::DeviceSpec::environment).
+/// Anything but the default requires a device with an [environment](crate::DeviceKind).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnvPlan {

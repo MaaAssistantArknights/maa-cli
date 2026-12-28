@@ -46,7 +46,7 @@ maa daemon uninstall
 if maa ps; then exit 1; fi
 
 # Without a task to execute, neither MaaCore nor a device is needed.
-echo '{ version: 2, device: { type: ADB } }' > "$config/profiles/default.yaml"
+echo '{ version: 2, device: { type: Generic } }' > "$config/profiles/default.yaml"
 echo '{ version: 2, tasks: [{ type: Mall, params: { enable: false } }] }' > "$config/tasks/daily.yaml"
 
 if [[ "$RUNNER_OS" == "macOS" ]]; then

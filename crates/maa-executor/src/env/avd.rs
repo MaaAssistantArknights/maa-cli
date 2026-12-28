@@ -26,7 +26,7 @@ pub(crate) struct Avd {
 
 impl Avd {
     pub fn new(
-        connection: &maa_worker::Connection,
+        connection: &maa_run_types::AdbConnection,
         name: &str,
         emulator: &str,
         args: &[String],

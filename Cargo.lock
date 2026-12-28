@@ -2447,6 +2447,7 @@ dependencies = [
  "maa-callback",
  "maa-task-params",
  "maa-types",
+ "schemars",
  "serde",
  "serde_json",
 ]

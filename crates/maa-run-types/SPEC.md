@@ -7,10 +7,17 @@
 | Cargo feature | 公开数据 | 用途 |
 | --- | --- | --- |
 | 默认 | `callback::Event`、`RunEvent`、`RunStatus`、`RunInfo`、`RunMessage` 和相关明细 | 读取、显示和归并运行进度 |
-| `device` | `DeviceSpec`、`Env`、`CoreSpec`、`Connection`、`OcrDevice` | 描述设备、资源和连接设置 |
+| `device` | `DeviceSpec`、`DeviceKind`、`CoreSpec`、`Connection`、`Controller`、`OcrDevice` | 描述设备、资源和连接设置 |
+| `schema` | `device` 和控制器配置中复用的参数类型的 JSON Schema | 生成配置文件的 Schema |
 | `plan` | `device` 的全部类型、`RunPlan`、`TaskParams`、`Submission` 和 `WhenBusy` 等 | 构造运行计划、初始状态和提交参数 |
 
 `plan` 使用 `maa-task-params` 的强类型参数，不启用模板或 JSON Schema。调用方可将设备和计划交给 [Executor](../maa-executor/SPEC.md)，也可将 `Submission` 序列化为 [Daemon](../maa-daemon/SPEC.md) 的 `run.submit` 请求的完整 `params`。检查本机环境和路径、加锁及执行任务由接收方负责。
+
+## 设备与连接
+
+`DeviceSpec` 包含 `core`、`client_type` 和 `device`。每种 `DeviceKind` 携带可用的控制器及其参数。MuMuPro 和 Androws 在读取配置时解析为 `Generic` 的 ADB 连接。启动环境的策略属于 `RunPlan`。
+
+执行器在设备就绪后补齐运行时信息，生成包含 `client_type` 和 `controller` 的 `Connection`。只有 Worker 将 `Controller` 转成 MaaCore 使用的触控方式、连接名和额外参数。雷电的进程 ID 仅属于本次连接。
 
 ## 运行进度
 

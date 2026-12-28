@@ -183,11 +183,6 @@ fn main() -> Result<()> {
         Command::Complete { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "maa", &mut std::io::stdout());
         }
-        Command::Init {
-            name,
-            format,
-            force,
-        } => config::init::init(cx, name.as_deref(), format, force)?,
         Command::Mangen { path } => {
             clap_mangen::generate_to(Cli::command(), path)?;
         }
