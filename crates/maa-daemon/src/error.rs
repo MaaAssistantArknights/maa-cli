@@ -9,8 +9,6 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 /// Errors that occur during a run are part of its [`RunInfo`](crate::RunInfo) instead.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("{0}")]
-    InvalidSpec(String),
     #[error("this version of MaaCore or its resources has been removed")]
     VersionRemoved,
     #[error("the device is used by another run or program")]

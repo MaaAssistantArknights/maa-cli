@@ -32,15 +32,8 @@ impl Avd {
         args: &[String],
     ) -> Result<Self> {
         let address = connection.address.clone();
-        let port = address
-            .strip_prefix("emulator-")
-            .and_then(|port| port.parse::<u16>().ok())
-            .filter(|port| port.is_multiple_of(2))
-            .ok_or_else(|| {
-                EnvError::Unsupported(format!(
-                    "maa can only start an AVD with an address like `emulator-5554`, not `{address}`"
-                ))
-            })?;
+        let port = maa_run_types::AvdLaunch::port(&address)
+            .map_err(|reason| EnvError::Unsupported(reason.to_owned()))?;
         Ok(Self {
             programs: process::system(),
             adb: connection.adb_path.clone(),
@@ -91,7 +84,7 @@ impl Avd {
         }
     }
 
-    pub async fn ensure_running(&self, start: bool, started: &mut bool) -> Result<String> {
+    pub async fn ensure_running(&self, start: bool, started: &mut bool) -> Result<()> {
         let mut process = None;
         if !self.is_running().await? {
             if !start {
@@ -123,7 +116,7 @@ impl Avd {
             }
             sleep(POLL_INTERVAL).await;
         }
-        Ok(self.address.clone())
+        Ok(())
     }
 
     pub async fn stop(&self) -> Result<()> {
@@ -234,10 +227,7 @@ esac
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let avd = fake(dir, port);
         fs::write(dir.join("name"), "other\n")?;
-        for result in [
-            avd.stop().await,
-            avd.ensure_running(true, &mut false).await.map(drop),
-        ] {
+        for result in [avd.stop().await, avd.ensure_running(true, &mut false).await] {
             assert!(matches!(result, Err(EnvError::OtherAvd { .. })));
         }
         assert!(!dir.join("killed").exists());
@@ -273,7 +263,7 @@ esac
         let run = async {
             for expected in [true, false] {
                 let mut started = false;
-                assert_eq!(avd.ensure_running(true, &mut started).await?, avd.address);
+                avd.ensure_running(true, &mut started).await?;
                 assert_eq!(started, expected);
             }
             avd.stop().await?;

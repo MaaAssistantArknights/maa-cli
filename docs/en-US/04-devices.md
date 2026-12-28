@@ -195,6 +195,8 @@ Run `adb devices` to list connected devices and serial numbers. For common emula
 
 maa-cli identifies devices by address. Use the same address for a device in every profile so two tasks can't control it at once. For example, if your phone connects over both USB and wireless debugging, stick to one method.
 
+MuMu instances are identified by instance number. Use `MuMu` consistently for the same instance. A `Generic` profile using its ADB address can control it at the same time.
+
 ## Starting and stopping emulators
 
 maa-cli can start and stop these emulators automatically:

@@ -12,7 +12,7 @@ use tokio::{
 };
 
 use crate::{
-    AutoReconnect, EnvPlan, Event, Login, Outcome, Phase, RunPlan, RunStatus, SessionPlan, StopEnv,
+    AutoReconnect, Event, Login, Outcome, Phase, RunPlan, RunStatus, SessionPlan, StopEnv,
     TaskPlan, TaskPosition, TaskState,
     control::{Control, Loaded, State},
     env::MayStart,
@@ -374,11 +374,6 @@ impl Execution {
 
     /// Finds mistakes in the plan before the device is touched.
     async fn check(&mut self, plan: &RunPlan) -> Result<(), Stop> {
-        if plan.environment != EnvPlan::default() && !self.control.env.exists() {
-            return Err(Stop::Failed(
-                "this device has no environment to start or stop".to_owned(),
-            ));
-        }
         let client_type = self.control.spec.client_type;
         let mut core_tasks = Vec::new();
         for session in &plan.sessions {
@@ -1292,7 +1287,7 @@ mod tests {
     mod waydroid {
         use super::*;
         use crate::{
-            Device, EnvError,
+            Device, EnvError, EnvPlan,
             env::{Environment, FakeWaydroid, START_WAYDROID},
             testing::waydroid_spec,
         };
@@ -1436,23 +1431,6 @@ mod tests {
         close.close_game = true;
         let status = execute(&mut device, close).await;
         assert_eq!(outcome(&status), Outcome::Succeeded);
-        device.close().await;
-    }
-
-    #[tokio::test]
-    async fn device_without_an_environment() {
-        let program = Program::new();
-        let mut device = program.open("good");
-        for (start, stop) in [(true, StopEnv::Never), (false, StopEnv::Always)] {
-            let mut plan = plan(&[("", &["a"])]);
-            plan.environment = EnvPlan { start, stop };
-            let status = execute(&mut device, plan).await;
-            assert_eq!(states(&status), [[Skipped]]);
-            assert_eq!(status.errors, [
-                "this device has no environment to start or stop"
-            ]);
-        }
-        assert!(program.take_calls("good").is_empty());
         device.close().await;
     }
 }

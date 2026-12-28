@@ -173,7 +173,7 @@ impl Environment {
         Ok(Target::Fixed)
     }
 
-    /// Returns whether there can be a game to close.
+    /// Returns whether the environment or game is running.
     ///
     /// This does not mean that MaaCore can connect: a Waydroid session also runs while its
     /// container is frozen or still boots.
@@ -194,9 +194,10 @@ impl Environment {
         matches!(self, Self::Waydroid(_) | Self::Avd(_) | Self::Windows(_))
     }
 
-    /// Stops the environment. For a Windows emulator the caller checks its status first.
+    /// Stops the environment.
     pub async fn stop(&self) -> Result<()> {
         match self {
+            Self::Windows(_) if !self.is_running().await? => Ok(()),
             Self::Windows(device) => {
                 limited(STOP_LIMIT, "the emulator to stop", device.stop()).await
             }

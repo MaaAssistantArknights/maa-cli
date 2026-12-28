@@ -1,6 +1,5 @@
 use std::{
     collections::HashMap,
-    path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
@@ -148,8 +147,6 @@ impl Daemon {
     ///
     /// There is no run if this returns an error:
     ///
-    /// - [`Error::InvalidSpec`]: The device is invalid or not supported by this operating system,
-    ///   or a path is not absolute.
     /// - [`Error::VersionRemoved`]: MaaCore or its resources have been removed.
     /// - [`Error::Busy`]: The device is in use. Only for [`WhenBusy::Fail`].
     /// - [`Error::Device`]: The device cannot be opened for another reason. With
@@ -247,7 +244,6 @@ impl Daemon {
         spec: DeviceSpec,
         prepare: impl FnOnce(&str, oneshot::Sender<Result<T>>) -> Result<Action>,
     ) -> Result<oneshot::Receiver<Result<T>>> {
-        check(&spec)?;
         let locks = maa_worker::lock_shared(&spec.core)?;
         let dir = device_dir(&self.executor.state_dir, &spec.device);
         let device = dir.file_name().unwrap_or_default().to_string_lossy();
@@ -334,40 +330,13 @@ async fn answer<T>(queued: Result<oneshot::Receiver<Result<T>>>) -> Result<T> {
     queued?.await.unwrap_or(Err(Error::ShuttingDown))
 }
 
-fn check(spec: &DeviceSpec) -> Result<()> {
-    let invalid = |error: maa_executor::Error| Error::InvalidSpec(error.to_string());
-    maa_executor::check_device(spec).map_err(invalid)?;
-
-    let core = &spec.core;
-    // The system searches for the library if it is only a name.
-    if core.library.parent() != Some(Path::new("")) {
-        absolute(&core.library)?;
-    }
-    for path in core.resources.iter().chain(&core.locks) {
-        absolute(path)?;
-    }
-    spec.device.paths().try_for_each(absolute)
-}
-
-fn absolute(path: &Path) -> Result<()> {
-    if !path.is_absolute() {
-        return Err(Error::InvalidSpec(format!(
-            "the path {} is not absolute",
-            path.display()
-        )));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::fs;
+    use std::{fs, path::Path};
 
     use maa_executor::Error as DeviceError;
-    use maa_run_types::{
-        Adb, AdbTouchMode, AvdController, AvdLaunch, DeviceKind, Outcome, PlayTools, TaskState,
-    };
+    use maa_run_types::{Adb, AdbTouchMode, DeviceKind, Outcome, TaskState};
 
     use super::*;
     use crate::{
@@ -542,8 +511,6 @@ mod tests {
         adb(&mut spec).adb.adb_lite = true;
         daemon.screenshot(spec.clone()).await.unwrap();
         assert_eq!(program.count_calls("a", "load"), 2);
-        // An invalid position leaves the connection intact.
-        assert!(daemon.click(spec.clone(), 1280, 0).await.is_err());
         assert!(matches!(other.open(spec.clone()), Err(DeviceError::InUse)));
         assert!(daemon.click(spec.clone(), 0, 0).await.is_err());
         drop(other.open(spec.clone()).unwrap());
@@ -744,56 +711,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn invalid_submissions() {
+    async fn removed_version() {
         let program = Program::new();
-        let with = async |change: &dyn Fn(&mut DeviceSpec)| {
-            let mut submission = program.submission("a", "x");
-            change(&mut submission.device);
-            program.submit(submission).await.map(drop).unwrap_err()
-        };
-        let invalid: [&dyn Fn(&mut DeviceSpec); 6] = [
-            &|spec| adb(spec).adb.address.clear(),
-            &|spec| {
-                spec.device = DeviceKind::PlayCover(PlayTools {
-                    address: String::new(),
-                    screencap_mode: Default::default(),
-                })
-            },
-            &|spec| {
-                let mut endpoint = adb(spec).adb.clone();
-                endpoint.address = "emulator-5554".to_owned();
-                spec.device = DeviceKind::Avd {
-                    adb: endpoint,
-                    controller: AvdController::Adb {
-                        touch_mode: Default::default(),
-                    },
-                    launch: Some(AvdLaunch {
-                        name: "demo".to_owned(),
-                        emulator: "emulator".to_owned(),
-                        args: vec![],
-                    }),
-                };
-            },
-            &|spec| adb(spec).adb.adb_path = "adb".to_owned(),
-            &|spec| spec.core.library = "core/library".into(),
-            &|spec| spec.core.resources.push("resources".into()),
-        ];
-        for change in invalid {
-            let error = with(change).await;
-            assert!(matches!(error, Error::InvalidSpec(_)), "{error}");
-        }
-        let missing = program.dir.path().join("usage.lock");
-        let error = with(&|spec| spec.core.locks = vec![missing.clone()]).await;
+        let mut submission = program.submission("a", "x");
+        submission.device.core.locks = vec![program.dir.path().join("usage.lock")];
+        let error = program.submit(submission).await.map(drop).unwrap_err();
         assert!(matches!(error, Error::VersionRemoved));
         assert!(program.daemon.list().is_empty());
-
-        // PlayCover has no ADB path to validate.
-        let mut spec = program.spec("a");
-        spec.device = DeviceKind::PlayCover(PlayTools {
-            address: "127.0.0.1:1".into(),
-            screencap_mode: Default::default(),
-        });
-        check(&spec).unwrap();
         program.daemon.shutdown().await;
     }
 

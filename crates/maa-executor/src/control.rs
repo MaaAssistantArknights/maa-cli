@@ -6,13 +6,12 @@ use std::{
 };
 
 use log::warn;
-use maa_worker::{Error as WorkerError, Event, Events, Launcher, Rejected, Task, Worker};
+use maa_worker::{Error as WorkerError, Event, Events, Launcher, Task, Worker};
 use tokio::time::timeout;
 
 use crate::{
     DeviceSpec,
     connection::connect_to,
-    device::dir_name,
     env::{Environment, MayStart, Target, WindowsStatus},
     error::{Error, Result, describe},
     report::Reporter,
@@ -36,8 +35,6 @@ pub(crate) struct Control {
     /// It stays here even if an operation is abandoned, so that whoever loads MaaCore again or
     /// unlocks the device first waits for the end of the process.
     pub loaded: Option<Loaded>,
-    /// MuMu's dynamic address can also be used by a generic ADB profile.
-    pub adb_lock: Option<(String, DeviceLock)>,
     /// The lock of the device. It is the last field, so that the worker is dropped before the
     /// device is unlocked.
     pub _lock: DeviceLock,
@@ -133,31 +130,17 @@ impl Control {
             self.disconnect();
         }
         let target = target?;
-        self.update_target(&target).await?;
+        self.update_target(&target);
         Ok(target)
     }
 
-    /// Stops using a previous instance before releasing the lock on its ADB address.
-    async fn update_target(&mut self, target: &Target) -> Result<()> {
+    fn update_target(&mut self, target: &Target) {
         if let Some(loaded) = &mut self.loaded
             && let State::Connected(previous) = &loaded.state
             && previous != target
         {
             loaded.state = State::Broken;
         }
-        if let Target::MuMu { address } = target {
-            let name = dir_name(address);
-            if let Some((previous, _)) = &self.adb_lock {
-                if *previous == name {
-                    return Ok(());
-                }
-                self.unload().await;
-                self.adb_lock = None;
-            }
-            let lock = DeviceLock::new(&self.user_dir.with_file_name(&name))?;
-            self.adb_lock = Some((name, lock));
-        }
-        Ok(())
     }
 
     /// Returns whether the environment is running and checks the current Windows instance.
@@ -171,7 +154,7 @@ impl Control {
         };
         match emulator.query().await {
             Ok(WindowsStatus::Ready(target)) => {
-                self.update_target(&target).await?;
+                self.update_target(&target);
                 Ok(true)
             }
             status => {
@@ -183,9 +166,6 @@ impl Control {
 
     pub async fn stop_env(&mut self) -> Result<()> {
         self.disconnect();
-        if matches!(self.env, Environment::Windows(_)) && !self.refresh_environment().await? {
-            return Ok(());
-        }
         Ok(self.env.stop().await?)
     }
 
@@ -249,13 +229,13 @@ impl Control {
                 }
             };
             match listen(&mut loaded.events, &mut |_| {}, call(&mut loaded.worker)).await {
-                Err(error) if !matches!(error, WorkerError::Rejected(Rejected::OutsideFrame)) => {
+                Err(error) => {
                     loaded.state = State::Broken;
                     if !retry {
                         return Err(error.into());
                     }
                 }
-                result => return Ok(result?),
+                Ok(result) => return Ok(result),
             }
         }
     }

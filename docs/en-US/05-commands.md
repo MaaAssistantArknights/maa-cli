@@ -180,7 +180,7 @@ You can control the device directly to test a connection or write scripts. Neith
 | Command | Action |
 | --- | --- |
 | `maa screencap <file>` | Save a 1280 × 720 PNG screenshot. Use `-` for standard output. |
-| `maa click <x> <y>` | Tap screenshot coordinates, e.g., `maa click 640 360`. |
+| `maa click <x> <y>` | Tap a pixel (`0 ≤ x < 1280`, `0 ≤ y < 720`), e.g., `maa click 640 360`. |
 
 If disconnected, `maa click` reconnects and retries. The device may receive two taps.
 

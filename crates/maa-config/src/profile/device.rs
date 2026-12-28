@@ -45,6 +45,7 @@ pub(super) enum DeviceConfig {
     },
     PlayCover {
         /// The address of `PlayTools` in the game.
+        #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
         address: Option<String>,
         #[serde(default)]
         controller: ctrl::PlayCoverConfig,
@@ -57,6 +58,7 @@ pub(super) enum DeviceConfig {
 #[serde(deny_unknown_fields)]
 pub(super) struct AdbDevice {
     /// The serial number or network address. `Generic` detects a single online device.
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     address: Option<String>,
     /// The path of the adb executable.
     adb_path: Option<String>,
@@ -85,6 +87,7 @@ pub(super) struct WindowsEmulatorConfig<C: Default> {
 #[serde(deny_unknown_fields)]
 pub(super) struct AvdDevice {
     /// The serial number or network address of the emulator.
+    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     address: Option<String>,
     /// The Android SDK containing platform-tools/adb and emulator/emulator.
     sdk_path: Option<PathBuf>,
@@ -130,6 +133,17 @@ impl DeviceConfig {
     }
 
     pub(super) fn validate(&self) -> Result<(), String> {
+        let address = match self {
+            Self::Generic(device) | Self::MuMuPro(device) | Self::Androws(device) => {
+                device.address.as_deref()
+            }
+            Self::PlayCover { address, .. } => address.as_deref(),
+            Self::Avd(config) => config.address.as_deref(),
+            _ => None,
+        };
+        if address == Some("") {
+            return Err("`device.address` cannot be empty".to_owned());
+        }
         if let Self::MuMu(WindowsEmulatorConfig {
             path: Some(path), ..
         })
@@ -141,17 +155,21 @@ impl DeviceConfig {
             return Err("the emulator installation directory cannot be empty".to_owned());
         }
         if let Self::Avd(config) = self {
-            match config.avd_name.as_deref() {
-                None if config.lifecycle.is_some()
-                    || config.window.is_some()
-                    || config.gpu.is_some() =>
+            match (config.avd_name.as_deref(), address) {
+                (None, _)
+                    if config.lifecycle.is_some()
+                        || config.window.is_some()
+                        || config.gpu.is_some() =>
                 {
                     return Err(
                         "`lifecycle`, `window` and `gpu` require `avd_name` in `device`".to_owned(),
                     );
                 }
-                Some(name) if name.trim().is_empty() => {
+                (Some(name), _) if name.trim().is_empty() => {
                     return Err("`device.avd_name` cannot be empty".to_owned());
+                }
+                (Some(_), Some(address)) => {
+                    AvdLaunch::port(address)?;
                 }
                 _ => {}
             }

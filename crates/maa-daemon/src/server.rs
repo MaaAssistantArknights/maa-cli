@@ -568,8 +568,6 @@ mod tests {
 
         let mut unknown_field = server.submission("x");
         unknown_field["device"]["unknown"] = json!(true);
-        let mut relative_path = server.submission("x");
-        relative_path["device"]["core"]["library"] = json!("core/library");
         let device = server.program.spec("a");
         for (method, params, code, data) in [
             (
@@ -580,7 +578,7 @@ mod tests {
             ),
             (
                 "device.click",
-                json!({"device": device, "x": 1280, "y": 0}),
+                json!({"device": device, "x": 0, "y": 0}),
                 -32000,
                 json!("device_failed"),
             ),
@@ -592,7 +590,6 @@ mod tests {
             ),
             ("x", json!({}), METHOD_NOT_FOUND, json!(null)),
             ("run.submit", unknown_field, INVALID_PARAMS, json!(null)),
-            ("run.submit", relative_path, -32000, json!("invalid_spec")),
             ("run.list", json!({"id": 1}), INVALID_PARAMS, json!(null)),
             ("run.cancel", json!({"id": 1}), -32000, json!("not_found")),
             (

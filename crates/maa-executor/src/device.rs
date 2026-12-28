@@ -31,17 +31,14 @@ impl Executor {
     /// Opens a device and locks it, so that no other program can control it.
     ///
     /// This returns immediately. MaaCore is loaded when it is needed for the first time.
-    /// For `MuMu`, the ADB address is locked once it is known. An operation can
-    /// still fail with [`Error::InUse`] if another program already controls that address.
     ///
     /// # Errors
     ///
     /// - [`Error::InUse`]: Another program controls the device.
-    /// - [`Error::InvalidSpec`]: The address is missing.
     /// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
     /// - [`Error::Lock`]: The directory of the device could not be created or locked.
     pub fn open(&self, spec: DeviceSpec) -> Result<Device> {
-        let env = checked_environment(&spec)?;
+        let env = Environment::new(&spec)?;
         self.lock(spec, env)
     }
 
@@ -56,7 +53,6 @@ impl Executor {
             user_dir,
             reporter: Reporter::new(self.agent.clone()),
             loaded: None,
-            adb_lock: None,
             _lock: lock,
         };
         Ok(Device {
@@ -64,31 +60,6 @@ impl Executor {
             run: None,
         })
     }
-}
-
-/// Checks everything that does not depend on the state of the device.
-///
-/// [`Executor::open`](crate::Executor::open) does this as well.
-///
-/// # Errors
-///
-/// - [`Error::InvalidSpec`]: The address is missing.
-/// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
-pub fn check_device(spec: &DeviceSpec) -> Result<()> {
-    checked_environment(spec).map(drop)
-}
-
-fn checked_environment(spec: &DeviceSpec) -> Result<Environment> {
-    let address = match &spec.device {
-        DeviceKind::Generic(adb) => Some(&adb.adb.address),
-        DeviceKind::Avd { adb, .. } => Some(&adb.address),
-        DeviceKind::PlayCover(play) => Some(&play.address),
-        _ => None,
-    };
-    if address.is_some_and(String::is_empty) {
-        return Err(Error::InvalidSpec("the address is missing"));
-    }
-    Ok(Environment::new(spec)?)
 }
 
 /// A device that no other program can control.
@@ -204,7 +175,7 @@ pub fn address_dir(state_dir: &Path, address: &str) -> PathBuf {
 /// The name is the same for the same device as far as the address tells. Nothing else is part of
 /// it, because two programs that use different settings must not control the device at the same
 /// time.
-pub(crate) fn dir_name(address: &str) -> String {
+fn dir_name(address: &str) -> String {
     // adb lists an emulator by the port of its console, which is followed by the one for adb.
     let console = address.strip_prefix("emulator-");
     let port = console.and_then(|port| port.parse::<u16>().ok()?.checked_add(1));
@@ -253,42 +224,6 @@ mod tests {
         assert_eq!(device_dir(root, &ld), address_dir(root, "127.0.0.1:5557"));
     }
 
-    #[test]
-    fn invalid_spec() {
-        assert!(matches!(
-            check_device(&spec("")),
-            Err(Error::InvalidSpec(_))
-        ));
-    }
-
-    #[test]
-    fn avd_address() {
-        for (address, valid) in [
-            ("emulator-5554", true),
-            ("emulator-5555", false),
-            ("127.0.0.1:5555", false),
-            ("", false),
-        ] {
-            let mut spec = spec(address);
-            spec.device = DeviceKind::Avd {
-                adb: maa_run_types::AdbConnection {
-                    adb_path: "adb".into(),
-                    address: address.into(),
-                    adb_lite: false,
-                },
-                launch: Some(maa_run_types::AvdLaunch {
-                    name: "demo".to_owned(),
-                    emulator: "emulator".to_owned(),
-                    args: vec![],
-                }),
-                controller: maa_run_types::AvdController::Adb {
-                    touch_mode: Default::default(),
-                },
-            };
-            assert_eq!(check_device(&spec).is_ok(), valid, "{address}");
-        }
-    }
-
     #[tokio::test]
     async fn locked_while_open() {
         let program = Program::new();
@@ -313,8 +248,6 @@ mod tests {
         })
         .await
         .unwrap();
-        // This says nothing about the connection.
-        assert!(device.click(1280, 0).await.is_err());
         device.screenshot().await.unwrap();
         assert_eq!(program.take_calls("good"), [
             "load",
@@ -324,7 +257,6 @@ mod tests {
             "screencap"
         ]);
 
-        // A failure can have something to do with it.
         assert!(device.click(0, 0).await.is_err());
         assert_eq!(program.take_calls("good"), [
             "click 0 0",

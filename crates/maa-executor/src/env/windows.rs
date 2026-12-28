@@ -276,23 +276,12 @@ mod tests {
         };
         fs::write(&info, mumu(16416))?;
         let mut device = open(windows_device(true, 1))?;
-        let adb = || program.executor.open(spec("localhost:16416"));
-        let other = adb()?;
-        assert!(matches!(device.screenshot().await, Err(Error::InUse)));
         let mut stop = plan(&[]);
         stop.environment.stop = StopEnv::Always;
-        assert_eq!(execute(&mut device, stop.clone()).await.errors, [
-            Error::InUse.to_string()
-        ]);
-        other.close().await;
         device.screenshot().await?;
-        assert!(matches!(adb(), Err(Error::InUse)));
         fs::write(&info, mumu(16448))?;
         device.click(640, 360).await?;
         assert!(program.calls("mumu-1").contains("connect 127.0.0.1:16448"));
-        adb()?.close().await;
-        let moved = || program.executor.open(spec("127.0.0.1:16448"));
-        assert!(matches!(moved(), Err(Error::InUse)));
         assert!(execute(&mut device, stop.clone()).await.errors.is_empty());
         assert!(execute(&mut device, stop).await.errors.is_empty());
         assert_eq!(
@@ -301,7 +290,6 @@ mod tests {
         );
         assert!(!device.is_connected());
         device.close().await;
-        moved()?.close().await;
 
         fs::write(&info, "1,player,3,4,1,87,99")?;
         let mut device = open(windows_device(false, 1))?;

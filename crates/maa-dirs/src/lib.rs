@@ -79,7 +79,7 @@ impl VarOs for EnvVarOs {
     }
 }
 
-/// Get the directory from environment variables.
+/// Resolves directory overrides relative to the current working directory.
 ///
 /// The `maa_env` usually is `MAA_XXX_DIR`, and the `xdg_env` usually is `XDG_XXX_HOME`.
 /// If the `maa_env` is set, return the directory `maa_env`.
@@ -94,6 +94,7 @@ fn dir_from_env(v: impl VarOs + Copy, maa_env: &str, xdg_env: &str) -> Option<Pa
                 .filter(|value| !value.is_empty())
                 .map(|xdg| join!(xdg, "maa"))
         })
+        .map(|dir| std::path::absolute(dir).expect("Failed to resolve directory override"))
 }
 
 /// Get the data directory.
@@ -638,21 +639,15 @@ mod tests {
 
         #[test]
         fn data_dir() {
-            // Test with XDG_DATA_HOME set
-            let mock = MockVarOs::new().with_var("XDG_DATA_HOME", "/xdg");
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
-            assert_eq!(dirs.data(), PathBuf::from("/xdg/maa"));
-            assert_eq!(dirs.library(), PathBuf::from("/xdg/maa/lib"));
-            assert_eq!(dirs.resource(), PathBuf::from("/xdg/maa/resource"));
-            assert_eq!(dirs.maa_resource(), PathBuf::from("/xdg/maa/MaaResource"));
-
-            // Test with MAA_DATA_DIR set
-            let mock = MockVarOs::new().with_var("MAA_DATA_DIR", "/maa");
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
-            assert_eq!(dirs.data(), PathBuf::from("/maa"));
-            assert_eq!(dirs.library(), PathBuf::from("/maa/lib"));
-            assert_eq!(dirs.resource(), PathBuf::from("/maa/resource"));
-            assert_eq!(dirs.maa_resource(), PathBuf::from("/maa/MaaResource"));
+            for (key, root) in [("XDG_DATA_HOME", "xdg/maa"), ("MAA_DATA_DIR", "xdg")] {
+                let mock = MockVarOs::new().with_var(key, "xdg");
+                let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+                let root = std::env::current_dir().unwrap().join(root);
+                assert_eq!(dirs.data(), root);
+                assert_eq!(dirs.library(), root.join("lib"));
+                assert_eq!(dirs.resource(), root.join("resource"));
+                assert_eq!(dirs.maa_resource(), root.join("MaaResource"));
+            }
         }
 
         #[test]
@@ -662,7 +657,7 @@ mod tests {
                 .with_var("MAA_DATA_DIR", "")
                 .with_var("XDG_DATA_HOME", "/xdg");
             let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
-            assert_eq!(dirs.data(), PathBuf::from("/xdg/maa"));
+            assert_eq!(dirs.data(), std::path::absolute("/xdg/maa").unwrap());
 
             // Empty variables should behave the same as unset variables.
             let expected = Dirs::new_inner(PROJECT.as_ref(), &MockVarOs::new());
@@ -864,14 +859,14 @@ mod tests {
             // Test with XDG_STATE_HOME set
             let mock = MockVarOs::new().with_var("XDG_STATE_HOME", "/xdg");
             let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
-            assert_eq!(dirs.state(), PathBuf::from("/xdg/maa"));
-            assert_eq!(dirs.log(), PathBuf::from("/xdg/maa/debug"));
+            assert_eq!(dirs.state(), std::path::absolute("/xdg/maa").unwrap());
+            assert_eq!(dirs.log(), std::path::absolute("/xdg/maa/debug").unwrap());
 
             // Test with MAA_STATE_DIR set
             let mock = MockVarOs::new().with_var("MAA_STATE_DIR", "/maa");
             let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
-            assert_eq!(dirs.state(), PathBuf::from("/maa"));
-            assert_eq!(dirs.log(), PathBuf::from("/maa/debug"));
+            assert_eq!(dirs.state(), std::path::absolute("/maa").unwrap());
+            assert_eq!(dirs.log(), std::path::absolute("/maa/debug").unwrap());
         }
 
         #[test]
@@ -879,24 +874,33 @@ mod tests {
             // Test with XDG_CACHE_HOME set
             let mock = MockVarOs::new().with_var("XDG_CACHE_HOME", "/xdg");
             let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
-            assert_eq!(dirs.cache(), PathBuf::from("/xdg/maa"));
-            assert_eq!(dirs.copilot(), PathBuf::from("/xdg/maa/copilot"));
+            assert_eq!(dirs.cache(), std::path::absolute("/xdg/maa").unwrap());
+            assert_eq!(
+                dirs.copilot(),
+                std::path::absolute("/xdg/maa/copilot").unwrap()
+            );
             assert_eq!(
                 dirs.activity(),
-                PathBuf::from("/xdg/maa/StageActivityV2.json")
+                std::path::absolute("/xdg/maa/StageActivityV2.json").unwrap()
             );
             assert_eq!(
                 dirs.hot_update_resource(),
-                PathBuf::from("/xdg/maa/resource")
+                std::path::absolute("/xdg/maa/resource").unwrap()
             );
 
             // Test with MAA_CACHE_DIR set
             let mock = MockVarOs::new().with_var("MAA_CACHE_DIR", "/maa");
             let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
-            assert_eq!(dirs.cache(), PathBuf::from("/maa"));
-            assert_eq!(dirs.copilot(), PathBuf::from("/maa/copilot"));
-            assert_eq!(dirs.activity(), PathBuf::from("/maa/StageActivityV2.json"));
-            assert_eq!(dirs.hot_update_resource(), PathBuf::from("/maa/resource"));
+            assert_eq!(dirs.cache(), std::path::absolute("/maa").unwrap());
+            assert_eq!(dirs.copilot(), std::path::absolute("/maa/copilot").unwrap());
+            assert_eq!(
+                dirs.activity(),
+                std::path::absolute("/maa/StageActivityV2.json").unwrap()
+            );
+            assert_eq!(
+                dirs.hot_update_resource(),
+                std::path::absolute("/maa/resource").unwrap()
+            );
         }
 
         #[test]
@@ -904,12 +908,12 @@ mod tests {
             // Test with XDG_CONFIG_HOME set
             let mock = MockVarOs::new().with_var("XDG_CONFIG_HOME", "/xdg");
             let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
-            assert_eq!(dirs.config(), PathBuf::from("/xdg/maa"));
+            assert_eq!(dirs.config(), std::path::absolute("/xdg/maa").unwrap());
 
             // Test with MAA_CONFIG_DIR set
             let mock = MockVarOs::new().with_var("MAA_CONFIG_DIR", "/maa");
             let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
-            assert_eq!(dirs.config(), PathBuf::from("/maa"));
+            assert_eq!(dirs.config(), std::path::absolute("/maa").unwrap());
         }
     }
 

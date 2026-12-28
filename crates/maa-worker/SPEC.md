@@ -72,7 +72,7 @@ let (worker, events) = launcher.launch(&core, &user_dir, report).await?;
 - `check` 会实际创建任务再删除。`SingleStep` 等少数任务在创建时会修改 MaaCore 的全局设置，影响之后的任务。
 - `stop` 返回时任务可能仍在运行，以 `Finished` 为准。
 - `set_deployment_with_pause` 的设置持续有效，对触控方式 `adb` 和 `MacPlayTools` 不起作用。
-- `click` 的坐标超出截图范围时返回 `OutsideFrame`。
+- 调用方确保 `click` 的坐标在截图范围内。
 - 任何操作都不会关闭 ADB 服务，因为整台电脑共用一个 ADB 服务。
 
 ### 错误
