@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 
 fn main() -> Result<()> {
     x_lib::group::finish_prepare();
-    let dir = x_lib::workspace::root().join("crates/maa-cli/schemas");
+    let dir = x_lib::workspace::root().join("schemas");
     std::fs::create_dir_all(dir.join("v2"))?;
     for (name, schema) in maa_config::schemas() {
         let path = dir.join(name);

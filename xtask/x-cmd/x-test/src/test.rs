@@ -26,7 +26,7 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
     let test_root = TempDir::new().context("Failed to create isolated test directory")?;
 
     Group::new("Setup Environment Variables").run(|| {
-        let config_dir = x_lib::workspace::root().join("crates/maa-cli/config_examples");
+        let config_dir = x_lib::workspace::root().join("examples");
         env_vars.push("MAA_CONFIG_DIR", config_dir.display().to_string());
         env_vars.push(
             "MAA_CACHE_DIR",
