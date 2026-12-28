@@ -2444,6 +2444,7 @@ name = "maa-run-types"
 version = "0.1.0"
 dependencies = [
  "jiff",
+ "maa-callback",
  "maa-task-params",
  "maa-types",
  "serde",

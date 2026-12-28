@@ -457,7 +457,7 @@ mod tests {
         assert_eq!(
             message["params"],
             json!({
-                "id": 1, "at": {"session": 0, "task": 0}, "message": {"task_started": "Custom"}
+                "id": 1, "at": {"session": 0, "task": 0}, "message": {"type":"task_chain_start", "task_id":2, "task_chain":"Custom"}
             })
         );
 

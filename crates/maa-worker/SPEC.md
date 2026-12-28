@@ -86,7 +86,7 @@ let (worker, events) = launcher.launch(&core, &user_dir, report).await?;
 
 ## 4. 事件
 
-`Events::recv` 返回 `Message { task_id, message }` 或任务结束事件 `Finished`。其中 `message` 是 [`CoreEvent`](../maa-run-types/SPEC.md)。子进程退出并且所有事件读完后，返回 `None`。
+`Events::recv` 返回 `Message(maa_callback::Event)` 或任务结束事件 `Finished`。子进程退出并且所有事件读完后，返回 `None`。
 
 ### 回调归属和内容
 
@@ -98,9 +98,9 @@ let (worker, events) = launcher.launch(&core, &user_dir, report).await?;
 | `AsyncCallInfo`、`Destroyed` | 仅在子进程内处理 |
 | `ReportRequest` | 只交给 `launch` 指定的上报处理函数，不进入事件流 |
 
-Worker 将未知消息编号和无法识别的动作解码为 `CoreEvent::Unknown`，将已知回调中无法解码的必需字段标记为 `CoreEvent::Malformed`。这两种事件只携带 `MessageKind`，不包含原始字段或解析错误。无效的 JSON 和无需消费的步骤仍会被忽略。例如，进入用药步骤时没有事件，确认用药后才发出 `MedicineUsed`。
+Worker 转发任务链和子任务的开始、完成、停止、错误与附加信息。无法解析的 JSON 和无效的回调头会被丢弃。任务编号有效但必需的消息内容无法解码时，事件保留编号并标记为 `Malformed`。
 
-Worker 只提取已识别的业务字段，包括仓库物品数量和干员识别结果。缺少物品 ID 的掉落可以显示，但整次掉落不计入统计。切换账号的事件使用 MaaCore 从游戏界面识别到的账号名。
+事件携带 MaaCore 提供的设备标识、任务链和原因等字段。任务编号匹配时，Worker 用当前任务类型补全缺失的任务链名称。回调原文留在子进程内。
 
 `StartUp` 的子任务没有编号。作业文件有错误时，MaaCore 通过没有编号的消息说明原因，该消息可能在 `check` 返回之后到达。
 
@@ -121,7 +121,7 @@ MaaCore 只有在通过 ADB 连接时才报告断开。PlayCover 断开后，任
 
 连接是否成功以 `connect` 的结果为准。找不到指定的连接配置时，MaaCore 会先发出 `ConnectFailed` 消息，再使用通用配置继续连接。
 
-`ConnectionEvent::Failed` 和 `connect` 失败时返回的错误保留问题类别、MaaCore 给出的失败原因和不受支持的屏幕尺寸。分辨率探测失败后又收到通用的连接失败提示时，错误保留更具体的探测失败原因。
+`ConnectionInfo` 中的连接失败消息和 `connect` 失败时返回的错误保留问题类别、MaaCore 给出的失败原因和不受支持的屏幕尺寸。分辨率探测失败后又收到通用的连接失败提示时，错误保留更具体的探测失败原因。
 
 ## 5. 上层的责任
 

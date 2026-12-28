@@ -1,8 +1,6 @@
-use maa_types::{TaskType, primitive::AsstTaskId};
+use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
-
-use crate::CoreEvent;
 
 /// A task for MaaCore.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -31,13 +29,8 @@ impl Task {
 /// An event reported by a worker.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Event {
-    /// A public observation, optionally attributed to the running task.
-    Message {
-        /// The verified task ID, or `None` for an unassigned message.
-        task_id: Option<AsstTaskId>,
-        /// The information that can be shared with observers.
-        message: CoreEvent,
-    },
+    /// The callback with its task ID checked against the active task.
+    Message(maa_callback::Event),
     /// The running task has ended. No further message belongs to it.
     Finished {
         /// Whether the device is still connected as far as MaaCore knows.

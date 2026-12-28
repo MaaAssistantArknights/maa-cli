@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreEvent, RunStatus, TaskPosition};
+use crate::{RunStatus, TaskPosition};
 
 /// The number of a run, starting at 1 for each daemon.
 pub type RunId = u64;
@@ -44,6 +44,6 @@ pub struct RunMessage {
     pub id: RunId,
     /// The task that the message belongs to, or `None` if it does not belong to a particular one.
     pub at: Option<TaskPosition>,
-    /// The message, which contains neither accounts nor user IDs.
-    pub message: CoreEvent,
+    /// The same typed event as in the local run.
+    pub message: maa_callback::Event,
 }

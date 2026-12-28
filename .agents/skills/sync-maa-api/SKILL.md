@@ -35,8 +35,8 @@ When a previously unknown field becomes typed, compare `maa check`, evaluation a
 Match the IDs in `src/MaaCore/Common/AsstMsg.h` to `MessageKind` in `maa-types`. Compare the affected emitters with `docs/zh-cn/protocol/callback-schema.md`. Trace the old and new sequences.
 
 1. **Emission.** Identify the trigger, message kind, task ID, discriminator and payload. Check when the message can repeat, arrive late or disappear on failure, cancellation or retry. Inspect the task resources when a step name determines the event.
-2. **Decoding.** Trace the JSON through `maa-callback` and the conversion to `CoreEvent` in `maa-worker`. Check `what`, `subtask` and `details.task` as well as missing, zero or stale task IDs. Distinguish intentionally ignored messages, unknown variants and known events lost when a field changes name, type or optionality.
-3. **State and decisions.** Follow the resulting `CoreEvent` through `maa-run-types` and `RunStatus::apply`. Check task details and totals against the decisions in `maa-executor` about login, reconnection, remaining limits and completion. A completion callback can follow a disconnect.
+2. **Decoding.** Follow `Callback::decode` in `maa-callback` and event routing in `maa-worker`. Check `what`, `subtask` and `details.task` as well as missing, zero or stale task IDs. Distinguish intentionally ignored messages, unknown variants and known events lost when a field changes name, type or optionality.
+3. **State and decisions.** Follow the same `maa_callback::Event` through `RunEvent::Message` and `RunStatus::apply`. Check task details and totals against the decisions in `maa-executor` about login, reconnection, remaining limits and completion. A completion callback can follow a disconnect.
 4. **Output.** Compare v2 progress, warnings and summaries with the resulting state. Distinguish the configured account from the name MaaCore reads on screen. Keep raw callbacks in the Worker and route report requests separately from events.
 
 ## Verification and fixes

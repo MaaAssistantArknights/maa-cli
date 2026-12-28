@@ -2,7 +2,7 @@ use jiff::Timestamp;
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreEvent, TaskDetail};
+use crate::TaskDetail;
 
 /// The progress of a run, which is also its result once it has finished.
 ///
@@ -130,7 +130,7 @@ pub enum RunEvent {
     /// MaaCore sent a message. It is only useful for display if it does not belong to a task.
     Message {
         at: Option<TaskPosition>,
-        message: CoreEvent,
+        message: maa_callback::Event,
     },
     /// An error has occurred that does not belong to a task.
     Error(String),
@@ -250,17 +250,24 @@ mod tests {
         let mut status = status();
         let drops = |at, stage: &str| RunEvent::Message {
             at,
-            message: CoreEvent::StageDrops {
-                stage: Some(stage.to_owned()),
-                drops: vec![],
-            },
+            message: maa_callback::Event::new(maa_callback::EventKind::SubTaskExtraInfo(
+                maa_callback::ExtraInfo::StageDrops {
+                    stage: Some(maa_callback::Stage {
+                        code: Some(stage.to_owned()),
+                    }),
+                    drops: vec![],
+                },
+            )),
         };
         for event in [
             drops(Some(at(0, 1)), "1-7"),
             drops(Some(at(1, 0)), "CE-6"),
             RunEvent::Message {
                 at: Some(at(0, 1)),
-                message: CoreEvent::Unknown(crate::MessageKind::Unknown(43210)),
+                message: maa_callback::Event::new(maa_callback::EventKind::Unknown {
+                    kind: crate::MessageKind::Unknown(43210),
+                    what: None,
+                }),
             },
             drops(Some(at(0, 1)), "1-7"),
             // Neither of them has a detail to update.

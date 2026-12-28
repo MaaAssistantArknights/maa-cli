@@ -2,7 +2,7 @@
 
 //! Data shared by producers and consumers of MaaCore run progress.
 //!
-//! A [`CoreEvent`] reports an observation. The executor adds the task position and its own
+//! A [`callback::Event`] reports an observation. The executor adds the task position and its own
 //! decisions to produce [`RunEvent`]s. Given an initial [`RunStatus`], apply every event in
 //! order to reproduce the status. A daemon subscriber instead uses [`RunInfo`] snapshots:
 //! [`RunMessage`]s are for display and can be missed.
@@ -11,7 +11,6 @@
 //! or `device` for device settings alone. Session names and account switch events can
 //! contain account names.
 
-mod core;
 mod detail;
 #[cfg(feature = "device")]
 mod device;
@@ -20,7 +19,6 @@ mod info;
 mod plan;
 mod status;
 
-pub use core::{ConnectionEvent, ConnectionFailure, CoreEvent, Depot, StageDrop};
 pub use detail::{
     DetectedTags, Exploration, ExplorationOutcome, FightDetail, InfrastDetail, InfrastRoom,
     ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, TaskDetail,
@@ -28,6 +26,7 @@ pub use detail::{
 #[cfg(feature = "device")]
 pub use device::{Connection, CoreSpec, DeviceSpec, Env, OcrDevice};
 pub use info::{RunId, RunInfo, RunMessage, Waiting};
+pub use maa_callback as callback;
 #[cfg(feature = "plan")]
 pub use maa_task_params::TaskParams;
 #[cfg(feature = "device")]

@@ -51,7 +51,7 @@ flowchart LR
 
 所有状态只由主线程访问，因此不需要锁，写出消息的顺序与队列一致。回调不等待任何操作，因此不会阻塞 MaaCore，销毁实例时也不会死锁。
 
-回调只复制消息类型和文本。主线程调用 `maa-callback`，由 Serde 直接把 JSON 文本解码为 MaaCore 的回调类型。Worker 排除迟到或编号无效的消息，将上报请求单独交给上报处理函数，再把需要公开的内容转换为 `maa-run-types` 的 `CoreEvent`。主线程先更新连接和任务的状态，再按序写出事件和 `Finished`。
+回调只复制消息类型和文本。主线程调用 `maa_callback::Callback::decode`，处理异步操作结果，将上报请求交给上报处理函数。对 `Callback::Event`，主线程先检查任务编号，在缺少任务链名称时根据编号补全，再更新连接和任务的状态，按序写出原生事件和 `Finished`。
 
 加载分为两步：先加载动态库并取得版本，再设置用户目录和 OCR、加载资源并创建实例。查询版本只执行第一步。
 
@@ -64,10 +64,10 @@ flowchart LR
 ```text
 父 → 子   {"Start":{"kind":"Fight","params":{"stage":"1-7"}}}
 子 → 父   {"Reply":{"Ok":"Done"}}
-子 → 父   {"Event":{"Message":{"task_id":3,"message":{"task_started":"Fight"}}}}
+子 → 父   {"Event":{"Message":{"task_id":3,"task_chain":"Fight","type":"task_chain_start"}}}
 父 → 子   "Stop"
 子 → 父   {"Reply":{"Ok":"Done"}}
-子 → 父   {"Event":{"Message":{"task_id":3,"message":{"task_stopped":"Fight"}}}}
+子 → 父   {"Event":{"Message":{"task_id":3,"task_chain":"Fight","type":"task_chain_stopped"}}}
 子 → 父   {"Event":{"Finished":{"connected":true}}}
 ```
 

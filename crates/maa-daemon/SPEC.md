@@ -241,10 +241,10 @@ Rust 类型按以下规则转换为 JSON：
 | `run.message` | `RunMessage`，包含 `id`、`at` 和 `message` | 显示日志 |
 | `run.lagged` | `id`、`count` | 有 `count` 条消息因读取缓慢而没有发送 |
 
-`run.message` 的 `at` 是从 0 开始的会话和任务位置，消息不属于特定任务时为 `null`。`message` 是 Worker 生成的 `CoreEvent`。以下通知表示运行 3 的首个任务开始。
+`run.message` 的 `at` 是从 0 开始的会话和任务位置，消息不属于特定任务时为 `null`。`message` 是 Worker 转发的 `maa_callback::Event`。以下通知表示运行 3 的首个任务开始。
 
 ```json
-{"jsonrpc":"2.0","method":"run.message","params":{"id":3,"at":{"session":0,"task":0},"message":{"task_started":"Fight"}}}
+{"jsonrpc":"2.0","method":"run.message","params":{"id":3,"at":{"session":0,"task":0},"message":{"task_id":7,"task_chain":"Fight","type":"task_chain_start"}}}
 ```
 
 - 通知在 `run.submit` 或 `run.subscribe` 的结果之后开始，两者之间没有遗漏。订阅之前的消息不补发。

@@ -619,12 +619,10 @@ fn invalid_data(message: impl Into<String>) -> io::Error {
 mod tests {
     use std::{fs::File, path::Path, process::ExitStatus, time::Instant};
 
-    use maa_run_types::{
-        ConnectionEvent,
-        CoreEvent::{
-            self, AllTasksCompleted, CopilotFileReadError, TaskCompleted, TaskStarted, TaskStopped,
-        },
-        TaskType::Custom,
+    use maa_callback::{
+        ConnectionInfo,
+        EventKind::{self, TaskChainCompleted, TaskChainStart, TaskChainStopped},
+        Failure, SubTaskError,
     };
     use maa_types::primitive::AsstTaskId;
     use tokio::{task::JoinSet, time::sleep};
@@ -647,13 +645,13 @@ mod tests {
     /// Receive the messages of a task, and whether it has finished or the worker is gone.
     async fn until_finished(
         events: &mut Events,
-    ) -> (Vec<(CoreEvent, Option<AsstTaskId>)>, Option<bool>) {
+    ) -> (Vec<(EventKind, Option<AsstTaskId>)>, Option<bool>) {
         let mut messages = Vec::new();
         loop {
             let event = timeout(Duration::from_secs(10), events.recv()).await;
             match event.expect("the task must end") {
-                Some(Event::Message { task_id, message }) => {
-                    messages.push((message, task_id));
+                Some(Event::Message(event)) => {
+                    messages.push((event.kind, event.task_id));
                 }
                 Some(Event::Finished { connected }) => return (messages, Some(connected)),
                 None => return (messages, None),
@@ -661,20 +659,20 @@ mod tests {
         }
     }
 
-    async fn messages(events: &mut Events) -> Vec<CoreEvent> {
+    async fn messages(events: &mut Events) -> Vec<EventKind> {
         let (messages, finished) = until_finished(events).await;
         assert_eq!(finished, Some(true));
         messages.into_iter().map(|(message, _)| message).collect()
     }
 
     /// Receive events until MaaCore has sent this message `count` times.
-    async fn wait_for(events: &mut Events, expected: CoreEvent, count: usize) {
+    async fn wait_for(events: &mut Events, expected: EventKind, count: usize) {
         for _ in 0..count {
             loop {
                 let event = timeout(Duration::from_secs(10), events.recv()).await;
                 match event.expect("the message must arrive") {
-                    Some(Event::Message { message, .. }) if message == expected => break,
-                    Some(Event::Message { .. }) => {}
+                    Some(Event::Message(event)) if event.kind == expected => break,
+                    Some(Event::Message(_)) => {}
                     event => panic!("{event:?}"),
                 }
             }
@@ -731,7 +729,7 @@ mod tests {
         worker.connect(&connection("drop")).await.unwrap();
         wait_for(
             &mut events,
-            CoreEvent::Connection(ConnectionEvent::Disconnect),
+            EventKind::ConnectionInfo(ConnectionInfo::Disconnect),
             1,
         )
         .await;
@@ -742,9 +740,9 @@ mod tests {
         let (messages, finished) = until_finished(&mut events).await;
         let kinds: Vec<_> = messages.into_iter().map(|(message, _)| message).collect();
         assert_eq!(kinds, [
-            TaskStarted(Custom),
-            CoreEvent::Connection(ConnectionEvent::Disconnect),
-            TaskStopped(Custom)
+            TaskChainStart,
+            EventKind::ConnectionInfo(ConnectionInfo::Disconnect),
+            TaskChainStopped
         ]);
         assert_eq!(finished, Some(false));
     }
@@ -766,7 +764,7 @@ mod tests {
         }
         wait_for(
             &mut events,
-            CoreEvent::Connection(ConnectionEvent::ResolutionChanged),
+            EventKind::ConnectionInfo(ConnectionInfo::ResolutionChanged(None)),
             1,
         )
         .await;
@@ -797,9 +795,11 @@ mod tests {
         for name in ["a", "b"] {
             worker.start(&task(name)).await.unwrap();
             let expected = [
-                TaskStarted(Custom),
-                TaskCompleted(Custom),
-                AllTasksCompleted,
+                TaskChainStart,
+                TaskChainCompleted,
+                EventKind::AllTasksCompleted {
+                    finished_tasks: vec![],
+                },
             ];
             assert_eq!(messages(&mut events).await, expected);
         }
@@ -812,9 +812,9 @@ mod tests {
         worker.stop().await.unwrap();
 
         worker.start(&task("long")).await.unwrap();
-        wait_for(&mut events, TaskStarted(Custom), 1).await;
+        wait_for(&mut events, TaskChainStart, 1).await;
         worker.stop().await.unwrap();
-        assert_eq!(messages(&mut events).await, [TaskStopped(Custom)]);
+        assert_eq!(messages(&mut events).await, [TaskChainStopped]);
         // Without a final message, and with one that is too late.
         for name in ["late", "straggler"] {
             worker.start(&task(name)).await.unwrap();
@@ -876,7 +876,16 @@ mod tests {
         assert_rejected(result, &Rejected::InvalidTask { index: 0 });
 
         // The explanations of MaaCore arrive later. Nothing of the rejected tasks is left.
-        wait_for(&mut events, CopilotFileReadError, 2).await;
+        wait_for(
+            &mut events,
+            EventKind::SubTaskError(SubTaskError {
+                what: Some(Failure::CopilotFileReadError),
+                subtask: None,
+                details: None,
+            }),
+            2,
+        )
+        .await;
         worker.start(&task("a")).await.unwrap();
         assert_eq!(messages(&mut events).await.len(), 3);
     }
@@ -1120,7 +1129,7 @@ mod tests {
         second.connect(&connection("good")).await.unwrap();
         let start = Instant::now();
         second.start(&task("orphan")).await.unwrap();
-        wait_for(&mut events, TaskCompleted(Custom), 1).await;
+        wait_for(&mut events, TaskChainCompleted, 1).await;
         second.kill().await;
         assert!(locks.iter().all(|path| try_lock(path)));
         assert!(start.elapsed() < testing::ORPHAN_LIFETIME);

@@ -13,7 +13,6 @@ use crate::{
     protocol::{self, Greeting, Launch, PROTOCOL_VERSION, Response, Value},
 };
 
-mod callback;
 mod core;
 mod server;
 mod stdio;

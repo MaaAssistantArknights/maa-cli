@@ -5,11 +5,10 @@ use std::{
 };
 
 use log::warn;
-use maa_callback::{Callback, Message};
-use maa_run_types::{ConnectionEvent, ConnectionFailure, CoreEvent};
+use maa_callback::{Callback, ConnectionInfo, EventKind};
 use maa_types::{MessageKind, TaskType, primitive::AsstTaskId};
 
-use super::{Core, callback, kill_this_process};
+use super::{Core, kill_this_process};
 use crate::{
     Event, Frame, Rejected, Task,
     protocol::{Request, Response, Value, encode},
@@ -41,8 +40,13 @@ pub(super) struct Server<C, W> {
     running: Option<Running>,
 }
 
+struct ConnectFailure {
+    message: String,
+    has_resolution_reason: bool,
+}
+
 enum Call {
-    Connect(Option<ConnectionFailure>),
+    Connect(Option<ConnectFailure>),
     Screenshot,
     Click,
 }
@@ -183,85 +187,84 @@ impl<C: Core, W: Write> Server<C, W> {
     }
 
     fn message(&mut self, kind: MessageKind, text: &str) {
-        let Ok(callback) = Callback::decode(kind, text) else {
-            return;
-        };
-        match callback.message {
-            Message::AsyncCallInfo(info) => {
+        let mut event = match Callback::decode(kind, text) {
+            Ok(Callback::Event(event)) => event,
+            Ok(Callback::AsyncCallInfo(info)) => {
                 self.finish_call(info.details.ret);
                 return;
             }
-            Message::Malformed(MessageKind::AsyncCallInfo) => {
-                self.finish_call(false);
+            Ok(Callback::ReportRequest { task_id, request }) => {
+                if self.accepts(task_id) {
+                    self.send(&Response::Report(request), &[]);
+                }
                 return;
             }
-            _ => {}
-        }
-
-        // A zero or missing ID cannot be attributed to a task. Discard late messages
-        // before they can affect the connection, the active task or the report sender.
-        let running = match callback.task_id {
-            0 => None,
-            id => {
-                let Some(task) = self.running.as_mut().filter(|task| id == task.id) else {
-                    return;
-                };
-                Some(task)
+            Ok(Callback::Destroyed) => return,
+            Err(_) => {
+                match kind {
+                    MessageKind::AsyncCallInfo => self.finish_call(false),
+                    MessageKind::ReportRequest => {
+                        warn!("MaaCore requested a report in an unknown format")
+                    }
+                    _ => {}
+                }
+                return;
             }
         };
-        match callback.message {
-            Message::ReportRequest(request) => {
-                self.send(&Response::Report(request), &[]);
-                return;
-            }
-            Message::Malformed(MessageKind::ReportRequest) => {
-                warn!("MaaCore requested a report in an unknown format");
-                return;
-            }
-            _ => {}
-        }
-
-        let Some(message) = callback::event(callback, running.as_ref().map(|r| r.kind)) else {
+        if !self.accepts(event.task_id) {
             return;
-        };
-        let task_id = running.map(|task| {
-            task.ended |= matches!(
-                message,
-                CoreEvent::AllTasksCompleted | CoreEvent::TaskStopped(_)
-            );
-            task.id
-        });
-        if let CoreEvent::Connection(event) = &message {
-            self.connection_info(event);
         }
-        self.send(&Response::Event(Event::Message { task_id, message }), &[]);
+        if let Some(task) = &mut self.running
+            && event.task_id.is_some()
+        {
+            event
+                .task_chain
+                .get_or_insert_with(|| task.kind.to_string());
+            task.ended |= matches!(
+                event.kind,
+                EventKind::AllTasksCompleted { .. } | EventKind::TaskChainStopped
+            );
+        }
+        if let EventKind::ConnectionInfo(info) = &event.kind {
+            self.connection_info(info, event.why.as_deref());
+        }
+        self.send(&Response::Event(Event::Message(event)), &[]);
     }
 
-    fn connection_info(&mut self, event: &ConnectionEvent) {
+    // A zero or missing ID is unassigned. Never apply late messages to a new task.
+    fn accepts(&self, id: Option<AsstTaskId>) -> bool {
+        id.is_none_or(|id| self.running.as_ref().is_some_and(|task| task.id == id))
+    }
+
+    fn connection_info(&mut self, event: &ConnectionInfo, why: Option<&str>) {
         if event.lost() {
             self.connected = false;
         }
-        // MaaCore has given up reconnecting, but goes on with the task, which can only fail. It
-        // stops by itself if the resolution changes.
-        if *event == ConnectionEvent::Disconnect
+        // MaaCore stops by itself if the resolution changes, but keeps running on disconnect.
+        if *event == ConnectionInfo::Disconnect
             && self.running.is_some()
             && let Err(error) = self.core.stop()
         {
             warn!("Failed to stop the task: {error}");
         }
-        let (Some(Call::Connect(last)), ConnectionEvent::Failed(problem)) = (&mut self.call, event)
-        else {
+        let Some(Call::Connect(last)) = &mut self.call else {
             return;
         };
         // AdbController follows a failed resolution probe with a generic ConnectFailed.
-        if matches!(
-            last,
-            Some(ConnectionFailure::ResolutionError { reason: Some(_) })
-        ) && matches!(problem, ConnectionFailure::ConnectFailed { .. })
+        if matches!(event, ConnectionInfo::ConnectFailed)
+            && last
+                .as_ref()
+                .is_some_and(|failure| failure.has_resolution_reason)
         {
             return;
         }
-        *last = Some(problem.clone());
+        if let Some(message) = event.failure(why) {
+            *last = Some(ConnectFailure {
+                message,
+                has_resolution_reason: matches!(event, ConnectionInfo::ResolutionError)
+                    && why.is_some_and(|reason| !reason.is_empty()),
+            });
+        }
     }
 
     /// Replies to the request that waits for the result of an asynchronous call.
@@ -271,7 +274,8 @@ impl<C: Core, W: Write> Server<C, W> {
                 // Only this is reliable: MaaCore may report a failure and then try something else.
                 self.connected = succeeded;
                 succeeded.then_some(Value::Done).ok_or_else(|| {
-                    let reason = problem.map_or_else(|| "unknown".to_owned(), |p| p.to_string());
+                    let reason =
+                        problem.map_or_else(|| "unknown".to_owned(), |failure| failure.message);
                     Rejected::ConnectFailed(reason)
                 })
             }
@@ -330,6 +334,7 @@ impl<C: Core, W: Write> Server<C, W> {
 mod tests {
     use std::{io, sync::mpsc::channel, thread};
 
+    use maa_callback::ExtraInfo;
     use serde_json::json;
 
     use super::*;
@@ -354,6 +359,11 @@ mod tests {
                 "ResolutionError",
                 "Get resolution failed",
                 "ResolutionError: Get resolution failed",
+            ),
+            (
+                "ResolutionError",
+                "",
+                "ConnectFailed: Display command failed to exec",
             ),
             (
                 "UnsupportedPlayTools",
@@ -432,26 +442,27 @@ mod tests {
 
         let mut reader = server.output.as_slice();
         for expected in [
-            CoreEvent::AccountSwitched("张三".into()),
-            CoreEvent::Connection(ConnectionEvent::UuidGot),
-            CoreEvent::Connection(ConnectionEvent::Failed(ConnectionFailure::ConnectFailed {
-                reason: None,
-            })),
-            CoreEvent::Unknown(MessageKind::SubTaskExtraInfo),
-            CoreEvent::Unknown(MessageKind::Unknown(43210)),
-            CoreEvent::Malformed(MessageKind::SubTaskExtraInfo),
+            EventKind::SubTaskExtraInfo(ExtraInfo::AccountSwitch {
+                account_name: "张三".into(),
+            }),
+            EventKind::ConnectionInfo(ConnectionInfo::UuidGot),
+            EventKind::ConnectionInfo(ConnectionInfo::ConnectFailed),
+            EventKind::Unknown {
+                kind: MessageKind::SubTaskExtraInfo,
+                what: Some("FutureEvent".into()),
+            },
+            EventKind::Unknown {
+                kind: MessageKind::Unknown(43210),
+                what: None,
+            },
+            EventKind::Malformed(MessageKind::SubTaskExtraInfo),
         ] {
-            let (
-                Response::Event(Event::Message {
-                    task_id: None,
-                    message,
-                }),
-                _,
-            ) = protocol::read(&mut reader).unwrap()
+            let (Response::Event(Event::Message(event)), _) = protocol::read(&mut reader).unwrap()
             else {
                 panic!("expected an unassigned event");
             };
-            assert_eq!(message, expected);
+            assert_eq!(event.task_id, None);
+            assert_eq!(event.kind, expected);
         }
         let (Response::Report(request), _) = protocol::read(&mut reader).unwrap() else {
             panic!("missing private request");
@@ -498,15 +509,20 @@ mod tests {
         loop {
             match protocol::read(&mut reader).unwrap().0 {
                 Response::Reply(reply) => drop(reply.unwrap()),
-                Response::Event(Event::Message { message, .. }) => kinds.push(message),
+                Response::Event(Event::Message(event)) => {
+                    assert_eq!(event.task_chain.as_deref(), Some("Custom"));
+                    kinds.push(event.kind);
+                }
                 Response::Event(Event::Finished { .. }) => break,
                 Response::Report(_) => panic!("unexpected report"),
             }
         }
         assert_eq!(kinds, [
-            CoreEvent::TaskStarted(TaskType::Custom),
-            CoreEvent::TaskCompleted(TaskType::Custom),
-            CoreEvent::AllTasksCompleted,
+            EventKind::TaskChainStart,
+            EventKind::TaskChainCompleted,
+            EventKind::AllTasksCompleted {
+                finished_tasks: vec![]
+            },
         ]);
         send(Request::Shutdown);
         server.join().unwrap();

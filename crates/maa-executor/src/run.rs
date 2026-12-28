@@ -1,9 +1,10 @@
 use std::{sync::Arc, time::Duration};
 
 use jiff::Timestamp;
+use maa_run_types::callback::{self, EventKind};
 use maa_task_params::{CloseDown, StartUp};
 use maa_types::ClientType;
-use maa_worker::{CoreEvent, Error as WorkerError, Rejected, Task};
+use maa_worker::{Error as WorkerError, Rejected, Task};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     task::AbortHandle,
@@ -155,7 +156,7 @@ impl Progress {
         let _ = self.events.send(event);
     }
 
-    fn message(&self, at: Option<TaskPosition>, message: CoreEvent) {
+    fn message(&self, at: Option<TaskPosition>, message: callback::Event) {
         self.emit(Event::Message { at, message });
     }
 
@@ -496,8 +497,8 @@ impl Execution {
             }
             tokio::select! {
                 event = loaded.events.recv() => match event {
-                    Some(maa_worker::Event::Message { task_id, message }) => {
-                        self.message(&mut attempt, task_id.is_some(), message);
+                    Some(maa_worker::Event::Message(message)) => {
+                        self.message(&mut attempt, message);
                     }
                     Some(maa_worker::Event::Finished { connected }) => {
                         if attempt.state == TaskState::Pending {
@@ -555,25 +556,20 @@ impl Execution {
     }
 
     /// Publishes the observation before any resulting change of task state.
-    fn message(&self, attempt: &mut Attempt, of_task: bool, message: CoreEvent) {
-        let state = match &message {
-            CoreEvent::TaskStarted(_) => Some(TaskState::Running),
-            CoreEvent::TaskCompleted(_) => Some(TaskState::Succeeded),
-            CoreEvent::TaskFailed(_) => Some(TaskState::Failed),
-            CoreEvent::TaskStopped(_) => Some(TaskState::Stopped),
-            CoreEvent::GameOffline {
-                during_login: false,
-                ..
-            } => {
-                attempt.offline = true;
-                None
-            }
-            CoreEvent::Connection(event) => {
-                attempt.disconnected |= event.lost();
+    fn message(&self, attempt: &mut Attempt, message: callback::Event) {
+        let of_task = message.task_id.is_some();
+        let state = match &message.kind {
+            EventKind::TaskChainStart => Some(TaskState::Running),
+            EventKind::TaskChainCompleted => Some(TaskState::Succeeded),
+            EventKind::TaskChainError { .. } => Some(TaskState::Failed),
+            EventKind::TaskChainStopped => Some(TaskState::Stopped),
+            EventKind::ConnectionInfo(info) => {
+                attempt.disconnected |= info.lost();
                 None
             }
             _ => None,
         };
+        attempt.offline |= message.is_game_offline();
         self.progress
             .message(attempt.at.filter(|_| of_task), message);
         // MaaCore reports a task as completed even if the game has gone offline.
@@ -842,7 +838,13 @@ mod tests {
         while let Some(event) = events.recv().await {
             explained |= matches!(event, Event::Message {
                 at: None,
-                message: CoreEvent::CopilotFileReadError
+                message: callback::Event {
+                    kind: EventKind::SubTaskError(callback::SubTaskError {
+                        what: Some(callback::Failure::CopilotFileReadError),
+                        ..
+                    }),
+                    ..
+                }
             });
         }
         assert!(explained);
@@ -1079,7 +1081,11 @@ mod tests {
         while let Some(event) = events.recv().await {
             if let Event::Message {
                 at,
-                message: CoreEvent::TaskStarted(_),
+                message:
+                    callback::Event {
+                        kind: EventKind::TaskChainStart,
+                        ..
+                    },
             } = event
             {
                 started.push(at.unwrap().task);
@@ -1207,10 +1213,9 @@ mod tests {
         plan.behavior.auto_reconnect = AutoReconnect::Always;
         let (run, mut events) = device.run(plan).unwrap();
         wait_for_task(&mut events, 1).await;
-        while !matches!(events.recv().await.unwrap(), Event::Message {
-            message: CoreEvent::GameOffline { .. },
-            ..
-        }) {}
+        while !matches!(events.recv().await.unwrap(), Event::Message { message, .. } if message.is_game_offline())
+        {
+        }
         let status = cancel(&run).await;
         assert_eq!(outcome(&status), Outcome::Cancelled);
         assert_eq!(states(&status), [[Succeeded, Failed, Skipped]]);
@@ -1225,7 +1230,14 @@ mod tests {
         let mut accounts = Vec::new();
         while let Some(event) = events.recv().await {
             if let Event::Message {
-                message: CoreEvent::AccountSwitched(account),
+                message:
+                    callback::Event {
+                        kind:
+                            EventKind::SubTaskExtraInfo(callback::ExtraInfo::AccountSwitch {
+                                account_name: account,
+                            }),
+                        ..
+                    },
                 ..
             } = event
             {
@@ -1253,10 +1265,10 @@ mod tests {
         while let Some(event) = events.recv().await {
             if let Event::Message { message, .. } = event {
                 assert!(matches!(
-                    message,
-                    CoreEvent::TaskStarted(_)
-                        | CoreEvent::TaskCompleted(_)
-                        | CoreEvent::AllTasksCompleted
+                    message.kind,
+                    EventKind::TaskChainStart
+                        | EventKind::TaskChainCompleted
+                        | EventKind::AllTasksCompleted { .. }
                 ));
             }
         }

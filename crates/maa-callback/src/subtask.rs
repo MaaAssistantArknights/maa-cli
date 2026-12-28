@@ -1,48 +1,58 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A subtask error. Copilot can report an error before a subtask exists.
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubTaskError {
     pub what: Option<Failure>,
+    pub details: Option<ErrorDetails>,
     pub subtask: Option<SubTask>,
 }
 
+/// Task names missing from the loaded resources.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorDetails {
+    pub tasks: Option<Vec<String>>,
+}
+
 /// Error categories reported in `what`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Failure {
     CopilotFileReadError,
-    #[serde(other)]
-    Unknown,
+    UnknownTask,
+    #[serde(untagged)]
+    Unknown(String),
 }
 
 /// A subtask identified by MaaCore's `subtask` field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SubTask {
     ProcessTask,
     StartGameTask,
     AutoRecruitTask,
     RecognizeDrops,
     ReportToPenguinStats,
+    ReportToYituliu,
     CheckStageValid,
-    #[serde(other)]
-    Unknown,
+    #[serde(untagged)]
+    Unknown(String),
 }
 
-/// Start of a subtask, with optional process step details.
-#[derive(Deserialize)]
-pub struct SubTaskStart {
+/// Start, completion or cancellation of a subtask.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubTaskInfo {
     pub subtask: Option<SubTask>,
     pub details: Option<Step>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step {
     pub task: Option<StepName>,
     pub exec_times: Option<u32>,
+    pub max_times: Option<i64>,
 }
 
 /// A process step as named in `details.task`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StepName {
     OfflineConfirm,
     OfflineConfirmAfterBattle,
@@ -74,6 +84,6 @@ pub enum StepName {
     StageTraderInvestSystemFull,
     StageTraderSpecialShoppingAfterRefresh,
     BattleStartAll,
-    #[serde(other)]
-    Unknown,
+    #[serde(untagged)]
+    Unknown(String),
 }

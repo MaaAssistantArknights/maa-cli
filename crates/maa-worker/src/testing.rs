@@ -13,7 +13,7 @@ use maa_types::{ClientType, TaskType, TouchMode};
 use serde_json::json;
 
 use crate::{
-    Connection, CoreEvent, CoreSpec, Event, Events, Launcher, Rejected, Result, Task, Worker,
+    Connection, CoreSpec, Event, Events, Launcher, Rejected, Result, Task, Worker,
     fake::{self, MODE_PREFIX, READY, VERSION},
     protocol::{self, Launch, PROTOCOL_VERSION, Request, Response, Value as Reply},
     worker::Timeouts,
@@ -121,10 +121,9 @@ fn worker_process() {
         }
         "crash" => {
             answer_launch(Ok(Reply::Version(VERSION.to_owned())));
-            let message = Event::Message {
-                task_id: None,
-                message: CoreEvent::BattleStarted,
-            };
+            let message = Event::Message(maa_callback::Event::new(
+                maa_callback::EventKind::TaskChainStart,
+            ));
             let message = protocol::encode(&Response::Event(message), &[]).unwrap();
             write(&message.repeat(CRASH_MESSAGES));
             // In the middle of the next one.

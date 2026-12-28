@@ -117,11 +117,11 @@ pub(crate) fn read<T: DeserializeOwned>(reader: &mut impl Read) -> io::Result<(T
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use maa_callback::EventKind;
     use maa_types::TaskType;
     use serde_json::value::RawValue;
 
     use super::*;
-    use crate::CoreEvent;
 
     #[test]
     fn json_text_and_data_are_kept() {
@@ -130,10 +130,10 @@ mod tests {
             kind: TaskType::Fight,
             params: RawValue::from_string(text.to_owned()).unwrap(),
         };
-        let message = Event::Message {
+        let message = Event::Message(maa_callback::Event {
             task_id: Some(7),
-            message: CoreEvent::BattleStarted,
-        };
+            ..maa_callback::Event::new(EventKind::TaskChainStart)
+        });
         let png = b"\x89PNG\r\n\x1a\n\0\xff";
 
         let mut bytes = encode(&Request::Start(task), &[]).unwrap();
@@ -149,10 +149,11 @@ mod tests {
         let (response, _) = read(&mut reader).unwrap();
         assert!(matches!(
             response,
-            Response::Event(Event::Message {
+            Response::Event(Event::Message(maa_callback::Event {
                 task_id: Some(7),
-                message: CoreEvent::BattleStarted
-            })
+                kind: EventKind::TaskChainStart,
+                ..
+            }))
         ));
         let (response, data) = read(&mut reader).unwrap();
         assert!(matches!(response, Response::Reply(Ok(Value::Frame))));

@@ -129,9 +129,7 @@ mod tests {
     use serde_json::json;
     use tokio::time::{sleep, timeout};
 
-    use crate::{
-        Connection, CoreEvent, CoreSpec, Error, Event, Events, Rejected, Task, Worker, testing,
-    };
+    use crate::{Connection, CoreSpec, Error, Event, Events, Rejected, Task, Worker, testing};
 
     const DEVICE: &str = r#"case "$*" in
 devices) printf '127.0.0.1:1\tdevice\n' ;;
@@ -228,10 +226,9 @@ esac
 
         for _ in 0..2 {
             worker.start(&valid).await.unwrap();
-            while !matches!(next(&mut events).await, Event::Message {
-                message: CoreEvent::TaskStarted(_),
-                ..
-            }) {}
+            while !matches!(next(&mut events).await, Event::Message(message) if message.kind == maa_callback::EventKind::TaskChainStart)
+            {
+            }
             worker.stop().await.unwrap();
             while !matches!(next(&mut events).await, Event::Finished { connected: true }) {}
         }

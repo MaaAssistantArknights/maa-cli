@@ -1,9 +1,10 @@
 use std::fmt;
 
+use maa_callback::{Event, EventKind, ExtraInfo, Stage, StepName};
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreEvent, Facility, Room};
+use crate::{Facility, Room};
 
 /// The results of a task, collected from the messages of MaaCore.
 ///
@@ -33,7 +34,7 @@ impl TaskDetail {
     }
 
     /// Adds what a message of the task reports.
-    pub fn update(&mut self, message: &CoreEvent) {
+    pub fn update(&mut self, message: &Event) {
         match self {
             Self::Fight(detail) => detail.update(message),
             Self::Recruit(detail) => detail.update(message),
@@ -89,30 +90,37 @@ pub struct ItemDrop {
 }
 
 impl FightDetail {
-    fn update(&mut self, message: &CoreEvent) {
-        match message {
-            CoreEvent::BattleStarted => self.times += self.series.max(1),
-            CoreEvent::StoneUsed(_) => self.stone += 1,
-            CoreEvent::BattleSeries(series) => self.series = *series,
-            CoreEvent::MedicineUsed { count, expiring } => {
+    fn update(&mut self, message: &Event) {
+        if message.is_battle_start() {
+            self.times += self.series.max(1);
+        }
+        if message.step_name() == Some(&StepName::StoneConfirm) {
+            self.stone += 1;
+        }
+        let EventKind::SubTaskExtraInfo(info) = &message.kind else {
+            return;
+        };
+        match info {
+            ExtraInfo::FightTimes { series } => self.series = *series,
+            ExtraInfo::UseMedicine { count, is_expiring } => {
                 self.medicine += count;
-                if *expiring {
+                if *is_expiring {
                     self.expiring_medicine += count;
                 }
             }
-            CoreEvent::StageDrops {
+            ExtraInfo::StageDrops {
                 drops,
-                stage: Some(stage),
+                stage: Some(Stage { code: Some(stage) }),
             } => {
                 // Validate the whole operation before changing totals used to resume the task.
                 let mut items = Vec::new();
                 for drop in drops {
-                    let Some(id) = &drop.id else {
+                    let Some(id) = &drop.item_id else {
                         return;
                     };
                     let item = ItemDrop {
                         id: id.to_owned(),
-                        name: drop.name.clone(),
+                        name: drop.item_name.clone(),
                         count: drop.quantity,
                     };
                     add_item(&mut items, item);
@@ -209,18 +217,19 @@ pub enum RecruitAction {
 }
 
 impl RecruitDetail {
-    fn update(&mut self, message: &CoreEvent) {
-        let action = match message {
-            CoreEvent::RecruitResult { tags, level } => {
-                self.detected.push(DetectedTags {
-                    tags: tags.clone(),
-                    level: *level,
-                    action: None,
-                });
-                return;
-            }
-            CoreEvent::TagsRefreshed => RecruitAction::Refreshed,
-            CoreEvent::Recruited => RecruitAction::Recruited,
+    fn update(&mut self, message: &Event) {
+        if let EventKind::SubTaskExtraInfo(ExtraInfo::RecruitResult { tags, level }) = &message.kind
+        {
+            self.detected.push(DetectedTags {
+                tags: tags.clone(),
+                level: *level,
+                action: None,
+            });
+            return;
+        }
+        let action = match message.step_name() {
+            Some(StepName::RecruitRefreshConfirm) => RecruitAction::Refreshed,
+            Some(StepName::RecruitConfirm) => RecruitAction::Recruited,
             _ => return,
         };
         if let Some(last) = self.detected.last_mut() {
@@ -299,16 +308,19 @@ pub struct InfrastRoom {
 }
 
 impl InfrastDetail {
-    fn update(&mut self, message: &CoreEvent) {
-        match message {
+    fn update(&mut self, message: &Event) {
+        let EventKind::SubTaskExtraInfo(info) = &message.kind else {
+            return;
+        };
+        match info {
             // The product of the others is always the same.
-            CoreEvent::FacilityProduct {
+            ExtraInfo::ProductOfFacility {
                 room: Some(room),
                 product,
             } if matches!(room.facility, Facility::Mfg | Facility::Trade) => {
                 self.room(*room).product = Some(product.clone());
             }
-            CoreEvent::RoomOperators {
+            ExtraInfo::CustomInfrastRoomOperators {
                 room: Some(room),
                 names,
                 candidates: Some(candidates),
@@ -385,26 +397,31 @@ pub enum ExplorationOutcome {
 }
 
 impl RoguelikeDetail {
-    fn update(&mut self, message: &CoreEvent) {
-        match message {
-            CoreEvent::ExplorationStarted(_) => self.explorations.push(Exploration::default()),
-            CoreEvent::ExplorationPassed => {
+    fn update(&mut self, message: &Event) {
+        match message.step_name() {
+            Some(StepName::StartExplore) => self.explorations.push(Exploration::default()),
+            Some(StepName::GamePass) => {
                 self.current().outcome = Some(ExplorationOutcome::Passed);
             }
             // An exploration left over from before is abandoned without the first step.
-            CoreEvent::ExplorationAbandoned | CoreEvent::AbandonConfirmed => {
+            Some(StepName::ExitThenAbandon | StepName::AbandonConfirm) => {
                 self.current().outcome = Some(ExplorationOutcome::Abandoned);
             }
             // This also appears after abandoning. A lost battle alone does not end the exploration.
-            CoreEvent::ExplorationFailed => {
+            Some(StepName::MissionFailedFlag2) => {
                 self.current()
                     .outcome
                     .get_or_insert(ExplorationOutcome::Failed);
             }
-            CoreEvent::Investment { count, .. } => {
+            _ => {}
+        }
+        match &message.kind {
+            EventKind::SubTaskExtraInfo(ExtraInfo::RoguelikeInvestment { count, .. }) => {
                 *self.current().invested.get_or_insert_default() += count;
             }
-            CoreEvent::Settlement { exp } => self.current().exp = *exp,
+            EventKind::SubTaskExtraInfo(ExtraInfo::RoguelikeSettlement { exp }) => {
+                self.current().exp = *exp
+            }
             _ => {}
         }
     }
@@ -472,10 +489,26 @@ fn outcome_name(outcome: Option<ExplorationOutcome>) -> &'static str {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::*;
-    use crate::{CoreEvent::*, StageDrop};
+    use maa_callback::{DropItem, Step, StepName::*, SubTask, SubTaskInfo};
 
-    fn collect(kind: TaskType, messages: impl IntoIterator<Item = CoreEvent>) -> TaskDetail {
+    use super::*;
+
+    fn step(task: StepName) -> Event {
+        Event::new(EventKind::SubTaskStart(SubTaskInfo {
+            subtask: Some(SubTask::ProcessTask),
+            details: Some(Step {
+                task: Some(task),
+                exec_times: None,
+                max_times: None,
+            }),
+        }))
+    }
+
+    fn extra(info: ExtraInfo) -> Event {
+        Event::new(EventKind::SubTaskExtraInfo(info))
+    }
+
+    fn collect(kind: TaskType, messages: impl IntoIterator<Item = Event>) -> TaskDetail {
         let mut detail = TaskDetail::new(kind).unwrap();
         for message in messages {
             detail.update(&message);
@@ -483,65 +516,67 @@ mod tests {
         detail
     }
 
-    fn drops(stage: &str, drops: &[(&str, u32)]) -> CoreEvent {
+    fn drops(stage: &str, drops: &[(&str, u32)]) -> Event {
         let drops = drops
             .iter()
-            .map(|&(name, quantity)| StageDrop {
-                id: Some(format!("id-{name}")),
-                name: name.to_owned(),
+            .map(|&(name, quantity)| DropItem {
+                item_id: Some(format!("id-{name}")),
+                item_name: name.to_owned(),
                 quantity,
             })
             .collect();
-        StageDrops {
-            stage: Some(stage.to_owned()),
+        extra(ExtraInfo::StageDrops {
+            stage: Some(Stage {
+                code: Some(stage.to_owned()),
+            }),
             drops,
-        }
+        })
     }
 
-    fn tags(level: u32, tags: [&str; 2]) -> CoreEvent {
-        RecruitResult {
+    fn tags(level: u32, tags: [&str; 2]) -> Event {
+        extra(ExtraInfo::RecruitResult {
             level,
             tags: tags.map(str::to_owned).into(),
-        }
+        })
     }
 
-    fn product(facility: Facility, index: u32) -> CoreEvent {
-        FacilityProduct {
+    fn product(facility: Facility, index: u32) -> Event {
+        extra(ExtraInfo::ProductOfFacility {
             room: Some(Room { facility, index }),
             product: "Product".into(),
-        }
+        })
     }
 
-    fn operators(facility: Facility, index: u32, names: &[&str], candidates: &[&str]) -> CoreEvent {
-        RoomOperators {
+    fn operators(facility: Facility, index: u32, names: &[&str], candidates: &[&str]) -> Event {
+        extra(ExtraInfo::CustomInfrastRoomOperators {
             room: Some(Room { facility, index }),
             names: names.iter().copied().map(str::to_owned).collect(),
             candidates: Some(candidates.iter().copied().map(str::to_owned).collect()),
-        }
+        })
     }
 
-    fn invest(count: i64) -> CoreEvent {
-        Investment {
+    fn invest(count: i64) -> Event {
+        extra(ExtraInfo::RoguelikeInvestment {
             count,
             total: Some(count),
             deposit: Some(100),
-        }
+        })
     }
 
     #[test]
     fn fight() {
         let detail = collect(TaskType::Fight, [
-            MedicineUsed {
+            extra(ExtraInfo::UseMedicine {
                 count: 1,
-                expiring: true,
-            },
-            BattleSeries(2),
-            BattleStarted,
+                is_expiring: true,
+            }),
+            extra(ExtraInfo::FightTimes { series: 2 }),
+            step(StartButton2),
             drops("TS-9", &[("B", 2), ("A", 1)]),
-            StoneUsed(None),
-            StoneUsed(None),
-            BattleSeries(2),
-            BattleStarted,
+            step(StoneConfirm),
+            step(StoneConfirm),
+            extra(ExtraInfo::FightTimes { series: 2 }),
+            step(StartButton2),
             drops("TS-9", &[("A", 1), ("C", 3)]),
         ]);
         assert_eq!(
@@ -555,7 +590,10 @@ mod tests {
 
     #[test]
     fn fight_without_drops() {
-        let detail = collect(TaskType::Fight, [BattleSeries(1), BattleStarted]);
+        let detail = collect(TaskType::Fight, [
+            extra(ExtraInfo::FightTimes { series: 1 }),
+            step(StartButton2),
+        ]);
         assert_eq!(detail.to_string(), "");
 
         let detail = TaskDetail::Fight(FightDetail {
@@ -569,13 +607,13 @@ mod tests {
     #[test]
     fn fight_with_unrecognized_values() {
         let detail = collect(TaskType::Fight, [
-            BattleStarted,
+            step(StartButton2),
             drops("", &[]),
-            BattleSeries(3),
-            BattleStarted,
+            extra(ExtraInfo::FightTimes { series: 3 }),
+            step(StartButton2),
             drops("", &[("A", 1), ("A", 2)]),
             // MaaCore keeps the last series as well.
-            BattleStarted,
+            step(StartButton2),
             drops("1-7", &[]),
         ]);
         assert_eq!(
@@ -592,13 +630,13 @@ mod tests {
     fn recruit() {
         let detail = collect(TaskType::Recruit, [
             tags(3, ["A", "B"]),
-            TagsRefreshed,
+            step(RecruitRefreshConfirm),
             tags(4, ["C", "D"]),
-            Recruited,
+            step(RecruitConfirm),
             tags(3, ["E", "F"]),
-            TagsRefreshed,
+            step(RecruitRefreshConfirm),
             tags(4, ["G", "H"]),
-            Recruited,
+            step(RecruitConfirm),
             tags(5, ["I", "J"]),
         ]);
         assert_eq!(
@@ -613,7 +651,10 @@ mod tests {
              Refreshed 2 times\n",
         );
 
-        let detail = collect(TaskType::Recruit, [tags(3, ["A", "B"]), Recruited]);
+        let detail = collect(TaskType::Recruit, [
+            tags(3, ["A", "B"]),
+            step(RecruitConfirm),
+        ]);
         assert_eq!(
             detail.to_string(),
             "Detected tags:\n\
@@ -623,7 +664,7 @@ mod tests {
 
         let detail = collect(TaskType::Recruit, [
             tags(3, ["A", "B"]),
-            TagsRefreshed,
+            step(RecruitRefreshConfirm),
             tags(4, ["C", "D"]),
         ]);
         assert_eq!(
@@ -679,19 +720,19 @@ mod tests {
     #[test]
     fn roguelike() {
         let detail = collect(TaskType::Roguelike, [
-            ExplorationStarted(None),
+            step(StartExplore),
             invest(10),
-            Settlement { exp: Some(100) },
-            ExplorationFailed,
-            ExplorationStarted(None),
+            extra(ExtraInfo::RoguelikeSettlement { exp: Some(100) }),
+            step(MissionFailedFlag2),
+            step(StartExplore),
             invest(17),
             // The exploration continues after a lost battle.
-            MissionFailed,
+            step(MissionFailedFlag),
             invest(1),
-            ExplorationPassed,
-            Settlement { exp: Some(200) },
-            ExplorationStarted(None),
-            MissionFailed,
+            step(GamePass),
+            extra(ExtraInfo::RoguelikeSettlement { exp: Some(200) }),
+            step(StartExplore),
+            step(MissionFailedFlag),
         ]);
         assert_eq!(
             detail.to_string(),
@@ -708,10 +749,10 @@ mod tests {
         // This one was in progress already.
         let detail = collect(TaskType::Roguelike, [
             invest(5),
-            ExplorationAbandoned,
-            AbandonConfirmed,
-            Settlement { exp: None },
-            ExplorationFailed,
+            step(ExitThenAbandon),
+            step(AbandonConfirm),
+            extra(ExtraInfo::RoguelikeSettlement { exp: None }),
+            step(MissionFailedFlag2),
         ]);
         assert_eq!(
             detail.to_string(),
@@ -725,9 +766,9 @@ mod tests {
 
         // This one was abandoned right at the beginning.
         let TaskDetail::Roguelike(detail) = collect(TaskType::Roguelike, [
-            AbandonConfirmed,
-            ExplorationFailed,
-            ExplorationStarted(None),
+            step(AbandonConfirm),
+            step(MissionFailedFlag2),
+            step(StartExplore),
         ]) else {
             panic!("not a roguelike detail");
         };
@@ -740,15 +781,16 @@ mod tests {
         assert_eq!(TaskDetail::new(TaskType::Copilot), None);
         // A partial list must not change the totals used to resume a task.
         let mut partial = drops("1-7", &[("A", 1), ("B", 2)]);
-        let StageDrops { drops, .. } = &mut partial else {
+        let EventKind::SubTaskExtraInfo(ExtraInfo::StageDrops { drops, .. }) = &mut partial.kind
+        else {
             unreachable!()
         };
-        drops[1].id = None;
+        drops[1].item_id = None;
         for (kind, messages) in [
-            (TaskType::Fight, vec![partial, Recruited]),
-            (TaskType::Recruit, vec![Recruited]),
+            (TaskType::Fight, vec![partial, step(RecruitConfirm)]),
+            (TaskType::Recruit, vec![step(RecruitConfirm)]),
             (TaskType::Infrast, vec![product(Facility::Dorm, 0)]),
-            (TaskType::Roguelike, vec![MissionFailed]),
+            (TaskType::Roguelike, vec![step(MissionFailedFlag)]),
         ] {
             let detail = collect(kind, messages);
             assert_eq!(Some(&detail), TaskDetail::new(kind).as_ref());

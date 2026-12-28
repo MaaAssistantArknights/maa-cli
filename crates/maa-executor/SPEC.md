@@ -252,7 +252,7 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 
 ### MaaCore 的消息
 
-`RunEvent::Message` 带有 Worker 生成的 `CoreEvent` 和所属任务的位置。没有位置的消息不属于特定任务，只能用于显示。
+`RunEvent::Message` 带有 Worker 转发的 `maa_callback::Event` 和所属任务的位置。没有位置的消息不属于特定任务，只能用于显示。
 
 上报请求不进入运行事件和状态。
 

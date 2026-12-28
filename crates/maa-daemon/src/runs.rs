@@ -368,7 +368,7 @@ fn end(status: &mut RunStatus, outcome: Outcome, error: Option<String>) {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use maa_run_types::{
-        AutoReconnect, Behavior, CoreEvent, EnvPlan, RunPlan, SessionPlan, TaskPlan, TaskType,
+        AutoReconnect, Behavior, EnvPlan, RunPlan, SessionPlan, TaskPlan, TaskType, callback,
     };
     use serde_json::Map;
 
@@ -415,7 +415,9 @@ mod tests {
     fn message() -> Event {
         Event::Message {
             at: None,
-            message: CoreEvent::AllTasksCompleted,
+            message: callback::Event::new(callback::EventKind::AllTasksCompleted {
+                finished_tasks: vec![],
+            }),
         }
     }
 
