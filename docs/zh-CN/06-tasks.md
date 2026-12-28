@@ -1,10 +1,22 @@
 # 自定义任务
 
-你可以把多个任务写在一个文件里，用一条命令依次执行。任务文件保存在[配置目录](03-profile.md#配置目录)的 `tasks` 目录中，文件名就是任务名。例如，`tasks/daily.yaml` 用 `maa run daily` 执行。
+将任务按执行顺序写入同一个文件，保存在[配置目录](03-profile.md#配置目录)的 `tasks` 子目录中。任务名是去掉扩展名的文件名。
 
-每次修改之后，建议先用 `maa run daily --dry-run` [预览](05-commands.md#自定义任务)一下，看看会执行哪些任务。
+第一次编写任务文件，可以从[快速开始的 `daily.yaml`](02-quickstart.md#自定义任务) 入手。修改后，用 `maa run daily --dry-run` [预览任务](05-commands.md#自定义任务)。
+
+| 你想做什么 | 用法 |
+| --- | --- |
+| 固定刷 1-7 | 在 [`params`](#基本结构) 中设置 `stage` |
+| 只在周一作战 | 用 [`if`](#条件) 限制作战日期 |
+| 周一刷 1-7，其他时间刷另一关 | 用 [`overrides`](#根据条件修改参数) 按条件修改关卡 |
+| 每次运行前选择关卡 | 在 [`inputs`](#运行时输入参数) 中定义 `stage` |
+| 在命令行指定这次刷哪一关 | 用 [`-S`](#提前回答) 提前回答 |
+| 早晚刷不同的关卡 | 给[不同的定时计划](07-background.md#为计划传递参数)指定不同的关卡 |
+| 依次登录多个账号 | 在 [`sessions`](#多个账号) 中分别设置 |
 
 ## 基本结构
+
+下面的任务依次在 1-7 作战、到信用商店购物、领取奖励。
 
 ```yaml
 version: 2
@@ -24,33 +36,30 @@ tasks:
   - type: Award
 ```
 
-每个任务都有类型 `type` 和参数 `params`。所有类型和它们的参数见 [MAA 集成文档][task-types]。
+`tasks` 中的每一项用 `type` 指定任务类型，`name` 指定显示名称，`params` 设置参数。完整列表见 [MAA 集成文档][task-types]。
 
-如果参数的值类型不对，maa-cli 会报错。如果不认识参数的名字，它只会显示警告，仍然把参数传给 MaaCore。
+- 临时跳过任务：在该任务的 `params` 中设置 `enable: false`。
+- 指定文件：`filename` 可以只写文件名。基建计划放在 `$MAA_CONFIG_DIR/infrast`，保全派驻作业放在 `$MAA_CONFIG_DIR/ssscopilot`，均使用 JSON 格式。
+- 设置客户端和上报：统一在 [profile](03-profile.md#profile) 中配置。任务参数不接受 `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。
 
-有些参数的用法和集成文档不同：
-
-- 客户端和上报在 [profile](03-profile.md#profile) 中设置，所以这里不能使用 `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。
-- `filename` 可以只写文件名，maa-cli 会在配置目录中对应的目录里查找。例如，基建计划放在 `$MAA_CONFIG_DIR/infrast`，保全派驻的作业放在 `$MAA_CONFIG_DIR/ssscopilot`。这些文件必须是 JSON 格式。
-
-如果想暂时跳过某个任务，不用删除它，在 `params` 中设置 `enable: false` 就可以。
+参数值类型错误时，maa-cli 会报错。遇到未知参数名时，maa-cli 会发出警告，仍将参数传给 MaaCore。
 
 ## 启动和关闭游戏
 
-maa-cli 默认会先启动游戏并登录，等所有任务结束后再关闭游戏。所以 `tasks` 中不用写 `StartUp` 和 `CloseDown`，写了反而会报错。如果不想这样，可以修改以下字段：
+默认情况下，maa-cli 在任务开始前启动游戏并登录，全部任务结束后关闭游戏。要改变这一行为，修改文件顶层的以下字段。在 `tasks` 中添加 `StartUp` 或 `CloseDown` 会报错。
 
-| 字段 | 默认值 | 设置为 `false` 时 |
+| 字段 | 默认值 | 设为 `false` 时 |
 | --- | --- | --- |
 | `start_game` | `true` | 不启动游戏，直接操作正在运行的游戏 |
-| `close_game` | `true` | 任务结束后保留游戏 |
+| `close_game` | `true` | 任务结束后保持游戏开启 |
 
-某个任务失败后，maa-cli 会继续执行后面的任务，最后仍然会关闭游戏。但是如果你按下 `Ctrl+C`，游戏不会关闭。如果没有任务要执行，例如条件都不满足，就不会启动游戏。
+如果没有需要执行的任务（例如所有条件均不满足），maa-cli 不会启动游戏。单个任务失败不影响后续任务，结束后仍按 `close_game` 设置处理。按 `Ctrl+C` 中断时，游戏保持开启。
 
-如果只想启动或关闭游戏，直接用 `maa startup` 和 `maa closedown`。
+单独启动或关闭游戏可用 `maa startup` 或 `maa closedown`。
 
 ## 条件
 
-用 `if` 可以给任务加上条件，条件不成立时就跳过这个任务。例如，每天 16:00 到午夜之间才去信用商店购物：
+在任务上设置 `if`，条件不满足时跳过该任务。所有条件只在启动任务时判断一次。例如，以下任务只在每天 16:00 至午夜之间进入信用商店购物：
 
 ```yaml
 version: 2
@@ -60,30 +69,28 @@ tasks:
     params: { shopping: true }
 ```
 
-| 条件 | 例子 |
+| 条件 | 示例 |
 | --- | --- |
-| 一周中的某些天 | `{ weekdays: [Mon, Wed, Fri] }` |
-| 一天中的某个时间段 | `{ time_from: "16:00", time_until: "23:00" }` |
+| 一周里的某几天 | `{ weekdays: [Mon, Wed, Fri] }` |
+| 每天的某个时间段 | `{ time_from: "16:00", time_until: "23:00" }` |
 | 某个日期范围 | `{ date_from: "2026-12-24T16:00", date_until: "2027-01-07T04:00" }` |
-| [自定义周期](#自定义周期)中的某一天 | `{ divisor: 3, remainder: 1 }` |
-| 是否有开放的活动 | `{ on_side_story: true }` |
-| 所有条件都成立 | `{ all: [{ weekdays: [Mon] }, { on_side_story: false }] }` |
-| 任意一个条件成立 | `{ any: [{ weekdays: [Mon] }, { on_side_story: true }] }` |
-| 条件不成立 | `{ not: { weekdays: [Sat, Sun] } }` |
+| [自定义周期](#自定义周期)里的某一天 | `{ divisor: 3, remainder: 1 }` |
+| 是否有开放活动 | `{ on_side_story: true }` |
+| 全部条件都满足 | `{ all: [{ weekdays: [Mon] }, { on_side_story: false }] }` |
+| 任一条件满足 | `{ any: [{ weekdays: [Mon] }, { on_side_story: true }] }` |
+| 条件不满足 | `{ not: { weekdays: [Sat, Sun] } }` |
 
-一个 `if` 只能用一种条件。如果要同时用几种，用 `all` 或 `any` 把它们组合起来。
+每个 `if` 只能写一种条件。组合多个条件时，用 `all` 表示全部满足，`any` 表示至少满足一个。
 
-时间段和日期范围可以只写开始或结束，包括开始的时间，不包括结束的时间。时间段也可以跨过零点，例如 `{ time_from: "22:00", time_until: "04:00" }` 表示 22:00 到第二天 04:00。
+时间段和日期范围都包含起点、不含终点，也可以只指定起点或终点。时间段可跨午夜，例如 `{ time_from: "22:00", time_until: "04:00" }` 表示当天 22:00 至次日 04:00。
 
-所有条件只在开始运行时判断一次。
-
-`on_side_story` 要用到活动信息，maa-cli 会在运行任务时自动下载，你也可以用 `maa hot-update` 手动下载。用 `maa activity` 可以查看当前开放的活动。
+`on_side_story` 依赖活动信息。maa-cli 运行任务时会自动下载，也可用 `maa hot-update` 手动更新。用 `maa activity` 查看当前开放的活动。
 
 ### 时区
 
-条件默认使用游戏服务器的时间，时区由 profile 中的[客户端](03-profile.md#客户端)决定。和游戏一样，每天从 04:00 开始。例如，官服星期二的 03:00 仍然算星期一。
+条件默认使用游戏服务器时间，时区由 profile 中的[客户端](03-profile.md#客户端)决定。每天从 04:00 开始计算，例如官服周二 03:00 仍算周一。
 
-如果想用其他时区，在条件中设置 `timezone`，值是和 UTC 相差的小时数，或者表示本地时区的 `Local`。这时每天从 00:00 开始。例如：
+指定 `timezone` 后，每天从 00:00 开始计算。填入相对 UTC 的小时偏移量，或用 `Local` 表示本地时区。例如，按 UTC+8 判断是否为周二：
 
 ```yaml
 if: { weekdays: [Tue], timezone: 8 }
@@ -91,19 +98,21 @@ if: { weekdays: [Tue], timezone: 8 }
 
 ### 自定义周期
 
-有些任务要每隔几天执行一次。`divisor` 是周期的天数，`remainder` 是周期中的第几天，从 0 开始数。例如，`{ divisor: 3, remainder: 1 }` 每三天成立一次。
+每隔几天执行一次的任务，用 `divisor` 指定周期天数，`remainder` 指定周期中的第几天（从 0 开始）。例如，`{ divisor: 3, remainder: 1 }` 在每个三天周期的第二天成立。
 
-用 `maa remainder` 可以查看今天是周期中的第几天。例如，周期为三天时：
+查看今天在三天周期中对应的 `remainder`：
 
 ```bash
 maa remainder 3
 ```
 
-这个命令使用 `default` profile 的时区，用 `-p` 可以选择其他 profile。如果条件中设置了 `timezone`，这里也要用 `--timezone` 指定同样的时区。
+如果有 v2 的 `default` profile，`maa remainder` 按其中的客户端计算游戏日期，否则按本机日期计算。使用其他 profile 时，加上 `-p <名称>`。如果条件中写了 `timezone`，查询时改用 `--timezone` 指定相同的值。
 
 ## 根据条件修改参数
 
-用 `overrides` 可以在不同的条件下使用不同的参数。每一项都有一个条件 `if` 和要修改的参数 `params`。例如，有活动时打游戏中当前或上次选择的关卡，没有活动的周二、周四和周六打 CE-6，其他时间打 1-7：
+用 `overrides` 在指定条件下修改任务参数。每项用 `if` 指定条件，用 `params` 指定要修改的参数。默认只应用第一项满足条件的配置；都不满足时，仍按原参数执行。
+
+例如，有活动时使用游戏中当前或上次选中的关卡；没有活动时，周二、四、六选择 CE-6，其余时间选择 1-7。
 
 ```yaml
 version: 2
@@ -117,9 +126,9 @@ tasks:
         params: { stage: CE-6 }
 ```
 
-maa-cli 会从上往下检查，使用第一个条件成立的项。如果都不成立，就使用任务原来的参数，不会跳过任务。
+### 多个条件同时生效
 
-如果想让多项同时生效，把 `override_strategy` 设为 `merge`。这时所有条件成立的项都会依次生效，后面的参数覆盖前面的。例如，按日期选择关卡，同时在周末使用一天内过期的理智药：
+将 `override_strategy` 设为 `merge` 后，所有满足条件的配置按顺序生效。例如，周二、四、六选择 CE-6，周末使用一天内过期的理智药。周六两项都生效。
 
 ```yaml
 version: 2
@@ -134,11 +143,11 @@ tasks:
         params: { medicine_expire_days: 1 }
 ```
 
-`drops` 等对象会逐层合并，其他值会直接替换，包括数组。
+同一参数出现多次时，`drops` 等对象逐层合并，其他值（包括数组）以后面的值为准。
 
 ## 运行时输入参数
 
-如果某个参数每次都不一样，可以在运行时再输入。把这些参数写在 `inputs` 中，键是参数的名字：
+需要在运行时指定的参数写在 `inputs` 中，键名就是参数名。例如，从列表中选择关卡，再输入理智药数量：
 
 ```yaml
 version: 2
@@ -155,33 +164,39 @@ tasks:
         allow_custom: true      # 允许输入其他值，默认为 false
       medicine:
         id: medicine
-        type: int               # 值的类型：bool、int、float 或者 string
+        type: int               # 值的类型：bool、int、float 或 string
         default: 0              # 默认值
 ```
 
-运行任务时，maa-cli 会依次询问这些参数。直接按回车就使用默认值，如果没有默认值，会再问一次。
+maa-cli 会逐项提示输入。按回车使用默认值；没有默认值时需重新输入。
 
-写 `inputs` 时要注意：
+### 输入类型和默认值
 
-- 同一个参数不能同时写在 `params` 和 `inputs` 中。
-- 有 `options` 时，用 `default_index` 指定默认值，否则用 `default`。
-- 如果从选项或默认值就能看出类型，`type` 可以省略。
+- 有 `options` 时，用 `default_index` 指定默认选项；没有 `options` 时，用 `default` 指定默认值。
+- 能从选项或默认值推断类型时，可省略 `type`。
+- 同一层级的 `params` 和 `inputs` 不能包含同名参数。不同层级可以[根据条件修改输入](#根据条件修改输入)。
 
-如果加上 `--batch`，或者在定时运行等没有终端的环境中运行，maa-cli 不会询问，直接使用默认值。这时，没有默认值的参数会报错。
+使用 `--batch` 或在没有终端的环境中运行时，maa-cli 不会询问。未提前回答的输入使用默认值，没有默认值时报错。
 
 ### 提前回答
 
-用 `-S` 可以在命令行中提前回答，这样运行时就不会再问。等号前面是参数的 `id`。例如，对于上面的任务：
+用 `-S <id>=<值>` 指定答案，运行时不再询问该项。比如，[快速开始](02-quickstart.md#自定义任务)中的 `daily` 定义了 `id: stage`，可以这样指定关卡：
 
 ```bash
-maa run daily -S stage=1-7 -S medicine=3
+maa run daily -S stage=1-7
 ```
 
-如果任务文件中没有这个 `id`，命令会报错。如果答案没有用上，例如任务被跳过了，命令会显示警告。
+一条命令可以多次使用 `-S`。把[上面的双输入示例](#运行时输入参数)保存为 `tasks/fight.yaml`，就能同时指定关卡和理智药用量上限：
+
+```bash
+maa run fight -S stage=1-7 -S medicine=3
+```
+
+如果任务文件中没有对应的 `id`，maa-cli 会报错。如果答案未使用（例如任务被跳过），则会发出警告。
 
 ### 根据条件修改输入
 
-`overrides` 也能修改要输入的参数。如果在 `params` 中设置了某个参数，就不会再询问它。如果在 `inputs` 中修改，只要写出不同的字段：
+在 `overrides` 中用 `params` 指定固定值，可跳过对应的输入提示。用 `inputs` 修改输入设置时，只需写出要改的字段。以下示例在活动期间不询问关卡，周日将理智药的默认数量改为 5。
 
 ```yaml
 version: 2
@@ -202,7 +217,11 @@ tasks:
 
 ## 多个账号
 
-在 `sessions` 中列出多个账号，maa-cli 会依次登录并执行任务。在以下例子中，前两个账号都进行理智作战和信用商店购物，但是打不同的关卡，第三个账号只进行公开招募：
+用 `sessions` 列出账号，maa-cli 会按顺序登录并执行任务。登录失败时跳过该账号，继续下一个。`account` 的写法与 [profile 中的账号](03-profile.md#账号)相同。设置 `sessions` 后，profile 中的 `account` 不再生效。
+
+切换账号需要重新登录，不能设置 `start_game: false`。国际服和日服不支持切换账号。同一任务文件中的账号必须在同一服务器；官服和 B 服需分别创建 profile，分开运行。
+
+以下示例中，前两个账号都执行理智作战和信用商店购物。第一个账号运行时选择关卡，第二个账号指定 CE-6，第三个账号只执行公开招募。
 
 ```yaml
 version: 2
@@ -224,23 +243,17 @@ sessions:
         params: { select: [4, 5], confirm: [3, 4, 5] }
 ```
 
-每个账号默认都执行最外层的 `tasks`。用 `set` 可以为某个账号提前回答输入，用 `tasks` 可以为它指定不同的任务。
-
-`account` 的写法和 [profile 中的账号](03-profile.md#账号)一样。使用 `sessions` 后，profile 中的 `account` 就不起作用了。
-
-还要注意以下几点：
-
-- `-S` 对所有账号生效，并且优先于 `set`。没有回答的参数，每个账号都会问一次。
-- 如果某个账号登录失败，会跳过它，继续下一个账号。
-- 切换账号要重新登录，所以不能和 `start_game: false` 一起使用。
-- 国际服和日服不支持切换账号。
-- 所有账号都要在同一个服。如果你既玩官服又玩 B 服，要创建两个 profile，分别运行。
+- 默认执行顶层 `tasks`。账号下的 `tasks` 会替换整份顶层任务列表。
+- 用 `set` 按输入 `id` 为单个账号提前回答。命令行 `-S` 对所有账号生效，优先于 `set`。
+- 未提前回答的参数会按账号分别询问。
 
 ## 例子
 
 ### 日常
 
-这个例子包含了常见的日常任务。没有活动时，运行时会让你选择关卡。有活动时，会打游戏中当前或上次选择的关卡，所以要先在游戏中选好活动关卡。信用商店购物只在 16:00 之后进行：
+下面是一份比[快速开始](02-quickstart.md#自定义任务)更完整的任务清单。也可以参考仓库中的[日常任务示例](../../examples/tasks/daily.yaml)，其中还演示了如何在周日使用即将过期的理智药。
+
+这份清单依次执行基建换班、理智作战、公开招募、信用商店购物和领取奖励。没有活动时，在运行时选择关卡；有活动时，使用游戏中当前或上次选中的关卡，需提前在游戏中选好。信用商店购物仅在 16:00 至午夜之间执行。
 
 ```yaml
 version: 2
@@ -266,7 +279,17 @@ tasks:
 
 ### 两天六班的基建
 
-这个例子每天换班三次，两天轮换六套方案。先把六套方案写在 `$MAA_CONFIG_DIR/infrast/normal.json` 中，然后用 `plan_index` 选择，从 0 开始数。maa-cli 不会读取方案中的时间段，所以要在 `if` 中写明时间。用 `maa remainder 2` 可以查看今天是第几天：
+每天换班三次，两天轮换六套方案。将六套方案写入 `$MAA_CONFIG_DIR/infrast/normal.json`，用 `plan_index` 选择方案，编号从 0 开始。
+
+用 `maa remainder 2` 查看今天对应哪一列。下表按游戏时间计算，一天从 04:00 开始，晚班跨过午夜后仍使用同一套方案。
+
+| 班次 | 第一天（余数 0） | 第二天（余数 1） |
+| --- | --- | --- |
+| 04:00–12:00 | 方案 0 | 方案 3 |
+| 12:00–20:00 | 方案 1 | 方案 4 |
+| 20:00–次日 04:00 | 方案 2 | 方案 5 |
+
+maa-cli 不读取方案文件中的时间段。下面的 `if` 只决定运行时选哪套方案。要自动换班，还需按[本机时间添加定时计划](07-background.md#定时运行)。
 
 ```yaml
 version: 2
@@ -292,7 +315,5 @@ tasks:
       - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "20:00", time_until: "04:00" }] }
         params: { plan_index: 5 }
 ```
-
-条件使用游戏时间，每天从 04:00 开始，所以 20:00 到第二天 04:00 的班次算同一天。
 
 [task-types]: https://maa.plus/docs/zh-cn/protocol/integration.html#任务类型一览

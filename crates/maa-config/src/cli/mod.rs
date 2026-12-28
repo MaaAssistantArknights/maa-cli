@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn deserialize_example() {
         let config: CLIConfig =
-            toml::from_str(include_str!("../../../maa-cli/config_examples/cli.toml")).unwrap();
+            toml::from_str(include_str!("../../../../examples/cli.toml")).unwrap();
 
         let expect = CLIConfig {
             github_proxy: None,

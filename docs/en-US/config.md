@@ -296,8 +296,8 @@ Files in `$MAA_CONFIG_DIR/resource` replace the resources of MaaCore with the sa
 [touch-modes]: https://maa.plus/docs/en-us/manual/connection.html#touch-mode
 [playcover-doc]: https://maa.plus/docs/en-us/manual/device/macos.html#✅-playcover-runs-most-fluently-as-it-s-native-🚀
 [waydroid-doc]: https://maa.plus/docs/en-us/manual/device/linux.html#✅-waydroid
-[example-config]: ../../crates/maa-cli/config_examples
-[schema-dir]: ../../crates/maa-cli/schemas/
-[profile-schema]: ../../crates/maa-cli/schemas/v2/profile.schema.json
-[task-schema]: ../../crates/maa-cli/schemas/v2/task.schema.json
-[cli-schema]: ../../crates/maa-cli/schemas/cli.schema.json
+[example-config]: ../../examples
+[schema-dir]: ../../schemas/
+[profile-schema]: ../../schemas/v2/profile.schema.json
+[task-schema]: ../../schemas/v2/task.schema.json
+[cli-schema]: ../../schemas/cli.schema.json

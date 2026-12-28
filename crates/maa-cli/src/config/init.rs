@@ -6,7 +6,7 @@ use super::find_config_file;
 use crate::context::AppContext;
 
 /// The settings that do not depend on the device, with a mark where those of the device belong.
-const COMMON: &str = include_str!("../../config_examples/profiles/common.toml");
+const COMMON: &str = include_str!("../../../../examples/profiles/common.toml");
 const DEVICE: &str = "# {device}";
 
 /// The types of devices, named as in a profile.
@@ -41,14 +41,14 @@ pub enum Device {
 impl Device {
     fn template(self) -> String {
         let device = match self {
-            Self::MuMu => include_str!("../../config_examples/profiles/MuMu.toml"),
-            Self::LdPlayer => include_str!("../../config_examples/profiles/LDPlayer.toml"),
-            Self::Androws => include_str!("../../config_examples/profiles/Androws.toml"),
-            Self::MuMuPro => include_str!("../../config_examples/profiles/MuMuPro.toml"),
-            Self::PlayCover => include_str!("../../config_examples/profiles/PlayCover.toml"),
-            Self::Waydroid => include_str!("../../config_examples/profiles/Waydroid.toml"),
-            Self::Avd => include_str!("../../config_examples/profiles/AVD.toml"),
-            Self::Generic => include_str!("../../config_examples/profiles/Generic.toml"),
+            Self::MuMu => include_str!("../../../../examples/profiles/MuMu.toml"),
+            Self::LdPlayer => include_str!("../../../../examples/profiles/LDPlayer.toml"),
+            Self::Androws => include_str!("../../../../examples/profiles/Androws.toml"),
+            Self::MuMuPro => include_str!("../../../../examples/profiles/MuMuPro.toml"),
+            Self::PlayCover => include_str!("../../../../examples/profiles/PlayCover.toml"),
+            Self::Waydroid => include_str!("../../../../examples/profiles/Waydroid.toml"),
+            Self::Avd => include_str!("../../../../examples/profiles/AVD.toml"),
+            Self::Generic => include_str!("../../../../examples/profiles/Generic.toml"),
         };
         COMMON.replace(DEVICE, device.trim_end())
     }

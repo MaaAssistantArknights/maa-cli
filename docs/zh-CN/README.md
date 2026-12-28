@@ -1,35 +1,34 @@
-# maa-cli
+# maa-cli 使用指南
 
-maa-cli 是 [MAA][maa-home] 的命令行工具。它可以自动完成明日方舟的日常任务，支持 Linux、macOS 和 Windows。你可以在终端中直接使用它，也可以把它写进脚本，或者让它每天定时运行。
+maa-cli 是 [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights/) 的命令行工具，支持 Linux、macOS 和 Windows。
 
-## 基本概念
+进入明日方舟主界面后，运行 `maa fight 1-7 --times 1`，MAA 就会用代理指挥打一次 1-7。你也可以把基建换班、作战、公开招募和领取奖励写进一份任务文件，用一条命令依次执行，或安排在每天固定的时间运行。
 
-- **MaaCore**：MAA 的核心，负责识别画面和点击。maa-cli 负责安装它，并告诉它连接哪台设备、执行哪些任务。
-- **Profile**：一份配置文件，记录你的设备、游戏客户端和账号。默认使用名为 `default` 的 profile。
-- **预定义任务**：一条命令就能执行的任务。例如，`maa fight` 进行理智作战，`maa copilot` 按照作业自动战斗。
-- **自定义任务**：把一组任务写在文件里，用 `maa run` 依次执行。可以设置执行的条件，也可以依次登录多个账号。
+## 第一次使用
 
-## 目录
+1. [安装 maa-cli 和 MaaCore](01-install.md)。你在终端里用 maa-cli 下达指令，MaaCore 负责识别游戏画面、模拟点击。
+2. [连接设备，运行第一个任务](02-quickstart.md)。先试着启动游戏、刷 1-7，再把日常任务组合起来。
 
-第一次使用时，看完前两页就可以开始运行任务，其他页面可以等需要时再看。
+如果你用的是 0.7 版，请先看[升级指南](09-migration.md)，了解哪些命令和配置需要修改。
 
-如果你使用 AI agent，可以复制以下内容发送给它，让它按照[这份说明](../agent.md)帮你完成设置：
+也可以让 AI agent 协助安装和配置。把下面这句话发给它即可：
 
 ```text
 阅读 https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/docs/agent.md，帮我设置 maa-cli。
 ```
 
-| 页面 | 内容 |
-| --- | --- |
-| [安装](01-install.md) | 安装 maa-cli 和 MaaCore |
-| [快速开始](02-quickstart.md) | 创建 profile，启动游戏，运行第一个任务 |
-| [配置](03-profile.md) | 配置目录和文件格式，profile 中的客户端、账号和上报 |
-| [设备](04-devices.md) | 各种模拟器和真机的连接、启动和截图设置 |
-| [命令](05-commands.md) | 预定义任务、常用选项、任务总结和日志 |
-| [自定义任务](06-tasks.md) | 任务文件的格式，条件、运行时输入和多个账号 |
-| [定时运行和后台服务](07-background.md) | 每天自动执行任务，在后台执行、查看和取消任务 |
-| [更新](08-update.md) | 更新程序和资源，更新通道和下载来源 |
-| [从 0.7 升级](09-migration.md) | 不兼容的变化，迁移旧配置和 GUI 的任务 |
-| [常见问题](10-faq.md) | 连接、配置和下载出错时的处理方法 |
+## 日常使用
 
-[maa-home]: https://github.com/MaaAssistantArknights/MaaAssistantArknights/
+| 我想…… | 看这里 |
+| --- | --- |
+| 刷关卡、执行作业，或查看任务结果 | [命令](05-commands.md)列出了内置的预定义任务、常用选项和日志位置。 |
+| 根据日期或活动选择关卡，给多个账号安排任务 | [自定义任务](06-tasks.md)介绍如何在文件中编排任务，再用 `maa run` 执行。 |
+| 每天定时执行任务，或关掉终端后继续运行 | [定时运行和后台服务](07-background.md)介绍如何管理计划、查看进度和取消任务。 |
+
+## 配置与维护
+
+- [配置](03-profile.md)：查找配置文件，选择游戏客户端和账号，设置数据上报。
+- [设备](04-devices.md)：连接真机或模拟器，设置模拟器的启动方式、截图和触控。
+- [更新](08-update.md)：分别更新 maa-cli、MaaCore 和游戏资源，选择更新通道和下载来源。
+- [从 0.7 升级](09-migration.md)：迁移旧版配置，导入 WPF GUI 的任务。
+- [常见问题](10-faq.md)：排查连接、配置和下载问题，或向开发者反馈。

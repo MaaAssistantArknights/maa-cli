@@ -296,8 +296,8 @@ user_resource = false
 [touch-modes]: https://maa.plus/docs/ko-kr/manual/connection.html#터치-모드
 [playcover-doc]: https://maa.plus/docs/ko-kr/manual/device/macos.html#✅-playcover-제일-부드럽습니다-🚀
 [waydroid-doc]: https://maa.plus/docs/ko-kr/manual/device/linux.html#✅-waydroid
-[example-config]: ../../crates/maa-cli/config_examples
-[schema-dir]: ../../crates/maa-cli/schemas/
-[profile-schema]: ../../crates/maa-cli/schemas/v2/profile.schema.json
-[task-schema]: ../../crates/maa-cli/schemas/v2/task.schema.json
-[cli-schema]: ../../crates/maa-cli/schemas/cli.schema.json
+[example-config]: ../../examples
+[schema-dir]: ../../schemas/
+[profile-schema]: ../../schemas/v2/profile.schema.json
+[task-schema]: ../../schemas/v2/task.schema.json
+[cli-schema]: ../../schemas/cli.schema.json

@@ -148,7 +148,7 @@ pub fn schemas() -> [(&'static str, Value); 3] {
 
 #[test]
 fn files_are_up_to_date() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../maa-cli/schemas");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas");
     for (name, schema) in schemas() {
         let file = std::fs::read(dir.join(name)).unwrap_or_default();
         assert!(
@@ -300,11 +300,11 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
 
 #[test]
 fn valid_task_files() {
-    let example = include_str!("../../maa-cli/config_examples/wpf/gui.new.toml");
+    let example = include_str!("../../../examples/wpf/gui.new.toml");
     let example: Value = toml::from_str(example).unwrap();
     let files = [
         &example.to_string(),
-        include_str!("../../maa-cli/config_examples/tasks/daily.yaml"),
+        include_str!("../../../examples/tasks/daily.yaml"),
         "\
 $schema: ./task.schema.json
 version: 2
@@ -359,8 +359,7 @@ tasks:
 
 #[test]
 fn cli_config_files() {
-    let example: Value =
-        toml::from_str(include_str!("../../maa-cli/config_examples/cli.toml")).unwrap();
+    let example: Value = toml::from_str(include_str!("../../../examples/cli.toml")).unwrap();
     let valid = [
         &example.to_string(),
         "{}",

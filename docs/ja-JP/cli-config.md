@@ -120,4 +120,4 @@ check_interval = 600
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api"` | ダウンロード元のアドレス |
 | `check_interval` | `600` | 更新を確認する最短の間隔（秒）。`0` は毎回確認する |
 
-[example-config]: ../../crates/maa-cli/config_examples
+[example-config]: ../../examples
