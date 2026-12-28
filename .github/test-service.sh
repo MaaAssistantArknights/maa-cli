@@ -34,7 +34,7 @@ maa ps
 # neither MaaCore nor a device.
 config=$(maa dir config)
 mkdir -p "$config/profiles" "$config/tasks" "$bin/data/resource"
-echo "{ version: 2, device: { type: PlayCover, address: '127.0.0.1:1' } }" > "$config/profiles/game.yaml"
+echo "{ version: 2, device: { type: PlayCover, controller: { type: PlayTools, address: '127.0.0.1:1' } } }" > "$config/profiles/game.yaml"
 MAA_VERSION=0.0.0-test cargo build --locked --package maa-cli
 mv "$bin/$exe" "$bin/old-$exe"
 cp "target/debug/$exe" "$bin/$exe"
@@ -46,7 +46,7 @@ maa daemon uninstall
 if maa ps; then exit 1; fi
 
 # Without a task to execute, neither MaaCore nor a device is needed.
-echo '{ version: 2, device: { type: ADB } }' > "$config/profiles/default.yaml"
+echo '{ version: 2, device: { type: Generic } }' > "$config/profiles/default.yaml"
 echo '{ version: 2, tasks: [{ type: Mall, params: { enable: false } }] }' > "$config/tasks/daily.yaml"
 
 if [[ "$RUNNER_OS" == "macOS" ]]; then
