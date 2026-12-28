@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 clap = { workspace = true, features = ["derive"], optional = true }
+schemars = { workspace = true, optional = true }
 semver = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 
@@ -16,6 +17,7 @@ serde_json = { workspace = true }
 
 [features]
 clap = ["dep:clap"]
+schema = ["dep:schemars"]
 
 [lints]
 workspace = true

@@ -4,7 +4,13 @@ use serde::Deserialize;
 
 use super::secret::Secret;
 
+/// Resource section of `cli.toml`.
 #[cfg_attr(test, derive(Debug, PartialEq))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(with = "RawResourceConfig")
+)]
 #[derive(Deserialize, Default, Clone)]
 #[serde(try_from = "RawResourceConfig")]
 pub struct Config {
@@ -14,6 +20,11 @@ pub struct Config {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    schemars(transform = crate::schema::single_resource_source)
+)]
 #[serde(deny_unknown_fields)]
 struct RawResourceConfig {
     #[serde(default)]
@@ -62,7 +73,9 @@ impl Config {
     }
 }
 
+/// Source of the game resources.
 #[cfg_attr(test, derive(Debug, PartialEq))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[derive(Deserialize, Clone)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ResourceSource {
@@ -76,7 +89,9 @@ impl Default for ResourceSource {
     }
 }
 
+/// Git source of the resources.
 #[cfg_attr(test, derive(Debug, PartialEq))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default, Clone)]
 pub struct GitConfig {
     #[serde(default)]
@@ -85,7 +100,9 @@ pub struct GitConfig {
     pub remote: Remote,
 }
 
+/// Source of resources from `MirrorChyan`.
 #[cfg_attr(test, derive(Debug, PartialEq))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[derive(Deserialize, Clone)]
 pub struct MirrorChyanConfig {
     pub cdk: Secret,
@@ -97,7 +114,13 @@ fn default_mirror_check_interval() -> u64 {
     600
 }
 
+/// Git implementation used to fetch resources.
 #[cfg_attr(test, derive(Debug, PartialEq))]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(schema_with = "backend_schema")
+)]
 #[derive(Deserialize, Default, Clone, Copy)]
 #[serde(rename_all = "kebab-case")]
 pub enum GitBackend {
@@ -107,8 +130,23 @@ pub enum GitBackend {
     Gix,
 }
 
+#[cfg(any(test, feature = "schema"))]
+fn backend_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "string",
+        "enum": ["git", "gix", "libgit2"],
+    })
+}
+
+/// Remote Git repository of the resources.
 #[cfg_attr(test, derive(Debug, PartialEq))]
-#[derive(Clone)]
+#[derive(Deserialize, Clone)]
+#[serde(from = "RawRemote")]
+#[cfg_attr(
+    any(test, feature = "schema"),
+    derive(schemars::JsonSchema),
+    schemars(with = "RawRemote")
+)]
 pub struct Remote {
     /// URL to resource repository
     url: String,
@@ -118,27 +156,23 @@ pub struct Remote {
     certificate: Option<Certificate>,
 }
 
-impl<'de> Deserialize<'de> for Remote {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::de::Deserializer<'de>,
-    {
-        #[derive(Deserialize)]
-        struct RemoteHelper {
-            #[serde(default = "default_url")]
-            url: String,
-            #[serde(default)]
-            branch: Option<String>,
-            #[serde(default)]
-            use_ssh_agent: bool,
-            #[serde(default)]
-            ssh_key: Option<PathBuf>,
-            #[serde(default)]
-            passphrase: Secret,
-        }
+#[derive(Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+struct RawRemote {
+    #[serde(default = "default_url")]
+    url: String,
+    #[serde(default)]
+    branch: Option<String>,
+    #[serde(default)]
+    use_ssh_agent: bool,
+    #[serde(default)]
+    ssh_key: Option<PathBuf>,
+    #[serde(default)]
+    passphrase: Secret,
+}
 
-        let helper = RemoteHelper::deserialize(deserializer)?;
-
+impl From<RawRemote> for Remote {
+    fn from(helper: RawRemote) -> Self {
         let certificate = match (helper.use_ssh_agent, helper.ssh_key, helper.passphrase) {
             (true, None, _) => Some(Certificate::SshAgent),
             (true, Some(_), _) => {
@@ -149,11 +183,11 @@ impl<'de> Deserialize<'de> for Remote {
             (false, None, _) => None,
         };
 
-        Ok(Remote {
+        Remote {
             url: helper.url,
             branch: helper.branch,
             certificate,
-        })
+        }
     }
 }
 
@@ -171,6 +205,7 @@ fn default_url() -> String {
     String::from("https://github.com/MaaAssistantArknights/MaaResource.git")
 }
 
+/// Certificate used to authenticate to the resource repository.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Clone)]
 pub enum Certificate {
@@ -268,7 +303,7 @@ pub mod tests {
         for (toml, cdk, check_interval) in [
             (
                 "[source]\ntype = 'mirrorchyan'\ncdk = false",
-                Secret::None,
+                Secret::Prompt(false),
                 600,
             ),
             (
@@ -278,7 +313,7 @@ pub mod tests {
             ),
             (
                 "[source]\ntype = 'mirrorchyan'\ncdk = false\ncheck_interval = 0",
-                Secret::None,
+                Secret::Prompt(false),
                 0,
             ),
         ] {
@@ -369,7 +404,7 @@ pub mod tests {
             ("ssh_key = '~/.ssh/id_ed25519'", Remote {
                 certificate: Some(Certificate::SshKey {
                     path: PathBuf::from("~/.ssh/id_ed25519"),
-                    passphrase: Secret::None,
+                    passphrase: Secret::Prompt(false),
                 }),
                 ..Remote::default()
             }),

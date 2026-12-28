@@ -29,6 +29,11 @@ pub mod cli {
     ///
     /// Ordered from the most to the least stable.
     #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+    #[cfg_attr(
+        feature = "schema",
+        derive(schemars::JsonSchema),
+        schemars(schema_with = "channel_schema")
+    )]
     #[derive(
         Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize,
     )]
@@ -69,6 +74,14 @@ pub mod cli {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str(self.as_str())
         }
+    }
+
+    #[cfg(feature = "schema")]
+    fn channel_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "enum": ["stable", "Stable", "beta", "Beta", "nightly", "Nightly", "alpha", "Alpha"],
+        })
     }
 
     #[cfg_attr(test, derive(PartialEq, Eq))]

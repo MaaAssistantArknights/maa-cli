@@ -24,7 +24,7 @@ indicatif = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
 maa-atomic-fs = { workspace = true }
-maa-config = { workspace = true }
+maa-config = { workspace = true, features = ["clap"] }
 maa-core = { workspace = true, features = ["runtime"] }
 maa-daemon = { workspace = true }
 maa-dirs = { workspace = true }
@@ -43,7 +43,6 @@ maa-version = { workspace = true, features = ["clap"], optional = true }
 maa-worker = { workspace = true }
 prettytable = { workspace = true }
 reqwest = { workspace = true, features = ["blocking", "gzip", "json", "rustls", "socks"] }
-rpassword = { workspace = true }
 self-replace = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }

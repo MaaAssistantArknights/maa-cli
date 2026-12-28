@@ -5,17 +5,15 @@ use std::{fs, path::Path, process::Command};
 use anyhow::{Context, Result, bail, ensure};
 use gix::{Tree, bstr::ByteSlice, objs::tree::EntryKind};
 use log::debug;
+use maa_config::cli::{
+    resource::{Certificate, GitBackend, GitConfig, Remote},
+    secret::Secret,
+};
 use maa_installer::reuse;
 use maa_str_ext::ToUtf8String;
 
 use super::{Store, Version};
-use crate::{
-    config::cli::{
-        resource::{Certificate, GitBackend, GitConfig, Remote},
-        secret::Secret,
-    },
-    context::AppContext,
-};
+use crate::context::AppContext;
 
 mod builtin;
 
@@ -107,7 +105,7 @@ fn ssh_command(remote: &Remote) -> Result<Option<String>> {
         None | Some(Certificate::SshAgent) => Ok(None),
         Some(Certificate::SshKey { path, passphrase }) => {
             ensure!(
-                matches!(passphrase, Secret::None | Secret::Prompt),
+                matches!(passphrase, Secret::Prompt(_)),
                 "The passphrase of an SSH key cannot be configured, please use ssh-agent instead"
             );
             let path = maa_dirs::expand_tilde(path).to_utf8_string()?;

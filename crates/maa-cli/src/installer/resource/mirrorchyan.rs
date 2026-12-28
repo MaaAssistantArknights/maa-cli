@@ -8,6 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
+use maa_config::cli::resource::MirrorChyanConfig;
 use maa_dirs::Dirs;
 use maa_installer::{
     download::{DownloadOptions, download},
@@ -18,7 +19,7 @@ use reqwest::Client;
 use serde::Deserialize;
 
 use super::{Store, Version, Writer};
-use crate::{config::cli::resource::MirrorChyanConfig, context::AppContext, state};
+use crate::{context::AppContext, state};
 
 const ENDPOINT: &str = "https://mirrorchyan.com/api/resources/MaaResource/latest";
 
@@ -531,7 +532,7 @@ mod tests {
                 .unwrap();
         });
         let config = MirrorChyanConfig {
-            cdk: crate::config::cli::secret::Secret::Plain("test-key".into()),
+            cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
             check_interval: 600,
         };
         // The second automatic update is within the check interval, so the server gets one request.
@@ -572,7 +573,7 @@ mod tests {
                 .unwrap();
         });
         let config = MirrorChyanConfig {
-            cdk: crate::config::cli::secret::Secret::Plain("test-key".into()),
+            cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
             check_interval: 0,
         };
         let error = update_at(

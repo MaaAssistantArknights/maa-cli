@@ -2276,7 +2276,6 @@ dependencies = [
  "prettytable",
  "regex",
  "reqwest",
- "rpassword",
  "rustls",
  "self-replace",
  "semver",
@@ -2302,6 +2301,7 @@ name = "maa-config"
 version = "0.1.0"
 dependencies = [
  "boon",
+ "clap",
  "jiff",
  "log",
  "maa-dirs",
@@ -2310,6 +2310,8 @@ dependencies = [
  "maa-str-ext",
  "maa-task-params",
  "maa-types",
+ "maa-version",
+ "rpassword",
  "schemars",
  "serde",
  "serde_json",
@@ -2535,6 +2537,7 @@ name = "maa-version"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "schemars",
  "semver",
  "serde",
  "serde_json",
