@@ -222,6 +222,8 @@ advanced: { inference_engine: 'webgpu:0', user_resource: true }",
         "\
 device: { type: Waydroid, lifecycle: keep, controller: { type: ADB, touch_mode: ADB } }
 report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
+        "device: { type: Win32 }",
+        "device: { type: Win32, window_name: Arknights, controller: { type: Win32, screencap_method: FramePool, mouse_method: PostMessage, keyboard_method: SendMessage } }",
         "device: { type: PlayCover, address: '127.0.0.1:1717', controller: { type: PlayTools, screencap_mode: SCK } }",
         "device: { type: MuMuPro, address: '127.0.0.1:16416', controller: { type: ADB, touch_mode: MiniTouch } }",
         "device: { type: Androws, controller: { type: ADB, touch_mode: MaaTouch } }",
@@ -256,6 +258,8 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "device: { type: AVD, touch_mode: MaaTouch }",
         "device: { type: Generic, controller: { type: ADB, touch_mode: Mouse } }",
         "device: { type: Waydroid, address: '127.0.0.1:5555' }",
+        "device: { type: Win32, address: localhost }",
+        "device: { type: Win32, controller: { type: ADB } }",
         "device: { type: PlayCover, adb_path: adb }",
     ]);
     invalid.extend(

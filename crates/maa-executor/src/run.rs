@@ -296,7 +296,7 @@ impl Execution {
         let login = session
             .login
             .as_ref()
-            .map(|login| login_task(login, client_type));
+            .map(|login| login_task(login, client_type, &self.control.spec.device));
         if let Some(login) = &login
             && self.task(plan, Some(at(0)), login).await? != End::Succeeded
         {
@@ -383,7 +383,11 @@ impl Execution {
         let mut core_tasks = Vec::new();
         for session in &plan.sessions {
             if let Some(login) = &session.login {
-                core_tasks.push(core_task(&login_task(login, client_type))?);
+                core_tasks.push(core_task(&login_task(
+                    login,
+                    client_type,
+                    &self.control.spec.device,
+                ))?);
             }
             for task in &session.tasks {
                 core_tasks.push(core_task(task)?);
@@ -602,6 +606,15 @@ impl Execution {
         if !plan.close_game || !prepared {
             return Ok(());
         }
+        // MaaCore may terminate the process after a short grace period. Use normal close only.
+        if let crate::env::Environment::Win32(game) = &self.control.env {
+            self.progress.emit(Event::Phase(Phase::Finishing));
+            until_cancelled(&mut self.cancelled, game.close())
+                .await?
+                .map_err(Error::Env)?;
+            self.control.disconnect();
+            return Ok(());
+        }
         if !until_cancelled(&mut self.cancelled, self.control.refresh_environment()).await?? {
             return Ok(());
         }
@@ -651,11 +664,11 @@ impl Attempt {
 }
 
 /// Returns the task that starts the game of this client and logs in.
-fn login_task(login: &Login, client_type: ClientType) -> TaskPlan {
+fn login_task(login: &Login, client_type: ClientType, device: &crate::DeviceKind) -> TaskPlan {
     TaskPlan {
         name: None,
         params: StartUp {
-            start_game_enabled: Some(true),
+            start_game_enabled: Some(!matches!(device, crate::DeviceKind::Win32 { .. })),
             client_type: Some(client_type.to_str().to_owned()),
             account_name: login.account.clone(),
             ..Default::default()
@@ -697,6 +710,26 @@ mod tests {
     use crate::testing::{
         Program, cancel, execute, outcome, plan, spec, states, task, wait_for_task, wait_until,
     };
+
+    #[test]
+    fn win32_login_does_not_relaunch_the_client() {
+        let mut spec = spec("");
+        let login = Login { account: None };
+        for start in [true, false] {
+            if !start {
+                spec.device = crate::DeviceKind::Win32 {
+                    path: None,
+                    window_name: None,
+                    controller: maa_run_types::Win32Methods::default(),
+                };
+            }
+            let task = login_task(&login, spec.client_type, &spec.device);
+            assert_eq!(
+                serde_json::to_value(task.params.as_params()).unwrap()["start_game_enabled"],
+                start
+            );
+        }
+    }
 
     fn preparations(mut calls: Vec<String>) -> Vec<String> {
         calls.retain(|call| {

@@ -8,6 +8,7 @@ mod avd;
 mod playcover;
 mod process;
 mod waydroid;
+mod win32;
 mod windows;
 
 use std::{io, num::NonZeroU32, process::ExitStatus, time::Duration};
@@ -40,14 +41,25 @@ pub(crate) struct MayStart {
 #[derive(Debug, PartialEq)]
 pub(crate) enum Target {
     Fixed,
-    MuMu { address: String },
-    LdPlayer { pid: NonZeroU32 },
-    Waydroid { address: String },
+    Win32 {
+        hwnd: std::num::NonZeroUsize,
+        pid: NonZeroU32,
+    },
+    MuMu {
+        address: String,
+    },
+    LdPlayer {
+        pid: NonZeroU32,
+    },
+    Waydroid {
+        address: String,
+    },
 }
 
 pub(crate) enum Environment {
     /// The user takes care of the device, which is assumed to be running.
     Manual,
+    Win32(win32::Game),
     Avd(Avd),
     Windows(windows::Emulator),
     Waydroid(Waydroid),
@@ -81,6 +93,8 @@ pub enum EnvError {
         expected: String,
         actual: String,
     },
+    #[error("Win32: {0}")]
+    Window(String),
     #[error("emulator manager: {0}")]
     Manager(String),
     #[error("unexpected output of `waydroid status`: {0}")]
@@ -97,6 +111,9 @@ type Result<T, E = EnvError> = std::result::Result<T, E>;
 impl Environment {
     pub fn new(spec: &DeviceSpec) -> Result<Self> {
         Ok(match &spec.device {
+            DeviceKind::Win32 {
+                path, window_name, ..
+            } => Self::Win32(win32::Game::new(path.as_deref(), window_name.as_deref())?),
             DeviceKind::Generic(_) | DeviceKind::Avd { launch: None, .. } => Self::Manual,
             DeviceKind::PlayCover(play) => Self::PlayCover(PlayCover {
                 programs: process::system(),
@@ -146,6 +163,14 @@ impl Environment {
     pub async fn ensure_running(&self, may_start: MayStart, started: &mut bool) -> Result<Target> {
         *started = false;
         match self {
+            Self::Win32(game) => {
+                return limited(
+                    START_LIMIT,
+                    "the Win32 game window",
+                    game.ensure_running(may_start.game, started),
+                )
+                .await;
+            }
             Self::Windows(device) => {
                 return limited(
                     EMULATOR_START_LIMIT,
@@ -180,6 +205,7 @@ impl Environment {
     pub async fn is_running(&self) -> Result<bool> {
         match self {
             Self::Windows(device) => Ok(device.query().await? != WindowsStatus::Stopped),
+            Self::Win32(game) => Ok(game.find()?.is_some()),
             Self::Manual => Ok(true),
             Self::Avd(avd) => limited(QUERY_LIMIT, "the AVD status", avd.is_running()).await,
             Self::Waydroid(waydroid) => {
@@ -204,7 +230,7 @@ impl Environment {
             Self::Waydroid(waydroid) => {
                 limited(STOP_LIMIT, "the Waydroid session to stop", waydroid.stop()).await
             }
-            Self::Manual | Self::PlayCover(_) => Err(EnvError::Unsupported(
+            Self::Manual | Self::PlayCover(_) | Self::Win32(_) => Err(EnvError::Unsupported(
                 "there is no environment to stop".to_owned(),
             )),
         }
@@ -243,6 +269,35 @@ mod tests {
         assert!(device.is_running().await.unwrap());
         assert!(!device.exists());
         assert!(matches!(device.stop().await, Err(EnvError::Unsupported(_))));
+    }
+
+    #[tokio::test]
+    async fn win32_is_a_game_not_an_environment() {
+        let mut spec = spec("");
+        spec.device = DeviceKind::Win32 {
+            path: None,
+            window_name: Some("maa-cli-test-no-such-window".into()),
+            controller: maa_run_types::Win32Methods::default(),
+        };
+        let game = Environment::new(&spec);
+        if !cfg!(windows) {
+            assert!(matches!(game, Err(EnvError::Unsupported(_))));
+            return;
+        }
+        let game = game.unwrap();
+        assert!(!game.exists());
+        assert!(!game.is_running().await.unwrap());
+        assert!(matches!(game.stop().await, Err(EnvError::Unsupported(_))));
+        let mut started = false;
+        let start = MayStart {
+            env: true,
+            game: false,
+        };
+        assert!(matches!(
+            game.ensure_running(start, &mut started).await,
+            Err(EnvError::NotRunning(_))
+        ));
+        assert!(!started);
     }
 
     #[tokio::test]

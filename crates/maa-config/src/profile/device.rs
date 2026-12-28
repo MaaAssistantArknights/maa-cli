@@ -43,6 +43,14 @@ pub(super) enum DeviceConfig {
         #[serde(default)]
         controller: ctrl::AdbOnly,
     },
+    Win32 {
+        /// Absolute path to the PC game executable. Omit to attach only.
+        path: Option<String>,
+        /// Exact visible window title, if needed to disambiguate.
+        window_name: Option<String>,
+        #[serde(default)]
+        controller: ctrl::Win32Config,
+    },
     PlayCover {
         /// The address of `PlayTools` in the game.
         address: Option<String>,
@@ -140,6 +148,16 @@ impl DeviceConfig {
         {
             return Err("the emulator installation directory cannot be empty".to_owned());
         }
+        if let Self::Win32 {
+            path, window_name, ..
+        } = self
+            && [path, window_name]
+                .into_iter()
+                .flatten()
+                .any(|s| s.trim().is_empty() || s.contains('\0'))
+        {
+            return Err("Win32 path and window_name must not be empty or contain NUL".into());
+        }
         if let Self::Avd(config) = self {
             match config.avd_name.as_deref() {
                 None if config.lifecycle.is_some()
@@ -180,6 +198,15 @@ impl DeviceConfig {
         find_device: impl FnOnce(&str) -> Result<String, Error>,
     ) -> Result<DeviceKind, Error> {
         Ok(match self {
+            Self::Win32 {
+                path,
+                window_name,
+                controller: ctrl::Win32Config::Win32(methods),
+            } => DeviceKind::Win32 {
+                path: path.clone(),
+                window_name: window_name.clone(),
+                controller: *methods,
+            },
             Self::Generic(device) => {
                 device.resolve(|| "adb".into(), config_of_host(), find_device)?
             }
@@ -475,6 +502,37 @@ mod tests {
         device
             .resolve(|adb_path| panic!("unexpected device discovery with {adb_path}"))
             .unwrap()
+    }
+
+    #[test]
+    fn win32_controller() {
+        use maa_run_types::{Win32Keyboard, Win32Mouse, Win32Screencap};
+        let DeviceKind::Win32 { controller, .. } = resolve("type = 'Win32'") else {
+            panic!()
+        };
+        assert_eq!(controller.screencap_method, Win32Screencap::FramePool);
+        let DeviceKind::Win32 {
+            controller,
+            window_name,
+            ..
+        } = resolve(
+            "type = 'Win32'\nwindow_name = 'Game'\n[controller]\ntype = 'Win32'\nscreencap_method = 'PrintWindow'\nmouse_method = 'PostMessage'\nkeyboard_method = 'SendMessage'",
+        )
+        else {
+            panic!()
+        };
+        assert_eq!(window_name.as_deref(), Some("Game"));
+        assert_eq!(controller.screencap_method, Win32Screencap::PrintWindow);
+        assert_eq!(controller.mouse_method, Win32Mouse::PostMessage);
+        assert_eq!(controller.keyboard_method, Win32Keyboard::SendMessage);
+        for extra in [
+            "address = 'x'",
+            "lifecycle = 'auto'",
+            "controller = { type = 'ADB' }",
+            "controller = { type = 'Win32', mouse_method = 'unknown' }",
+        ] {
+            assert!(toml::from_str::<DeviceConfig>(&format!("type = 'Win32'\n{extra}")).is_err());
+        }
     }
 
     fn adb(path: &str, address: &str, config: &str) -> DeviceKind {

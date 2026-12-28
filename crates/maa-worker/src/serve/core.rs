@@ -61,6 +61,40 @@ impl Core for Assistant {
     }
 
     fn connect(&self, params: ConnectParams<'_>) -> Result<()> {
+        let params = match params {
+            ConnectParams::Connect(endpoint) => endpoint,
+            ConnectParams::Attach {
+                client_type,
+                hwnd,
+                pid,
+                methods,
+            } => {
+                #[cfg(windows)]
+                {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+                    let mut owner = 0;
+                    // SAFETY: the handle is opaque and owner is writable for this call.
+                    unsafe { GetWindowThreadProcessId(hwnd.get() as _, &raw mut owner) };
+                    if owner != pid.get() {
+                        return Err(maa_core::Error::MAAError);
+                    }
+                    self.set_instance_option(InstanceOptionKey::ClientType, client_type)?;
+                    self.async_attach_window(
+                        hwnd,
+                        methods.screencap_method as u64,
+                        methods.mouse_method as u64,
+                        methods.keyboard_method as u64,
+                        false,
+                    )?;
+                    return Ok(());
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = (client_type, hwnd, pid, methods);
+                    return Err(maa_core::Error::MAAError);
+                }
+            }
+        };
         self.set_instance_option(InstanceOptionKey::TouchMode, params.touch_mode)?;
         self.set_instance_option(InstanceOptionKey::AdbLiteEnabled, params.adb_lite)?;
         self.set_instance_option(InstanceOptionKey::ClientType, params.client_type)?;

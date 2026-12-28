@@ -10,6 +10,7 @@
 | [`LDPlayer`](#ldplayer) | Windows 版 LDPlayer |
 | [`Androws`](#mumuplayer-pro-と騰訊応用宝) | Windows 版 騰訊応用宝 |
 | [`MuMuPro`](#mumuplayer-pro-と騰訊応用宝) | macOS 版 MuMuPlayer Pro |
+| [`Win32`](#win32) | Windows ネイティブクライアント |
 | [`PlayCover`](#playcover) | macOS の PlayCover で動かす iOS 版 |
 | [`Waydroid`](#waydroid) | Linux の Waydroid |
 | [`AVD`](#android-emulator) | Android Emulator（ModAVD を含む） |
@@ -70,6 +71,27 @@ address = "127.0.0.1:16384"
 Windows の騰訊応用宝では `type = "Androws"` を使います。例の `address` を削除して既定値 `127.0.0.1:5555` を使うか、実際のアドレスに変更してください。
 
 通常は付属の `adb` を使います。騰訊応用宝ではまずインストール先で `adb.exe` を探し、なければ `PATH` 上の `adb` を使います。別のバージョンを使うには `[device]` の `adb_path` にパスを指定します。
+
+## Win32
+
+`maa init Win32` で設定を作成します。既定では起動中の `Arknights.exe` に接続します。`window_name` でウィンドウタイトルの完全一致を指定できます。複数の候補があるとエラーになります。
+
+```toml
+version = 2
+
+[device]
+type = "Win32"
+# path = 'C:\Program Files\Hypergryph Launcher\games\Arknights\Arknights.exe'
+# window_name = "明日方舟"
+
+[device.controller]
+type = "Win32"
+screencap_method = "FramePool"
+mouse_method = "PostMessageWithWindowPos"
+keyboard_method = "SendMessage"
+```
+
+`path` にゲーム実行ファイルの絶対パスを指定すると、`maa startup` やログインを伴うタスクでゲームを起動できます。`maa screencap` と `maa click` には起動中のゲームが必要です。終了には `maa closedown` を使います。`maa device start/stop` は使えません。権限の違いで入力や終了が拒否される場合があります。
 
 ## PlayCover
 

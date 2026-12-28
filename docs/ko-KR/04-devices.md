@@ -10,6 +10,7 @@
 | [`LDPlayer`](#ld플레이어) | Windows용 LD플레이어 |
 | [`Androws`](#mumu-플레이어-pro와-텐센트-앱스토어) | Windows용 텐센트 앱스토어(应用宝) |
 | [`MuMuPro`](#mumu-플레이어-pro와-텐센트-앱스토어) | macOS용 MuMu 플레이어 Pro |
+| [`Win32`](#win32) | Windows 네이티브 클라이언트 |
 | [`PlayCover`](#playcover) | macOS에서 PlayCover로 실행하는 iOS 클라이언트 |
 | [`Waydroid`](#waydroid) | Linux용 Waydroid |
 | [`AVD`](#android-emulator) | ModAVD를 포함한 Android Emulator |
@@ -70,6 +71,27 @@ address = "127.0.0.1:16384"
 Windows용 텐센트 앱스토어는 `type = "Androws"`를 사용합니다. 기본 주소 `127.0.0.1:5555`를 사용하려면 예시에서 `address`를 삭제하고, 다른 주소를 사용한다면 실제 주소로 수정하세요.
 
 기본적으로 에뮬레이터에 포함된 `adb`를 사용합니다. 텐센트 앱스토어는 설치 디렉터리에서 `adb.exe`를 먼저 찾고 없으면 `PATH`의 `adb`를 사용합니다. 다른 버전을 사용하려면 `[device]`의 `adb_path`로 경로를 지정하세요.
+
+## Win32
+
+`maa init Win32`로 프로필을 생성합니다. 기본적으로 실행 중인 `Arknights.exe`에 연결하며, `window_name`으로 창 제목을 정확히 지정할 수 있습니다. 일치하는 창이 여러 개면 오류가 발생합니다.
+
+```toml
+version = 2
+
+[device]
+type = "Win32"
+# path = 'C:\Program Files\Hypergryph Launcher\games\Arknights\Arknights.exe'
+# window_name = "明日方舟"
+
+[device.controller]
+type = "Win32"
+screencap_method = "FramePool"
+mouse_method = "PostMessageWithWindowPos"
+keyboard_method = "SendMessage"
+```
+
+`path`에 게임 실행 파일의 절대 경로를 지정하면 `maa startup`과 로그인 작업이 게임을 시작할 수 있습니다. `maa screencap`과 `maa click`은 실행 중인 게임에만 연결합니다. 종료하려면 `maa closedown`을 사용하세요. `maa device start/stop`은 지원하지 않습니다. 권한 차이로 입력이나 종료가 차단될 수 있습니다.
 
 ## PlayCover
 

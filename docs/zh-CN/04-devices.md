@@ -10,6 +10,7 @@
 | [`LDPlayer`](#雷电模拟器) | Windows 上的雷电模拟器 |
 | [`Androws`](#mumu-模拟器-pro-和腾讯应用宝) | Windows 上的腾讯应用宝 |
 | [`MuMuPro`](#mumu-模拟器-pro-和腾讯应用宝) | macOS 上的 MuMu 模拟器 Pro |
+| [`Win32`](#win32) | Windows 原生客户端 |
 | [`PlayCover`](#playcover) | macOS 上通过 PlayCover 运行的 iOS 客户端 |
 | [`Waydroid`](#waydroid) | Linux 上的 Waydroid |
 | [`AVD`](#android-emulator) | Android Emulator，包括 ModAVD |
@@ -70,6 +71,27 @@ address = "127.0.0.1:16384"
 Windows 上的腾讯应用宝使用 `type = "Androws"`。请删除示例中的 `address` 以使用默认地址 `127.0.0.1:5555`，或改为实际地址。
 
 默认使用模拟器自带的 `adb`。对于腾讯应用宝，maa-cli 先在安装目录中查找 `adb.exe`，找不到时再使用 `PATH` 中的 `adb`。要使用其他版本，在 `[device]` 中用 `adb_path` 指定路径。
+
+## Win32
+
+用 `maa init Win32` 创建配置。默认连接已打开的 `Arknights.exe`，按需设置 `window_name` 精确匹配窗口标题。多个窗口匹配时会报错。
+
+```toml
+version = 2
+
+[device]
+type = "Win32"
+# path = 'C:\Program Files\Hypergryph Launcher\games\Arknights\Arknights.exe'
+# window_name = "明日方舟"
+
+[device.controller]
+type = "Win32"
+screencap_method = "FramePool"
+mouse_method = "PostMessageWithWindowPos"
+keyboard_method = "SendMessage"
+```
+
+若要让 `maa startup` 或带登录的任务启动游戏，请把 `path` 设为游戏可执行文件的绝对路径。`maa screencap` 和 `maa click` 只连接已运行的游戏。用 `maa closedown` 请求正常退出，不支持 `maa device start/stop`。游戏与执行器的权限不同可能导致无法点击或关闭。
 
 ## PlayCover
 

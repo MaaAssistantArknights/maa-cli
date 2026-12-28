@@ -40,6 +40,11 @@ pub enum Controller {
         touch_mode: AdbTouchMode,
     },
     PlayTools(PlayTools),
+    Win32 {
+        hwnd: std::num::NonZeroUsize,
+        pid: NonZeroU32,
+        methods: Win32Methods,
+    },
 }
 
 /// The endpoint shared by all controllers that use ADB.
@@ -98,4 +103,50 @@ pub enum ScreencapMode {
     Bgr,
     #[serde(rename = "SCK")]
     Sck,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct Win32Methods {
+    pub screencap_method: Win32Screencap,
+    pub mouse_method: Win32Mouse,
+    pub keyboard_method: Win32Keyboard,
+}
+
+// Values from MaaCore's AsstCaller.h. The wire format uses names, not flags.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[repr(u64)]
+pub enum Win32Screencap {
+    #[serde(rename = "GDI")]
+    Gdi = 1,
+    #[default]
+    FramePool = 2,
+    #[serde(rename = "DXGI_DesktopDup_Window")]
+    DxgiWindow = 8,
+    PrintWindow = 16,
+    ScreenDC = 32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[repr(u64)]
+pub enum Win32Mouse {
+    Seize = 1,
+    SendMessage = 2,
+    PostMessage = 4,
+    PostMessageWithCursorPos = 64,
+    #[default]
+    PostMessageWithWindowPos = 256,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[repr(u64)]
+pub enum Win32Keyboard {
+    Seize = 1,
+    #[default]
+    SendMessage = 2,
+    PostMessage = 4,
 }

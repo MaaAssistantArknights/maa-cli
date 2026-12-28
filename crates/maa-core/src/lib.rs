@@ -214,6 +214,34 @@ impl Assistant {
         .to_maa_result()
     }
 
+    /// Bind a Win32 window asynchronously. MaaCore reports completion via `AsyncCallInfo`.
+    ///
+    /// # Errors
+    /// Returns an error if MaaCore rejects the request before scheduling it.
+    #[cfg(windows)]
+    pub fn async_attach_window(
+        &self,
+        hwnd: std::num::NonZeroUsize,
+        screencap: u64,
+        mouse: u64,
+        keyboard: u64,
+        block: bool,
+    ) -> Result<AsstAsyncCallId> {
+        // SAFETY: HWND is an opaque OS handle, never dereferenced as a Rust pointer.
+        // The Assistant owns the live handle for the duration of this call.
+        unsafe {
+            maa_sys::binding::AsstAsyncAttachWindow(
+                self.handle,
+                hwnd.get() as *mut c_void,
+                screencap,
+                mouse,
+                keyboard,
+                block.into(),
+            )
+        }
+        .to_maa_result()
+    }
+
     /// Click the screen at the given position.
     pub fn async_click(&self, x: i32, y: i32, block: bool) -> Result<AsstAsyncCallId> {
         unsafe { maa_sys::binding::AsstAsyncClick(self.handle, x, y, block.into()) }.to_maa_result()
