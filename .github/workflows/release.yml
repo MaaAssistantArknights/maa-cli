@@ -369,7 +369,7 @@ jobs:
           fi
 
   update-stable:
-    name: Update Stable Tag and JSON Schemas
+    name: Update Stable Tag
     if: ${{ fromJson(needs.meta.outputs.publish) && needs.meta.outputs.channel == 'stable' }}
     needs: [meta, release]
     permissions:
@@ -384,6 +384,19 @@ jobs:
         run: |
           git tag -f stable ${{ needs.meta.outputs.ref }}
           git push --verbose --force origin stable
+
+  update-schemas:
+    name: Publish JSON Schemas
+    if: ${{ fromJson(needs.meta.outputs.publish) && needs.meta.outputs.channel == 'stable' }}
+    needs: [meta, release]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Release
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
       - name: Checkout schemas branch
         uses: actions/checkout@v7
         with:
