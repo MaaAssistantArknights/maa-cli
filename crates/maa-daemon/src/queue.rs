@@ -125,7 +125,8 @@ impl Queue {
         {
             return;
         }
-        let resources = fingerprint(&spec.core).await;
+        let goes_on = !plan.close_game && plan.environment.stop == StopEnv::Never;
+        let resources = self.fingerprint(&spec, goes_on).await;
         let device = match self.reuse(&spec, resources).await {
             Some(device) => Ok(device),
             None => self.executor.open(spec.clone()),
@@ -138,7 +139,6 @@ impl Queue {
             return;
         };
 
-        let goes_on = !plan.close_game && plan.environment.stop == StopEnv::Never;
         let status = execute(&mut device, plan, &mut run, &self.runs).await;
         // The device must be available as soon as the run is reported as finished.
         if goes_on {
@@ -176,7 +176,7 @@ impl Queue {
                     self.close().await;
                     let device = self.executor.open(spec.clone())?;
                     // The next run needs the fingerprint from before MaaCore was loaded.
-                    let resources = fingerprint(&spec.core).await;
+                    let resources = self.fingerprint(&spec, true).await;
                     Open {
                         device,
                         spec,
@@ -192,6 +192,15 @@ impl Queue {
         .await;
         lock(&self.runs).end_operation();
         let _ = reply.send(result);
+    }
+
+    /// A fingerprint is only needed to check or keep a device.
+    async fn fingerprint(&self, spec: &DeviceSpec, goes_on: bool) -> u64 {
+        if self.kept.is_some() || (goes_on && !self.idle_timeout.is_zero()) {
+            fingerprint(&spec.core).await
+        } else {
+            0
+        }
     }
 
     async fn keep(&mut self, mut open: Open) {
