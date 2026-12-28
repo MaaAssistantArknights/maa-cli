@@ -176,7 +176,7 @@ tasks:
         default: 0              # Default value
 ```
 
-maa-cli prompts you for each input. Press Enter to accept the default. If there's no default, you'll need to enter a value.
+If `enable` needs an answer, maa-cli asks for it first. It then asks for known parameters in the order defined by the task, followed by unknown parameters in alphabetical order. Reordering entries in the file does not change the prompts. Press Enter to accept the default. If there's no default, you'll need to enter a value.
 
 ### Input types and defaults
 
