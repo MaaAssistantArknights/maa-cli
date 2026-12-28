@@ -129,7 +129,7 @@ impl Control {
         let mut started = false;
         let target = self.env.ensure_running(may_start, &mut started).await;
         *started_env |= started && self.env.exists();
-        if started || (matches!(self.env, Environment::Windows(_)) && target.is_err()) {
+        if started || target.is_err() {
             self.disconnect();
         }
         let target = target?;
@@ -165,7 +165,11 @@ impl Control {
     /// Returns whether the environment is running and checks the current Windows instance.
     pub async fn refresh_environment(&mut self) -> Result<bool> {
         let Environment::Windows(emulator) = &self.env else {
-            return Ok(self.env.is_running().await?);
+            let running = self.env.is_running().await;
+            if !matches!(running, Ok(true)) {
+                self.disconnect();
+            }
+            return Ok(running?);
         };
         match emulator.query().await {
             Ok(WindowsStatus::Ready(target)) => {
