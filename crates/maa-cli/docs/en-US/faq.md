@@ -3,8 +3,8 @@
 ## Cannot Connect to the Device
 
 1. Check that the emulator and the game are running. Predefined tasks except `maa startup` do not start the game.
-2. With ADB, `adb devices` has to list the device with the status `device`. If it is missing, run `adb connect <address>` first. The [port of the emulator][emulator-ports] may differ from `address` in the profile, and each instance of an emulator has its own port.
-3. With PlayCover, check that MaaTools is enabled, and that the port in `address` is the one in the title bar of the game.
+2. With ADB, `adb devices` has to list the device with the status `device`. If it is missing, run `adb connect <address>` first. [Emulator ports][emulator-ports] can vary by instance. If you set an address, check `device.controller.address` (`device.address` for AVD).
+3. With PlayCover, check that MaaTools is enabled, and that the port in `device.controller.address` is the one in the title bar of the game.
 4. Use a resolution with an aspect ratio of 16:9 and at least 1280x720. `UnsupportedResolution` in the log means that the resolution is not supported.
 5. Run the command again with `-vv`, or read the [logs of MaaCore](usage.md#logs-of-maacore).
 

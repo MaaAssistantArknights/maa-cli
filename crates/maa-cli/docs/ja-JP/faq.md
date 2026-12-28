@@ -3,8 +3,8 @@
 ## デバイスに接続できない
 
 1. エミュレータとゲームが起動していることを確認します。`maa startup` 以外の定義済みタスクはゲームを起動しません。
-2. ADB で接続する場合は、`adb devices` を実行し、デバイスが表示されて状態が `device` であることを確認します。表示されない場合は、先に `adb connect <アドレス>` を実行します。[エミュレータのポート][emulator-ports]が profile の `address` と異なる場合があります。エミュレータを複数起動している場合は、それぞれのポートも異なります。
-3. PlayCover を使用する場合は、MaaTools が有効で、`address` のポートがゲームのウィンドウのタイトルバーに表示されるものと同じであることを確認します。
+2. ADB で接続する場合は、`adb devices` を実行し、デバイスが表示されて状態が `device` であることを確認します。表示されない場合は、先に `adb connect <アドレス>` を実行します。[エミュレータのポート][emulator-ports]はインスタンスごとに異なる場合があります。アドレスを指定した場合は `device.controller.address`（AVD は `device.address`）を確認してください。
+3. PlayCover を使用する場合は、MaaTools が有効で、`device.controller.address` のポートがゲームのウィンドウのタイトルバーに表示されるものと同じであることを確認します。
 4. 解像度を 16:9 で 1280x720 以上に設定します。ログに `UnsupportedResolution` がある場合、その解像度には対応していません。
 5. `-vv` を付けてもう一度実行するか、[MaaCore のログ](usage.md#maacore-のログ)を確認します。
 

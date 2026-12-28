@@ -35,6 +35,8 @@ By default, the game starts and logs in to the account of the profile before the
 
 To keep the game running afterwards, set `close_game` to `false`. To use the game as it is, set `start_game` to `false`. The game is then still closed by default.
 
+With `Generic` and the [MaaFw Linux control unit](config.md#maafw), start and close the game manually and set both `start_game` and `close_game` to `false`.
+
 `StartUp` and `CloseDown` cannot be in `tasks`. To only start or close the game, use `maa startup` and `maa closedown`.
 
 ## Conditions

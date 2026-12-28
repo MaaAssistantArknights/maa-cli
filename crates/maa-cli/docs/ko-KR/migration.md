@@ -9,7 +9,7 @@
 | Linux 사전 빌드 바이너리에 glibc 2.39 이상이 필요 | 더 오래된 시스템에서는 [소스 코드에서 빌드](install.md#소스-코드에서-빌드) |
 | `maa fight` 등의 [사전 정의 작업](usage.md#사전-정의-작업)에 v2 profile이 필요 | `maa init`으로 만들거나 기존 profile을 [마이그레이션](#v1-설정-마이그레이션) |
 | `maa startup`, `maa closedown`, `maa fight`에서 클라이언트, 계정, 보고 옵션이 제거됨 | [profile](config.md#profile)에 작성 |
-| v1과 v2 모두 `-a`와 `--addr`을 지원하지 않음 | profile의 `connection.address`(v1) 또는 `device.address`(v2)에 주소를 설정하고 스크립트와 예약 작업에서 `-p <이름>`으로 profile을 선택 |
+| v1과 v2 모두 `-a`와 `--addr`을 지원하지 않음 | profile에서 v1은 `connection.address`, v2는 `device.controller.address`(AVD는 `device.address`)에 주소를 설정하고 스크립트와 예약 작업에서 `-p <이름>`으로 profile을 선택 |
 | `overlays/`의 파일을 더 이상 읽지 않으며, 사전 정의 작업에 해당하는 파일이 있으면 오류가 발생 | 필요한 매개변수를 명령줄이나 [사용자 정의 작업](tasks.md)에 작성한 다음 파일을 삭제 |
 | `maa init`은 v2 profile을 만들며 기본 형식은 TOML | v1 작업 파일이 있으면 `--name`으로 다른 이름을 지정하거나 먼저 작업 파일을 마이그레이션 |
 | `maa migrate wpf`는 v2 작업 파일을 생성 | v2 profile과 함께 사용 |
@@ -62,7 +62,8 @@
 | `StartUp`과 `CloseDown` 작업, 또는 `startup`과 `closedown` | [`start_game`과 `close_game`](tasks.md#게임-시작과-종료). 기본적으로 모든 작업 전에 게임을 시작하고 후에 종료 |
 | 입력할 매개변수를 `params`에 작성 | [`inputs`](tasks.md#실행-중-입력)에 작성 |
 | `StartUp`의 `account_name` | profile의 [`account`](config.md#계정) 또는 작업 파일의 [`sessions`](tasks.md#여러-계정) |
-| `[connection]`과 그 안의 `preset` | [`[device]`](config.md#기기)와 그 안의 `type`. 기본 터치 모드가 `MiniTouch`에서 `MaaTouch`로 변경 |
+| `[connection]`과 그 안의 `preset` | [`[device]`](config.md#기기)의 `type`으로 기기를 지정. 일반 ADB 연결에는 `Generic`을 선택하고 연결 설정은 `[device.controller]`에 작성 |
+| `[instance_options]`의 `touch_mode` | `device.controller.touch_mode` 기본값이 `MiniTouch`에서 `MaaTouch`로 변경. `MaaFwAdb`를 마이그레이션하면 안내 메시지를 표시하고 `MaaTouch`로 변경 |
 | `[resource]`의 `global_resource`와 `platform_diff_resource` | [`client_type`](config.md#클라이언트)과 기기 종류로 결정 |
 | 연결이 끊어지면 항상 다시 로그인 | [`behavior.auto_reconnect`](config.md#기타-옵션)의 기본값은 `"once"`이며 계정마다 최대 한 번 |
 

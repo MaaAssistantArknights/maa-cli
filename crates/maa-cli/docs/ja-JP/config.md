@@ -70,54 +70,47 @@ Profile はディレクトリ `$MAA_CONFIG_DIR/profiles` にあります。デ�
 
 ### デバイス
 
-`device.type` でデバイスの種類を指定します：
+`[device]` の `type` は必須で、操作するデバイスを指定します。`[device.controller]` は画面の取得方法と入力方法を指定します。既定の設定を使う場合はこのテーブル全体を省略できます。記述する場合は `type` が必須です。
 
-| `type` | デバイス | `address` のデフォルト値 |
-| --- | --- | --- |
-| `ADB` | ADB で接続できる任意のエミュレータまたは実機 | 唯一のオンラインのデバイス |
-| `AVD` | Android Emulator または ModAVD | `avd_name` 指定時は `emulator-5554`、省略時は唯一のオンラインデバイス |
-| `MuMu` | MuMu (Windows) | MuMuManager から取得、設定不可 |
-| `LDPlayer` | LDPlayer (Windows) | `index` から決定、設定不可 |
-| `MuMuPro` | macOS の MuMu Player Pro | `127.0.0.1:16384` |
-| `Androws` | Windows の Tencent Androws | `127.0.0.1:5555` |
-| `Waydroid` | Linux の Waydroid | 自動で取得。設定不可 |
-| `PlayCover` | macOS の PlayCover で動作する iOS クライアント | `127.0.0.1:1717` |
+| `device.type` | デバイス | 既定のコントローラ | ほかに選べるコントローラ |
+| --- | --- | --- | --- |
+| `Generic` | Android エミュレータ、実機、または専用の Wayland ディスプレイ | `ADB` | [`MaaFw`](#maafw) |
+| `MuMuPro` | macOS の MuMu Player Pro | `ADB` | — |
+| `Androws` | Windows の Tencent Androws | `ADB` | — |
+| `MuMu` | MuMu (Windows) | `MuMu` | `ADB` |
+| `LDPlayer` | LDPlayer (Windows) | `LDPlayer` | `ADB` |
+| `AVD` | Android Emulator または ModAVD | `ModAVD` | `ADB` |
+| `PlayCover` | macOS の PlayCover で動作する iOS クライアント | `PlayTools` | — |
+| `Waydroid` | Linux の Waydroid | `ADB` | [`MaaFw`](#maafw) |
 
 #### エミュレータと実機
 
+アドレスまたはシリアル番号を指定して ADB デバイスに接続するには `Generic` を選びます。オンラインのデバイスが 1 台だけの場合は `[device.controller]` 全体を省略できます。
+
 ```toml
 version = 2
 
 [device]
+type = "Generic"
+
+[device.controller]
 type = "ADB"
 address = "127.0.0.1:5555"
-adb_path = "/path/to/adb"
 ```
 
-ポートはエミュレータによって異なります。[エミュレータのポート][emulator-ports]を参照してください。`emulator-5554` のように、`adb devices` で表示されるシリアル番号も使用できます。オンラインのデバイスが 1 つだけの場合、`address` は省略できます。`adb_path` を設定しない場合は、環境変数 `PATH` にある `adb` を使用します。ほとんどのエミュレータにも `adb` が付属しています。
-
-`MuMuPro` と `Androws` はエミュレータ付属の `adb` を使用するため、通常はほかのフィールドを設定する必要はありません：
-
-```toml
-version = 2
-
-[device]
-type = "MuMuPro"
-```
-
-`ADB`、`MuMuPro`、`Androws`、`Waydroid` では以下のフィールドを使用できます。
+`MuMuPro` と `Androws` はエミュレータ付属の `adb` を探します。既定のアドレスはそれぞれ `127.0.0.1:16384` と `127.0.0.1:5555` です。この 2 つのプリセットと `Generic` の ADB 設定は `[device.controller]` に記述します。
 
 | フィールド | デフォルト値 | 説明 |
 | --- | --- | --- |
-| `address` | 上の表を参照 | デバイスのアドレスまたはシリアル番号。`Waydroid` では使用できない |
-| `adb_path` | `adb`、またはエミュレータ付属の `adb` | `adb` 実行ファイルのパス |
-| `touch_mode` | `MaaTouch` | [タッチモード][touch-modes]。`MaaTouch`、`MiniTouch`、`ADB`、`MaaFwAdb` のいずれか |
-| `adb_lite` | `false` | `adb` の代わりに MaaCore 内蔵の ADB クライアントを使用する |
-| `config` | デバイスの種類とシステムによる | MaaCore の接続設定。通常は設定不要。MaaCore のリソースにある `config.json` の `configName` を指定する |
+| `address` | 上記参照 | [エミュレータのアドレスとポート][emulator-ports]、または `emulator-5554` など `adb devices` に表示されるシリアル番号 |
+| `adb_path` | `PATH` 上またはエミュレータ付属の `adb` | `adb` 実行ファイルのパス |
+| `touch_mode` | `MaaTouch` | [タッチモード][touch-modes]。`MiniTouch` または `ADB` も選択可能 |
+| `adb_lite` | `false` | 可能な場合は MaaCore 内蔵の ADB クライアントを使用 |
+| `config` | デバイスとシステムに応じて自動選択 | MaaCore のリソースにある `config.json` の `configName`。通常は設定不要 |
 
 #### MuMu / LDPlayer (Windows)
 
-`maa init` は Windows レジストリからインストール先を検索します。Enter キーで検出結果を採用するか、別のパスを入力してください。インスタンス番号と高速スクリーンショットの有無を選択すると、ADB アドレスは自動で決まります。
+`maa init` は Windows レジストリからインストール先を検索します。Enter キーで検出結果を採用するか、別のパスを入力してください。
 
 ```toml
 version = 2
@@ -127,14 +120,15 @@ type = "MuMu"
 path = 'C:\Program Files\Netease\MuMu'
 index = 0
 lifecycle = "auto"
-extras = true
 ```
 
 `path` はインストール先、`index` はインスタンス番号（既定値 0）です。LDPlayer では `type = "LDPlayer"` とし、`ldconsole.exe` のあるディレクトリを `path` に指定します。ローカル ADB デバッグを有効にしてください。
 
 MuMu と LDPlayer では `address` を指定できません。MuMu の ADB アドレスは MuMuManager から取得します。LDPlayer では `emulator-` に `5554 + 2 × index` を付けます。たとえば、インスタンス 1 は `emulator-5556` です。LDPlayer 9 と 14 で同じ番号のインスタンスを同時に起動するとポートが競合するため、同時に起動しないでください。
 
-ゲームを起動するタスクの `lifecycle` は [Waydroid](#waydroid) と同じです。既定の `extras = true` では、MaaCore がエミュレータの高速スクリーンショットと ADB を比較し、最速の方式を選びます。`false` にしても自動起動には影響しません。`adb_lite` の既定値は `false` です。
+既定ではエミュレータと同名のコントローラを使い、MaaCore がエミュレータの高速スクリーンショットと ADB を比較して速い方を選びます。高速スクリーンショットを無効にするには、`[device.controller]` で `type = "ADB"` を指定します。どちらの場合も起動と停止には [Waydroid](#waydroid) と同じ `lifecycle` の規則が適用されます。
+
+どちらのコントローラでも設定できるオプションは `touch_mode` と `adb_lite` だけです。既定のタッチモードは LDPlayer では `MiniTouch`、MuMu では `MaaTouch` です。`MuMu` コントローラに限り、`touch_mode = "MuMu"` でネイティブのタッチ入力を使えます。ほかのタッチモードでも高速スクリーンショットは有効です。
 
 #### Android Emulator
 
@@ -146,18 +140,16 @@ type = "AVD"
 avd_name = "demo"
 ```
 
-`AVD` では以下のフィールドを使用できます。`ADB` のほかのフィールドは使用できません。
+以下のフィールドは `[device]` に記述します。
 
 | フィールド | デフォルト | 説明 |
 | --- | --- | --- |
 | `avd_name` | | 起動する仮想デバイス。名前は `emulator -list-avds` で確認できます。省略すると、すでに起動しているエミュレータに接続するだけになります |
-| `address` | 上の表を参照 | `emulator-` に続けてコンソールのポート。`avd_name` を指定した場合は、このポートで起動します |
+| `address` | `avd_name` 指定時は `emulator-5554`、省略時は唯一のオンラインデバイス | `emulator-` に続けてコンソールのポート。`avd_name` を指定した場合は、このポートで起動します |
 | `lifecycle` | `auto` | エミュレータを起動・停止するかどうか。値は [Waydroid](#waydroid) と同じです。`avd_name` が必要です |
 | `window` | `false` | maa-cli が起動する場合に、エミュレータのウィンドウを表示するかどうか |
 | `gpu` | `host` | maa-cli が起動する場合の描画方法。エミュレータの `-gpu` オプションに渡されます。`host` は GPU を使用します。GPU やドライバが対応していない場合は `software` を指定してください。`DISPLAY` のない Linux では、既定値は `auto` です。仮想デバイス自体の設定より優先されます |
 | `sdk_path` | 自動検出 | Android SDK のディレクトリ。デフォルトでは `ANDROID_HOME`、Android Studio の既定のディレクトリ、`PATH` にある `adb` と `emulator` の順に使用します。ModAVD ではルートディレクトリの `sdk` を指定します |
-| `extras` | `true` | ModAVDExtras でスクリーンショットとタッチ操作を高速化します。`false` にすると、ライブラリの検索もダウンロードも行いません |
-| `adb_lite` | `false` | `adb` の代わりに MaaCore 内蔵の ADB クライアントを使用する |
 
 `avd_name` を指定したエミュレータは、`maa device start` と `maa device stop` でも起動・停止できます。
 
@@ -165,9 +157,16 @@ avd_name = "demo"
 
 デスクトップ環境のない Linux では、`auto` はソフトウェア描画になり、CPU 使用率が高くなります。GPU を使うには、`GALLIUM_DRIVER=zink xvfb-run -a` を通して maa を実行します。Xvfb と、GPU 用の Mesa ドライバが必要です。
 
-`extras` が有効な場合、maa-cli はまず Android SDK の親ディレクトリにある `extras/` から、ModAVD に付属する [ModAVDExtras][modavd] を探します。MaaCore（v6.23.0 以降）はこのライブラリでエミュレータの画面を直接読み取り、コンソール経由でタッチ操作を行います。エミュレータで `GuestAngle` 機能が有効な場合、このライブラリを使うとエミュレータがクラッシュするか、スクリーンショットが真っ黒になるため、`extras = false` を設定してください。
+既定の `ModAVD` コントローラで設定できるオプションは `adb_lite` だけです。タッチ入力は自動で処理されます。maa-cli はまず Android SDK の親ディレクトリにある `extras/` から、ModAVD に付属する [ModAVDExtras][modavd] を探します。MaaCore（v6.23.0 以降）はこのライブラリでエミュレータの画面を直接読み取り、コンソール経由でタッチ操作を行います。
 
 Apple Silicon 搭載の Mac、Windows x86-64、Linux x86-64（glibc 2.34 以降）では、付属のライブラリが見つからない場合、maa-cli はデータディレクトリ（`maa dir data`）内の `modavd/v1.0.2/extras/` を使用します。初回使用時にライブラリをダウンロードして SHA-256 を検証します。ダウンロードまたは検証に失敗すると、警告を表示し、低速な ADB 経由のスクリーンショットに切り替え、次回の実行時に再試行します。他のプラットフォームや `--dry-run` ではダウンロードしません。
+
+`GuestAngle` が有効な場合、このライブラリを使うとエミュレータがクラッシュしたり、スクリーンショットが真っ黒になったりすることがあります。次の設定を profile に追加すると、ライブラリの検索とダウンロードを省略して通常の ADB を使います。この場合、コントローラのオプションは `touch_mode` と `adb_lite` だけです。
+
+```toml
+[device.controller]
+type = "ADB"
+```
 
 #### PlayCover
 
@@ -178,6 +177,9 @@ version = 2
 
 [device]
 type = "PlayCover"
+
+[device.controller]
+type = "PlayTools"
 address = "127.0.0.1:1717" # デフォルト値
 screencap_mode = "Default" # スクリーンショットの方法。"Default"、"BGR"、"SCK" のいずれか
 ```
@@ -196,6 +198,8 @@ type = "Waydroid"
 lifecycle = "auto"
 ```
 
+Waydroid のアドレスは自動で取得するため、`address` は指定できません。`adb_path` が必要な場合は `[device]` に記述します。既定の `ADB` コントローラでは、`[device.controller]` に `config`、`touch_mode`、`adb_lite` を指定できます。
+
 `maa startup` と、[ゲームを起動する](tasks.md#ゲームの起動と終了)カスタムタスクは、Waydroid を自動で起動できます。その他のタスクでは、Waydroid を先に起動しておく必要があります。`lifecycle` で起動と停止の方法を指定します：
 
 | `lifecycle` | Waydroid が動作していない場合 | タスクファイルがゲームを終了する場合 |
@@ -206,6 +210,58 @@ lifecycle = "auto"
 
 `maa device start` と `maa device stop` で、`lifecycle` に関係なく Waydroid を手動で起動、停止できます。Waydroid を停止すると、ゲームも終了します。
 
+#### MaaFw
+
+##### Linux
+
+画面の取得と入力には既定で `Wlr` を使います。画面出力全体が対象になるため、ホストのデスクトップを誤操作するおそれがあります。**`Wlr` は隔離した専用のディスプレイでのみ使用してください。**
+
+`Generic` では `WAYLAND_DISPLAY` を使用します。`wayland_display` で Wayland ソケットを明示的に指定することもできます。`target_is_pc` の既定値は `false` です。ゲームは手動で起動・終了し、[タスクファイル](tasks.md#ゲームの起動と終了)で `start_game` と `close_game` を両方とも `false` にしてください。
+
+`Waydroid` では Waydroid セッションと同じソケットを使用する必要があります。`target_is_pc` は `false` 固定で、ゲームの起動と終了には引き続き `adb` を使います。
+
+次の例では画面の取得に `PipeWire`、入力に `UInput` を使います。ソケット名、ノード ID、解像度は実際の値に置き換えてください。
+
+```toml
+version = 2
+
+[device]
+type = "Generic"
+
+[device.controller]
+type = "MaaFw"
+control_unit = "Linux"
+wayland_display = "wayland-maa"
+
+[device.controller.screencap]
+type = "PipeWire"
+node_id = 42
+
+[device.controller.input]
+type = "UInput"
+width = 1280
+height = 720
+```
+
+`PipeWire` の `node_id` と `UInput` の `width`、`height` には正の整数が必要です。`UInput` の `device_path` の既定値は `/dev/uinput` です。`Libei` を使う場合は `[device.controller.input]` の内容を `type = "Libei"` と `socket_path` に置き換え、入力用ソケットのパスを指定してください。
+
+##### AndroidNative
+
+`AndroidNative` を選べるのは `Generic` だけで、Android の実行環境が必要です。`library_path` と `screen_resolution` は必須です。`display_id` の既定値は `0`、`force_stop` の既定値は `false` です。
+
+```toml
+version = 2
+
+[device]
+type = "Generic"
+
+[device.controller]
+type = "MaaFw"
+control_unit = "AndroidNative"
+library_path = "/path/to/library"
+screen_resolution = { width = 1280, height = 720 }
+```
+
 ### クライアント
 
 `client_type` でゲームクライアントを指定します。デフォルトは中国版（公式）です：
@@ -215,7 +271,7 @@ version = 2
 client_type = "YoStarJP"
 
 [device]
-type = "ADB"
+type = "Generic"
 ```
 
 | `client_type` | クライアント | タイムゾーン | アカウントの切り替え | レポート |

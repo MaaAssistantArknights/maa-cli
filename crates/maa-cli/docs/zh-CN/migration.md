@@ -9,7 +9,7 @@
 | Linux 的预编译版本需要 glibc 2.39 或更高版本 | 在更旧的系统上[从源码编译](install.md#从源码编译) |
 | `maa fight` 等[预定义任务](usage.md#预定义任务)需要 v2 的 profile | 使用 `maa init` 创建，或者[迁移](#迁移-v1-配置)已有的 profile |
 | `maa startup`、`maa closedown` 和 `maa fight` 不再接受客户端、账号和上报的参数 | 写在 [profile](config.md#profile) 中 |
-| v1 和 v2 均不再接受 `-a` 和 `--addr` | 将地址写入 profile（v1 用 `connection.address`，v2 用 `device.address`），脚本和定时任务改用 `-p <名字>` 选择 profile |
+| v1 和 v2 均不再接受 `-a` 和 `--addr` | 地址写入 profile，v1 用 `connection.address`，v2 用 `device.controller.address`（AVD 用 `device.address`）。脚本和定时任务改用 `-p <名字>` 选择 profile |
 | 不再读取 `overlays/` 中的文件，预定义任务有对应的文件时会报错 | 将需要的参数写在命令行或者[自定义任务](tasks.md)中，然后删除文件 |
 | `maa init` 创建 v2 的 profile，默认使用 TOML 格式 | 已有 v1 的任务文件时，使用 `--name` 换一个名字，或者先迁移任务文件 |
 | `maa migrate wpf` 生成 v2 的任务文件 | 配合 v2 的 profile 使用 |
@@ -62,7 +62,8 @@
 | `StartUp` 和 `CloseDown` 任务，或者 `startup` 和 `closedown` | [`start_game` 和 `close_game`](tasks.md#启动和关闭游戏)，默认在所有任务之前启动游戏，之后关闭游戏 |
 | 需要输入的参数写在 `params` 中 | 写在 [`inputs`](tasks.md#运行时输入参数) 中 |
 | `StartUp` 的 `account_name` | profile 中的 [`account`](config.md#账号) 或者任务文件中的 [`sessions`](tasks.md#多个账号) |
-| `[connection]` 和其中的 `preset` | [`[device]`](config.md#设备) 和其中的 `type`，默认触控模式从 `MiniTouch` 改为 `MaaTouch` |
+| `[connection]` 和其中的 `preset` | [`[device]`](config.md#设备) 中的 `type` 指定设备。普通 ADB 连接选 `Generic`，连接参数写在 `[device.controller]` 中 |
+| `[instance_options]` 中的 `touch_mode` | `device.controller.touch_mode`，默认值从 `MiniTouch` 改为 `MaaTouch`。迁移时遇到 `MaaFwAdb` 会提示并改用 `MaaTouch` |
 | `[resource]` 中的 `global_resource` 和 `platform_diff_resource` | 由 [`client_type`](config.md#客户端) 和设备类型决定 |
 | 掉线后总是重新登录 | [`behavior.auto_reconnect`](config.md#其他选项) 默认为 `"once"`，每个账号最多一次 |
 
