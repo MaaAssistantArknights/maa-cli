@@ -97,65 +97,11 @@ async fn download_archive(agent: &Client, url: &str, dest: &Path) -> Result<()> 
 }
 
 fn validate_snapshot(dest: &Path, version: &str) -> Result<()> {
-    fn read_json(path: &Path) -> Result<serde_json::Value> {
-        let bytes = fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
-        serde_json::from_slice(&bytes)
-            .with_context(|| format!("Failed to parse JSON in {}", path.display()))
-    }
-
-    fn validate_task_file(path: &Path) -> Result<()> {
-        let value = read_json(path)?;
-        if !value.as_object().is_some_and(|tasks| {
-            !tasks.is_empty() && tasks.values().all(serde_json::Value::is_object)
-        }) {
-            bail!("Invalid task data in {}", path.display());
-        }
-        Ok(())
-    }
-
-    fn validate_task_tree(path: &Path) -> Result<usize> {
-        let mut count = 0;
-        let entries = fs::read_dir(path)
-            .with_context(|| format!("Failed to read task directory {}", path.display()))?;
-        for entry in entries {
-            let path = entry
-                .with_context(|| format!("Failed to read entry in {}", path.display()))?
-                .path();
-            if path.is_dir() {
-                count += validate_task_tree(&path)?;
-            } else if path.extension().is_some_and(|ext| ext == "json") {
-                validate_task_file(&path)?;
-                count += 1;
-            }
-        }
-        Ok(count)
-    }
-
-    fn has_template(path: &Path) -> Result<bool> {
-        let entries = fs::read_dir(path)
-            .with_context(|| format!("Failed to read template directory {}", path.display()))?;
-        for entry in entries {
-            let path = entry
-                .with_context(|| format!("Failed to read entry in {}", path.display()))?
-                .path();
-            if path.is_dir() {
-                if has_template(&path)? {
-                    return Ok(true);
-                }
-            } else if path.extension().is_some_and(|ext| ext == "png") {
-                let metadata = fs::metadata(&path)
-                    .with_context(|| format!("Failed to read metadata for {}", path.display()))?;
-                if metadata.len() > 0 {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
-
-    let resource = dest.join("resource");
-    let version_path = resource.join("version.json");
-    let metadata = read_json(&version_path)?;
+    let version_path = dest.join("resource").join("version.json");
+    let bytes = fs::read(&version_path)
+        .with_context(|| format!("Failed to read {}", version_path.display()))?;
+    let metadata: serde_json::Value = serde_json::from_slice(&bytes)
+        .with_context(|| format!("Failed to parse JSON in {}", version_path.display()))?;
     let actual = metadata
         .get("last_updated")
         .and_then(|value| value.as_str())
@@ -165,37 +111,6 @@ fn validate_snapshot(dest: &Path, version: &str) -> Result<()> {
             "Resource version mismatch in {}: expected {version:?}, found {actual:?}",
             version_path.display()
         );
-    }
-    // MaaResource overlays the basic resources and may use split hotfix task files.
-    if resource.join("tasks.json").is_file() {
-        validate_task_file(&resource.join("tasks.json"))?;
-    } else if validate_task_tree(&resource.join("tasks"))? == 0 {
-        bail!("No task JSON files in {}", resource.join("tasks").display());
-    }
-    let templates = resource.join("template");
-    if !has_template(&templates)? {
-        bail!("No non-empty PNG templates in {}", templates.display());
-    }
-    let stages = resource.join("stages.json");
-    if !read_json(&stages)?
-        .as_array()
-        .is_some_and(|items| !items.is_empty() && items.iter().all(serde_json::Value::is_object))
-    {
-        bail!("Invalid stage data in {}", stages.display());
-    }
-    for name in [
-        "battle_data.json",
-        "infrast.json",
-        "recruitment.json",
-        "item_index.json",
-    ] {
-        let path = resource.join(name);
-        if !read_json(&path)?
-            .as_object()
-            .is_some_and(|object| !object.is_empty())
-        {
-            bail!("Expected a non-empty JSON object in {}", path.display());
-        }
     }
     Ok(())
 }
@@ -325,16 +240,7 @@ mod tests {
     fn snapshot_entries() -> Vec<(&'static str, &'static str)> {
         vec![
             ("resource/version.json", r#"{"last_updated":"v1"}"#),
-            (
-                "resource/tasks.json",
-                r#"{"StartUp":{"algorithm":"JustReturn"}}"#,
-            ),
-            ("resource/battle_data.json", r#"{"operators":{}}"#),
-            ("resource/infrast.json", r#"{"rooms":{}}"#),
-            ("resource/recruitment.json", r#"{"operators":[]}"#),
-            ("resource/item_index.json", r#"{"item":{}}"#),
-            ("resource/stages.json", r#"[{"stageId":"test"}]"#),
-            ("resource/template/example.png", "template"),
+            ("resource/tasks.json", "not checked by the installer"),
         ]
     }
 
@@ -349,7 +255,9 @@ mod tests {
     fn assert_unchanged(store: &Store) {
         let (version, snapshot) = store.current().unwrap().unwrap();
         assert!(matches!(version, Version::MirrorChyan(v) if v == "v1"));
-        validate_snapshot(snapshot.path(), "v1").unwrap();
+        let metadata = fs::read(snapshot.path().join("resource/version.json")).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&metadata).unwrap();
+        assert_eq!(value["last_updated"], "v1");
     }
 
     fn archive(path: &Path, entries: &[(&str, &str)]) {
@@ -423,55 +331,17 @@ mod tests {
     }
 
     #[test]
-    fn incomplete_or_invalid_snapshot_preserves_previous_snapshot() {
+    fn wrong_version_preserves_previous_snapshot() {
         let tmp = tempfile::tempdir().unwrap();
         let store = seed_snapshot(tmp.path());
         let package = tmp.path().join("resource.zip");
-        for (index, invalid, context) in [
-            (0, "not json", "Failed to parse JSON"),
-            (0, "{}", "Missing last_updated"),
-            (
-                0,
-                r#"{"last_updated":"different"}"#,
-                "Resource version mismatch",
-            ),
-            (1, "{}", "Invalid task data"),
-            (1, "not json", "Failed to parse JSON"),
-            (1, r#"{"StartUp":null}"#, "Invalid task data"),
-            (2, "{}", "non-empty JSON object"),
-            (6, "{}", "Invalid stage data"),
-            (7, "", "No non-empty PNG templates"),
+        for entries in [
+            vec![("resource/version.json", r#"{"last_updated":"different"}"#)],
+            vec![("resource/version.json", "{}")],
+            vec![("resource/tasks.json", "no version file")],
         ] {
-            let mut entries = snapshot_entries();
-            entries[index].1 = invalid;
             archive(&package, &entries);
-            let error = install_archive(&package, store.lock().unwrap(), "v1").unwrap_err();
-            assert!(error.to_string().contains(context), "{error:#}");
-            let detail = format!("{error:#}").replace('\\', "/");
-            let path = if index == 7 {
-                "resource/template"
-            } else {
-                entries[index].0
-            };
-            assert!(detail.contains(path), "{error:#}");
-            assert_unchanged(&store);
-        }
-        for missing in 0..snapshot_entries().len() {
-            let mut entries = snapshot_entries();
-            let (name, _) = entries.remove(missing);
-            archive(&package, &entries);
-            let error = install_archive(&package, store.lock().unwrap(), "v1").unwrap_err();
-            let path = if missing == 1 {
-                "resource/tasks"
-            } else if missing == 7 {
-                "resource/template"
-            } else {
-                name
-            };
-            assert!(
-                format!("{error:#}").replace('\\', "/").contains(path),
-                "{error:#}"
-            );
+            assert!(install_archive(&package, store.lock().unwrap(), "v1").is_err());
             assert_unchanged(&store);
         }
     }
@@ -626,28 +496,6 @@ mod tests {
                 .is_err()
         );
         assert!(api_reply(200, r#"{"code":0}"#, "fake").await.is_err());
-    }
-
-    #[test]
-    fn split_hotfix_layout_without_core_config_is_valid() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::new(tmp.path().join("store"));
-        let package = tmp.path().join("resource.zip");
-        let mut entries = snapshot_entries();
-        entries[1].0 = "resource/tasks/hotfix/ocr_replace.json";
-        archive(&package, &entries);
-        install_archive(&package, store.lock().unwrap(), "v1").unwrap();
-        assert_unchanged(&store);
-        entries[1].1 = "not json";
-        archive(&package, &entries);
-        let error = install_archive(&package, store.lock().unwrap(), "v1").unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .replace('\\', "/")
-                .contains("tasks/hotfix/ocr_replace.json")
-        );
-        assert_unchanged(&store);
     }
 
     #[test]
