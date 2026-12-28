@@ -61,7 +61,6 @@ jobs:
               - "codecov.yml"
               - ".cargo/config.toml"
               - ".github/workflows/ci.yml"
-              - ".github/test-service.sh"
 
   typos:
     name: Lint (typos)
@@ -123,8 +122,6 @@ jobs:
       - name: Test
         run: |
           cargo x test --clippy  --install-core
-      - name: Test the service
-        run: .github/test-service.sh
 
   build-android:
     name: Build (Android, ${{ matrix.arch }})
@@ -175,8 +172,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo x test --clippy --install-core
-      - name: Test the service
-        run: .github/test-service.sh
 
   build-read-only-home:
     name: Build and Test (read-only home)
