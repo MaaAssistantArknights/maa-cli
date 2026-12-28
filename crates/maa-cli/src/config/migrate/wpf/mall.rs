@@ -160,9 +160,9 @@ mod tests {
 
         assert!(summary.is_empty());
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Mall",
                     "params": {
                         "shopping": true,
@@ -175,8 +175,8 @@ mod tests {
                         "only_buy_discount": false,
                         "reserve_max_credit": false,
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 
@@ -208,9 +208,9 @@ mod tests {
         assert_eq!(summary.disabled_tasks.len(), 1);
         assert_eq!(summary.disabled_tasks[0].type_tag, "MallTask");
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Mall",
                     "name": "信用",
                     "params": {
@@ -223,8 +223,8 @@ mod tests {
                         "reserve_max_credit": true,
                         "enable": false,
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 }

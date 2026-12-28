@@ -7,12 +7,11 @@ use anyhow::{Context, Result, bail, ensure};
 use jiff::civil::{Time, time};
 use log::warn;
 use maa_dirs::expand_tilde;
-use maa_types::TaskType;
+use maa_json_ext::object;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{MigrationSummary, report_unknown_fields};
-use crate::legacy::task::{Condition, TimeOffset};
+use super::{MigrationSummary, Override, report_unknown_fields};
 
 pub(super) const EXPECTED: &[&str] = &[
     "Name",
@@ -31,28 +30,6 @@ pub(super) const EXPECTED: &[&str] = &[
 
 const MINUTES_PER_DAY: u32 = 24 * 60;
 const CUSTOM_MODE: i32 = 10000;
-
-#[derive(Debug, Serialize)]
-struct CliInfrastTask {
-    #[serde(rename = "type")]
-    task_type: TaskType,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    name: String,
-    params: CliInfrastParams,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    variants: Vec<CliInfrastVariant>,
-}
-
-#[derive(Debug, Serialize)]
-struct CliInfrastVariant {
-    condition: Condition,
-    params: CliInfrastVariantParams,
-}
-
-#[derive(Debug, Serialize)]
-struct CliInfrastVariantParams {
-    plan_index: i32,
-}
 
 #[derive(Debug, Serialize)]
 struct CliInfrastParams {
@@ -213,7 +190,7 @@ impl WpfInfrastTask {
         custom_schedule: Option<&Path>,
         schedule_applied: &mut bool,
         schedule_base: Option<&Path>,
-    ) -> Result<impl Serialize> {
+    ) -> Result<Value> {
         if let Some(path) = custom_schedule
             && self.wants_custom()
         {
@@ -230,7 +207,7 @@ impl WpfInfrastTask {
                     warn!(
                         "InfrastTask custom schedule could not be read ({err}); copying the original filename"
                     );
-                    Ok(self.custom_task_with_original_filename())
+                    self.custom_task_with_original_filename()
                 }
             };
         }
@@ -246,31 +223,26 @@ impl WpfInfrastTask {
                 }
             }
         }
-        Ok(self.default_task())
+        self.default_task()
     }
 
-    fn custom_task_with_original_filename(&self) -> CliInfrastTask {
+    fn custom_task_with_original_filename(&self) -> Result<Value> {
         let plan_index = (self.plan_select >= 0).then_some(self.plan_select);
-        CliInfrastTask {
-            task_type: TaskType::Infrast,
-            name: self.name.clone(),
-            params: self.shared_params(Some(CUSTOM_MODE), Some(self.filename.clone()), plan_index),
-            variants: Vec::new(),
-        }
+        let params = self.shared_params(Some(CUSTOM_MODE), Some(self.filename.clone()), plan_index);
+        self.task(params, Vec::new())
     }
 
-    fn default_task(&self) -> CliInfrastTask {
+    fn default_task(&self) -> Result<Value> {
         let mode = if self.wants_custom() {
             Some(0)
         } else {
             self.mapped_mode()
         };
-        CliInfrastTask {
-            task_type: TaskType::Infrast,
-            name: self.name.clone(),
-            params: self.shared_params(mode, None, None),
-            variants: Vec::new(),
-        }
+        self.task(self.shared_params(mode, None, None), Vec::new())
+    }
+
+    fn task(&self, params: CliInfrastParams, overrides: Vec<Override>) -> Result<Value> {
+        super::scheduled_task("Infrast", &self.name, params, overrides, false)
     }
 
     fn shared_params(
@@ -328,11 +300,7 @@ impl WpfInfrastTask {
         .collect()
     }
 
-    fn try_custom_task(
-        &self,
-        filename: &str,
-        schedule_base: Option<&Path>,
-    ) -> Result<CliInfrastTask> {
+    fn try_custom_task(&self, filename: &str, schedule_base: Option<&Path>) -> Result<Value> {
         ensure!(!filename.is_empty(), "custom mode has empty Filename");
         let written = filename.to_owned();
         let filename = resolve_infrast_filename(filename, schedule_base);
@@ -340,22 +308,16 @@ impl WpfInfrastTask {
         let n_plans =
             i32::try_from(schedule.plans.len()).context("too many plans in custom infrast file")?;
 
-        let time_rotation = self.plan_select < 0;
-        let variants = if time_rotation {
-            match variants_from_schedule(&schedule) {
-                Ok(variants) => variants,
-                Err(err) => {
-                    warn!(
-                        "InfrastTask custom schedule periods could not be converted ({err}); using plan_index"
-                    );
-                    Vec::new()
-                }
-            }
+        let (days, overrides) = if self.plan_select < 0 {
+            schedule_overrides(&schedule).unwrap_or_else(|err| {
+                warn!("InfrastTask custom schedule periods could not be converted ({err}); using plan_index");
+                Default::default()
+            })
         } else {
-            Vec::new()
+            Default::default()
         };
 
-        let plan_index = if variants.is_empty() {
+        let plan_index = if overrides.is_empty() {
             warn!(
                 "InfrastTask: custom schedule with {} plan(s); no period data, using plan_index",
                 schedule.plans.len()
@@ -363,26 +325,6 @@ impl WpfInfrastTask {
             let in_range = self.plan_select >= 0 && self.plan_select < n_plans;
             Some(if in_range { self.plan_select } else { 0 })
         } else {
-            let days = variants
-                .iter()
-                .filter_map(|v| match &v.condition {
-                    Condition::And { conditions } | Condition::Or { conditions } => {
-                        conditions.iter().find_map(|c| match c {
-                            Condition::DayMod { divisor, .. } => Some(*divisor),
-                            Condition::And { conditions } => {
-                                conditions.iter().find_map(|inner| match inner {
-                                    Condition::DayMod { divisor, .. } => Some(*divisor),
-                                    _ => None,
-                                })
-                            }
-                            _ => None,
-                        })
-                    }
-                    Condition::DayMod { divisor, .. } => Some(*divisor),
-                    _ => None,
-                })
-                .max()
-                .unwrap_or(1);
             let times: Vec<&str> = schedule
                 .plans
                 .iter()
@@ -398,12 +340,10 @@ impl WpfInfrastTask {
             None
         };
 
-        Ok(CliInfrastTask {
-            task_type: TaskType::Infrast,
-            name: self.name.clone(),
-            params: self.shared_params(Some(CUSTOM_MODE), Some(written), plan_index),
-            variants,
-        })
+        self.task(
+            self.shared_params(Some(CUSTOM_MODE), Some(written), plan_index),
+            overrides,
+        )
     }
 }
 
@@ -431,13 +371,13 @@ fn load_custom_schedule(path: &Path) -> Result<CustomInfrastFile> {
     Ok(file)
 }
 
-fn variants_from_schedule(file: &CustomInfrastFile) -> Result<Vec<CliInfrastVariant>> {
+fn schedule_overrides(file: &CustomInfrastFile) -> Result<(u32, Vec<Override>)> {
     let has_period: Vec<bool> = file.plans.iter().map(|p| !p.period.is_empty()).collect();
     if has_period.iter().any(|has| !*has) {
         if has_period.iter().any(|has| *has) {
             bail!("some plans have period and some do not");
         }
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
 
     let spans: Vec<MergedSpan> = file
@@ -448,19 +388,16 @@ fn variants_from_schedule(file: &CustomInfrastFile) -> Result<Vec<CliInfrastVari
     let remainders = assign_day_remainders(&spans);
     let days = remainders.iter().copied().max().unwrap_or(0) + 1;
 
-    spans
-        .iter()
+    let overrides = spans
+        .into_iter()
         .zip(remainders)
         .enumerate()
-        .map(|(index, (span, remainder))| {
-            Ok(CliInfrastVariant {
-                condition: span_condition(*span, days, remainder),
-                params: CliInfrastVariantParams {
-                    plan_index: i32::try_from(index)?,
-                },
-            })
+        .map(|(index, (span, remainder))| Override {
+            condition: span_condition(span, days, remainder),
+            params: object!("plan_index" => index),
         })
-        .collect()
+        .collect();
+    Ok((days, overrides))
 }
 
 fn parse_clock(value: &str) -> Result<Time> {
@@ -577,54 +514,36 @@ fn assign_day_remainders(spans: &[MergedSpan]) -> Vec<u32> {
     remainders
 }
 
-fn day_mod(divisor: u32, remainder: u32) -> Condition {
-    Condition::DayMod {
-        divisor,
-        remainder,
-        timezone: TimeOffset::Local,
-    }
+fn time_range(start: Option<Time>, end: Option<Time>) -> Value {
+    object!(
+        "time_from" => @if_some start.map(|time| time.to_string()),
+        "time_until" => @if_some end.map(|time| time.to_string()),
+        "timezone" => "Local",
+    )
 }
 
-fn time_range(start: Option<Time>, end: Option<Time>) -> Condition {
-    Condition::Time {
-        start,
-        end,
-        timezone: TimeOffset::Local,
-    }
-}
-
-fn span_condition(span: MergedSpan, days: u32, remainder: u32) -> Condition {
-    let time = match span {
-        MergedSpan::NonWrap { start, end } => {
-            time_range(minutes_to_time(start), minutes_to_time(end))
-        }
-        MergedSpan::Wrap { start, end } => time_range(minutes_to_time(start), minutes_to_time(end)),
+fn span_condition(span: MergedSpan, days: u32, remainder: u32) -> Value {
+    let on_day = |day: u32, time: Value| {
+        let condition = object!(
+            "divisor" => days,
+            "remainder" => @if_some (day != 0).then_some(day),
+            "timezone" => "Local",
+        );
+        object!("all" => vec![condition, time])
     };
-
-    if days <= 1 {
-        return time;
-    }
-
     match span {
-        MergedSpan::NonWrap { .. } => Condition::And {
-            conditions: vec![day_mod(days, remainder), time],
-        },
-        MergedSpan::Wrap { start, end } => Condition::Or {
-            conditions: vec![
-                Condition::And {
-                    conditions: vec![
-                        day_mod(days, remainder),
-                        time_range(minutes_to_time(start), None),
-                    ],
-                },
-                Condition::And {
-                    conditions: vec![
-                        day_mod(days, (remainder + 1) % days),
-                        time_range(None, minutes_to_time(end)),
-                    ],
-                },
-            ],
-        },
+        MergedSpan::Wrap { start, end } if days > 1 => object!("any" => vec![
+            on_day(remainder, time_range(minutes_to_time(start), None)),
+            on_day((remainder + 1) % days, time_range(None, minutes_to_time(end))),
+        ]),
+        MergedSpan::NonWrap { start, end } | MergedSpan::Wrap { start, end } => {
+            let time = time_range(minutes_to_time(start), minutes_to_time(end));
+            if days > 1 {
+                on_day(remainder, time)
+            } else {
+                time
+            }
+        }
     }
 }
 
@@ -698,7 +617,7 @@ mod tests {
     }
 
     fn to_json(task: &WpfInfrastTask, summary: &mut MigrationSummary) -> serde_json::Value {
-        serde_json::to_value(task.to_cli_task(summary, None, &mut false, None).unwrap()).unwrap()
+        task.to_cli_task(summary, None, &mut false, None).unwrap()
     }
 
     fn infrast_profile(mode: &str, filename: &str) -> WpfConfig {
@@ -733,7 +652,7 @@ mod tests {
         let json = to_json(&task, &mut summary);
         assert!(summary.is_empty());
         assert_eq!(json["params"]["mode"], 0);
-        assert!(json.get("variants").is_none() || json["variants"].as_array().unwrap().is_empty());
+        assert!(json.get("overrides").is_none());
         assert!(json["params"].get("filename").is_none());
         assert_eq!(json["params"]["threshold"], 0.3);
     }
@@ -769,7 +688,7 @@ mod tests {
         assert_eq!(json["params"]["mode"], CUSTOM_MODE);
         assert_eq!(json["params"]["filename"], "/no/such/infrast-plan.json");
         assert!(json["params"].get("plan_index").is_none());
-        assert!(json.get("variants").is_none() || json["variants"].as_array().unwrap().is_empty());
+        assert!(json.get("overrides").is_none());
 
         let fixed = sample_task("Custom", "/no/such/infrast-plan.json", 2);
         let json = to_json(&fixed, &mut summary);
@@ -783,9 +702,11 @@ mod tests {
         let mut summary = MigrationSummary::default();
         let before = captured_warns().len();
         let _ = to_json(&sample_task("Custom", "plan.json", -1), &mut summary);
-        assert!(captured_warns()[before..].iter().any(|message| {
-            message == "检测到基建任务启用换班配置文件，建议手动检查文件路径是否合法"
-        }));
+        assert!(
+            captured_warns()[before..]
+                .iter()
+                .any(|message| { message.contains("手动检查文件路径") })
+        );
     }
 
     #[test]
@@ -797,17 +718,18 @@ mod tests {
             r#"{"plans":[{"period":[["09:00","21:00"]]}]}"#,
         )
         .unwrap();
-        let (value, summary) = migrate_with_base(
+        let (json, summary) = migrate_with_base(
             infrast_profile("Custom", "plan.json"),
             None,
             Some(dir.path()),
         )
         .unwrap();
         assert!(summary.is_empty());
-        let json = serde_json::to_value(value).unwrap();
         assert_eq!(json["tasks"][0]["params"]["filename"], "plan.json");
         assert_eq!(json["tasks"][0]["params"]["mode"], CUSTOM_MODE);
-        assert_eq!(json["tasks"][0]["variants"][0]["params"]["plan_index"], 0);
+        assert_eq!(json["tasks"][0]["params"]["plan_index"], 0);
+        assert_eq!(json["tasks"][0]["if"]["time_from"], "09:00:00");
+        assert!(json["tasks"][0].get("overrides").is_none());
     }
 
     #[test]
@@ -914,7 +836,7 @@ mod tests {
     }
 
     #[test]
-    fn one_day_two_shifts_generates_time_variants() {
+    fn one_day_two_shifts_use_local_time() {
         let schedule = r#"{
             "plans": [
                 {"name": "A", "period": [["04:00", "16:00"]]},
@@ -928,16 +850,18 @@ mod tests {
         assert!(summary.is_empty());
         assert_eq!(json["params"]["mode"], CUSTOM_MODE);
         assert_eq!(json["params"]["filename"], file.path().to_str().unwrap());
-        let variants = json["variants"].as_array().unwrap();
-        assert_eq!(variants.len(), 2);
-        assert_eq!(variants[0]["params"]["plan_index"], 0);
-        assert_eq!(variants[0]["condition"]["type"], "Time");
-        assert_eq!(variants[0]["condition"]["start"], "04:00:00");
-        assert_eq!(variants[0]["condition"]["end"], "16:00:00");
-        assert_eq!(variants[1]["params"]["plan_index"], 1);
-        assert_eq!(variants[1]["condition"]["type"], "Time");
-        assert_eq!(variants[1]["condition"]["start"], "16:00:00");
-        assert_eq!(variants[1]["condition"]["end"], "04:00:00");
+        let conditions = &json["if"]["any"];
+        assert_eq!(
+            conditions,
+            &serde_json::json!([
+                {"time_from":"04:00:00","time_until":"16:00:00","timezone":"Local"},
+                {"time_from":"16:00:00","time_until":"04:00:00","timezone":"Local"},
+            ])
+        );
+        for index in 0..2 {
+            assert_eq!(json["overrides"][index]["if"], conditions[index]);
+            assert_eq!(json["overrides"][index]["params"]["plan_index"], index);
+        }
     }
 
     #[test]
@@ -956,20 +880,17 @@ mod tests {
         let task = sample_task("Custom", file.path().to_str().unwrap(), -1);
         let mut summary = MigrationSummary::default();
         let json = to_json(&task, &mut summary);
-        let variants = json["variants"].as_array().unwrap();
-        assert_eq!(variants.len(), 6);
-        assert_eq!(variants[0]["condition"]["type"], "And");
-        assert_eq!(variants[0]["condition"]["conditions"][0]["type"], "DayMod");
-        assert_eq!(variants[0]["condition"]["conditions"][0]["divisor"], 2);
-        assert!(
-            variants[0]["condition"]["conditions"][0]
-                .get("remainder")
-                .is_none()
+        let conditions = &json["if"]["any"];
+        assert_eq!(
+            conditions[0]["all"][0],
+            serde_json::json!({"divisor":2,"timezone":"Local"})
         );
-        assert_eq!(variants[3]["condition"]["conditions"][0]["remainder"], 1);
-        assert_eq!(variants[2]["condition"]["type"], "Or");
-        assert_eq!(variants[5]["condition"]["type"], "Or");
-        assert_eq!(variants[5]["params"]["plan_index"], 5);
+        let overnight = &conditions[5]["any"];
+        assert_eq!(overnight[0]["all"][0]["remainder"], 1);
+        assert_eq!(overnight[0]["all"][1]["time_from"], "20:00:00");
+        assert_eq!(overnight[1]["all"][0], conditions[0]["all"][0]);
+        assert_eq!(overnight[1]["all"][1]["time_until"], "04:00:00");
+        assert_eq!(json["overrides"][5]["params"]["plan_index"], 5);
     }
 
     #[test]
@@ -981,7 +902,7 @@ mod tests {
         let json = to_json(&task, &mut summary);
         assert_eq!(json["params"]["mode"], CUSTOM_MODE);
         assert_eq!(json["params"]["plan_index"], 1);
-        assert!(json.get("variants").is_none() || json["variants"].as_array().unwrap().is_empty());
+        assert!(json.get("overrides").is_none());
     }
 
     #[test]
@@ -994,13 +915,12 @@ mod tests {
         }"#;
         let file = write_schedule(schedule);
         let profile = infrast_profile("Custom", "/original/missing.json");
-        let (value, summary) = migrate(profile, Some(file.path())).unwrap();
+        let (json, summary) = migrate(profile, Some(file.path())).unwrap();
         assert!(summary.is_empty());
-        let json = serde_json::to_value(value).unwrap();
         let task = &json["tasks"][0];
         assert_eq!(task["params"]["mode"], CUSTOM_MODE);
         assert_eq!(task["params"]["filename"], file.path().to_str().unwrap());
-        assert_eq!(task["variants"].as_array().unwrap().len(), 2);
+        assert_eq!(task["overrides"].as_array().unwrap().len(), 2);
     }
 
     #[test]

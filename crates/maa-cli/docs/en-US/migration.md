@@ -92,7 +92,7 @@ maa migrate wpf gui.json daily.yaml --profile-name Default # choose one of its c
 
 - By default, the current configuration of the GUI is used. Without an output file, `gui.toml` is created next to `gui.json`. The command fails if the file exists.
 - The command tells you the client of the GUI. Set `client_type` in the profile to the same one.
-- Disabled tasks are kept with `enable = false`.
+- Disabled tasks are kept with `enable = false`, except for StartUp tasks, which are left out.
 - The opening times of event stages come from the events at the time of the migration, and are not updated later.
 - The paths of infrastructure plans stay the same. Check that they exist on this computer.
 

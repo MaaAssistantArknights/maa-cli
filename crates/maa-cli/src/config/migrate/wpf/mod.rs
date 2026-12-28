@@ -2,22 +2,57 @@ use std::{collections::BTreeMap, io::BufReader, path::Path};
 
 use anyhow::{Context, Result, bail, ensure};
 use log::trace;
+use maa_config::task::TaskFile;
+use maa_json_ext::{MapOps, object};
 use maa_question::{Resolver, Select};
 use maa_types::ClientType;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use super::{MigrationSummary, v1};
+use super::MigrationSummary;
 use crate::{config::Filetype, context::AppContext};
 
 const SUPPORTED_CONFIG_VERSION: u32 = 1;
 
-/// A task file of config v1, which is converted to config v2 before it is written.
-#[derive(Debug, Serialize)]
-pub(super) struct CliConfig {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    client_type: Option<ClientType>,
-    pub(super) tasks: Vec<Value>,
+#[derive(Serialize)]
+struct Override {
+    #[serde(rename = "if")]
+    condition: Value,
+    params: Value,
+}
+
+/// Without a fallback, skip the task when no stage or shift is available.
+fn scheduled_task(
+    kind: &str,
+    name: &str,
+    params: impl Serialize,
+    mut overrides: Vec<Override>,
+    has_fallback: bool,
+) -> Result<Value> {
+    let mut params = serde_json::to_value(params)?;
+    let mut task = object!("type" => kind, "name" => @if_some (!name.is_empty()).then_some(name));
+    if !has_fallback {
+        match overrides.as_mut_slice() {
+            [] => {}
+            [only] => {
+                task["if"] = only.condition.take();
+                params.merge(only.params.take());
+                overrides.clear();
+            }
+            _ => {
+                let conditions: Vec<_> = overrides
+                    .iter()
+                    .map(|item| item.condition.clone())
+                    .collect();
+                task["if"] = object!("any" => conditions);
+            }
+        }
+    }
+    task["params"] = params;
+    if !overrides.is_empty() {
+        task["overrides"] = serde_json::to_value(overrides)?;
+    }
+    Ok(task)
 }
 
 #[derive(Debug, Deserialize)]
@@ -42,35 +77,125 @@ pub(super) struct WpfConfig {
 
 impl WpfConfig {
     fn migrate_tasks(
-        &self,
+        mut self,
         summary: &mut MigrationSummary,
         custom_schedule: Option<&Path>,
         schedule_base: Option<&Path>,
-    ) -> Result<Option<CliConfig>> {
+    ) -> Result<Value> {
+        let client = self.gui.client_type().unwrap_or_default();
+        let mut sessions = Vec::new();
+        let mut start_game = false;
         let mut tasks = Vec::new();
         let mut schedule_applied = false;
-        for entry in &self.task_queue {
-            summary.warnings.extend(entry.warnings.iter().cloned());
-            if let Some(item) = entry.task.migrate_task(
-                &self.gui,
-                summary,
-                custom_schedule,
-                &mut schedule_applied,
-                schedule_base,
-            )? {
-                tasks.push(item);
+        for entry in &mut self.task_queue {
+            summary.warnings.append(&mut entry.warnings);
+            let task = match &entry.task {
+                WpfTask::StartUpTask(task) => {
+                    task.report_to(client, summary);
+                    if !task.is_enable {
+                        continue;
+                    }
+                    let account = task.account(client);
+                    if sessions.is_empty() {
+                        ensure!(
+                            !start_game && tasks.is_empty(),
+                            "move StartUp to the beginning of the task queue"
+                        );
+                    } else {
+                        ensure!(
+                            account.is_some(),
+                            "each StartUp needs an account when switching accounts"
+                        );
+                    }
+                    start_game = true;
+                    if let Some(account) = account {
+                        sessions.push(Session {
+                            account,
+                            tasks: Vec::new(),
+                        });
+                    }
+                    continue;
+                }
+                WpfTask::FightTask(task) => {
+                    task.report_to(summary);
+                    task.to_cli_task(client, summary)?
+                }
+                WpfTask::InfrastTask(task) => {
+                    task.report_to(summary);
+                    task.to_cli_task(
+                        summary,
+                        custom_schedule,
+                        &mut schedule_applied,
+                        schedule_base,
+                    )?
+                }
+                WpfTask::RecruitTask(task) => {
+                    task.report_to(summary);
+                    Value::try_from(task)?
+                }
+                WpfTask::MallTask(task) => {
+                    task.report_to(summary);
+                    Value::try_from(task)?
+                }
+                WpfTask::AwardTask(task) => {
+                    task.report_to(summary);
+                    Value::try_from(task)?
+                }
+                WpfTask::RoguelikeTask(task) => {
+                    task.report_to(summary);
+                    Value::try_from(task.as_ref())?
+                }
+                WpfTask::ReclamationTask(task) => {
+                    task.report_to(summary);
+                    Value::try_from(task)?
+                }
+                WpfTask::Unsupported { type_tag, name } => {
+                    summary.skip_task(type_tag, name.clone());
+                    continue;
+                }
+            };
+            match sessions.last_mut() {
+                Some(session) => session.tasks.push(task),
+                None => tasks.push(task),
             }
         }
-        if custom_schedule.is_some() && !schedule_applied {
-            bail!(
-                "`--custom-schedule` was provided, but the WPF profile is not using custom infrastructure scheduling"
-            );
+        ensure!(
+            custom_schedule.is_none() || schedule_applied,
+            "`--custom-schedule` was provided, but the WPF profile is not using custom infrastructure scheduling"
+        );
+        ensure!(
+            !tasks.is_empty() || !sessions.is_empty(),
+            "there are no tasks besides StartUp"
+        );
+        ensure!(
+            sessions.iter().all(|session| !session.tasks.is_empty()),
+            "each account needs at least one task besides StartUp"
+        );
+        if let Some((first, others)) = sessions.split_first_mut()
+            && others.iter().all(|session| session.tasks == first.tasks)
+        {
+            tasks = std::mem::take(&mut first.tasks);
+            for session in others {
+                session.tasks.clear();
+            }
         }
-        Ok(Some(CliConfig {
-            client_type: self.gui.client_type(),
-            tasks,
-        }))
+        let value = object!(
+            "version" => 2,
+            "start_game" => start_game,
+            "close_game" => false,
+            "tasks" => @if_some (!tasks.is_empty()).then_some(tasks),
+            "sessions" => @if_some (!sessions.is_empty()).then_some(serde_json::to_value(sessions)?),
+        );
+        TaskFile::deserialize(&value).context("Failed to convert the tasks to config v2")?;
+        Ok(value)
     }
+}
+
+#[derive(Serialize)]
+struct Session<'a> {
+    account: &'a str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tasks: Vec<Value>,
 }
 
 #[derive(Debug)]
@@ -115,13 +240,13 @@ pub(crate) fn wpf(
         profile.config_version
     );
     let configuration = select_configuration(profile, profile_name, &mut cx.resolver())?;
-    let (config, summary) = migrate_with_base(configuration, custom_schedule, file.parent())?;
-    let mut notes = Vec::new();
-    if config.client_type.is_none() {
-        notes.push("the client in the GUI is unknown, `Official` is assumed".to_owned());
-    }
-    let value = v1::convert_task(serde_json::to_value(config)?, &mut notes)
-        .context("Failed to convert the tasks to config v2")?;
+    let client = configuration.gui.client_type();
+    let starts_game = configuration
+        .gui
+        .runtime_settings
+        .as_ref()
+        .and_then(|r| r.start_game);
+    let (value, summary) = migrate_with_base(configuration, custom_schedule, file.parent())?;
 
     let mut temp_path = Default::default();
     let out = out.unwrap_or_else(|| {
@@ -138,7 +263,19 @@ pub(crate) fn wpf(
         .with_context(|| format!("Failed to write migrated file {}", out.display()))?;
 
     eprint!("{summary}");
-    v1::print_notes(&notes);
+    eprintln!("Please check:");
+    if client.is_none() {
+        eprintln!("  - the client in the GUI is unknown, `Official` is assumed");
+    }
+    eprintln!(
+        "  - `client_type` of the profile must be `{}`",
+        client.unwrap_or_default()
+    );
+    if value["start_game"] == true && starts_game != Some(true) {
+        eprintln!(
+            "  - The GUI did not enable StartGame. Now the game is always started if it is not running"
+        );
+    }
     eprintln!(
         "Experimental WPF migration: results may be inaccurate. Review the generated configuration before use."
     );
@@ -201,21 +338,17 @@ fn resolve_configuration_name(
 pub(super) fn migrate(
     config: WpfConfig,
     custom_schedule: Option<&Path>,
-) -> Result<(CliConfig, MigrationSummary)> {
-    let (config, summary) = migrate_with_base(config, custom_schedule, None)?;
-    v1::convert_task(serde_json::to_value(&config)?, &mut Vec::new())?;
-    Ok((config, summary))
+) -> Result<(Value, MigrationSummary)> {
+    migrate_with_base(config, custom_schedule, None)
 }
 
 pub(super) fn migrate_with_base(
     config: WpfConfig,
     custom_schedule: Option<&Path>,
     schedule_base: Option<&Path>,
-) -> Result<(CliConfig, MigrationSummary)> {
+) -> Result<(Value, MigrationSummary)> {
     let mut summary = MigrationSummary::default();
-    let value = config
-        .migrate_tasks(&mut summary, custom_schedule, schedule_base)?
-        .context("GUI configuration produced no CLI config")?;
+    let value = config.migrate_tasks(&mut summary, custom_schedule, schedule_base)?;
     Ok((value, summary))
 }
 
@@ -362,61 +495,6 @@ fn parse_wpf_task(value: Value) -> Result<QueueEntry> {
     Ok(QueueEntry { task, warnings })
 }
 
-impl WpfTask {
-    fn migrate_task(
-        &self,
-        gui: &WpfGuiSettings,
-        summary: &mut MigrationSummary,
-        custom_schedule: Option<&Path>,
-        schedule_applied: &mut bool,
-        schedule_base: Option<&Path>,
-    ) -> Result<Option<Value>> {
-        match self {
-            Self::StartUpTask(start_up) => {
-                start_up.report_to(gui, summary);
-                Ok(Some(serde_json::to_value(start_up.to_cli_task(gui))?))
-            }
-            Self::FightTask(fight) => {
-                fight.report_to(summary);
-                Ok(Some(serde_json::to_value(fight.to_cli_task(summary)?)?))
-            }
-            Self::InfrastTask(task) => {
-                task.report_to(summary);
-                Ok(Some(serde_json::to_value(task.to_cli_task(
-                    summary,
-                    custom_schedule,
-                    schedule_applied,
-                    schedule_base,
-                )?)?))
-            }
-            Self::RecruitTask(task) => {
-                task.report_to(summary);
-                Ok(Some(Value::try_from(task)?))
-            }
-            Self::MallTask(task) => {
-                task.report_to(summary);
-                Ok(Some(Value::try_from(task)?))
-            }
-            Self::AwardTask(task) => {
-                task.report_to(summary);
-                Ok(Some(Value::try_from(task)?))
-            }
-            Self::RoguelikeTask(task) => {
-                task.report_to(summary);
-                Ok(Some(Value::try_from(task.as_ref())?))
-            }
-            Self::ReclamationTask(task) => {
-                task.report_to(summary);
-                Ok(Some(Value::try_from(task)?))
-            }
-            Self::Unsupported { type_tag, name } => {
-                summary.skip_task(type_tag, name.clone());
-                Ok(None)
-            }
-        }
-    }
-}
-
 /// WPF GUI `Gui` object for the selected configuration.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -481,10 +559,10 @@ mod tests {
             ]
         }))?;
         let (cli, summary) = migrate(config, None)?;
-        assert_eq!(cli.tasks.len(), 9);
+        assert_eq!(cli["tasks"].as_array().unwrap().len(), 8);
         assert_eq!(summary.skipped_tasks[0].type_tag, "<missing $type>");
-        assert_eq!(cli.tasks[7]["params"]["enable"], false);
-        assert_eq!(cli.tasks[8]["params"]["stage"], "Annihilation");
+        assert_eq!(cli["tasks"][6]["params"]["enable"], false);
+        assert_eq!(cli["tasks"][7]["params"]["stage"], "Annihilation");
         let report = summary.to_string();
         for field in [
             "StagePlan",
