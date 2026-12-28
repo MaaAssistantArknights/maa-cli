@@ -1,21 +1,24 @@
+mod black_flow;
+mod fight;
+mod operators;
+mod roguelike;
+
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Deserializer, Serialize, de::IgnoredAny};
+pub use black_flow::*;
+pub use fight::*;
+pub use operators::*;
+pub use roguelike::*;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{OperBox, Room, StepName, ignore};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DropItem {
-    pub item_id: Option<String>,
+pub struct RecycledItem {
+    pub item_id: String,
     pub item_name: String,
     pub quantity: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Stage {
-    #[serde(rename = "stageCode")]
-    pub code: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,78 +54,202 @@ pub enum ExtraInfo {
         sanity_cost: Option<u32>,
     },
     StageDrops {
-        stage: Option<Stage>,
+        stage: Box<Stage>,
+        stars: i32,
+        /// Series count read from this settlement screen.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cur_times: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        annihilation_weekly_process: Option<[u32; 2]>,
         drops: Vec<DropItem>,
+        stats: Vec<DropStat>,
     },
-    /// Only the report time is available when sanity recognition fails.
     SanityBeforeStage {
-        report_time: Option<String>,
+        report_time: String,
         current_sanity: Option<i64>,
         max_sanity: Option<i64>,
     },
     UseMedicine {
         count: u32,
         is_expiring: bool,
+        medicines: Vec<Medicine>,
     },
+    StageQueueMissionCompleted {
+        stage_code: String,
+        stars: i32,
+    },
+    StageQueueStageNotFound {
+        stage_code: String,
+    },
+    StageQueueUnableToAgent {
+        stage_code: String,
+    },
+    #[serde(deserialize_with = "ignore")]
+    AnnihilationEntryNotFound,
+
     EnterFacility(Room),
-    #[serde(deserialize_with = "ignore")]
-    ProductIncorrect,
-    #[serde(deserialize_with = "ignore")]
-    ProductUnknown,
-    #[serde(deserialize_with = "ignore")]
-    ProductChanged,
-    #[serde(deserialize_with = "ignore")]
-    NotEnoughStaff,
+    ProductIncorrect {
+        #[serde(flatten)]
+        room: Room,
+        product: String,
+    },
+    ProductChanged {
+        #[serde(flatten)]
+        room: Room,
+        product: String,
+    },
+    ProductChangeFail(Room),
+    NotEnoughStaff(Room),
     ProductOfFacility {
         #[serde(flatten)]
-        room: Option<Room>,
+        room: Room,
         product: String,
+    },
+    CustomInfrastRoomsNotConfigured(Room),
+    CustomInfrastRoomGroupsMatch {
+        #[serde(flatten)]
+        room: Room,
+        group: String,
+    },
+    CustomInfrastRoomGroupsMatchFailed {
+        #[serde(flatten)]
+        room: Room,
+        reason: String,
+        groups: Option<Vec<String>>,
+    },
+    CustomInfrastRoomKeptUnchanged {
+        #[serde(flatten)]
+        room: Room,
+        reason: String,
     },
     CustomInfrastRoomOperators {
         #[serde(flatten)]
-        room: Option<Room>,
+        room: Room,
         names: Vec<String>,
-        candidates: Option<Vec<String>>,
+        candidates: Vec<String>,
     },
-    RecruitRobotTag {
-        tag: String,
+    InfrastConfirmButton(Room),
+    InfrastTrainingIdle(Room),
+    InfrastTrainingTimeLeft {
+        operator: String,
+        skill: String,
+        level: i32,
+        time: String,
+    },
+    InfrastTrainingCompleted {
+        operator: String,
+        skill: String,
+        level: i32,
+    },
+    CustomInfrastTraineeNotFound {
+        #[serde(flatten)]
+        room: Room,
+        candidates: Vec<String>,
+    },
+    CustomInfrastAssistantNotFound {
+        #[serde(flatten)]
+        room: Room,
+        candidates: Vec<String>,
+        working_excluded: Option<Vec<String>>,
+        low_mood_excluded: Option<Vec<String>>,
+    },
+    InfrastRecycleProduct {
+        drops: Vec<RecycledItem>,
+    },
+
+    RecruitTagsDetected {
+        tags: Vec<String>,
     },
     RecruitSpecialTag {
         tag: String,
+        tags: Vec<String>,
+    },
+    RecruitPreservedTag {
+        tag: String,
+        tags: Vec<String>,
     },
     RecruitResult {
         level: u32,
         tags: Vec<String>,
+        result: Vec<RecruitCombination>,
     },
     RecruitTagsSelected {
         tags: Vec<String>,
     },
     RecruitTagsRefreshed {
         count: u32,
+        refresh_limit: i32,
     },
-    StageInfo {
-        name: String,
+    RecruitNoPermit {
+        r#continue: bool,
+    },
+    RecruitPermitReserved {
+        current: i32,
     },
     #[serde(deserialize_with = "ignore")]
-    StageInfoError,
-    RoguelikeInvestment {
-        count: i64,
-        total: Option<i64>,
-        deposit: Option<i64>,
+    RecruitPermitCountRecognitionFailed,
+
+    CreditFullOnlyBuyDiscount {
+        credit: i32,
     },
-    RoguelikeSettlement {
-        #[serde(default, deserialize_with = "experience")]
-        exp: Option<i64>,
+    #[serde(deserialize_with = "ignore")]
+    SwitchThemeSkipped,
+    SwitchThemeNotFound {
+        theme: String,
+    },
+    DepotInfo(Depot),
+    OperBoxInfo(OperBox),
+    OperProgressDetail {
+        #[serde(flatten)]
+        plan: Box<ProgressPlan>,
+        result: String,
+        result_detail: String,
+    },
+    OperProgressSummary {
+        finished: Vec<ProgressPlan>,
+        success: i32,
+        failed: i32,
+        skipped: i32,
+    },
+
+    CopilotPrecheckFile {
+        nav_name: String,
+        filename: String,
+    },
+    CopilotListLoadTaskFileSuccess {
+        stage_name: String,
+        file_name: String,
+        id: i32,
     },
     BattleFormation {
         formation: Vec<String>,
     },
+    #[serde(deserialize_with = "ignore")]
+    BattleFormationParseFailed,
     BattleFormationSelected {
         selected: String,
+        group_name: String,
+    },
+    BattleFormationOperUnavailable {
+        oper_name: String,
+        requirement_type: String,
+    },
+    BattleFormationOperboxMatched {
+        matched_groups: Vec<FormationMatch>,
+    },
+    BattleFormationOperbox1Unmatched {
+        group_name: String,
+        may_borrow_oper: String,
     },
     CopilotAction {
         action: String,
         target: String,
+        doc: Box<str>,
+        doc_color: Box<str>,
+        elapsed_time: i32,
+    },
+    UnsupportedLevel {
+        level: String,
     },
     #[serde(rename = "SSSStage")]
     SssStage {
@@ -132,10 +259,160 @@ pub enum ExtraInfo {
     SssSettlement(Option<SettlementReason>),
     #[serde(rename = "SSSGamePass", deserialize_with = "ignore")]
     SssGamePass,
+    Finished {
+        filename: String,
+    },
+
+    StageInfo {
+        name: String,
+        size: u64,
+    },
     #[serde(deserialize_with = "ignore")]
-    UnsupportedLevel,
-    DepotInfo(Depot),
-    OperBoxInfo(OperBox),
+    StageInfoError,
+    #[serde(deserialize_with = "ignore")]
+    RoguelikeCombatEnd,
+    RoguelikeInvestment {
+        count: i64,
+        total: i64,
+        deposit: i64,
+    },
+    RoguelikeInvestmentReachLimit {
+        limit: i32,
+    },
+    #[serde(deserialize_with = "ignore")]
+    RoguelikeInvestmentReachFull,
+    RoguelikeSettlement(Box<Settlement>),
+    #[serde(deserialize_with = "ignore")]
+    MonthlySquadCompleted,
+    #[serde(deserialize_with = "ignore")]
+    DeepExplorationCompleted,
+    RoguelikeEvent {
+        name: String,
+        default_choose: i32,
+        choose_option: i32,
+    },
+    RoguelikeEncounterOptions {
+        options: Vec<EncounterOption>,
+    },
+    RoguelikeEventSelected(Box<SelectedEvent>),
+    #[serde(deserialize_with = "ignore")]
+    EncounterOcrError,
+    RoguelikeJieGardenTargetFound {
+        target_subtype: String,
+    },
+    BoskyPassageNode {
+        node_type: String,
+    },
+    RoguelikeCoppersExchangeInfo {
+        to_discard: String,
+        to_pickup: String,
+    },
+    RoguelikeCoppersRecognitionError {
+        recognized_name: String,
+    },
+    RoguelikeCollapsalParadigms {
+        cur: String,
+        prev: String,
+        deepen_or_weaken: i32,
+    },
+    FoldartalGainOcrNextLevel {
+        foldartal: String,
+    },
+
+    BlackFlowStrategyStarted {
+        profile: String,
+    },
+    BlackFlowStartRun {
+        status: String,
+        rewards: Option<Vec<String>>,
+    },
+    BlackFlowMilestoneChanged {
+        run_revision: u64,
+        observation_id: String,
+        floor: i32,
+        milestone_id: String,
+        status: String,
+        progress: i32,
+    },
+    BlackFlowStrategyResult(Box<StrategyResult>),
+    BlackFlowInventoryCleanup {
+        status: String,
+        name: Option<String>,
+    },
+    BlackFlowMapSummary(Box<MapSummary>),
+    BlackFlowRoutingDecision(Box<RoutingDecision>),
+    BlackFlowRoutingWarning(Box<RoutingWarning>),
+    BlackFlowNodeResolution(Box<NodeResolution>),
+
+    StrongholdStrategy {
+        name: String,
+        passed: i32,
+        target: i32,
+    },
+    StrongholdSettlement {
+        cleared: bool,
+        progress: i32,
+        total: i32,
+        attempted: i32,
+        strategy: String,
+    },
+    StrongholdStrategiesCompleted {
+        target: i32,
+    },
+    AutoRaisePotentialTotal {
+        total: i32,
+    },
+    AutoRaisePotentialProgress {
+        current: i32,
+        total: i32,
+        has_potential: bool,
+    },
+    PixelPaintProgress {
+        done: i32,
+        total: i32,
+        color: i32,
+    },
+    #[serde(deserialize_with = "ignore")]
+    MaterialSynthesisStart,
+    MaterialSynthesisMaterial {
+        material: String,
+        material_id: String,
+        rarity: i32,
+        depth: i32,
+        count: i32,
+    },
+    MaterialSynthesisIngredient {
+        material: String,
+        material_id: String,
+        depth: i32,
+        ingredient: i32,
+    },
+    MaterialSynthesisIngredientUnavailable {
+        material: String,
+        material_id: String,
+        depth: i32,
+        ingredient: i32,
+    },
+    MaterialSynthesisOperator {
+        material: String,
+        material_id: String,
+        reason: String,
+    },
+    MaterialSynthesisCraft {
+        material: String,
+        material_id: String,
+        count: i32,
+    },
+    MaterialSynthesisReturn {
+        material: String,
+        material_id: String,
+        depth: i32,
+    },
+    #[serde(deserialize_with = "ignore")]
+    MaterialSynthesisCompleted,
+    MaterialSynthesisFailed {
+        result: String,
+    },
     #[serde(other, deserialize_with = "ignore")]
     Unknown,
 }
@@ -161,11 +438,11 @@ fn experience<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> 
     enum Reading {
         Number(i64),
         Text(String),
-        Unreadable(IgnoredAny),
+        Missing(()),
     }
     Ok(match Reading::deserialize(d)? {
         Reading::Number(n) => Some(n),
         Reading::Text(text) => text.trim().parse().ok(),
-        Reading::Unreadable(_) => None,
+        Reading::Missing(()) => None,
     })
 }

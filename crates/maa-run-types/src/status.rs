@@ -263,6 +263,7 @@ mod tests {
             let info = ExtraInfo::UseMedicine {
                 count,
                 is_expiring: false,
+                medicines: vec![],
             };
             status.apply(&RunEvent::Message {
                 at,
