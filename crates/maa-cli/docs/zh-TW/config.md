@@ -144,7 +144,6 @@ version = 2
 [device]
 type = "AVD"
 avd_name = "demo"
-extras = "~/modavd"
 ```
 
 `AVD` 接受以下欄位，不支援 `ADB` 的其他欄位。
@@ -157,7 +156,7 @@ extras = "~/modavd"
 | `window` | `false` | 由 maa-cli 啟動時是否顯示模擬器的視窗 |
 | `gpu` | `host` | 由 maa-cli 啟動時的算繪方式，即模擬器的 `-gpu` 參數。`host` 使用顯示卡，顯示卡或驅動程式不支援時可以改為 `software`。Linux 上沒有 `DISPLAY` 時預設為 `auto`。該設定優先於虛擬裝置自己的設定 |
 | `sdk_path` | 自動尋找 | Android SDK 的目錄。預設依序使用 `ANDROID_HOME`、Android Studio 的預設目錄和 `PATH` 中的 `adb`、`emulator`。ModAVD 填寫其根目錄下的 `sdk` |
-| `extras` | | ModAVD 的根目錄，或包含 `extras/` 的目錄，見下文 |
+| `extras` | `true` | 使用 ModAVDExtras 加速螢幕擷取和觸控。設為 `false` 時不尋找也不下載該函式庫 |
 | `adb_lite` | `false` | 使用 MaaCore 內建的 ADB 客戶端代替 `adb` |
 
 `maa device start` 和 `maa device stop` 也可以啟動和停止設定了 `avd_name` 的模擬器。
@@ -166,7 +165,9 @@ extras = "~/modavd"
 
 在沒有桌面的 Linux 上，`auto` 使用軟體算繪，CPU 使用率較高。要使用顯示卡，可以透過 `GALLIUM_DRIVER=zink xvfb-run -a` 執行 maa，需要安裝 Xvfb 和顯示卡的 Mesa 驅動程式。
 
-設定 `extras` 後，MaaCore（v6.23.0 起）直接讀取模擬器的畫面，並透過主控台觸控，比 ADB 截圖快很多。ModAVD 內建所需的函式庫。使用官方模擬器時，從 [ModAVDExtras 的發行頁面][modavd]下載對應系統的函式庫，放在該目錄的 `extras/` 中。macOS 的函式庫只支援 Apple Silicon，Linux 的函式庫僅由其作者在 CI 中測試。找不到函式庫時，命令會報錯。
+啟用 `extras` 時，maa-cli 會先在 Android SDK 上一層目錄的 `extras/` 中尋找 ModAVD 內建的 [ModAVDExtras][modavd]。MaaCore（v6.23.0 起）透過此函式庫直接讀取模擬器畫面，並透過主控台觸控。模擬器啟用了 `GuestAngle` 功能時，使用此函式庫會使模擬器當機或截圖全黑，需要設定 `extras = false`。
+
+在 Apple Silicon Mac、Windows x86-64 和 Linux x86-64（glibc 2.34 起）上，找不到內建的函式庫時，maa-cli 會使用資料目錄（`maa dir data`）下的 `modavd/v1.0.2/extras/`。首次需要時自動下載並驗證 SHA-256，`--dry-run` 不會下載。下載或驗證失敗時，maa-cli 會發出警告，改用較慢的 ADB 截圖，下次執行時重試。其他平台不會自動下載。
 
 #### PlayCover
 

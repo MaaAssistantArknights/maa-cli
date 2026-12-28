@@ -214,7 +214,8 @@ fn profiles() {
         "device: { type: MuMu, path: ~/MuMu, index: 2, lifecycle: keep }",
         "device: { type: LDPlayer, path: ~/LDPlayer, extras: false }",
         "device: { type: AVD }",
-        "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, adb_lite: true, extras: ~/modavd }",
+        "device: { type: AVD, extras: false }",
+        "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, adb_lite: true, extras: true }",
         "\
 $schema: ./profile.schema.json
 client_type: txwy
@@ -251,6 +252,7 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "device: { type: LDPlayer, path: ~/LDPlayer, index: -1 }",
         "device: { type: ADB, extras: ~/modavd }",
         "device: { type: AVD, config: General }",
+        "device: { type: AVD, extras: ~/modavd }",
         "device: { type: AVD, adb_path: adb }",
         "device: { type: AVD, avd_name: '' }",
         "device: { type: AVD, touch_mode: MaaTouch }",

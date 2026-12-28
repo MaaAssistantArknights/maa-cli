@@ -7,6 +7,7 @@ mod error;
 use std::path::{Path, PathBuf};
 
 use device::DeviceConfig;
+pub use device::avd_extras;
 pub use error::Error;
 use log::warn;
 use maa_run_types::{
@@ -109,8 +110,7 @@ impl Profile {
     ///
     /// # Errors
     ///
-    /// Returns an error if device discovery fails, an AVD path is not UTF-8, or the configured
-    /// ModAVDExtras library cannot be found.
+    /// Returns an error if device discovery fails or an emulator path cannot be resolved as UTF-8.
     pub fn device_spec(&self, installation: Installation) -> Result<DeviceSpec, Error> {
         let client_type = self.context.client_type;
         let (connection, environment) = self.device.resolve(client_type, adb::online_device)?;
@@ -432,32 +432,43 @@ mod tests {
 
     #[test]
     fn avd_with_extras() -> Result<(), Box<dyn std::error::Error>> {
-        use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
+        use std::env::consts::{DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX};
 
-        let (root, installation) = installation(&["extras"]);
-        fs::write(
-            root.path()
-                .join("extras")
-                .join(format!("{DLL_PREFIX}modavd_extras{DLL_SUFFIX}")),
-            [],
-        )?;
-        let profile = with_device(&format!(
-            "{{ type = 'AVD', address = 'emulator-5554', extras = {0:?}, sdk_path = {0:?}, adb_lite = true }}",
-            root.path()
-        ));
-        let spec = profile.device_spec(installation)?;
+        let (root, installation) = installation(&["sdk", "extras"]);
+        let sdk = root.path().join("sdk");
+        let device =
+            format!("type = 'AVD', address = 'emulator-5554', sdk_path = {sdk:?}, adb_lite = true");
+        let profile = with_device(&format!("{{ {device} }}"));
+        assert!(profile.auto_avd_extras());
+        let spec = profile.device_spec(installation.clone())?;
         assert_eq!(spec.environment, None);
         assert_eq!(spec.connection.address, "emulator-5554");
         assert_eq!(
             Path::new(&spec.connection.adb_path),
-            root.path()
-                .join("platform-tools")
-                .join(format!("adb{}", std::env::consts::EXE_SUFFIX))
+            sdk.join("platform-tools").join(format!("adb{EXE_SUFFIX}"))
         );
         assert!(spec.connection.adb_lite);
         assert_eq!(spec.connection.config, "ModAVD");
         assert_eq!(spec.connection.touch_mode, TouchMode::ModAvdExtras);
+        assert!(spec.connection.extras.is_none());
+
+        fs::write(
+            root.path()
+                .join(format!("extras/{DLL_PREFIX}modavd_extras{DLL_SUFFIX}")),
+            [],
+        )?;
+        let spec = profile.device_spec(installation.clone())?;
         assert_eq!(json!(spec.connection.extras), json!({"root": root.path()}));
+
+        let disabled = with_device(&format!("{{ {device}, extras = false }}"));
+        assert!(!disabled.auto_avd_extras());
+        assert!(
+            disabled
+                .device_spec(installation)?
+                .connection
+                .extras
+                .is_none()
+        );
         Ok(())
     }
 

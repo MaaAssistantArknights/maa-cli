@@ -39,7 +39,7 @@ adb_lite = false
 # window = false # whether to show a window when starting the emulator
 # gpu = "host" # option -gpu when starting the emulator, for example "auto" or "software"
 # sdk_path = "~/Android/Sdk" # optional, contains platform-tools/adb and emulator/emulator
-# extras = "~/modavd" # optional, contains extras/ with the ModAVDExtras library
+# extras = true # use bundled ModAVDExtras or download it on first use
 
 [behavior]
 # Log in again after the game went offline: "never", "once" for each account (default) or "always"
