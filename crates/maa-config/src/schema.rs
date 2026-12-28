@@ -138,24 +138,13 @@ fn generate<T: JsonSchema>() -> Value {
 }
 
 /// Generates the JSON Schemas and their paths relative to the schema directory.
+#[cfg(feature = "schema")]
 pub fn schemas() -> [(&'static str, Value); 3] {
     [
         ("cli.schema.json", generate::<CLIConfig>()),
         ("v2/profile.schema.json", generate::<Profile>()),
         ("v2/task.schema.json", generate::<TaskFile>()),
     ]
-}
-
-#[test]
-fn files_are_up_to_date() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas");
-    for (name, schema) in schemas() {
-        let file = std::fs::read(dir.join(name)).unwrap_or_default();
-        assert!(
-            serde_json::from_slice(&file).is_ok_and(|file: Value| file == schema),
-            "{name} is outdated, run `cargo x schema`",
-        );
-    }
 }
 
 #[cfg(test)]

@@ -58,6 +58,9 @@ jobs:
           fi
           git-cliff --unreleased --use-branch-tags --tag "v$VERSION" --prepend CHANGELOG.md
 
+      - name: Update JSON Schemas
+        run: cargo x schema
+
       - name: Create Release Pull Request
         uses: peter-evans/create-pull-request@v8
         with:
@@ -67,6 +70,7 @@ jobs:
             crates/maa-cli/Cargo.toml
             Cargo.lock
             CHANGELOG.md
+            schemas
           commit-message: "chore(release): prepare for v${{ steps.version.outputs.version }}"
           title: "chore(release): prepare for v${{ steps.version.outputs.version }}"
           body: |
