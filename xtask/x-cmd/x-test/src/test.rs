@@ -4,7 +4,7 @@ use std::{
     env,
     ffi::OsString,
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{Command, Stdio},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -55,23 +55,39 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
         })?;
     }
 
-    let maa = |args: &[&str], env_vars: &EnvVars| {
-        let mut cmd = cargo();
+    // The program and its first arguments instead of a `Command`, which cannot be cloned, because
+    // maa-cli runs twice: to install MaaCore and to find it.
+    let mut maa = None;
+    if opts.package.is_none() && !coverage.coverage_test() {
+        Group::new("Build Tests").run(|| {
+            let mut cmd = cargo();
+            cmd.args(["test", "--locked", "--no-run"]);
+            cmd.args(&package_flags);
+            cmd.args(opts.test_args.iter().take_while(|arg| *arg != "--"));
+            cmd.env_vars(&env_vars);
+            cmd.run().context("Failed to build the tests")
+        })?;
+        // This also builds `maa`, which `cargo run` would build again with other features.
+        let name = format!("maa{}", env::consts::EXE_SUFFIX);
+        let program = env::current_exe()?.with_file_name(name);
+        maa = Some((program.into_os_string(), vec![]));
+    }
+    let (program, args) = maa.unwrap_or_else(|| {
+        let mut args = vec![];
         if coverage.coverage_run() {
-            cmd.args(LLVM_COV_ARGS);
-            cmd.arg("--no-report");
+            args.extend(LLVM_COV_ARGS);
+            args.push("--no-report");
         }
-        cmd.args(["run", "--package", "maa-cli", "--"]);
-        cmd.args(args);
-        cmd.env_vars(env_vars);
-        cmd
-    };
+        args.extend(["run", "--package", "maa-cli", "--"]);
+        ("cargo".into(), args)
+    });
 
     if opts.install_core {
         Group::new("Install MaaCore").run(|| {
-            maa(&["install", "beta"], &env_vars)
-                .run()
-                .context("Failed to install MaaCore")
+            let mut cmd = Command::new(&program);
+            cmd.args(&args).args(["install", "beta"]);
+            cmd.env_vars(&env_vars);
+            cmd.run().context("Failed to install MaaCore")
         })?;
     }
 
@@ -81,9 +97,10 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
         });
     } else {
         Group::new("Find MaaCore").run(|| -> Result<()> {
-            let output = maa(&["dir", "library"], &env_vars)
-                .stderr(Stdio::inherit())
-                .output()?;
+            let mut cmd = Command::new(&program);
+            cmd.args(&args).args(["dir", "library"]);
+            cmd.env_vars(&env_vars);
+            let output = cmd.stderr(Stdio::inherit()).output()?;
             ensure!(output.status.success(), "Failed to find MaaCore");
             let core_dir = PathBuf::from(String::from_utf8(output.stdout)?.trim_end());
             env_vars.push("MAA_CORE_DIR", core_dir.display().to_string());
@@ -96,21 +113,18 @@ pub fn run_tests(opts: TestOptions) -> Result<()> {
 
     if opts.clippy {
         Group::new("Clippy").run(|| {
-            let mut check = cargo();
-            check.args(["check", "--locked"]);
-            let mut clippy = cargo();
-            clippy.arg("clippy");
-
-            for cmd in [&mut check, &mut clippy] {
-                cmd.arg("--all-targets").args(&package_flags);
-                if !opts.no_all_features {
-                    cmd.arg("--all-features");
-                }
-                cmd.env_vars(&env_vars);
+            let mut cmd = cargo();
+            cmd.args(["clippy", "--locked", "--all-targets"]);
+            cmd.args(&package_flags);
+            if !opts.no_all_features {
+                cmd.arg("--all-features");
             }
-
-            check.env("CARGO_BUILD_WARNINGS", "deny").run()?;
-            clippy.args(["--", "-D", "clippy::all"]).run()
+            cmd.args(["--", "-D", "warnings"]);
+            // The additional lints of the workspace are only hints.
+            cmd.args(["-A", "clippy::pedantic"]);
+            cmd.args(["-A", "clippy::undocumented_unsafe_blocks"]);
+            cmd.env_vars(&env_vars);
+            cmd.run()
         })?;
     }
 

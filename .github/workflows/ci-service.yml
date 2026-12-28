@@ -16,6 +16,8 @@ on:
 env:
   RUST_BACKTRACE: full
   CARGO_TERM_COLOR: always
+  # Part of the key of rust-cache, which ignores `[profile]`. Increase it after changing a profile.
+  RUST_CACHE_VERSION: 1
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}

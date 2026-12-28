@@ -9,6 +9,8 @@ on:
 env:
   RUST_BACKTRACE: full
   CARGO_TERM_COLOR: always
+  # Part of the key of rust-cache, which ignores `[profile]`. Increase it after changing a profile.
+  RUST_CACHE_VERSION: 1
 
 # Cancel superseded PR runs, but keep each push in its own group.
 concurrency:
@@ -119,6 +121,8 @@ jobs:
       - name: Setup Cache
         if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' }}
       - name: Test
         # Coverage runs this test on x86-64 Linux and macOS.
         run: >-
@@ -172,6 +176,8 @@ jobs:
         uses: actions/checkout@v7
       - name: Setup Cache
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' }}
       - name: Test
         run: cargo x test --clippy --install-core
 
@@ -185,6 +191,8 @@ jobs:
         uses: actions/checkout@v7
       - name: Setup Cache
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' }}
       - name: Test with read-only home
         run: |
           cargo_home="${CARGO_HOME:-$HOME/.cargo}"
@@ -213,6 +221,8 @@ jobs:
         uses: actions/checkout@v7
       - name: Setup Cache
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name == 'push' }}
       - name: Test
         run: cargo x test --clippy --no-core-tests
 
