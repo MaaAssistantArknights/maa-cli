@@ -9,10 +9,7 @@ use maa_daemon::{Client, ClientError, Daemon, Listener};
 use maa_executor::Executor;
 use maa_run_types::{Outcome, Phase, RunId, RunInfo, TaskState, Waiting};
 use prettytable::{Table, format, row};
-use tokio::{
-    select,
-    time::{sleep, timeout},
-};
+use tokio::select;
 
 use crate::{
     context::AppContext,
@@ -32,10 +29,9 @@ pub fn executor(app: &AppContext) -> Result<Executor> {
     })
 }
 
-/// Serves other commands until an interrupt or a restart request.
-pub fn serve(app: &AppContext, idle_timeout: Duration, managed: bool) -> Result<()> {
+/// Serves other commands until interrupted.
+pub fn serve(app: &AppContext, idle_timeout: Duration) -> Result<()> {
     let daemon = Daemon::new(executor(app)?, idle_timeout);
-    let daemon = if managed { daemon.managed()? } else { daemon };
     worker::block_on(async {
         let listener = Listener::bind(app.dirs().state()).context("Failed to start the daemon")?;
         println!("The daemon is ready");
@@ -69,92 +65,36 @@ async fn interrupted() -> std::io::Result<()> {
     }
 }
 
-/// Executes a request remotely, or returns `None` if there is no daemon.
-pub async fn execute<T>(
-    app: &AppContext,
-    request: impl AsyncFn(Client) -> Result<T, ClientError>,
-) -> Result<Option<T>> {
-    let Some(client) = connect(app, false).await? else {
-        return Ok(None);
-    };
-    match request(client).await {
-        // Only an explicit refusal guarantees that the request had no effect.
-        Err(ClientError::Restarting) => match wait_for_restart(app).await? {
-            Some(client) => Ok(Some(request(client).await?)),
-            None => Ok(None),
-        },
-        result => Ok(Some(result?)),
+pub const RESTART: &str = "After all runs finish, run `maa daemon restart` for the service or restart `maa daemon serve` manually.";
+
+/// Only the absence of a daemon allows a command to run locally.
+pub async fn connect(app: &AppContext) -> Result<Option<Client>> {
+    match Client::connect(app.dirs().state(), NAME).await {
+        Ok(Some(client)) => {
+            if client.server() != NAME {
+                warn!(
+                    "Using daemon {} with client {NAME}. {RESTART}",
+                    client.server()
+                );
+            }
+            Ok(Some(client))
+        }
+        Ok(None) => Ok(None),
+        Err(error @ ClientError::ProtocolMismatch { .. }) => bail!("{error}. {RESTART}"),
+        Err(error) => Err(error).context("Failed to connect to the daemon"),
     }
 }
 
-const RESTART: &str = "run `maa daemon restart` or restart `maa daemon serve`";
-
-/// Connects to the daemon, or returns `None` if there is none.
-///
-/// If it does not use the installed program any more, it is asked to restart first. This is known
-/// from its version, an incompatible protocol, or because the program has just been `updated`.
-pub async fn connect(app: &AppContext, updated: bool) -> Result<Option<Client>> {
-    let mut client = match Client::connect(app.dirs().state(), NAME).await {
-        Ok(Some(client)) if updated || client.server() != NAME || !client.is_compatible() => client,
-        Err(ClientError::Restarting) => return wait_for_restart(app).await,
-        result => return result.context("Failed to connect to the daemon"),
-    };
-    match client.restart().await {
-        Ok(()) => {
-            warn!("Restarting the daemon of {}", client.server());
-            drop(client);
-            #[cfg(windows)]
-            if let Err(error) = crate::service::start_again() {
-                warn!("Failed to start the updated daemon: {error:#}");
-            }
-        }
-        Err(ClientError::Restarting) => {}
-        Err(ClientError::Refused(reason)) => {
-            warn!(
-                "The daemon still uses {} ({reason}), {RESTART}",
-                client.server()
-            );
-            return Ok(Some(client));
-        }
-        Err(error) => return Err(error.into()),
-    }
-    wait_for_restart(app).await
-}
-
-/// Connects to the daemon as soon as it has started again, or returns `None` if it does not.
-async fn wait_for_restart(app: &AppContext) -> Result<Option<Client>> {
-    let wait = async {
-        loop {
-            sleep(Duration::from_millis(100)).await;
-            match Client::connect(app.dirs().state(), NAME).await {
-                Ok(None) | Err(ClientError::Restarting | ClientError::Connection(_)) => {}
-                result => return Ok(result?),
-            }
-        }
-    };
-    timeout(Duration::from_secs(30), wait)
-        .await
-        .unwrap_or(Ok(None))
-}
-
-/// Connects to the running daemon, which can have another version.
-async fn connect_to_any(app: &AppContext) -> Result<Client> {
-    let client = Client::connect(app.dirs().state(), NAME)
+async fn require_daemon(app: &AppContext) -> Result<Client> {
+    connect(app)
         .await?
-        .context("There is no daemon, start it with `maa daemon serve`")?;
-    if client.server() != NAME || !client.is_compatible() {
-        warn!(
-            "The daemon belongs to {}, {RESTART} to use {NAME}",
-            client.server()
-        );
-    }
-    Ok(client)
+        .context("There is no daemon, start it with `maa daemon serve`")
 }
 
 /// Lists all runs.
 pub fn ps(app: &AppContext) -> Result<()> {
     worker::block_on(async {
-        let mut client = connect_to_any(app).await?;
+        let mut client = require_daemon(app).await?;
         let runs = client.runs().await?;
         print!("{}", runs_table(&runs, &TimeZone::system()));
         Ok(())
@@ -166,7 +106,7 @@ pub fn ps(app: &AppContext) -> Result<()> {
 /// Without an ID, this is the only run that has not ended.
 pub fn watch(app: &AppContext, id: Option<RunId>) -> Result<()> {
     worker::block_on(async {
-        let mut client = connect_to_any(app).await?;
+        let mut client = require_daemon(app).await?;
         let id = match id {
             Some(id) => id,
             None => {
@@ -194,7 +134,7 @@ pub fn watch(app: &AppContext, id: Option<RunId>) -> Result<()> {
 /// Without an ID, this is the only run that has not ended.
 pub fn cancel(app: &AppContext, ids: Vec<RunId>) -> Result<()> {
     worker::block_on(async {
-        let mut client = connect_to_any(app).await?;
+        let mut client = require_daemon(app).await?;
         let runs = client.runs().await?;
         let runs = runs_to_cancel(&runs, ids)?;
         if runs.is_empty() {
@@ -310,16 +250,6 @@ mod tests {
                 errors: Vec::new(),
             },
         }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn restart_times_out_without_a_daemon() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let app = AppContext::for_test_at(dir.path());
-        let start = tokio::time::Instant::now();
-        assert!(wait_for_restart(&app).await?.is_none());
-        assert_eq!(start.elapsed(), Duration::from_secs(30));
-        Ok(())
     }
 
     #[test]

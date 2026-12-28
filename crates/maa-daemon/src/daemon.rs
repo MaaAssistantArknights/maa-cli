@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use maa_executor::{Executor, device_dir};
 use maa_run_types::{DeviceSpec, RunStatus, Submission, WhenBusy};
 use tokio::{
-    sync::{Notify, mpsc, oneshot},
+    sync::{mpsc, oneshot},
     task::JoinHandle,
 };
 
@@ -70,8 +70,6 @@ pub struct Daemon {
     executor: Arc<Executor>,
     idle_timeout: Duration,
     runs: SharedRuns,
-    program: Option<same_file::Handle>,
-    pub(crate) restart_requested: Notify,
     /// The queues by the name of the device. They exist until the shutdown.
     queues: Mutex<HashMap<String, QueueHandle>>,
 }
@@ -91,47 +89,8 @@ impl Daemon {
             executor: Arc::new(executor),
             idle_timeout,
             runs: SharedRuns::default(),
-            program: None,
-            restart_requested: Notify::new(),
             queues: Mutex::default(),
         }
-    }
-
-    /// Allows clients to request a restart, because a service manager starts the program again
-    /// after it has exited with success.
-    ///
-    /// The launcher of the workers must use the same path of the program as the service.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the program cannot be opened, which is necessary to notice an update.
-    pub fn managed(mut self) -> std::io::Result<Self> {
-        self.program = Some(same_file::Handle::from_path(
-            self.executor.launcher.program(),
-        )?);
-        Ok(self)
-    }
-
-    pub(crate) fn restarting(&self) -> bool {
-        matches!(lock(&self.runs).check_open(), Err(Error::Restarting))
-    }
-
-    pub(crate) fn restart(&self) -> Result<()> {
-        let Some(original) = &self.program else {
-            return Err(Error::RestartRefused(
-                "the daemon was started without --managed",
-            ));
-        };
-        let current = same_file::Handle::from_path(self.executor.launcher.program())
-            .map_err(|_| Error::RestartRefused("the daemon program is no longer available"))?;
-        if &current == original {
-            return Err(Error::RestartRefused(
-                "the daemon program has not been replaced",
-            ));
-        }
-        lock(&self.runs).restart()?;
-        self.restart_requested.notify_one();
-        Ok(())
     }
 
     /// Adds a run to the queue of its device, and subscribes to it.
@@ -151,7 +110,6 @@ impl Daemon {
     /// - [`Error::Busy`]: The device is in use. Only for [`WhenBusy::Fail`].
     /// - [`Error::Device`]: The device cannot be opened for another reason. With
     ///   [`WhenBusy::Queue`], the run fails instead.
-    /// - [`Error::Restarting`]: The daemon has accepted a restart request.
     /// - [`Error::ShuttingDown`]: The daemon accepts no more runs.
     ///
     /// # Cancel safety
@@ -213,7 +171,7 @@ impl Daemon {
         device: DeviceSpec,
     ) -> impl Future<Output = Result<Vec<u8>>> + Send + use<> {
         answer(self.enqueue(device, |device, reply| {
-            lock(&self.runs).begin_operation(device)?;
+            lock(&self.runs).check_idle(device)?;
             Ok(Action::Screenshot(reply))
         }))
     }
@@ -234,7 +192,7 @@ impl Daemon {
         y: i32,
     ) -> impl Future<Output = Result<()>> + Send + use<> {
         answer(self.enqueue(device, |device, reply| {
-            lock(&self.runs).begin_operation(device)?;
+            lock(&self.runs).check_idle(device)?;
             Ok(Action::Click { x, y, reply })
         }))
     }
@@ -384,76 +342,6 @@ mod tests {
         assert_eq!(outcome(&second), Outcome::Succeeded);
         assert_eq!(program.daemon.list()[1], second);
         program.daemon.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn restart_requires_a_replaced_program_and_a_service_manager() {
-        let program = Program::new();
-        let path = program.dir.path().join("maa");
-        fs::write(&path, "old").unwrap();
-        let mut executor = program.other_program();
-        executor.launcher = maa_worker::Launcher::new(&path, ["worker"]);
-        let daemon = Daemon::new(executor, Duration::ZERO);
-        assert!(
-            matches!(daemon.restart(), Err(Error::RestartRefused(reason)) if reason.contains("--managed"))
-        );
-        let daemon = daemon.managed().unwrap();
-        assert!(
-            matches!(daemon.restart(), Err(Error::RestartRefused(reason)) if reason.contains("not been replaced"))
-        );
-        fs::rename(&path, program.dir.path().join("old")).unwrap();
-        assert!(
-            matches!(daemon.restart(), Err(Error::RestartRefused(reason)) if reason.contains("no longer available"))
-        );
-        fs::write(path, "new").unwrap();
-        daemon.restart().unwrap();
-        daemon.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn restart_requires_an_idle_daemon() {
-        let mut program = Program::new();
-        // The program at the worker path has a different identity from the original.
-        let original = tempfile::tempfile().unwrap();
-        program.daemon.program = Some(same_file::Handle::from_file(original).unwrap());
-        let daemon = &program.daemon;
-        let click = daemon.click(program.spec("a"), 640, 360);
-        drop(daemon.screenshot(program.spec("b")));
-        assert!(matches!(
-            daemon.restart(),
-            Err(Error::RestartRefused("a device operation is in progress"))
-        ));
-        click.await.unwrap();
-        daemon.screenshot(program.spec("b")).await.unwrap();
-
-        let mut submission = program.submission("a", "long");
-        submission.when_busy = WhenBusy::Fail;
-        let run = daemon.submit("client", submission);
-        // The device is reserved, but the run has no ID yet.
-        assert!(daemon.list().is_empty());
-        assert!(matches!(
-            daemon.restart(),
-            Err(Error::RestartRefused("a run has not finished"))
-        ));
-        let mut run = run.await.unwrap();
-        assert!(matches!(
-            daemon.restart(),
-            Err(Error::RestartRefused("a run has not finished"))
-        ));
-        daemon.cancel(run.info.id).unwrap();
-        finish(&mut run).await;
-
-        daemon.restart().unwrap();
-        assert!(matches!(daemon.restart(), Err(Error::Restarting)));
-        assert!(matches!(
-            program.submit(program.submission("a", "x")).await,
-            Err(Error::Restarting)
-        ));
-        assert!(matches!(
-            daemon.click(program.spec("b"), 1, 2).await,
-            Err(Error::Restarting)
-        ));
-        daemon.shutdown().await;
     }
 
     #[tokio::test]

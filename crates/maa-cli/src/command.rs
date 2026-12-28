@@ -337,9 +337,6 @@ pub(crate) enum DaemonCommand {
     ///
     /// This requires profiles of config v2. Ctrl-C cancels all runs.
     Serve {
-        /// Allow restart after an update. Use only with a service manager that restarts on success
-        #[arg(long)]
-        managed: bool,
         /// Close a device that was not used for this time in seconds
         ///
         /// Until then, the device stays connected if the last run has left the game open, so that

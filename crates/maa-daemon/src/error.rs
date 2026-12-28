@@ -17,10 +17,6 @@ pub enum Error {
     Device(maa_executor::Error),
     #[error("there is no run {0}")]
     NotFound(RunId),
-    #[error("{0}")]
-    RestartRefused(&'static str),
-    #[error("the daemon is restarting")]
-    Restarting,
     #[error("the daemon is shutting down")]
     ShuttingDown,
 }

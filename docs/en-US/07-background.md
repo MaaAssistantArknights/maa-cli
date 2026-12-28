@@ -114,9 +114,11 @@ On Windows, stopping or restarting the service immediately terminates running ta
 
 ### After updating maa-cli
 
-The background service won't use the new version until it restarts. During an update, maa-cli automatically restarts only an idle system service.
+After a successful update, `maa self update` reminds you to restart the background service if you use it. The update doesn't restart the service or interrupt running tasks.
 
-If you see a protocol version mismatch after updating, wait for active tasks to finish, then restart the service:
+The next time maa-cli connects, it warns you if the versions differ but the protocol is compatible, then continues using the service. If the protocol is incompatible, the command fails without running the task locally. Even if the connection succeeds, the old service may fail to start a task if it can't communicate with the new Worker.
+
+Wait for all running and queued tasks to finish, then restart the service to use the new version of maa-cli.
 
 - System service: Run `maa daemon restart`.
 - Manually started service: Press `Ctrl+C`, then run `maa daemon serve` again.

@@ -21,7 +21,7 @@ maa-executor    在一台设备上执行运行和操作
 - Daemon 不读取配置，也不处理条件。条件在客户端提交之前判断一次，排队期间不再改变。
 - Daemon 只接受本机当前用户的连接，不提供网络访问。
 - Daemon 不提供定时执行，由系统按 `maa schedule` 的设置调用 `maa run` 完成。
-- Daemon 在前台运行，由用户或服务管理器启动和停止。客户端只能请求重启由服务管理器管理的 Daemon。
+- Daemon 在前台运行，由用户或服务管理器启动和停止。客户端不会自动启动或重启 Daemon。
 
 ## 2. 保证
 
@@ -205,7 +205,6 @@ Rust 类型按以下规则转换为 JSON：
 | 方法 | 参数 | 结果 | 作用 |
 | --- | --- | --- | --- |
 | `hello` | `protocol`、`client` | `protocol`、`server` | 交换协议版本，必须是连接上的第一条消息 |
-| `daemon.restart` | | `{}` | 请求重启以使用更新后的程序 |
 | `run.submit` | `Submission` | `RunInfo` | 提交运行，并订阅它 |
 | `run.list` | | `RunInfo` 的数组 | 按编号列出排队、执行中和最近结束的运行 |
 | `run.subscribe` | `id` | `RunInfo` | 返回当前状态，并订阅之后的通知 |
@@ -219,15 +218,9 @@ Rust 类型按以下规则转换为 JSON：
 
 `protocol` 是 `u32` 类型的整数，当前为 1，只在修改不兼容时递增。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
 
-接口为实验性，协议版本可能随任何一次发布递增。以下部分永久不变，用于更新程序后重启旧 Daemon：
+接口为实验性，协议版本可能随任何一次发布递增。消息格式（每行一条 JSON-RPC 2.0 消息）和 `hello` 的格式保持不变，以便两端判断协议是否兼容。`hello` 的参数为 `protocol: u32`、`client: String`，结果为 `protocol: u32`、`server: String`。
 
-| 部分 | 内容 |
-| --- | --- |
-| 消息格式 | JSON-RPC 2.0，每行一条 |
-| `hello` | 参数 `protocol: u32`、`client: String`，结果 `protocol: u32`、`server: String` |
-| `daemon.restart` | 没有参数，接受时返回 `{}`，拒绝时在错误的 `message` 中说明原因 |
-
-两端的协议版本不同时，`hello` 仍然成功，连接保持可用。此时 Daemon 只接受 `daemon.restart`，其他方法返回 `protocol_mismatch`。
+两端的协议版本不同时，`hello` 仍然成功。客户端应断开连接，Daemon 对其他方法返回 `protocol_mismatch`。
 
 ### 通知
 
@@ -259,21 +252,11 @@ Rust 类型按以下规则转换为 JSON：
 | `busy` | 设备正在使用 |
 | `device_failed` | 不能打开设备，或直接操作失败 |
 | `not_found` | 没有该编号的运行 |
-| `restart_refused` | 不符合第 8 节的重启条件 |
-| `restarting` | Daemon 已接受重启请求，拒绝新的连接、重启请求、提交和直接操作 |
 | `shutting_down` | Daemon 正在退出 |
 
 ## 8. 退出
 
 Daemon 收到第一个中断或终止信号后，不再接受提交和直接操作，取消所有运行，等待它们结束并通知客户端，关闭所有设备，然后退出。收到第二个信号后立即退出。
-
-`daemon.restart` 只在以下条件全部满足时成功：
-
-- Daemon 由服务管理器管理，启动时指定了 `--managed`。
-- 没有未结束的运行和直接操作，包括排队和等待打开设备的请求。空闲的设备不影响重启。
-- 启动时使用的程序路径仍指向一个文件，且该文件已被替换。
-
-检查空闲状态和停止接受新工作是一个原子操作。接受请求后，Daemon 按收到终止信号的方式关闭设备，以状态码 0 退出。systemd 和 launchd 在程序正常退出后重新启动它，退出码非零时不重启，以免启动失败时反复重试。Windows 的任务计划程序不支持此设置，由收到成功答复的客户端在任务结束后启动服务。
 
 无论以何种方式退出，子进程随之退出，设备锁由系统释放。
 
@@ -286,15 +269,13 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 | 情况 | 处理 |
 | --- | --- |
 | 入口不存在，或没有程序监听 | 在本进程中执行 |
-| 已连接，maa-cli 版本或协议版本不同 | 请求重启 Daemon，最多请求一次 |
-| 接受重启请求，或返回 `restarting` | 最多等待 30 秒，向新的 Daemon 提交。没有 Daemon 时在本进程中执行，`--detach` 报错 |
-| 拒绝重启，协议版本相同 | 提示旧版本、拒绝原因和重启方法，通过旧 Daemon 执行 |
 | maa-cli 和协议版本相同 | 通过 Daemon 执行 |
-| 协议版本不同且无法重启 | 报错，提示重启 Daemon |
+| maa-cli 版本不同，协议版本相同 | 提示版本差异和重启方法，继续通过 Daemon 执行 |
+| 协议版本不同 | 报错，提示重启 Daemon，不在本进程中执行 |
 | 其他错误，例如权限不足或超时 | 报错 |
 | 提交后连接断开 | 报错，结果未知，不重试 |
 
-- 只有确定请求没有被接受时才能重新提交或在本进程中执行，否则同一个计划可能执行两次。
+- 连接后请求失败时不重试，也不改在本进程中执行，以免同一个计划执行两次。
 - 旧 Daemon 可以使用更新后的程序启动 Worker，两者必须使用相同版本的 Worker 协议。
 - `--dry-run` 和 v1 配置不使用 Daemon。
 
@@ -331,7 +312,7 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 | `maa watch [编号]` | 显示进度直到运行结束，然后输出汇总 |
 | `maa cancel [编号]...` | 取消一次或多次运行 |
 
-- `maa ps`、`maa watch` 和 `maa cancel` 需要 Daemon。这些命令不请求自动重启。协议版本相同但 maa-cli 版本不同时仍然可用，并提示重启 Daemon。协议版本不同时报错。
+- `maa ps`、`maa watch` 和 `maa cancel` 需要 Daemon。协议版本相同但 maa-cli 版本不同时仍然可用，并提示重启 Daemon。协议版本不同时报错。
 - 只有一次未结束的运行时，可以省略编号。有多次时报错，并列出它们的编号和名称。
 - `maa watch` 被中断时只停止显示，不取消运行。
 - `maa cancel` 从编号最大的运行开始取消，避免排队的运行在此期间开始。任意一个编号不存在时报错，不取消任何运行。没有需要取消的运行时成功。
@@ -341,7 +322,7 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 
 | 命令 | 作用 |
 | --- | --- |
-| `maa daemon serve [--managed] [--idle-timeout <秒>]` | 在前台运行 Daemon |
+| `maa daemon serve [--idle-timeout <秒>]` | 在前台运行 Daemon |
 | `maa daemon install [--idle-timeout <秒>]` | 安装并启动服务，以后在当前用户登录时启动。服务已经安装时替换它的设置 |
 | `maa daemon uninstall` | 停止并删除服务 |
 | `maa daemon start` | 启动已安装的服务。已有 Daemon 运行时直接成功 |
@@ -350,16 +331,14 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 | `maa daemon status` | 输出服务是否已经安装、Daemon 是否正在运行 |
 
 - 服务由系统的服务管理器执行：Linux 使用 systemd，macOS 使用 launchd，Windows 使用任务计划程序。其他系统和没有 systemd 的 Linux 报错。
-- `install` 使用 `serve --managed`，允许更新后重启。在终端中启动时不要加 `--managed`。
 - 服务未安装时，`start`、`stop`、`restart` 和 `uninstall` 报错，提示执行 `maa daemon install`。
 - `install`、`start` 和 `restart` 启动服务后等待 Daemon 可以使用。`stop`、`restart` 和 `uninstall` 停止服务后等待 Daemon 退出。不属于服务的 Daemon 正在运行时，`install`、`stop`、`restart` 和 `uninstall` 报错。
 - systemd 和 launchd 的服务使用安装时的 `PATH`、代理、`MAA_*`、`XDG_*_HOME`、`ANDROID_HOME` 和 `ANDROID_*_HOME`。任务计划程序不能保存变量，服务使用登录时的环境。
 - systemd 和 launchd 停止服务时发送终止信号，等待 Daemon 退出的时限分别为 120 秒和 60 秒。任务计划程序立即结束 Daemon，正在执行的运行没有结局。
-- `maa self update` 替换程序后也请求重启正在运行的 Daemon，仅在请求被拒绝时提示手动重启。
+- `maa self update` 替换程序成功后只输出提醒，不连接 Daemon。使用服务的用户可在所有运行结束后执行 `maa daemon restart`，前台运行的用户可自行停止并重新执行 `maa daemon serve`。
 
 ## 10. 使用者的责任
 
 - Daemon 使用自身的环境变量：通过 `PATH` 查找 `waydroid` 和 `open`，通过图形会话的变量启动 Waydroid、Android Emulator 和 PlayCover，通过 `ANDROID_AVD_HOME` 查找自定义位置的虚拟设备，通过代理的变量发送上报。自行配置服务管理器时，需要传入这些变量。
 - 自行配置的服务管理器停止 Daemon 时，应只向主进程发送终止信号，例如 systemd 的 `KillMode=process`，否则 Worker 同时被终止，任务不能正常停止，由 Daemon 启动的 Waydroid 和 Android Emulator 也会被结束。时限应长于停止任务的时限，建议 120 秒。超过时限被强制结束时，运行没有结局。
-- 自行配置服务管理器时，要支持更新后自动重启，应使用 `maa daemon serve --managed` 并设置正常退出后重启，例如 systemd 的 `Restart=on-success`。否则更新后需手动重启 Daemon。
 - 同一台手机的 USB 序列号和网络地址视为两台设备，不能同时使用。

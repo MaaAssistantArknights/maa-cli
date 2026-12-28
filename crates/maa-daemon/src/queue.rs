@@ -181,7 +181,6 @@ impl Queue {
             result.map_err(Error::from)
         }
         .await;
-        lock(&self.runs).end_operation();
         let _ = reply.send(result);
     }
 

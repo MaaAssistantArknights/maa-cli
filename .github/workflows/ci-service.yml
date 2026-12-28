@@ -93,7 +93,7 @@ jobs:
           mkdir -p "$config/profiles" "$config/tasks"
           echo "{ version: 2, device: { type: PlayCover, address: '127.0.0.1:1' } }" > "$config/profiles/default.yaml"
           echo '{ version: 2, tasks: [{ type: Mall, params: { enable: false } }] }' > "$config/tasks/daily.yaml"
-      - name: Replace the program, which restarts the daemon with the next run
+      - name: Keep using the running daemon until a manual restart
         run: |
           set -x
           bin="$RUNNER_TEMP/bin"
@@ -101,10 +101,11 @@ jobs:
           MAA_VERSION=0.0.0-test cargo build --locked --package maa-cli
           mv "$bin/$EXE" "$bin/old-$EXE"
           cp "target/debug/$EXE" "$bin/$EXE"
-          maa ps 2>&1 | grep -F 'The daemon belongs to maa-cli/'
-          MAA_DATA_DIR="$bin/data" maa closedown
-          "$bin/old-$EXE" ps 2>&1 | grep -F 'The daemon belongs to maa-cli/0.0.0-test,'
-          maa ps | grep -F closedown
+          MAA_DATA_DIR="$bin/data" maa closedown 2>&1 | grep -F 'Using daemon maa-cli/'
+          maa ps 2>&1 | grep -F 'with client maa-cli/0.0.0-test.'
+          "$bin/old-$EXE" ps | grep -F closedown
+          maa daemon restart
+          "$bin/old-$EXE" ps 2>&1 | grep -F 'Using daemon maa-cli/0.0.0-test '
       - name: Uninstall the daemon
         run: |
           maa daemon uninstall

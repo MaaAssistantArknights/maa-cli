@@ -87,13 +87,7 @@ pub(crate) struct Runs {
     finished: VecDeque<Arc<RunInfo>>,
     /// The devices that are being opened for a run that only exists if this succeeds.
     reserved: HashSet<String>,
-    operations: usize,
-    closing: Option<Closing>,
-}
-
-enum Closing {
-    Shutdown,
-    Restart,
+    closing: bool,
 }
 
 /// A run that has not finished.
@@ -158,39 +152,15 @@ impl Runs {
         Ok((handle, info, notifications))
     }
 
-    pub fn check_open(&self) -> Result<()> {
-        match self.closing {
-            None => Ok(()),
-            Some(Closing::Shutdown) => Err(Error::ShuttingDown),
-            Some(Closing::Restart) => Err(Error::Restarting),
+    fn check_open(&self) -> Result<()> {
+        if self.closing {
+            return Err(Error::ShuttingDown);
         }
-    }
-
-    /// Stops accepting work only if there is nothing left to do.
-    pub fn restart(&mut self) -> Result<()> {
-        self.check_open()?;
-        if !self.active.is_empty() || !self.reserved.is_empty() {
-            return Err(Error::RestartRefused("a run has not finished"));
-        }
-        if self.operations != 0 {
-            return Err(Error::RestartRefused("a device operation is in progress"));
-        }
-        self.closing = Some(Closing::Restart);
         Ok(())
-    }
-
-    pub fn begin_operation(&mut self, device: &str) -> Result<()> {
-        self.check_idle(device)?;
-        self.operations += 1;
-        Ok(())
-    }
-
-    pub fn end_operation(&mut self) {
-        self.operations -= 1;
     }
 
     /// Returns an error if there is already a run on a device.
-    fn check_idle(&self, device: &str) -> Result<()> {
+    pub fn check_idle(&self, device: &str) -> Result<()> {
         self.check_open()?;
         if self.is_busy(device) {
             return Err(Error::Busy);
@@ -305,7 +275,7 @@ impl Runs {
 
     /// Cancels all runs, and accepts no other ones.
     pub fn close(&mut self) {
-        self.closing.get_or_insert(Closing::Shutdown);
+        self.closing = true;
         let ids: Vec<_> = self.active.keys().copied().collect();
         for id in ids {
             let _ = self.cancel(id);
