@@ -125,6 +125,7 @@ maa import daily.yaml
 - **已停用的任務**：除已停用的「開始喚醒」外，其餘任務都會保留，停用狀態在 YAML 中寫作 `enable: false`。
 - **活動關卡**：檔案中記錄的是轉換時查到的活動時間，之後不會自動更新。
 - **自訂基建排班表**：檢查 `filename`。相對路徑以 `$MAA_CONFIG_DIR/infrast` 為基準，也可以在轉換時用 `--custom-schedule <檔案>` 指定排班檔。
+- **黑流樹海刷開局**需要 `blackflow_start_animals` 和 `blackflow_start_rewards`。沒有指定動物或獎勵時，轉換結果會保留 `[]` 和 `0`。
 
 最後，預覽匯入的任務：
 

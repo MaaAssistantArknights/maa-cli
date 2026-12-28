@@ -123,6 +123,7 @@ maa import daily.yaml
 - **비활성화한 작업**: 비활성화된 게임 시작 작업을 제외한 모든 작업이 유지됩니다. 비활성 상태는 YAML에서 `enable: false`로 표시됩니다.
 - **이벤트 스테이지**: 변환 시점에 조회한 이벤트 기간이 파일에 기록되며 이후 자동으로 갱신되지 않습니다.
 - **사용자 지정 기반시설 배치 계획**: `filename`을 확인하세요. 상대 경로는 `$MAA_CONFIG_DIR/infrast`를 기준으로 합니다. 변환할 때 `--custom-schedule <파일>`로 계획 파일을 지정할 수도 있습니다.
+- **BlackFlow 시작 조건 작업**에는 `blackflow_start_animals`와 `blackflow_start_rewards`가 모두 필요합니다. 동물이나 보상을 선택하지 않아도 변환된 작업에 `[]`와 `0`이 유지됩니다.
 
 마지막으로 가져온 작업을 미리 확인하세요.
 

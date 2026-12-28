@@ -254,7 +254,7 @@ mod tests {
         });
         let task: TaskPlan = from_value(raw.clone()).unwrap();
         assert_eq!(json!(task), raw);
-        assert!(matches!(task.params, TaskParams::Fight(p) if p.times == Some(2)));
+        assert!(matches!(task.params, TaskParams::Fight(p) if p.times.map(|n| n.get()) == Some(2)));
         let mut bad = raw.clone();
         bad["times"] = json!(4);
         assert!(from_value::<TaskPlan>(bad).is_err());

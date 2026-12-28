@@ -1,50 +1,14 @@
 use anyhow::bail;
-use clap::ValueEnum;
-use maa_task_params::Roguelike;
-
-#[repr(i8)]
-#[cfg_attr(test, derive(PartialEq, Debug))]
-#[derive(Clone, Copy)]
-pub enum Theme {
-    Phantom,
-    Mizuki,
-    Sami,
-    Sarkaz,
-    JieGarden,
-}
-
-impl Theme {
-    const fn to_str(self) -> &'static str {
-        match self {
-            Self::Phantom => "Phantom",
-            Self::Mizuki => "Mizuki",
-            Self::Sami => "Sami",
-            Self::Sarkaz => "Sarkaz",
-            Self::JieGarden => "JieGarden",
-        }
-    }
-}
-
-impl ValueEnum for Theme {
-    fn value_variants<'a>() -> &'a [Self] {
-        &[
-            Self::Phantom,
-            Self::Mizuki,
-            Self::Sami,
-            Self::Sarkaz,
-            Self::JieGarden,
-        ]
-    }
-
-    fn to_possible_value(&self) -> Option<clap::builder::PossibleValue> {
-        Some(clap::builder::PossibleValue::new(self.to_str()))
-    }
-}
+use clap::builder::{PossibleValuesParser, TypedValueParser};
+use maa_task_params::{Count, Difficulty, Roguelike, RoguelikeMode, RoguelikeTheme};
 
 #[derive(clap::Args)]
 pub struct RoguelikeParams {
     /// Theme of the roguelike
-    theme: Theme,
+    #[arg(value_parser = PossibleValuesParser::new([
+        "Phantom", "Mizuki", "Sami", "Sarkaz", "JieGarden",
+    ]).try_map(|s| s.parse::<RoguelikeTheme>()))]
+    theme: RoguelikeTheme,
     /// Mode of the roguelike
     ///
     /// 0: mode for score;
@@ -53,8 +17,10 @@ pub struct RoguelikeParams {
     /// 5: mode for collapsal paradigms, only for Sami, use with `expected_collapsal_paradigms`;
     /// 6: mode for monthly squad rewards;
     /// 7: mode for deep exploration rewards
-    #[arg(long, default_value = "0")]
-    mode: i32,
+    #[arg(long, default_value = "0",
+        value_parser = PossibleValuesParser::new(["0", "1", "4", "5", "6", "7"])
+            .try_map(|s| s.parse::<RoguelikeMode>()))]
+    mode: RoguelikeMode,
 
     // TODO: input localized names, maybe during initialization of tasks
 
@@ -72,14 +38,14 @@ pub struct RoguelikeParams {
 
     /// Stop after given count, if not given, never stop
     #[arg(long, alias = "start-count")]
-    starts_count: Option<i32>,
+    starts_count: Option<Count>,
 
     /// Difficulty, not valid for Phantom theme (no numerical difficulty)
     ///
     /// If the given difficulty is larger than the maximum difficulty of the theme, it will be
-    /// capped to the maximum difficulty. If not given, 0 will be used.
-    #[arg(long)]
-    difficulty: Option<i32>,
+    /// capped to the maximum difficulty. Omit or use -1 to keep the current difficulty.
+    #[arg(long, allow_negative_numbers = true)]
+    difficulty: Option<Difficulty>,
 
     // Investment related parameters
     /// Disable investment
@@ -93,7 +59,7 @@ pub struct RoguelikeParams {
     investment_with_more_score: bool,
     /// Stop exploration investment reaches given count
     #[arg(long)]
-    investments_count: Option<i32>,
+    investments_count: Option<Count>,
     /// Do not stop exploration when investment is full
     #[arg(long)]
     no_stop_when_investment_full: bool,
@@ -107,11 +73,11 @@ pub struct RoguelikeParams {
     use_nonfriend_support: bool,
 
     // Elite related parameters
-    /// Start with elite two
+    /// Start with elite two (mode 4 only)
     #[arg(long)]
     start_with_elite_two: bool,
     /// Only start with elite two
-    #[arg(long)]
+    #[arg(long, requires = "start_with_elite_two")]
     only_start_with_elite_two: bool,
 
     /// Stop exploration before final boss
@@ -148,39 +114,28 @@ impl super::Preset for RoguelikeParams {
         let theme = self.theme;
         let mode = self.mode;
 
-        match mode {
-            5 if !matches!(theme, Theme::Sami) => {
-                bail!("Mode 5 is only available in Sami theme");
-            }
-            0 | 1 | 4 | 6 | 7 => {}
-            2 => bail!("Mode 2 has been removed"),
-            3 => bail!("Mode 3 is not available"),
-            5 => {}
-            _ => bail!("Mode must be one of 0, 1, 4, 5, 6, or 7"),
-        }
-
         let mut params = Roguelike {
-            theme: Some(theme.to_str().to_owned()),
-            mode: Some(mode.into()),
+            theme: Some(theme),
+            mode: Some(mode),
             squad: self.squad,
             roles: self.roles,
             core_char: self.core_char,
-            starts_count: self.starts_count.map(i64::from),
+            starts_count: self.starts_count,
             stop_at_final_boss: Some(self.stop_at_final_boss),
             investment_enabled: Some(!self.disable_investment),
             ..Default::default()
         };
 
-        if matches!(theme, Theme::Phantom) {
+        if matches!(theme, RoguelikeTheme::Phantom) {
             if self.difficulty.is_some() {
                 log::warn!("Difficulty is not valid for Phantom theme, ignored");
             }
         } else {
-            params.difficulty = self.difficulty.map(i64::from);
+            params.difficulty = self.difficulty;
         }
 
         if !self.disable_investment {
-            params.investments_count = self.investments_count.map(i64::from);
+            params.investments_count = self.investments_count;
             params.investment_with_more_score = Some(self.investment_with_more_score);
             params.stop_when_investment_full = Some(!self.no_stop_when_investment_full);
         }
@@ -195,16 +150,16 @@ impl super::Preset for RoguelikeParams {
 
         // Theme specific parameters
         match theme {
-            Theme::Mizuki => {
+            RoguelikeTheme::Mizuki => {
                 params.refresh_trader_with_dice = Some(self.refresh_trader_with_dice);
             }
-            Theme::Sami => {
+            RoguelikeTheme::Sami => {
                 params.use_foldartal = Some(self.use_foldartal);
                 if !self.start_foldartals.is_empty() {
                     params.start_foldartal_list = Some(self.start_foldartals);
                 }
 
-                if mode == 5 {
+                if mode == RoguelikeMode::CollapsalParadigms {
                     if self.expected_collapsal_paradigms.is_empty() {
                         bail!(
                             "At least one expected collapsal paradigm is required when mode 5 is enabled"
@@ -215,7 +170,7 @@ impl super::Preset for RoguelikeParams {
                     params.expected_collapsal_paradigms = Some(self.expected_collapsal_paradigms);
                 }
             }
-            Theme::Sarkaz if mode == 1 => {
+            RoguelikeTheme::Sarkaz if mode == RoguelikeMode::Investment => {
                 params.start_with_seed = self.start_with_seed;
             }
             _ => {}
@@ -228,68 +183,20 @@ impl super::Preset for RoguelikeParams {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use clap::Parser;
     use maa_json_ext::{MapOps, object};
     use serde_json::Value;
 
-    use super::*;
-    use crate::command::{Command, parse_from};
-
-    mod theme {
-        use super::*;
-
-        #[test]
-        fn to_str() {
-            assert_eq!(Theme::Phantom.to_str(), "Phantom");
-            assert_eq!(Theme::Mizuki.to_str(), "Mizuki");
-            assert_eq!(Theme::Sami.to_str(), "Sami");
-            assert_eq!(Theme::Sarkaz.to_str(), "Sarkaz");
-            assert_eq!(Theme::JieGarden.to_str(), "JieGarden");
-        }
-
-        #[test]
-        fn value_variants() {
-            assert_eq!(Theme::value_variants(), &[
-                Theme::Phantom,
-                Theme::Mizuki,
-                Theme::Sami,
-                Theme::Sarkaz,
-                Theme::JieGarden,
-            ]);
-        }
-
-        #[test]
-        fn to_possible_value() {
-            assert_eq!(
-                Theme::Phantom.to_possible_value(),
-                Some(clap::builder::PossibleValue::new("Phantom"))
-            );
-            assert_eq!(
-                Theme::Mizuki.to_possible_value(),
-                Some(clap::builder::PossibleValue::new("Mizuki"))
-            );
-            assert_eq!(
-                Theme::Sami.to_possible_value(),
-                Some(clap::builder::PossibleValue::new("Sami"))
-            );
-            assert_eq!(
-                Theme::Sarkaz.to_possible_value(),
-                Some(clap::builder::PossibleValue::new("Sarkaz"))
-            );
-            assert_eq!(
-                Theme::JieGarden.to_possible_value(),
-                Some(clap::builder::PossibleValue::new("JieGarden"))
-            );
-        }
-    }
+    use crate::command::{Cli, Command};
 
     #[test]
-    fn parse_roguellike_params() {
+    fn parse_roguelike_params() {
         fn parse<I, T>(args: I) -> Result<Value, anyhow::Error>
         where
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,
         {
-            let command = parse_from(args).command;
+            let command = Cli::try_parse_from(args)?.command;
             match command {
                 Command::Roguelike { params, .. } => super::super::params(params),
                 _ => panic!("Not a Roguelike command"),
@@ -312,6 +219,22 @@ mod tests {
         for mode in ["2", "3", "8"] {
             assert!(parse(["maa", "roguelike", "Phantom", "--mode", mode]).is_err());
         }
+        assert!(parse(["maa", "roguelike", "Sarkaz", "--mode=10001"]).is_err());
+        assert!(parse(["maa", "roguelike", "Sarkaz", "--start-with-elite-two"]).is_err());
+        assert!(
+            parse([
+                "maa",
+                "roguelike",
+                "Sarkaz",
+                "--mode=4",
+                "--only-start-with-elite-two"
+            ])
+            .is_err()
+        );
+        assert_eq!(
+            parse(["maa", "roguelike", "JieGarden"]).unwrap()["theme"],
+            "JieGarden"
+        );
         for mode in ["6", "7"] {
             assert_eq!(
                 parse(["maa", "roguelike", "Phantom", "--mode", mode]).unwrap(),
@@ -321,6 +244,13 @@ mod tests {
                 )),
             );
         }
+
+        assert!(parse(["maa", "roguelike", "BlackFlow"]).is_err());
+        assert_eq!(
+            parse(["maa", "roguelike", "Sami", "--difficulty", "-1"]).unwrap()["difficulty"],
+            -1
+        );
+        assert!(parse(["maa", "roguelike", "Sami", "--difficulty=-2"]).is_err());
 
         // Difficulty is ignored for Phantom theme
         assert_eq!(
@@ -386,6 +316,7 @@ mod tests {
                 "maa",
                 "roguelike",
                 "Sarkaz",
+                "--mode=4",
                 "--use-support",
                 "--use-nonfriend-support",
                 "--start-with-elite-two",
@@ -395,6 +326,7 @@ mod tests {
             .unwrap(),
             default_params.join(object!(
                 "theme" => "Sarkaz",
+                "mode" => 4,
                 "use_support" => true,
                 "use_nonfriend_support" => true,
                 "start_with_elite_two" => true,
@@ -478,7 +410,7 @@ mod tests {
             )),
         );
         assert!(
-            <crate::command::Cli as clap::Parser>::try_parse_from([
+            Cli::try_parse_from([
                 "maa",
                 "roguelike",
                 "Sarkaz",

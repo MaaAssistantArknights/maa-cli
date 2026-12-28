@@ -7,6 +7,8 @@ use serde::{
 };
 use serde_json::{Map, Number, Value};
 
+use crate::{BoundedInt, Threshold};
+
 fn input_fields(input: Value) -> Result<Map<String, Value>, String> {
     let Value::Object(fields) = input else {
         return Err("an input must be an object, such as `{ default: 1 }`".to_owned());
@@ -130,17 +132,32 @@ impl InputSpec for i64 {
 impl InputSpec for String {
     type Fields = Ask<StringTag, String>;
 }
-impl InputSpec for Number {
-    type Fields = NumberInput;
+impl InputSpec for i32 {
+    type Fields = Ask<IntTag, i32>;
+}
+impl InputSpec for Threshold {
+    type Fields = ThresholdInput;
 }
 
 /// A numeric parameter accepts integer and floating-point questions.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
-pub enum NumberInput {
-    Int(InputFields<i64>),
-    Float(Ask<FloatTag, Number>),
+pub enum ThresholdInput {
+    Int(InputFields<BoundedInt<0, 1>>),
+    Float(Ask<FloatTag, Threshold>),
+}
+
+impl<'de> Deserialize<'de> for ThresholdInput {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let fields = input_fields(Value::deserialize(deserializer)?).map_err(D::Error::custom)?;
+        match input_type(&fields).map_err(D::Error::custom)? {
+            InputType::Int => Ask::from_fields(fields).map(Self::Int),
+            InputType::Float => Ask::from_fields(fields).map(Self::Float),
+            _ => return Err(D::Error::custom("expected an int or float question")),
+        }
+        .map_err(D::Error::custom)
+    }
 }
 
 /// A question for a parameter unknown to this version of maa-cli.
@@ -163,12 +180,7 @@ impl<'de> Deserialize<'de> for AnyInput {
 
 impl AnyInput {
     fn parse(fields: Map<String, Value>) -> serde_json::Result<Self> {
-        let kind = match fields.get("type") {
-            Some(value) => InputType::deserialize(value)?,
-            None => infer_type(&fields)
-                .ok_or_else(|| <serde_json::Error as serde::de::Error>::missing_field("type"))?,
-        };
-        match kind {
+        match input_type(&fields)? {
             InputType::Bool => Tagged::from_fields(fields).map(Self::Bool),
             InputType::Int => Ask::from_fields(fields).map(Self::Int),
             InputType::Float => Ask::from_fields(fields).map(Self::Float),
@@ -229,7 +241,7 @@ impl Tagged<BoolTag, Confirm> {
     }
 }
 
-impl NumberInput {
+impl ThresholdInput {
     pub(crate) fn set_default_description(&mut self, name: &str) {
         match self {
             Self::Int(input) => input.set_default_description(name),
@@ -244,9 +256,9 @@ impl NumberInput {
         }
     }
 
-    pub(crate) fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Number, Error> {
+    pub(crate) fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Threshold, Error> {
         match self {
-            Self::Int(input) => input.resolve(resolver).map(Number::from),
+            Self::Int(input) => input.resolve(resolver).map(Threshold::from),
             Self::Float(input) => input.resolve(resolver),
         }
     }
@@ -275,6 +287,14 @@ impl<K, T> Ask<K, T> {
             Self::Inquiry(input) => input.question.resolve(resolver),
             Self::Select(input) => input.question.resolve(resolver),
         }
+    }
+}
+
+fn input_type(fields: &Map<String, Value>) -> serde_json::Result<InputType> {
+    match fields.get("type") {
+        Some(value) => InputType::deserialize(value),
+        None => infer_type(fields)
+            .ok_or_else(|| <serde_json::Error as serde::de::Error>::missing_field("type")),
     }
 }
 

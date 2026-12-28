@@ -262,7 +262,8 @@ impl WpfInfrastTask {
                 .filter(|room| room.is_enabled && !room.room.is_empty())
                 .map(|room| room.room.clone())
                 .collect(),
-            drones: (!custom).then(|| self.uses_of_drones.clone()),
+            drones: (!custom && !self.uses_of_drones.is_empty())
+                .then(|| self.uses_of_drones.clone()),
             // Prefer f64 so TOML/JSON emit `0.3` instead of the f32 binary expansion.
             threshold: Some(f64::from(self.dorm_threshold) / 100.0),
             replenish: Some(self.originium_shard_auto_replenishment),

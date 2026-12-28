@@ -1,4 +1,4 @@
-use maa_task_params::{Fight, TaskParams};
+use maa_task_params::{Count, Fight, InfrastMode, TaskParams};
 
 use crate::{RecruitAction, TaskDetail, TaskPlan};
 
@@ -48,7 +48,9 @@ pub(crate) fn rest(task: &TaskPlan, done: Option<&TaskDetail>) -> Rest {
             lower(params.investments_count.as_mut(), invested)
         }
         // This would change the shifts again.
-        (TaskParams::Infrast(params), _) if params.mode == Some(ROTATION) => return Rest::Unknown,
+        (TaskParams::Infrast(params), _) if params.mode == Some(InfrastMode::Rotation) => {
+            return Rest::Unknown;
+        }
         (TaskParams::Mall(params), _) => {
             // The battle for credits may have been fought already.
             if let Some(credit_fight) = &mut params.credit_fight {
@@ -72,9 +74,6 @@ pub(crate) fn rest(task: &TaskPlan, done: Option<&TaskDetail>) -> Rest {
     }
 }
 
-/// The mode of an `Infrast` task that uses the shifts prepared in the game.
-const ROTATION: i64 = 20000;
-
 /// Returns whether a `Fight` task goes through all stages of an event that has been opened again.
 fn reopens_event(params: &Fight) -> bool {
     const PREFIX: &str = "SSReopen-";
@@ -85,12 +84,12 @@ fn reopens_event(params: &Fight) -> bool {
 
 /// Lowers a limit by what is done, and returns whether it has been reached. Does nothing if there
 /// is no such limit.
-fn lower(limit: Option<&mut i64>, done: i64) -> bool {
+fn lower(limit: Option<&mut Count>, done: i64) -> bool {
     if done > 0
         && let Some(limit) = limit
     {
-        *limit = limit.saturating_sub(done).max(0);
-        return *limit == 0;
+        *limit = limit.remaining(done);
+        return *limit == Count::MIN;
     }
     false
 }

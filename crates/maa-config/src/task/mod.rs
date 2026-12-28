@@ -549,7 +549,7 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
             (
                 "{ type: Fight, overrides: [{ if: { weekdays: [Mon] }, params: {} }, \
                  { if: { weekdays: [Tue] }, params: { medicine: '1' } }] }",
-                "tasks[0]: tasks: overrides[1].params.medicine: invalid type: string \"1\", expected i64",
+                "tasks[0]: tasks: overrides[1].params.medicine: invalid type: string \"1\", expected i32",
             ),
         ] {
             assert_error(&format!("{{ version: 2, tasks: [{task}] }}"), expected);
@@ -581,11 +581,11 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
         for (params, expected) in [
             (
                 "params: { times: '1' }",
-                "tasks[0]: tasks: params.times: invalid type: string \"1\", expected i64",
+                "tasks[0]: tasks: params.times: invalid type: string \"1\", expected i32",
             ),
             (
                 "params: { stone: 0.5 }",
-                "tasks[0]: tasks: params.stone: invalid type: floating point `0.5`, expected i64",
+                "tasks[0]: tasks: params.stone: invalid type: floating point `0.5`, expected i32",
             ),
             (
                 "params: { drops: ['30012'] }",

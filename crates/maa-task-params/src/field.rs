@@ -1,62 +1,29 @@
 use std::collections::BTreeMap;
 
-use maa_types::TaskType;
 use serde::{Deserialize, Deserializer, de::Error as _};
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 
-use crate::{InputType, PROFILE_PARAMS, fields};
-
-/// The type of a parameter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Bool,
-    Int,
-    Number,
-    String,
-    Ints,
-    Strings,
-    IntMap,
-    Array,
-    Object,
-}
+use crate::{PROFILE_PARAMS, ParadoxList};
 
 pub(crate) trait FieldType: Clone {
-    const KIND: Kind;
-
     fn merge(&mut self, other: &Self) {
         self.clone_from(other);
     }
 }
 
-macro_rules! field_types {
-    ($($ty:ty => $kind:ident),* $(,)?) => {
-        $(impl FieldType for $ty {
-            const KIND: Kind = Kind::$kind;
-        })*
-    };
-}
+impl<T: crate::InputSpec + Clone> FieldType for T {}
+impl<T: Clone> FieldType for Vec<T> {}
+impl FieldType for ParadoxList {}
 
-field_types! {
-    bool => Bool,
-    i64 => Int,
-    Number => Number,
-    String => String,
-    Vec<i64> => Ints,
-    Vec<String> => Strings,
-    Vec<Value> => Array,
-}
-
-impl FieldType for BTreeMap<String, i64> {
-    const KIND: Kind = Kind::IntMap;
-
+impl<K: Ord + Clone, V: Clone> FieldType for BTreeMap<K, V> {
     fn merge(&mut self, other: &Self) {
-        self.extend(other.iter().map(|(key, value)| (key.clone(), *value)));
+        for (key, value) in other {
+            self.insert(key.clone(), value.clone());
+        }
     }
 }
 
 impl FieldType for Map<String, Value> {
-    const KIND: Kind = Kind::Object;
-
     fn merge(&mut self, other: &Self) {
         for (name, value) in other {
             match (self.get_mut(name), value) {
@@ -78,26 +45,8 @@ pub(crate) fn merge<T: FieldType>(current: &mut Option<T>, other: &Option<T>) {
     }
 }
 
-pub(crate) struct Field {
-    pub name: &'static str,
-    pub kind: Kind,
-    pub input: bool,
-}
-
-impl Field {
-    pub const fn new<T: FieldType>(name: &'static str, input: bool) -> Self {
-        Self {
-            name,
-            kind: T::KIND,
-            input,
-        }
-    }
-}
-
-fn excluded_inputs(fields: &[Field]) -> impl Iterator<Item = &'static str> + '_ {
-    PROFILE_PARAMS
-        .into_iter()
-        .chain(fields.iter().filter(|f| !f.input).map(|f| f.name))
+fn excluded_inputs<'a>(fields: &'a [&'static str]) -> impl Iterator<Item = &'static str> + 'a {
+    PROFILE_PARAMS.into_iter().chain(fields.iter().copied())
 }
 
 pub(crate) fn extra_params<'de, D: Deserializer<'de>>(
@@ -118,7 +67,7 @@ pub(crate) fn extra_params<'de, D: Deserializer<'de>>(
 
 pub(crate) fn extra_inputs<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     de: D,
-    fields: &[Field],
+    fields: &[&'static str],
 ) -> Result<BTreeMap<String, T>, D::Error> {
     let extra: BTreeMap<String, T> =
         serde_path_to_error::deserialize(de).map_err(D::Error::custom)?;
@@ -144,27 +93,9 @@ pub(crate) fn parameter_keys(schema: &mut schemars::Schema) {
 }
 
 #[cfg(feature = "schema")]
-pub(crate) fn input_keys(schema: &mut schemars::Schema, fields: &[Field]) {
+pub(crate) fn input_keys(schema: &mut schemars::Schema, fields: &[&'static str]) {
     let object = schema.ensure_object();
     for name in excluded_inputs(fields) {
         object["properties"][name] = false.into();
-    }
-}
-
-/// Returns the fields that a task file can set, excluding those supplied by the profile.
-pub fn known(kind: TaskType) -> impl Iterator<Item = (&'static str, Kind)> {
-    fields(kind).iter().map(|field| (field.name, field.kind))
-}
-
-impl Kind {
-    /// Returns the kinds of answers that can supply this type.
-    pub const fn answers(self) -> &'static [InputType] {
-        match self {
-            Self::Bool => &[InputType::Bool],
-            Self::Int => &[InputType::Int],
-            Self::Number => &[InputType::Int, InputType::Float],
-            Self::String => &[InputType::String],
-            Self::Ints | Self::Strings | Self::IntMap | Self::Array | Self::Object => &[],
-        }
     }
 }

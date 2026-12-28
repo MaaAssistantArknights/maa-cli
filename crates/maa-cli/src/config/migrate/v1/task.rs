@@ -1557,7 +1557,7 @@ tasks:
             ),
             (
                 "tasks: [{ type: Award }, { type: Fight, params: { times: '1' } }]".to_owned(),
-                "`tasks[1]`: tasks[0]: params.times: invalid type: string \"1\", expected i64",
+                "`tasks[1]`: tasks[0]: params.times: invalid type: string \"1\", expected i32",
             ),
             (
                 "tasks: [{ type: Fight, params: { drops: { '30012': { default: 1 } } } }]"

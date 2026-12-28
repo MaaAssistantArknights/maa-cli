@@ -1,7 +1,12 @@
-use std::collections::BTreeMap;
+use maa_task_params::{Count, Fight, Series};
 
-use anyhow::{Context, bail};
-use maa_task_params::Fight;
+fn parse_drop(drop: &str) -> Result<(String, Count), String> {
+    let (id, count) = drop.split_once('=').ok_or("expected item_id=count")?;
+    let count = count
+        .parse()
+        .map_err(|e| format!("invalid drop count: {e}"))?;
+    Ok((id.to_owned(), count))
+}
 
 #[derive(clap::Args)]
 pub struct FightParams {
@@ -9,28 +14,28 @@ pub struct FightParams {
     stage: Option<String>,
     #[clap(short, long)]
     /// Maximum number of medicine (Sanity Potion) used to fight, default to 0
-    medicine: Option<i32>,
+    medicine: Option<Count>,
     #[clap(long, conflicts_with = "expiring_medicine")]
     /// Use medicine expiring within the given number of days, 0 disables expiring medicine
-    medicine_expire_days: Option<i32>,
+    medicine_expire_days: Option<Count>,
     #[clap(long, hide = true)]
     /// Deprecated: number of expiring medicine used to fight, default to 0
     expiring_medicine: Option<i32>,
     #[clap(long)]
     /// Number of stone (Originite Prime) used to fight, default to 0
-    stone: Option<i32>,
+    stone: Option<Count>,
     #[clap(long)]
     /// Exit after fighting given times, default to infinite
-    times: Option<i32>,
-    #[clap(short = 'D', long, action = clap::ArgAction::Append)]
+    times: Option<Count>,
+    #[clap(short = 'D', long, value_parser = parse_drop)]
     /// Exit after collecting given number of drops, default to no limit
     ///
     /// Example: `-D30012=100` to exit after get 100 Orirock Cube,
     /// 30012 is the item ID of Orirock Cube, you can find it at `item_index.json`.
     /// You can specify multiple drops, by repeating this option,
     /// e.g. `-D30012=100 -D30011=100` to exit after get 100 Orirock or 100 Orirock Cube.
-    drops: Vec<String>,
-    #[clap(long)]
+    drops: Vec<(String, Count)>,
+    #[clap(long, allow_negative_numbers = true)]
     /// Repeat times of single proxy combat (-1 ~ 10), default to 1
     ///
     /// - -1: disable switching series,
@@ -39,7 +44,7 @@ pub struct FightParams {
     /// - 1 ~ 10: use the specified number of times (default to 1).
     ///
     /// Clients with older resources only accept -1 ~ 6.
-    series: Option<i32>,
+    series: Option<Series>,
     #[clap(long)]
     /// Whether to use Originites like Dr. Grandet
     ///
@@ -56,55 +61,29 @@ impl super::Preset for FightParams {
             log::warn!("--expiring-medicine is deprecated; use --medicine-expire-days instead");
         }
 
-        let mut params = Fight {
+        Ok(Fight {
             stage: Some(self.stage.unwrap_or_default()),
             dr_grandet: Some(self.dr_grandet),
-            medicine: self.medicine.map(i64::from),
-            medicine_expire_days: self.medicine_expire_days.map(i64::from),
-            expiring_medicine: self.expiring_medicine.map(i64::from),
-            stone: self.stone.map(i64::from),
-            times: self.times.map(i64::from),
-            series: self.series.map(i64::from),
+            medicine: self.medicine,
+            medicine_expire_days: self.medicine_expire_days,
+            expiring_medicine: self.expiring_medicine,
+            stone: self.stone,
+            times: self.times,
+            series: self.series,
+            drops: (!self.drops.is_empty()).then(|| self.drops.into_iter().collect()),
             ..Default::default()
-        };
-
-        let drops = self.drops;
-        if !drops.is_empty() {
-            let mut drop_map = BTreeMap::new();
-
-            for drop in drops {
-                let mut parts = drop.split('=');
-                let item_id = parts.next();
-                let count = parts.next();
-
-                match (item_id, count) {
-                    (Some(item_id), Some(count)) => {
-                        let count: i32 = count
-                            .parse()
-                            .with_context(|| format!(" Failed to parse drop count: {count}"))?;
-
-                        drop_map.insert(item_id.to_owned(), count.into());
-                    }
-                    _ => {
-                        bail!("Invalid drop format: {}", drop)
-                    }
-                }
-            }
-
-            params.drops = Some(drop_map);
-        }
-
-        Ok(params)
+        })
     }
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use clap::Parser;
     use maa_json_ext::{MapOps, object};
     use serde_json::Value;
 
-    use crate::command::{Command, parse_from};
+    use crate::command::{Cli, Command};
 
     #[test]
     fn parse_fight_params() {
@@ -113,7 +92,7 @@ mod tests {
             I: IntoIterator<Item = T>,
             T: Into<std::ffi::OsString> + Clone,
         {
-            let command = parse_from(args).command;
+            let command = Cli::try_parse_from(args)?.command;
             match command {
                 Command::Fight { params, .. } => super::super::params(params),
                 _ => panic!("Not a Fight command"),
@@ -186,12 +165,19 @@ mod tests {
             ))
         );
 
+        assert_eq!(
+            parse(["maa", "fight", "--series", "-1"]).unwrap()["series"],
+            -1,
+        );
+        for invalid in ["--series=11", "--medicine=-1", "-D30011=-1"] {
+            assert!(parse(["maa", "fight", invalid]).is_err());
+        }
         assert!(
-            <crate::command::Cli as clap::Parser>::try_parse_from([
+            parse([
                 "maa",
                 "fight",
                 "--expiring-medicine=5",
-                "--medicine-expire-days=2",
+                "--medicine-expire-days=2"
             ])
             .is_err()
         );

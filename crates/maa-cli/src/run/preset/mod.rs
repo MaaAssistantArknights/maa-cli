@@ -42,5 +42,7 @@ fn params(preset: impl Preset) -> Result<serde_json::Value> {
         app: &AppContext::for_test_at(std::path::Path::new("test")),
         resources: &[],
     }))??;
-    Ok(serde_json::to_value(params)?)
+    let params: maa_task_params::TaskParams = params.into();
+    params.validate().map_err(anyhow::Error::msg)?;
+    Ok(serde_json::to_value(params.as_params())?)
 }

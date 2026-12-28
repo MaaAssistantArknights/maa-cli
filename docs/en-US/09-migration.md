@@ -123,6 +123,7 @@ This feature is experimental. Before the first run, check the following:
 - **Disabled tasks**: The converter keeps all tasks except a disabled startup task. Disabled tasks appear in YAML with `enable: false`.
 - **Event stages**: The file records event dates available at conversion time. They won't update automatically.
 - **Custom base plans**: Check `filename`. Relative paths start at `$MAA_CONFIG_DIR/infrast`. You can also specify the plan during conversion with `--custom-schedule <file>`.
+- **BlackFlow start runs** require both `blackflow_start_animals` and `blackflow_start_rewards`. If you selected no animals or rewards, the converted task keeps `[]` and `0`.
 
 Finally, preview the imported task:
 
