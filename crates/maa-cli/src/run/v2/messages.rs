@@ -143,12 +143,10 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
             (Info, format!("Use {count} {kind}"))
         }
         SanityBeforeStage {
-            current_sanity,
-            max_sanity,
-        } => (
-            Info,
-            format!("Current sanity: {current_sanity}/{max_sanity}"),
-        ),
+            current_sanity: Some(current),
+            max_sanity: Some(max),
+            ..
+        } => (Info, format!("Current sanity: {current}/{max}")),
         StageDrops { drops, .. } => {
             let items: Vec<_> = drops
                 .iter()
@@ -220,6 +218,7 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
         ),
         Unknown
         | FightTimes { .. }
+        | SanityBeforeStage { .. }
         | RoguelikeInvestment { .. }
         | RoguelikeSettlement { exp: None } => return None,
     })
@@ -431,9 +430,21 @@ mod tests {
         let settlement = EventKind::SubTaskExtraInfo(SssSettlement(None));
         check(&with_reason(settlement, "done"), Info, "SSSSettlement done");
 
+        let sanity = |current_sanity, max_sanity| SanityBeforeStage {
+            report_time: Some("2026-12-28 00:00:00.000".into()),
+            current_sanity,
+            max_sanity,
+        };
+        show(sanity(Some(42), Some(135)), "Current sanity: 42/135");
         let kind = MessageKind::SubTaskExtraInfo;
         for event in [
-            EventKind::SubTaskExtraInfo(FightTimes { series: 2 }),
+            EventKind::SubTaskExtraInfo(sanity(None, None)),
+            EventKind::SubTaskExtraInfo(FightTimes {
+                times_finished: Some(2),
+                finished: Some(true),
+                series: None,
+                sanity_cost: None,
+            }),
             EventKind::Unknown {
                 kind,
                 what: Some("NewTag".into()),

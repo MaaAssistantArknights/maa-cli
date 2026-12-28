@@ -101,7 +101,10 @@ impl FightDetail {
             return;
         };
         match info {
-            ExtraInfo::FightTimes { series } => self.series = *series,
+            ExtraInfo::FightTimes {
+                series: Some(series),
+                ..
+            } => self.series = *series,
             ExtraInfo::UseMedicine { count, is_expiring } => {
                 self.medicine += count;
                 if *is_expiring {
@@ -516,6 +519,15 @@ mod tests {
         detail
     }
 
+    fn fight_times(series: Option<u32>) -> Event {
+        extra(ExtraInfo::FightTimes {
+            times_finished: None,
+            finished: None,
+            series,
+            sanity_cost: None,
+        })
+    }
+
     fn drops(stage: &str, drops: &[(&str, u32)]) -> Event {
         let drops = drops
             .iter()
@@ -570,12 +582,12 @@ mod tests {
                 count: 1,
                 is_expiring: true,
             }),
-            extra(ExtraInfo::FightTimes { series: 2 }),
+            fight_times(Some(2)),
             step(StartButton2),
             drops("TS-9", &[("B", 2), ("A", 1)]),
             step(StoneConfirm),
             step(StoneConfirm),
-            extra(ExtraInfo::FightTimes { series: 2 }),
+            fight_times(Some(2)),
             step(StartButton2),
             drops("TS-9", &[("A", 1), ("C", 3)]),
         ]);
@@ -590,10 +602,7 @@ mod tests {
 
     #[test]
     fn fight_without_drops() {
-        let detail = collect(TaskType::Fight, [
-            extra(ExtraInfo::FightTimes { series: 1 }),
-            step(StartButton2),
-        ]);
+        let detail = collect(TaskType::Fight, [fight_times(Some(1)), step(StartButton2)]);
         assert_eq!(detail.to_string(), "");
 
         let detail = TaskDetail::Fight(FightDetail {
@@ -609,10 +618,10 @@ mod tests {
         let detail = collect(TaskType::Fight, [
             step(StartButton2),
             drops("", &[]),
-            extra(ExtraInfo::FightTimes { series: 3 }),
+            fight_times(Some(3)),
             step(StartButton2),
             drops("", &[("A", 1), ("A", 2)]),
-            // MaaCore keeps the last series as well.
+            fight_times(None),
             step(StartButton2),
             drops("1-7", &[]),
         ]);

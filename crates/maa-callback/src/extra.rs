@@ -43,16 +43,22 @@ pub enum ExtraInfo {
     AccountSwitch {
         account_name: String,
     },
+    /// MaaCore can report the limit or an OCR failure before it reads the series.
     FightTimes {
-        series: u32,
+        times_finished: Option<u32>,
+        finished: Option<bool>,
+        series: Option<u32>,
+        sanity_cost: Option<u32>,
     },
     StageDrops {
         stage: Option<Stage>,
         drops: Vec<DropItem>,
     },
+    /// Only the report time is available when sanity recognition fails.
     SanityBeforeStage {
-        current_sanity: i64,
-        max_sanity: i64,
+        report_time: Option<String>,
+        current_sanity: Option<i64>,
+        max_sanity: Option<i64>,
     },
     UseMedicine {
         count: u32,

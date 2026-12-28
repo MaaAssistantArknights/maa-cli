@@ -396,6 +396,37 @@ mod tests {
     }
 
     #[test]
+    fn fight_progress_can_omit_readings() {
+        use EventKind::SubTaskExtraInfo as Extra;
+        use ExtraInfo::{FightTimes, SanityBeforeStage};
+
+        let info = |raw| event(MessageKind::SubTaskExtraInfo, raw).kind;
+        let limit = info(r#"{"what":"FightTimes","details":{"times_finished":3,"finished":true}}"#);
+        assert_eq!(
+            limit,
+            Extra(FightTimes {
+                times_finished: Some(3),
+                finished: Some(true),
+                series: None,
+                sanity_cost: None,
+            })
+        );
+        let sanity = info(
+            r#"{"what":"SanityBeforeStage","details":{"report_time":"2026-12-28 00:00:00.000"}}"#,
+        );
+        assert_eq!(
+            sanity,
+            Extra(SanityBeforeStage {
+                report_time: Some("2026-12-28 00:00:00.000".into()),
+                current_sanity: None,
+                max_sanity: None,
+            })
+        );
+        let empty = info(r#"{"what":"FightTimes","details":{}}"#);
+        assert!(matches!(empty, Extra(FightTimes { series: None, .. })));
+    }
+
+    #[test]
     fn failure_details() {
         use ConnectionInfo::*;
 
