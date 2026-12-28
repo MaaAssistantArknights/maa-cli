@@ -163,21 +163,24 @@ user_resource = false
 
 ### 编辑器补全
 
-支持 [JSON Schema](https://json-schema.org/) 的编辑器可以自动补全配置项，检查名称和取值。
+支持 [JSON Schema](https://json-schema.org/) 的编辑器可以自动补全配置项，检查名称和取值。`maa init` 创建的 profile 已经包含 Schema 地址，可以直接补全。
 
-| 配置文件 | JSON Schema |
-| --- | --- |
-| Profile | [`v2/profile.schema.json`][profile-schema] |
-| 任务文件 | [`v2/task.schema.json`][task-schema] |
-| `cli.toml` | [`cli.schema.json`][cli-schema] |
+其他 profile 在文件开头添加 `"$schema"` 字段：
 
-在 TOML 或 JSON 文件的顶层添加 `"$schema"` 字段，填入对应 Schema 的路径或网址。YAML 文件则在第一行用注释指定，例如仓库里的 [`daily.yaml`](../../examples/tasks/daily.yaml)：
+```toml
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/profile.schema.json"
+```
+
+任务文件在 YAML 第一行用注释指定 Schema：
 
 ```yaml
-# yaml-language-server: $schema=../../schemas/v2/task.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/task.schema.json
+```
+
+`cli.toml` 在顶层（第一个表头之前）添加 `"$schema"` 字段：
+
+```toml
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/cli.schema.json"
 ```
 
 [example-config]: ../../examples
-[profile-schema]: ../../schemas/v2/profile.schema.json
-[task-schema]: ../../schemas/v2/task.schema.json
-[cli-schema]: ../../schemas/cli.schema.json

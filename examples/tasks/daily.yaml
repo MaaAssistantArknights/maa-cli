@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../schemas/v2/task.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/task.schema.json
 
 version: 2
 # Start the game and log in before the first task

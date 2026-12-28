@@ -163,21 +163,24 @@ If files in the same directory differ only by extension, maa-cli reads just one,
 
 ### Editor completion
 
-Editors with [JSON Schema](https://json-schema.org/) support can suggest settings and validate names and values.
+Editors with [JSON Schema](https://json-schema.org/) support can suggest settings and validate names and values. Profiles created by `maa init` already include the schema URL and work with completion out of the box.
 
-| File | JSON Schema |
-| --- | --- |
-| Profile | [`v2/profile.schema.json`][profile-schema] |
-| Task file | [`v2/task.schema.json`][task-schema] |
-| `cli.toml` | [`cli.schema.json`][cli-schema] |
+For other profiles, add `"$schema"` at the top of the file:
 
-In TOML or JSON, add a top-level `"$schema"` field with the schema path or URL. In YAML, use a first-line comment as in the repository's [`daily.yaml`](../../examples/tasks/daily.yaml):
+```toml
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/profile.schema.json"
+```
+
+In a YAML task file, set the schema in a first-line comment:
 
 ```yaml
-# yaml-language-server: $schema=../../schemas/v2/task.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/task.schema.json
+```
+
+In `cli.toml`, add `"$schema"` at the top level (before the first table header):
+
+```toml
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/cli.schema.json"
 ```
 
 [example-config]: ../../examples
-[profile-schema]: ../../schemas/v2/profile.schema.json
-[task-schema]: ../../schemas/v2/task.schema.json
-[cli-schema]: ../../schemas/cli.schema.json
