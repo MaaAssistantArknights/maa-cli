@@ -1,8 +1,34 @@
-use std::process::Command;
+use std::{path::PathBuf, process::Command};
 
 use log::info;
 
 use super::Error;
+
+pub(super) fn program(name: &str, setting: &'static str) -> Result<String, Error> {
+    find_program(name).ok_or_else(|| Error::ProgramNotFound {
+        name: name.to_owned(),
+        setting,
+    })
+}
+
+/// Returns the absolute path of a program, which is searched for in `PATH` if it is only a name.
+fn find_program(program: &str) -> Option<String> {
+    let mut path = PathBuf::from(program);
+    if cfg!(windows) && path.extension().is_none() {
+        path.set_extension("exe");
+    }
+    if path.components().count() == 1 {
+        let dirs = std::env::var_os("PATH")?;
+        path = std::env::split_paths(&dirs)
+            .map(|dir| dir.join(&path))
+            .find(|path| path.is_file())?;
+    }
+    std::path::absolute(path)
+        .ok()?
+        .into_os_string()
+        .into_string()
+        .ok()
+}
 
 /// Returns the address of the only online device.
 pub(super) fn online_device(adb_path: &str) -> Result<String, Error> {
@@ -125,6 +151,8 @@ mod androws {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     fn select(devices: &str) -> Result<String, String> {
@@ -188,5 +216,17 @@ mod tests {
             online_device("false"),
             Err(Error::ListDevices { adb_path, .. }) if adb_path == "false"
         ));
+    }
+
+    #[test]
+    fn programs_have_absolute_paths() {
+        // Cargo is always there during a test.
+        let cargo = find_program("cargo").unwrap();
+        assert!(Path::new(&cargo).is_absolute());
+        assert_eq!(find_program(&cargo).unwrap(), cargo);
+        assert_eq!(find_program("no-such-program"), None);
+        let relative = Path::new("tools").join("adb");
+        let path = find_program(relative.to_str().unwrap()).unwrap();
+        assert!(Path::new(&path).is_absolute());
     }
 }
