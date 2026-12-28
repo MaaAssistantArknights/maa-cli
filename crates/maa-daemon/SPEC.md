@@ -221,17 +221,15 @@ Rust 类型按以下规则转换为 JSON：
 
 `protocol` 是 `u32` 类型的整数，当前为 1，只在修改不兼容时递增。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
 
-接口为实验性，协议版本可能随任何一次发布递增。以下部分永久不变，用于更新程序后查看和取消运行、重启旧 Daemon：
+接口为实验性，协议版本可能随任何一次发布递增。以下部分永久不变，用于更新程序后重启旧 Daemon：
 
 | 部分 | 内容 |
 | --- | --- |
 | 消息格式 | JSON-RPC 2.0，每行一条 |
 | `hello` | 参数 `protocol: u32`、`client: String`，结果 `protocol: u32`、`server: String` |
 | `daemon.restart` | 没有参数，接受时返回 `{}`，拒绝时在错误的 `message` 中说明原因 |
-| `run.list` | 没有参数，每一项包含 `id: u64`、`name: String`、`device: String`、`finished: bool` |
-| `run.cancel` | 参数 `id: u64` |
 
-两端的协议版本不同时，`hello` 仍然成功，连接保持可用。此时 Daemon 只接受 `daemon.restart`、`run.list` 和 `run.cancel`，其他方法返回 `protocol_mismatch`。
+两端的协议版本不同时，`hello` 仍然成功，连接保持可用。此时 Daemon 只接受 `daemon.restart`，其他方法返回 `protocol_mismatch`。
 
 ### 通知
 
@@ -336,7 +334,7 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 | `maa watch [编号]` | 显示进度直到运行结束，然后输出汇总 |
 | `maa cancel [编号]...` | 取消一次或多次运行 |
 
-- `maa ps`、`maa watch` 和 `maa cancel` 需要 Daemon。maa-cli 的版本不同时仍然可用，并提示重启 Daemon。协议版本不同时报错。
+- `maa ps`、`maa watch` 和 `maa cancel` 需要 Daemon。这些命令不请求自动重启。协议版本相同但 maa-cli 版本不同时仍然可用，并提示重启 Daemon。协议版本不同时报错。
 - 只有一次未结束的运行时，可以省略编号。有多次时报错，并列出它们的编号和名称。
 - `maa watch` 被中断时只停止显示，不取消运行。
 - `maa cancel` 从编号最大的运行开始取消，避免排队的运行在此期间开始。任意一个编号不存在时报错，不取消任何运行。没有需要取消的运行时成功。

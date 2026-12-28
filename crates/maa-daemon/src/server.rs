@@ -160,12 +160,22 @@ impl Connection {
             }
         };
         let id = &request.id;
-        let answer = match &*request.method {
-            "hello" => response(id, self.hello(&request)),
-            "daemon.restart" => response(id, self.restart(&request)),
-            "run.list" => response(id, self.list(&request)),
-            "run.cancel" => response(id, self.cancel(&request)),
-            "run.submit" => match self.submit(&request) {
+        let answer = match (&*request.method, &self.client) {
+            ("hello", _) => response(id, self.hello(&request)),
+            (_, None) => response::<Empty>(
+                id,
+                Err(RpcError::new(
+                    INVALID_REQUEST,
+                    &"`hello` must be the first request",
+                )),
+            ),
+            ("daemon.restart", _) => response(id, self.restart(&request)),
+            (_, Some(client)) if !client.compatible => {
+                response::<Empty>(id, Err(RpcError::protocol_mismatch()))
+            }
+            ("run.list", _) => response(id, self.list(&request)),
+            ("run.cancel", _) => response(id, self.cancel(&request)),
+            ("run.submit", Some(client)) => match self.submit(&request, client) {
                 Ok(run) => {
                     let (id, output) = (id.clone(), output.clone());
                     tasks.spawn(async move {
@@ -185,7 +195,7 @@ impl Connection {
                 }
                 Err(error) => response::<Empty>(id, Err(error)),
             },
-            "run.subscribe" => match self.subscribe(&request) {
+            ("run.subscribe", _) => match self.subscribe(&request) {
                 Ok((info, mut notifications)) => {
                     let output = output.clone();
                     let answer = response(id, Ok(&*info));
@@ -197,17 +207,16 @@ impl Connection {
                 }
                 Err(error) => response::<Empty>(id, Err(error)),
             },
-            "device.screenshot" | "device.click" => match self.operate(&request, output, tasks) {
-                Ok(()) => return,
-                Err(error) => response::<Empty>(id, Err(error)),
-            },
-            method => response::<Empty>(
-                id,
-                self.compatible_client().and_then(|_| {
-                    let message = format!("there is no method `{method}`");
-                    Err(RpcError::new(METHOD_NOT_FOUND, &message))
-                }),
-            ),
+            ("device.screenshot" | "device.click", _) => {
+                match self.operate(&request, output, tasks) {
+                    Ok(()) => return,
+                    Err(error) => response::<Empty>(id, Err(error)),
+                }
+            }
+            (method, _) => {
+                let message = format!("there is no method `{method}`");
+                response::<Empty>(id, Err(RpcError::new(METHOD_NOT_FOUND, &message)))
+            }
         };
         // If this fails, the connection is about to end.
         let _ = output.send(answer).await;
@@ -219,7 +228,6 @@ impl Connection {
         output: &mpsc::Sender<String>,
         tasks: &mut JoinSet<()>,
     ) -> Result<(), RpcError> {
-        self.compatible_client()?;
         let (id, output) = (request.id.clone(), output.clone());
         if request.method == "device.screenshot" {
             let Screenshot { device } = request.params()?;
@@ -258,37 +266,18 @@ impl Connection {
         })
     }
 
-    /// Returns the client if it has introduced itself.
-    fn client(&self) -> Result<&Client, RpcError> {
-        let error = || RpcError::new(INVALID_REQUEST, &"`hello` must be the first request");
-        self.client.as_ref().ok_or_else(error)
-    }
-
-    /// Returns the client if it can use all methods.
-    fn compatible_client(&self) -> Result<&Client, RpcError> {
-        let client = self.client()?;
-        if client.compatible {
-            Ok(client)
-        } else {
-            Err(RpcError::protocol_mismatch())
-        }
-    }
-
     fn restart(&self, request: &Request) -> Result<Empty, RpcError> {
-        self.client()?;
         let Empty {} = request.params()?;
         self.daemon.restart()?;
         Ok(Empty {})
     }
 
     fn list(&self, request: &Request) -> Result<Vec<Arc<RunInfo>>, RpcError> {
-        self.client()?;
         let Empty {} = request.params()?;
         Ok(self.daemon.list())
     }
 
     fn cancel(&self, request: &Request) -> Result<Empty, RpcError> {
-        self.client()?;
         let Run { id } = request.params()?;
         self.daemon.cancel(id)?;
         Ok(Empty {})
@@ -297,14 +286,13 @@ impl Connection {
     fn submit(
         &self,
         request: &Request,
+        client: &Client,
     ) -> Result<impl Future<Output = Result<SubmittedRun>> + Send + use<>, RpcError> {
-        let client = self.compatible_client()?;
         let submission: Submission = request.params()?;
         Ok(self.daemon.submit(&client.name, submission))
     }
 
     fn subscribe(&self, request: &Request) -> Result<(Arc<RunInfo>, Notifications), RpcError> {
-        self.compatible_client()?;
         let Run { id } = request.params()?;
         Ok(self.daemon.subscribe(id)?)
     }
@@ -521,32 +509,21 @@ mod tests {
     #[tokio::test]
     async fn other_version_of_the_protocol() {
         let server = Server::start();
-        let mut client = server.client().await;
-        let submission = server.submission("long");
-        client.request("run.submit", submission).await.unwrap();
-
-        let mut other = server.connect().await;
-        other.hello(PROTOCOL + 1).await;
-        let methods = [
+        let mut client = server.connect().await;
+        client.hello(PROTOCOL + 1).await;
+        for method in [
+            "run.list",
+            "run.cancel",
             "run.submit",
             "run.subscribe",
             "device.screenshot",
             "device.click",
-        ];
-        for method in methods {
-            let error = other.request(method, json!({"id": 1})).await.unwrap_err();
-            assert_eq!(error["data"], "protocol_mismatch");
+            "unknown",
+        ] {
+            let error = client.request(method, json!({})).await.unwrap_err();
+            assert_eq!(error["code"], -32000);
+            assert_eq!(error["data"], "protocol_mismatch", "{method}");
         }
-        // These must never change.
-        let run = other.list().await.remove(0);
-        assert_eq!(run["id"], 1);
-        assert_eq!(run["name"], "test");
-        assert_eq!(run["device"], "a");
-        assert_eq!(run["finished"], false);
-        let answer = other.request("run.cancel", json!({"id": 1})).await;
-        assert_eq!(answer.unwrap(), json!({}));
-        let last = client.follow().await.pop().unwrap();
-        assert_eq!(outcome(&last["params"]), "cancelled");
         server.stop().await;
     }
 
