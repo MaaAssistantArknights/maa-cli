@@ -368,12 +368,11 @@ mod tests {
     use maa_run_types::{
         Adb, AdbTouchMode, AvdController, AvdLaunch, DeviceKind, Outcome, PlayTools, TaskState,
     };
-    use tokio::time::sleep;
 
     use super::*;
     use crate::{
         Waiting,
-        testing::{IDLE_TIMEOUT, Program, finish, outcome, wait_for, wait_for_task, wait_until},
+        testing::{Program, finish, outcome, wait_for, wait_for_task, wait_until},
     };
 
     fn adb(spec: &mut DeviceSpec) -> &mut Adb {
@@ -416,6 +415,30 @@ mod tests {
         assert_eq!(outcome(&second), Outcome::Succeeded);
         assert_eq!(program.daemon.list()[1], second);
         program.daemon.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn restart_requires_a_replaced_program_and_a_service_manager() {
+        let program = Program::new();
+        let path = program.dir.path().join("maa");
+        fs::write(&path, "old").unwrap();
+        let mut executor = program.other_program();
+        executor.launcher = maa_worker::Launcher::new(&path, ["worker"]);
+        let daemon = Daemon::new(executor, Duration::ZERO);
+        assert!(
+            matches!(daemon.restart(), Err(Error::RestartRefused(reason)) if reason.contains("--managed"))
+        );
+        let daemon = daemon.managed().unwrap();
+        assert!(
+            matches!(daemon.restart(), Err(Error::RestartRefused(reason)) if reason.contains("not been replaced"))
+        );
+        fs::rename(&path, program.dir.path().join("old")).unwrap();
+        assert!(
+            matches!(daemon.restart(), Err(Error::RestartRefused(reason)) if reason.contains("no longer available"))
+        );
+        fs::write(path, "new").unwrap();
+        daemon.restart().unwrap();
+        daemon.shutdown().await;
     }
 
     #[tokio::test]
@@ -553,7 +576,6 @@ mod tests {
         let other = program.other_program();
         let open = || other.open(program.spec("a"));
         assert!(matches!(open(), Err(DeviceError::InUse)));
-        sleep(IDLE_TIMEOUT).await;
         wait_until(|| open().is_ok()).await;
 
         let mut run = program.run("a", "x").await;
@@ -713,6 +735,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn detached_runs_outlive_their_client() {
+        let program = Program::new();
+        for when_busy in [WhenBusy::Queue, WhenBusy::Fail] {
+            let mut submission = program.submission("a", "x");
+            submission.detached = true;
+            submission.when_busy = when_busy;
+            let run = program.submit(submission).await.unwrap();
+            drop(run);
+            let latest = || program.daemon.list().pop().unwrap();
+            wait_until(|| latest().finished).await;
+            assert_eq!(outcome(&latest()), Outcome::Succeeded);
+        }
+        program.daemon.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn invalid_submissions() {
         let program = Program::new();
         let with = async |change: &dyn Fn(&mut DeviceSpec)| {
@@ -785,35 +823,39 @@ mod tests {
         program.daemon.shutdown().await;
     }
 
+    fn is_locked(path: &Path) -> bool {
+        fs::File::open(path).unwrap().try_lock().is_err()
+    }
+
     #[tokio::test]
     async fn files_stay_locked_while_they_are_needed() {
         let program = Program::new();
         let path = program.dir.path().join("usage.lock");
         fs::write(&path, "").unwrap();
-        let is_locked = || {
-            let file = fs::File::open(&path).unwrap();
-            file.try_lock().is_err()
-        };
-        let submit = async |task| {
-            let mut submission = program.submission("a", task);
-            submission.device.core.locks = vec![path.clone()];
-            program.submit(submission).await.unwrap()
-        };
         let device = program.other_program().open(program.spec("a")).unwrap();
-        let mut run = submit("x").await;
-        assert!(is_locked());
+        let mut submission = program.submission("a", "x");
+        submission.device.core.locks = vec![path.clone()];
+        let mut run = program.submit(submission).await.unwrap();
+        assert!(is_locked(&path));
         device.close().await;
         finish(&mut run).await;
-        assert!(is_locked());
-        wait_until(|| !is_locked()).await;
+        assert!(is_locked(&path));
+        wait_until(|| !is_locked(&path)).await;
+        program.daemon.shutdown().await;
+    }
 
+    #[tokio::test]
+    async fn operations_lock_files_until_the_device_closes() {
+        let program = Program::new();
+        let path = program.dir.path().join("usage.lock");
+        fs::write(&path, "").unwrap();
         let mut spec = program.spec("a");
         spec.core.locks = vec![path.clone()];
         let screenshot = program.daemon.screenshot(spec);
-        assert!(is_locked());
+        assert!(is_locked(&path));
         screenshot.await.unwrap();
-        assert!(is_locked());
-        wait_until(|| !is_locked()).await;
+        assert!(is_locked(&path));
+        wait_until(|| !is_locked(&path)).await;
         program.daemon.shutdown().await;
     }
 
