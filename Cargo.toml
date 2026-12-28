@@ -39,6 +39,7 @@ libc = "0.2"
 libloading = "0.9"
 log = "0.4.20"
 maa-atomic-fs = { path = "crates/maa-atomic-fs", version = "0.1" }
+maa-callback = { path = "crates/maa-callback", version = "0.1" }
 maa-config = { path = "crates/maa-config", version = "0.1" }
 maa-core = { path = "crates/maa-core", version = "0.1", default-features = false }
 maa-daemon = { path = "crates/maa-daemon", version = "0.1" }
@@ -49,6 +50,7 @@ maa-ffi-types = { path = "crates/maa-ffi-types", version = "1" }
 maa-installer = { path = "crates/maa-installer", version = "0.2" }
 maa-json-ext = { path = "crates/maa-json-ext", version = "0.1" }
 maa-question = { path = "crates/maa-question", version = "0.1" }
+maa-run-types = { path = "crates/maa-run-types", version = "0.1" }
 maa-service = { path = "crates/maa-service", version = "0.1" }
 maa-snapshot = { path = "crates/maa-snapshot", version = "0.1" }
 maa-str-ext = { path = "crates/maa-str-ext", version = "0.1" }
@@ -70,6 +72,7 @@ self-replace = "1.5.0"
 semver = { version = "1.0.19", features = ["serde"] }
 serde = "1"
 serde_json = "1"
+serde_path_to_error = "0.1.20"
 serde_test = "1"
 sha2 = "0.11"
 signal-hook = "0.4"
@@ -94,6 +97,12 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 unexpected_cfgs = { level = "warn", check-cfg = [
   "cfg(coverage,coverage_nightly)",
 ] }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+must_use_candidate = "allow"
+too_many_lines = "allow"
 
 [workspace.metadata.typos.files]
 extend-exclude = ["CHANGELOG.md"]

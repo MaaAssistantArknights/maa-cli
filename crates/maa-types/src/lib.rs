@@ -5,6 +5,7 @@ mod enum_macros;
 
 mod client_type;
 mod message_kind;
+mod recognition;
 mod task_type;
 mod touch_mode;
 
@@ -37,5 +38,6 @@ pub enum InstanceOptionKey {
 
 pub use client_type::{ClientType, UnknownClientTypeError};
 pub use message_kind::MessageKind;
+pub use recognition::{Facility, OperBox, Operator, OwnedOperator, Room};
 pub use task_type::{TaskType, UnknownTaskType};
 pub use touch_mode::{TouchMode, UnknownTouchModeError};

@@ -29,6 +29,9 @@ mod types;
 mod worker;
 
 pub use error::{Error, Lost, Rejected, Result};
+pub use lock::lock_shared;
+pub use maa_callback::{ReportRequest, ReportTarget};
+pub use maa_run_types::{Connection, CoreSpec, OcrDevice};
 pub use serve::serve;
-pub use types::{Connection, CoreMessage, CoreSpec, Event, Frame, OcrDevice, Task};
+pub use types::{Event, Frame, Task};
 pub use worker::{Events, Launcher, Worker};

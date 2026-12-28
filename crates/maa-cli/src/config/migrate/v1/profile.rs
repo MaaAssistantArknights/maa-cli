@@ -1,9 +1,9 @@
 use anyhow::{Context, Result};
 use maa_config::profile::Profile;
 use maa_json_ext::{insert, object};
-use maa_types::ClientType;
+use maa_types::{ClientType, TouchMode};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::legacy::asst::{AsstConfig, Preset};
 
@@ -11,8 +11,6 @@ use crate::legacy::asst::{AsstConfig, Preset};
 pub(super) fn convert(value: Value, notes: &mut Vec<String>) -> Result<Value> {
     let auto_reconnect = value.pointer("/behavior/auto_reconnect");
     let auto_reconnect = auto_reconnect.and_then(Value::as_bool);
-    let touch_mode = value.pointer("/instance_options/touch_mode");
-    let touch_mode = touch_mode.filter(|mode| !mode.is_null()).cloned();
     let AsstConfig {
         connection,
         resource,
@@ -37,35 +35,70 @@ pub(super) fn convert(value: Value, notes: &mut Vec<String>) -> Result<Value> {
         }
     };
 
-    let preset = connection.preset;
-    let mut converted = object!("type" => preset.to_str());
-    if matches!(preset, Preset::Waydroid) {
-        notes.push(
-            "`device.lifecycle`: it decides whether to start and stop Waydroid, which depended \
-             on the task file before. The default `auto` stops it only if it was not running"
-                .to_owned(),
-        );
-    } else {
-        insert!(converted, "address" => @if_some connection.address);
-    }
+    let preset = match (connection.preset, instance_options.touch_mode) {
+        (Preset::Adb, Some(TouchMode::MacPlayTools)) => Preset::PlayCover,
+        (preset, _) => preset,
+    };
+    let kind = match preset {
+        Preset::Adb => "Generic",
+        _ => preset.to_str(),
+    };
+    let mut converted = object!("type" => kind);
+    let mut controller = Map::new();
     if matches!(preset, Preset::PlayCover) {
         let mode = match connection.config.as_deref() {
             Some("MacBGR") => Some("BGR"),
             Some("MacSCK") => Some("SCK"),
             _ => None,
         };
-        insert!(converted, "screencap_mode" => @if_some mode);
+        insert!(converted, "address" => @if_some connection.address);
+        insert!(controller, "type" => "PlayTools", "screencap_mode" => @if_some mode);
     } else {
-        if touch_mode.is_none() {
+        insert!(controller, "type" => "ADB");
+        if matches!(preset, Preset::Waydroid) {
             notes.push(
-                "`device.touch_mode`: it was not set, which meant `MiniTouch`. The default of \
-                 config v2 is `MaaTouch`"
+                "`device.lifecycle`: it decides whether to start and stop Waydroid, which depended \
+                 on the task file before. The default `auto` stops it only if it was not running"
                     .to_owned(),
             );
+        } else {
+            insert!(converted, "address" => @if_some connection.address);
         }
+        insert!(converted, "adb_path" => @if_some connection.adb_path);
+        let touch_mode = match instance_options.touch_mode {
+            Some(TouchMode::Adb) => Some("ADB"),
+            Some(TouchMode::MiniTouch) => Some("MiniTouch"),
+            Some(TouchMode::MaaTouch) => Some("MaaTouch"),
+            Some(TouchMode::MaaFwAdb) => {
+                notes.push(
+                    "`device.controller.touch_mode`: replaced `MaaFwAdb` with `MaaTouch`. The \
+                     emulator-specific enhancements of `MaaFwAdb` are no longer available"
+                        .to_owned(),
+                );
+                Some("MaaTouch")
+            }
+            Some(TouchMode::ModAvdExtras) => {
+                notes.push(
+                    "`device.controller.touch_mode`: using `MaaTouch` for ADB. Select the `AVD` \
+                     device with its default `ModAVD` controller to use `ModAvdExtras`"
+                        .to_owned(),
+                );
+                Some("MaaTouch")
+            }
+            Some(TouchMode::MacPlayTools) => anyhow::bail!(
+                "`MacPlayTools` requires a PlayCover profile, it cannot control `{kind}`"
+            ),
+            None => {
+                notes.push(
+                    "`device.controller.touch_mode`: it was not set, which meant `MiniTouch`. The \
+                     default of config v2 is `MaaTouch`"
+                        .to_owned(),
+                );
+                None
+            }
+        };
         insert!(
-            converted,
-            "adb_path" => @if_some connection.adb_path,
+            controller,
             "config" => @if_some connection.config,
             "touch_mode" => @if_some touch_mode,
             "adb_lite" => @if_some instance_options.adb_lite_enabled,
@@ -77,6 +110,9 @@ pub(super) fn convert(value: Value, notes: &mut Vec<String>) -> Result<Value> {
                     .to_owned(),
             );
         }
+    }
+    if controller.len() > 1 {
+        insert!(converted, "controller" => controller);
     }
     if instance_options.kill_adb_on_exit == Some(true) {
         notes.push("`instance_options.kill_adb_on_exit` is removed".to_owned());
@@ -144,12 +180,15 @@ mod tests {
                 "version": 2,
                 "client_type": "YoStarEN",
                 "device": {
-                    "type": "ADB",
+                    "type": "Generic",
                     "address": "emulator-5554",
                     "adb_path": "adb",
-                    "config": "CompatMac",
-                    "touch_mode": "MaaTouch",
-                    "adb_lite": false,
+                    "controller": {
+                        "type": "ADB",
+                        "config": "CompatMac",
+                        "touch_mode": "MaaTouch",
+                        "adb_lite": false,
+                    },
                 },
                 "behavior": {"deployment_with_pause": false},
                 "advanced": {"inference_engine": "1", "user_resource": true},
@@ -166,11 +205,11 @@ mod tests {
         let (profile, notes) = migrate("");
         assert_eq!(
             profile,
-            json!({"version": 2, "client_type": "Official", "device": {"type": "ADB"}})
+            json!({"version": 2, "client_type": "Official", "device": {"type": "Generic"}})
         );
         assert_eq!(notes, [
             "client_type",
-            "device.touch_mode",
+            "device.controller.touch_mode",
             "behavior.auto_reconnect"
         ]);
     }
@@ -184,7 +223,7 @@ mod tests {
         let mut notes = Vec::new();
         assert_eq!(
             convert(profile, &mut notes).unwrap(),
-            json!({"version": 2, "client_type": "Official", "device": {"type": "ADB"}})
+            json!({"version": 2, "client_type": "Official", "device": {"type": "Generic"}})
         );
         assert_eq!(notes.len(), 3);
     }
@@ -199,8 +238,13 @@ mod tests {
                 json!({
                     "type": "PlayCover",
                     "address": "localhost:1717",
-                    "screencap_mode": "SCK",
+                    "controller": {"type": "PlayTools", "screencap_mode": "SCK"},
                 }),
+                vec!["client_type"],
+            ),
+            (
+                "instance_options.touch_mode = 'MacPlayTools'",
+                json!({"type": "PlayCover"}),
                 vec!["client_type"],
             ),
             (
@@ -209,12 +253,17 @@ mod tests {
                 vec!["client_type"],
             ),
             (
-                "connection = { preset = 'Waydroid', device = '192.168.240.112:5555' }
-                 instance_options = { touch_mode = 'MiniTouch', kill_adb_on_exit = true }",
-                json!({"type": "Waydroid", "touch_mode": "MiniTouch"}),
+                "connection = { preset = 'Waydroid', device = '192.168.240.112:5555', adb_path = '/local/adb' }
+                 instance_options = { touch_mode = 'MaaFwAdb', kill_adb_on_exit = true }",
+                json!({
+                    "type": "Waydroid",
+                    "adb_path": "/local/adb",
+                    "controller": {"type": "ADB", "touch_mode": "MaaTouch"},
+                }),
                 vec![
                     "client_type",
                     "device.lifecycle",
+                    "device.controller.touch_mode",
                     "instance_options.kill_adb_on_exit",
                 ],
             ),

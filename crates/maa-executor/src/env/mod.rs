@@ -1,4 +1,5 @@
-//! What has to run before MaaCore can connect: an AVD, a Waydroid session, or a game in PlayCover.
+//! What has to run before MaaCore can connect: an emulator, a Waydroid session, or a game in
+//! PlayCover.
 //!
 //! This keeps no state. Every operation asks the system, so it also sees what other programs and
 //! the user have done. Dropping the future of an operation cancels it, but undoes nothing.
@@ -7,21 +8,23 @@ mod avd;
 mod playcover;
 mod process;
 mod waydroid;
+mod windows;
 
 use std::{io, process::ExitStatus, time::Duration};
 
-use maa_types::TouchMode;
+use maa_run_types::DeviceKind;
 use tokio::time::timeout;
 
 #[cfg(all(test, unix))]
 pub(crate) use self::waydroid::tests::fake::{Fake as FakeWaydroid, START as START_WAYDROID};
+pub(crate) use self::windows::{Status as WindowsStatus, ldplayer_address};
 use self::{avd::Avd, playcover::PlayCover, waydroid::Waydroid};
-use crate::{DeviceSpec, Env};
+use crate::DeviceSpec;
 
 const START_LIMIT: Duration = Duration::from_secs(60);
 const STOP_LIMIT: Duration = Duration::from_secs(30);
 /// A cold boot of Android can take longer than a minute.
-const AVD_START_LIMIT: Duration = Duration::from_secs(180);
+const EMULATOR_START_LIMIT: Duration = Duration::from_secs(180);
 /// The emulator saves the memory of the device before it exits.
 const AVD_STOP_LIMIT: Duration = Duration::from_secs(60);
 const QUERY_LIMIT: Duration = Duration::from_secs(10);
@@ -33,12 +36,19 @@ pub(crate) struct MayStart {
     pub game: bool,
 }
 
+/// Only information discovered at run time can change for an open device.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Target {
+    Fixed,
+    Windows(windows::Target),
+    Waydroid { address: String },
+}
+
 pub(crate) enum Environment {
     /// The user takes care of the device, which is assumed to be running.
-    Manual {
-        address: String,
-    },
+    Manual,
     Avd(Avd),
+    Windows(windows::Emulator),
     Waydroid(Waydroid),
     /// There is no environment, but MaaCore connects to the game instead of the device.
     PlayCover(PlayCover),
@@ -70,6 +80,8 @@ pub enum EnvError {
         expected: String,
         actual: String,
     },
+    #[error("emulator manager: {0}")]
+    Manager(String),
     #[error("unexpected output of `waydroid status`: {0}")]
     UnexpectedStatus(String),
     #[error("adb cannot use the Waydroid device {address}: {reason}")]
@@ -83,34 +95,45 @@ type Result<T, E = EnvError> = std::result::Result<T, E>;
 
 impl Environment {
     pub fn new(spec: &DeviceSpec) -> Result<Self> {
-        let address = spec.connection.address.clone();
-        Ok(match &spec.environment {
-            None if spec.connection.touch_mode == TouchMode::MacPlayTools => {
-                Self::PlayCover(PlayCover {
+        Ok(match &spec.device {
+            DeviceKind::Generic(_) | DeviceKind::Avd { launch: None, .. } => Self::Manual,
+            DeviceKind::PlayCover(play) => Self::PlayCover(PlayCover {
+                programs: process::system(),
+                address: play.address.clone(),
+                client_type: spec.client_type,
+            }),
+            DeviceKind::MuMu { instance, .. } | DeviceKind::LdPlayer { instance, .. } => {
+                if !cfg!(windows) {
+                    return Err(EnvError::Unsupported(
+                        "MuMu and LDPlayer require Windows".to_owned(),
+                    ));
+                }
+                Self::Windows(windows::Emulator {
+                    manager: instance.manager.clone(),
+                    adb: instance.adb_path.clone(),
+                    index: instance.index,
+                    mumu: matches!(spec.device, DeviceKind::MuMu { .. }),
                     programs: process::system(),
-                    address,
-                    client_type: spec.connection.client_type,
                 })
             }
-            None => Self::Manual { address },
-            Some(Env::Avd {
-                name,
-                emulator,
-                args,
-            }) => Self::Avd(Avd::new(&spec.connection, name, emulator, args)?),
-            Some(Env::Waydroid) if !cfg!(target_os = "linux") => {
+            DeviceKind::Avd {
+                adb,
+                launch: Some(launch),
+                ..
+            } => Self::Avd(Avd::new(adb, &launch.name, &launch.emulator, &launch.args)?),
+            DeviceKind::Waydroid { .. } if !cfg!(target_os = "linux") => {
                 return Err(EnvError::Unsupported(
                     "Waydroid is only available on Linux".to_owned(),
                 ));
             }
-            Some(Env::Waydroid) => Self::Waydroid(Waydroid {
+            DeviceKind::Waydroid { adb_path, .. } => Self::Waydroid(Waydroid {
                 programs: process::system(),
-                adb: spec.connection.adb_path.clone(),
+                adb: adb_path.clone(),
             }),
         })
     }
 
-    /// Waits until everything has finished starting, and returns the address of the device.
+    /// Waits for startup and returns the instance reported by the environment.
     ///
     /// `started` tells whether this call has started something, even if it fails or is cancelled
     /// later on. It stays false for a Waydroid session that only had to be unfrozen or still had to
@@ -119,25 +142,35 @@ impl Environment {
     /// # Errors
     ///
     /// Returns [`EnvError::NotRunning`] if something is not running that may not be started.
-    pub async fn ensure_running(&self, may_start: MayStart, started: &mut bool) -> Result<String> {
+    pub async fn ensure_running(&self, may_start: MayStart, started: &mut bool) -> Result<Target> {
         *started = false;
         match self {
-            Self::Manual { address } => Ok(address.clone()),
+            Self::Windows(device) => {
+                let target = limited(
+                    EMULATOR_START_LIMIT,
+                    "the emulator to boot",
+                    device.ensure_running(may_start.env, started),
+                )
+                .await?;
+                return Ok(Target::Windows(target));
+            }
+            Self::Manual => {}
             Self::Avd(avd) => {
                 let running = avd.ensure_running(may_start.env, started);
-                limited(AVD_START_LIMIT, "the AVD to boot", running).await
+                limited(EMULATOR_START_LIMIT, "the AVD to boot", running).await?;
             }
             Self::Waydroid(waydroid) => {
-                waydroid
+                let address = waydroid
                     .ensure_running(may_start.env, started, START_LIMIT)
-                    .await
+                    .await?;
+                return Ok(Target::Waydroid { address });
             }
             Self::PlayCover(game) => {
                 game.ensure_running(may_start.game, started, START_LIMIT)
                     .await?;
-                Ok(game.address.clone())
             }
         }
+        Ok(Target::Fixed)
     }
 
     /// Returns whether there can be a game to close.
@@ -146,7 +179,8 @@ impl Environment {
     /// container is frozen or still boots.
     pub async fn is_running(&self) -> Result<bool> {
         match self {
-            Self::Manual { .. } => Ok(true),
+            Self::Windows(device) => Ok(device.query().await? != WindowsStatus::Stopped),
+            Self::Manual => Ok(true),
             Self::Avd(avd) => limited(QUERY_LIMIT, "the AVD status", avd.is_running()).await,
             Self::Waydroid(waydroid) => {
                 limited(QUERY_LIMIT, "`waydroid status`", waydroid.is_running()).await
@@ -157,17 +191,20 @@ impl Environment {
 
     /// Returns whether there is an environment that can be started and stopped.
     pub fn exists(&self) -> bool {
-        matches!(self, Self::Waydroid(_) | Self::Avd(_))
+        matches!(self, Self::Waydroid(_) | Self::Avd(_) | Self::Windows(_))
     }
 
-    /// Stops the environment. Succeeds if it is not running.
+    /// Stops the environment. For a Windows emulator the caller checks its status first.
     pub async fn stop(&self) -> Result<()> {
         match self {
+            Self::Windows(device) => {
+                limited(STOP_LIMIT, "the emulator to stop", device.stop()).await
+            }
             Self::Avd(avd) => limited(AVD_STOP_LIMIT, "the AVD to stop", avd.stop()).await,
             Self::Waydroid(waydroid) => {
                 limited(STOP_LIMIT, "the Waydroid session to stop", waydroid.stop()).await
             }
-            Self::Manual { .. } | Self::PlayCover(_) => Err(EnvError::Unsupported(
+            Self::Manual | Self::PlayCover(_) => Err(EnvError::Unsupported(
                 "there is no environment to stop".to_owned(),
             )),
         }
@@ -191,38 +228,17 @@ async fn limited<T>(
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_types::ClientType;
-    use maa_worker::{Connection, CoreSpec};
+    use maa_run_types::PlayTools;
 
     use super::*;
-
-    fn spec(touch_mode: TouchMode, environment: Option<Env>) -> DeviceSpec {
-        DeviceSpec {
-            core: CoreSpec {
-                library: "".into(),
-                ocr: None,
-                resources: vec![],
-                locks: vec![],
-            },
-            connection: Connection {
-                adb_path: "adb".to_owned(),
-                address: "127.0.0.1:1".to_owned(),
-                config: "General".to_owned(),
-                extras: None,
-                client_type: ClientType::Official,
-                touch_mode,
-                adb_lite: false,
-            },
-            environment,
-        }
-    }
+    use crate::testing::{spec, waydroid_spec};
 
     #[tokio::test]
     async fn user_manages_other_devices() {
-        let device = Environment::new(&spec(TouchMode::MaaTouch, None)).unwrap();
+        let device = Environment::new(&spec("127.0.0.1:1")).unwrap();
         let mut started = true;
         let address = device.ensure_running(MayStart::default(), &mut started);
-        assert_eq!(address.await.unwrap(), "127.0.0.1:1");
+        assert_eq!(address.await.unwrap(), Target::Fixed);
         assert!(!started);
         assert!(device.is_running().await.unwrap());
         assert!(!device.exists());
@@ -231,7 +247,12 @@ mod tests {
 
     #[tokio::test]
     async fn playcover_has_no_environment() {
-        let game = Environment::new(&spec(TouchMode::MacPlayTools, None)).unwrap();
+        let mut spec = spec("127.0.0.1:1");
+        spec.device = DeviceKind::PlayCover(PlayTools {
+            address: "127.0.0.1:1".into(),
+            screencap_mode: Default::default(),
+        });
+        let game = Environment::new(&spec).unwrap();
         assert!(!game.is_running().await.unwrap());
         assert!(!game.exists());
         // This does not allow starting the game.
@@ -246,7 +267,7 @@ mod tests {
 
     #[test]
     fn waydroid_needs_linux() {
-        let waydroid = Environment::new(&spec(TouchMode::MaaTouch, Some(Env::Waydroid)));
+        let waydroid = Environment::new(&waydroid_spec());
         assert_eq!(waydroid.is_ok(), cfg!(target_os = "linux"));
     }
 }

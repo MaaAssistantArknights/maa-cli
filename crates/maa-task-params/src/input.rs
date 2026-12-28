@@ -1,19 +1,17 @@
-use std::{fmt, str::FromStr};
+use std::{fmt, num::NonZeroUsize, str::FromStr};
 
-use maa_question::{Confirm, Error, Inquiry, Resolver, Select};
-use serde::{Deserialize, de::DeserializeOwned};
+use maa_question::{Choice, Confirm, Error, Inquiry, Resolver, Select};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{DeserializeOwned, Error as _},
+};
 use serde_json::{Map, Number, Value};
 
-/// A parameter that is asked for.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Input {
-    /// The fields as written, with the type and the description filled in.
-    fields: Map<String, Value>,
-    question: Question,
-}
+use crate::template::input_fields;
 
 /// The type of the answer to an input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum InputType {
     Bool,
     Int,
@@ -21,26 +19,203 @@ pub enum InputType {
     String,
 }
 
-/// A question whose answer becomes the value of a parameter.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
-enum Question {
-    Bool(Confirm),
-    Int(Ask<i64>),
-    Float(Ask<Number>),
-    String(Ask<String>),
+macro_rules! input_tags {
+    ($($name:ident => $variant:ident),*) => {
+        $(
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+            #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+            #[serde(rename_all = "lowercase")]
+            pub enum $name {
+                $variant,
+            }
+        )*
+    };
 }
 
-/// A question that offers a selection if it has `options`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(try_from = "Map<String, Value>", bound = "T: DeserializeOwned")]
-enum Ask<T> {
-    Inquiry(Inquiry<T>),
-    Select(Select<T>),
+input_tags!(BoolTag => Bool, IntTag => Int, FloatTag => Float, StringTag => String);
+
+/// A question with an optional explicit answer type.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema), schemars(transform = crate::schema::question::<CHANGE>))]
+#[serde(deny_unknown_fields)]
+pub struct Tagged<K, Q, const CHANGE: bool> {
+    /// Can be omitted when the default or options tell the type.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(required))]
+    pub kind: Option<K>,
+    /// The fields of the question or the fields changed by an override.
+    #[serde(flatten)]
+    pub question: Q,
 }
 
-impl Input {
-    /// Parses the input of a parameter, filling in its type and description if omitted.
+impl<'de, K: DeserializeOwned, Q: DeserializeOwned, const CHANGE: bool> Deserialize<'de>
+    for Tagged<K, Q, CHANGE>
+{
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let fields = input_fields(Value::deserialize(deserializer)?).map_err(D::Error::custom)?;
+        Self::from_fields(fields).map_err(D::Error::custom)
+    }
+}
+
+impl<K: DeserializeOwned, Q: DeserializeOwned, const CHANGE: bool> Tagged<K, Q, CHANGE> {
+    fn from_fields(mut fields: Map<String, Value>) -> serde_json::Result<Self> {
+        let kind = fields
+            .remove("type")
+            .map(serde_json::from_value)
+            .transpose()?;
+        if !CHANGE && kind.is_none() {
+            let inferred = infer_type(&fields)
+                .ok_or_else(|| <serde_json::Error as serde::de::Error>::missing_field("type"))?;
+            K::deserialize(Value::from(inferred))?;
+        }
+        let question = serde_json::from_value(fields.into())?;
+        Ok(Self { kind, question })
+    }
+}
+
+/// The fields an override can change in a selection. The complete selection is checked after
+/// merging.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SelectionChange<T> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
+    pub options: Option<Vec<Choice<T>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_index: Option<NonZeroUsize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_custom: Option<bool>,
+}
+
+/// A free-form question or a selection. An override may change a selection without specifying its
+/// options.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum Ask<K, T, S, const CHANGE: bool> {
+    Inquiry(Tagged<K, Inquiry<T>, CHANGE>),
+    Select(Tagged<K, S, CHANGE>),
+}
+
+// Serde's untagged fallback would hide the field that failed validation.
+impl<'de, K: DeserializeOwned, T: DeserializeOwned, S: DeserializeOwned, const CHANGE: bool>
+    Deserialize<'de> for Ask<K, T, S, CHANGE>
+{
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let fields = input_fields(Value::deserialize(deserializer)?).map_err(D::Error::custom)?;
+        Self::from_fields(fields).map_err(D::Error::custom)
+    }
+}
+
+impl<K: DeserializeOwned, T: DeserializeOwned, S: DeserializeOwned, const CHANGE: bool>
+    Ask<K, T, S, CHANGE>
+{
+    fn from_fields(fields: Map<String, Value>) -> serde_json::Result<Self> {
+        if CHANGE
+            && fields
+                .get("options")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+        {
+            return Err(serde::de::Error::custom("`options` cannot be empty"));
+        }
+        if fields.contains_key("options")
+            || (CHANGE
+                && (fields.contains_key("default_index") || fields.contains_key("allow_custom")))
+        {
+            Tagged::from_fields(fields).map(Self::Select)
+        } else {
+            Tagged::from_fields(fields).map(Self::Inquiry)
+        }
+    }
+}
+
+/// A parameter type for which the CLI can ask a question.
+pub trait InputSpec<const CHANGE: bool> {
+    /// A complete declaration or the fields an override can change.
+    type Fields;
+}
+
+/// The declaration of a question for `T`, or its partial override when `CHANGE` is true.
+pub type InputFields<T, const CHANGE: bool> = <T as InputSpec<CHANGE>>::Fields;
+
+macro_rules! inputs {
+    ($change:literal, $select:ident, $numeric:ident, $any:ident) => {
+        impl InputSpec<$change> for bool {
+            type Fields = Tagged<BoolTag, Confirm, $change>;
+        }
+        impl InputSpec<$change> for i64 {
+            type Fields = Ask<IntTag, i64, $select<i64>, $change>;
+        }
+        impl InputSpec<$change> for String {
+            type Fields = Ask<StringTag, String, $select<String>, $change>;
+        }
+        impl InputSpec<$change> for Number {
+            type Fields = $numeric;
+        }
+
+        /// A numeric parameter accepts integer and floating-point questions.
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+        #[serde(untagged)]
+        pub enum $numeric {
+            Int(InputFields<i64, $change>),
+            Float(Ask<FloatTag, Number, $select<Number>, $change>),
+        }
+
+        /// The possible inputs for a parameter unknown to this version of maa-cli.
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+        #[serde(untagged)]
+        pub enum $any {
+            Bool(InputFields<bool, $change>),
+            Int(InputFields<i64, $change>),
+            Float(Ask<FloatTag, Number, $select<Number>, $change>),
+            String(InputFields<String, $change>),
+        }
+    };
+}
+
+inputs!(false, Select, NumberInput, AnyInput);
+inputs!(true, SelectionChange, NumberChange, AnyChange);
+
+/// A question ready to be answered.
+pub type Input = AnyInput;
+
+impl From<Tagged<BoolTag, Confirm, false>> for AnyInput {
+    fn from(input: Tagged<BoolTag, Confirm, false>) -> Self {
+        Self::Bool(input)
+    }
+}
+
+impl From<Ask<IntTag, i64, Select<i64>, false>> for AnyInput {
+    fn from(input: InputFields<i64, false>) -> Self {
+        Self::Int(input)
+    }
+}
+
+impl From<Ask<StringTag, String, Select<String>, false>> for AnyInput {
+    fn from(input: InputFields<String, false>) -> Self {
+        Self::String(input)
+    }
+}
+
+impl From<NumberInput> for AnyInput {
+    fn from(input: NumberInput) -> Self {
+        match input {
+            NumberInput::Int(input) => Self::Int(input),
+            NumberInput::Float(input) => Self::Float(input),
+        }
+    }
+}
+
+impl AnyInput {
+    /// Fills in the type and description and reports errors in the selected question.
     pub(crate) fn parse(name: &str, mut fields: Map<String, Value>) -> serde_json::Result<Self> {
         fields.entry("description").or_insert_with(|| name.into());
         if !fields.contains_key("type")
@@ -48,50 +223,93 @@ impl Input {
         {
             fields.insert("type".to_owned(), inferred.into());
         }
-        let question = serde_json::from_value(fields.clone().into())?;
-        Ok(Self { fields, question })
+        let Some(kind) = fields.get("type") else {
+            return Err(serde::de::Error::missing_field("type"));
+        };
+        match InputType::deserialize(kind)? {
+            InputType::Bool => Tagged::from_fields(fields).map(Self::Bool),
+            InputType::Int => Ask::from_fields(fields).map(Self::Int),
+            InputType::Float => Ask::from_fields(fields).map(Self::Float),
+            InputType::String => Ask::from_fields(fields).map(Self::String),
+        }
     }
 
-    /// Replaces some fields. The type stays the same unless it is among them.
-    pub(crate) fn with_fields(&self, changes: &Map<String, Value>) -> Result<Self, String> {
-        let mut fields = self.fields.clone();
-        fields.extend(changes.clone());
-        match serde_json::from_value(fields.clone().into()) {
-            Ok(question) => Ok(Self { fields, question }),
-            Err(error) => Err(format!(
-                "cannot change the {} input like this: {error}",
-                self.fields["type"]
-            )),
+    pub(crate) fn set_default_description(&mut self, name: &str) {
+        match self {
+            Self::Bool(input) => input.question.set_default_description(name),
+            Self::Int(ask) => ask.set_default_description(name),
+            Self::Float(ask) => ask.set_default_description(name),
+            Self::String(ask) => ask.set_default_description(name),
         }
+    }
+
+    /// Replaces only the supplied fields, keeping the original type unless explicitly changed.
+    pub(crate) fn with_fields(&self, changes: &Map<String, Value>) -> Result<Self, String> {
+        let Value::Object(mut fields) =
+            serde_json::to_value(self).map_err(|err| err.to_string())?
+        else {
+            unreachable!("all questions serialize as objects")
+        };
+        let kind = serde_json::json!(self.answer_type());
+        fields.entry("type").or_insert_with(|| kind.clone());
+        fields.extend(changes.clone());
+        Self::parse("", fields)
+            .map_err(|error| format!("cannot change the {kind} input like this: {error}"))
     }
 
     /// Returns the type of the answer.
     pub fn answer_type(&self) -> InputType {
-        match &self.question {
-            Question::Bool(_) => InputType::Bool,
-            Question::Int(_) => InputType::Int,
-            Question::Float(_) => InputType::Float,
-            Question::String(_) => InputType::String,
+        match self {
+            Self::Bool(_) => InputType::Bool,
+            Self::Int(_) => InputType::Int,
+            Self::Float(_) => InputType::Float,
+            Self::String(_) => InputType::String,
         }
     }
 
     /// Returns the id by which presets answer the input.
     pub fn id(&self) -> Option<&str> {
-        match &self.question {
-            Question::Bool(question) => question.id(),
-            Question::Int(ask) => ask.id(),
-            Question::Float(ask) => ask.id(),
-            Question::String(ask) => ask.id(),
+        match self {
+            Self::Bool(input) => input.question.id(),
+            Self::Int(ask) => ask.id(),
+            Self::Float(ask) => ask.id(),
+            Self::String(ask) => ask.id(),
         }
     }
 
     pub(crate) fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Value, Error> {
-        Ok(match &self.question {
-            Question::Bool(question) => question.resolve(resolver)?.into(),
-            Question::Int(ask) => ask.resolve(resolver)?.into(),
-            Question::Float(ask) => ask.resolve(resolver)?.into(),
-            Question::String(ask) => ask.resolve(resolver)?.into(),
+        Ok(match self {
+            Self::Bool(input) => input.question.resolve(resolver)?.into(),
+            Self::Int(ask) => ask.resolve(resolver)?.into(),
+            Self::Float(ask) => ask.resolve(resolver)?.into(),
+            Self::String(ask) => ask.resolve(resolver)?.into(),
         })
+    }
+}
+
+impl<K, T> Ask<K, T, Select<T>, false> {
+    fn set_default_description(&mut self, name: &str) {
+        match self {
+            Self::Inquiry(input) => input.question.set_default_description(name),
+            Self::Select(input) => input.question.set_default_description(name),
+        }
+    }
+
+    fn id(&self) -> Option<&str> {
+        match self {
+            Self::Inquiry(input) => input.question.id(),
+            Self::Select(input) => input.question.id(),
+        }
+    }
+
+    fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<T, Error>
+    where
+        T: Clone + fmt::Display + FromStr<Err: fmt::Display> + PartialEq,
+    {
+        match self {
+            Self::Inquiry(input) => input.question.resolve(resolver),
+            Self::Select(input) => input.question.resolve(resolver),
+        }
     }
 }
 
@@ -107,38 +325,6 @@ fn infer_type(fields: &Map<String, Value>) -> Option<&'static str> {
         Value::Number(_) => Some("int"),
         Value::String(_) => Some("string"),
         Value::Null | Value::Array(_) | Value::Object(_) => None,
-    }
-}
-
-// `serde(untagged)` would hide which field is wrong.
-impl<T: DeserializeOwned> TryFrom<Map<String, Value>> for Ask<T> {
-    type Error = serde_json::Error;
-
-    fn try_from(input: Map<String, Value>) -> serde_json::Result<Self> {
-        if input.contains_key("options") {
-            serde_json::from_value(input.into()).map(Self::Select)
-        } else {
-            serde_json::from_value(input.into()).map(Self::Inquiry)
-        }
-    }
-}
-
-impl<T> Ask<T> {
-    fn id(&self) -> Option<&str> {
-        match self {
-            Self::Inquiry(question) => question.id(),
-            Self::Select(question) => question.id(),
-        }
-    }
-
-    fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<T, Error>
-    where
-        T: Clone + fmt::Display + FromStr<Err: fmt::Display> + PartialEq,
-    {
-        match self {
-            Self::Inquiry(question) => question.resolve(resolver),
-            Self::Select(question) => question.resolve(resolver),
-        }
     }
 }
 

@@ -3,7 +3,8 @@ use std::path::Path;
 use maa_core::{Assistant, Result};
 use maa_types::{InstanceOptionKey, MessageKind, StaticOptionKey, primitive::AsstTaskId};
 
-use crate::{Connection, CoreSpec, OcrDevice, Rejected, Task};
+use super::ConnectParams;
+use crate::{CoreSpec, OcrDevice, Rejected, Task};
 
 /// The part of MaaCore that a worker uses, which tests can replace.
 pub(crate) trait Core: Sized {
@@ -20,7 +21,7 @@ pub(crate) trait Core: Sized {
     ) -> Result<Self, Rejected>;
 
     /// Starts connecting. An `AsyncCallInfo` reports the result, also for the next two.
-    fn connect(&self, connection: &Connection) -> Result<()>;
+    fn connect(&self, params: ConnectParams<'_>) -> Result<()>;
     fn screencap(&self) -> Result<()>;
     fn click(&self, x: i32, y: i32) -> Result<()>;
     /// Returns the last screenshot encoded as PNG.
@@ -59,23 +60,14 @@ impl Core for Assistant {
         Ok(Assistant::new_with_callback(callback)?)
     }
 
-    fn connect(&self, connection: &Connection) -> Result<()> {
-        self.set_instance_option(InstanceOptionKey::TouchMode, connection.touch_mode)?;
-        self.set_instance_option(InstanceOptionKey::AdbLiteEnabled, connection.adb_lite)?;
-        self.set_instance_option(
-            InstanceOptionKey::ClientType,
-            connection.client_type.to_str(),
-        )?;
-        if let Some(extras) = &connection.extras {
-            let extras = serde_json::json!(extras).to_string();
-            Assistant::set_connection_extras(connection.config.as_str(), extras)?;
+    fn connect(&self, params: ConnectParams<'_>) -> Result<()> {
+        self.set_instance_option(InstanceOptionKey::TouchMode, params.touch_mode)?;
+        self.set_instance_option(InstanceOptionKey::AdbLiteEnabled, params.adb_lite)?;
+        self.set_instance_option(InstanceOptionKey::ClientType, params.client_type)?;
+        if let Some(extras) = params.extras {
+            Assistant::set_connection_extras(params.config, extras.to_string())?;
         }
-        self.async_connect(
-            connection.adb_path.as_str(),
-            connection.address.as_str(),
-            connection.config.as_str(),
-            false,
-        )?;
+        self.async_connect(params.adb_path, params.address, params.config, false)?;
         Ok(())
     }
 
@@ -125,13 +117,12 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use maa_types::{MessageKind, TaskType, TouchMode};
+    use maa_run_types::{Adb, AdbTouchMode, Controller};
+    use maa_types::{ClientType, TaskType};
     use serde_json::json;
     use tokio::time::{sleep, timeout};
 
-    use crate::{
-        Connection, CoreMessage, CoreSpec, Error, Event, Events, Rejected, Task, Worker, testing,
-    };
+    use crate::{Connection, CoreSpec, Error, Event, Events, Rejected, Task, Worker, testing};
 
     const DEVICE: &str = r#"case "$*" in
 devices) printf '127.0.0.1:1\tdevice\n' ;;
@@ -158,7 +149,7 @@ esac
         };
         let launcher = testing::launcher("real");
         let version = launcher.core_version(&core.library).await.unwrap();
-        let (worker, events) = launcher.launch(&core, dir).await.unwrap();
+        let (worker, events) = launcher.launch(&core, dir, drop).await.unwrap();
         assert!(version.starts_with('v'), "{version}");
         assert_eq!(worker.version(), version);
         (worker, events)
@@ -173,10 +164,15 @@ esac
         );
         fs::write(&adb, script).unwrap();
         fs::set_permissions(&adb, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut endpoint = testing::adb("127.0.0.1:1");
+        endpoint.adb_path = adb.to_str().unwrap().to_owned();
         Connection {
-            adb_path: adb.to_str().unwrap().to_owned(),
-            touch_mode: TouchMode::Adb,
-            ..testing::connection("127.0.0.1:1")
+            client_type: ClientType::Official,
+            controller: Controller::Adb(Adb {
+                adb: endpoint,
+                config: "General".to_owned(),
+                touch_mode: AdbTouchMode::Adb,
+            }),
         }
     }
 
@@ -228,10 +224,9 @@ esac
 
         for _ in 0..2 {
             worker.start(&valid).await.unwrap();
-            while !matches!(
-                next(&mut events).await,
-                Event::Message(CoreMessage { kind, .. }) if kind == MessageKind::TaskChainStart
-            ) {}
+            while !matches!(next(&mut events).await, Event::Message(message) if message.kind == maa_callback::EventKind::TaskChainStart)
+            {
+            }
             worker.stop().await.unwrap();
             while !matches!(next(&mut events).await, Event::Finished { connected: true }) {}
         }

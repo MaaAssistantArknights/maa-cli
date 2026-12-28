@@ -1,10 +1,8 @@
 use std::{fs::File, sync::Arc, time::Duration};
 
 use log::debug;
-use maa_executor::{
-    Device, DeviceSpec, Error as DeviceError, Event, Executor, Outcome, Phase, RunPlan, RunStatus,
-    StopEnv,
-};
+use maa_executor::{Device, Error as DeviceError, Executor};
+use maa_run_types::{DeviceSpec, Outcome, Phase, RunEvent as Event, RunPlan, RunStatus, StopEnv};
 use tokio::{
     select,
     sync::{mpsc, oneshot},

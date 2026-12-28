@@ -76,6 +76,8 @@ All fields except `version` and `device` are optional.
 | --- | --- | --- |
 | `ADB` | Any emulator or phone that is available through ADB | The only online device |
 | `AVD` | Android Emulator or ModAVD | `emulator-5554` with `avd_name`, otherwise the only online device |
+| `MuMu` | MuMu (Windows) | From MuMuManager, cannot be set |
+| `LDPlayer` | LDPlayer (Windows) | Derived from `index`, cannot be set |
 | `MuMuPro` | MuMu Player Pro on macOS | `127.0.0.1:16384` |
 | `Androws` | Tencent Androws on Windows | `127.0.0.1:5555` |
 | `Waydroid` | Waydroid on Linux | Detected automatically, cannot be set |
@@ -113,6 +115,27 @@ type = "MuMuPro"
 | `adb_lite` | `false` | Use the ADB client of MaaCore instead of `adb` |
 | `config` | Depends on the type and the system | The connection config of MaaCore, which you usually do not need to set. It is a `configName` in `config.json` of its resources |
 
+#### MuMu / LDPlayer (Windows)
+
+`maa init` checks the Windows registry for the installation directory. Press Enter to accept the detected path or enter another directory. Choose the instance index and whether to enable fast screenshots. The CLI determines the ADB address automatically.
+
+```toml
+version = 2
+
+[device]
+type = "MuMu"
+path = 'C:\Program Files\Netease\MuMu'
+index = 0
+lifecycle = "auto"
+extras = true
+```
+
+Set `path` to the installation directory and `index` to the instance number (default 0). For LDPlayer, set `type = "LDPlayer"` and point `path` at the directory containing `ldconsole.exe`. Enable local ADB debugging.
+
+Both MuMu and LDPlayer reject `address`. MuMuManager reports the ADB address. LDPlayer uses `emulator-` followed by `5554 + 2 × index`, so instance 1 uses `emulator-5556`. Avoid running instances with the same index in LDPlayer 9 and 14 at the same time because they share a port.
+
+Runs that start the game follow the same `lifecycle` rules as [Waydroid](#waydroid). By default, `extras = true` lets MaaCore benchmark the emulator screenshot API alongside ADB and use the fastest method. Set it to `false` to disable fast screenshots independently of startup. `adb_lite` defaults to `false`.
+
 #### Android Emulator
 
 ```toml
@@ -121,7 +144,6 @@ version = 2
 [device]
 type = "AVD"
 avd_name = "demo"
-extras = "~/modavd"
 ```
 
 `AVD` accepts these fields, but not the other ones of `ADB`:
@@ -134,7 +156,7 @@ extras = "~/modavd"
 | `window` | `false` | Whether the emulator shows a window if maa-cli starts it |
 | `gpu` | `host` | How the emulator renders if maa-cli starts it, which is its option `-gpu`. `host` uses the graphics card. Use `software` if the graphics card or its driver does not support this. On Linux without `DISPLAY`, the default is `auto`. This overrides the setting of the virtual device |
 | `sdk_path` | Detected automatically | The directory of the Android SDK. By default, use `ANDROID_HOME`, the default directory of Android Studio, or `adb` and `emulator` in `PATH`, in this order. For ModAVD, use `sdk` in its root directory |
-| `extras` | | The root directory of ModAVD, or a directory that contains `extras/`, see below |
+| `extras` | `true` | Use ModAVDExtras for faster screenshots and touch input. Set this to `false` to skip both lookup and download |
 | `adb_lite` | `false` | Use the ADB client of MaaCore instead of `adb` |
 
 `maa device start` and `maa device stop` also start and stop an emulator with `avd_name`.
@@ -143,7 +165,9 @@ extras = "~/modavd"
 
 On Linux without a desktop, `auto` renders in software and uses a lot of CPU. To use the graphics card, run maa through `GALLIUM_DRIVER=zink xvfb-run -a`, which requires Xvfb and the Mesa driver of the card.
 
-With `extras`, MaaCore (v6.23.0 or later) reads the screen of the emulator directly and sends touches through its console, which is much faster than screenshots through ADB. ModAVD contains the necessary library. For the official emulator, download the library for your system from the [releases of ModAVDExtras][modavd] and put it into `extras/` in this directory. The library for macOS only supports Apple Silicon, and the one for Linux was only tested by its authors in CI. Commands fail if the library is missing.
+When `extras` is enabled, maa-cli first looks for the [ModAVDExtras][modavd] library bundled with ModAVD in `extras/` next to the Android SDK directory. MaaCore (v6.23.0 or later) uses the library to read the emulator screen directly and send touches through the console. If the emulator runs with the `GuestAngle` feature, the library crashes it or only gets black screenshots, so set `extras = false`.
+
+On Apple Silicon Macs, x86-64 Windows and x86-64 Linux (glibc 2.34 or later), if the bundled library is missing, maa-cli uses `modavd/v1.0.2/extras/` under the data directory (`maa dir data`). It downloads the library on first use and verifies its SHA-256 digest. If either step fails, maa-cli logs a warning, takes slower screenshots through ADB and retries on the next run. Other platforms and `--dry-run` skip the download.
 
 #### PlayCover
 

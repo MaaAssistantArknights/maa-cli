@@ -17,11 +17,11 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{Connection, CoreMessage, CoreSpec, Rejected, Task};
+use crate::{Connection, CoreSpec, Event, Rejected, ReportRequest, Task};
 
 /// The version of the protocol. It must be increased when a message changes in a way that the other
 /// side cannot understand.
-pub(crate) const PROTOCOL_VERSION: u32 = 1;
+pub(crate) const PROTOCOL_VERSION: u32 = 3;
 
 pub(crate) const HEADER_LEN: usize = 8;
 const MAX_LEN: usize = 32 * 1024 * 1024;
@@ -66,8 +66,8 @@ pub(crate) enum Request {
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Response {
     Reply(Result<Value, Rejected>),
-    Message(CoreMessage),
-    Finished { connected: bool },
+    Event(Event),
+    Report(ReportRequest),
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -117,7 +117,8 @@ pub(crate) fn read<T: DeserializeOwned>(reader: &mut impl Read) -> io::Result<(T
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_types::{MessageKind, TaskType};
+    use maa_callback::EventKind;
+    use maa_types::TaskType;
     use serde_json::value::RawValue;
 
     use super::*;
@@ -125,19 +126,18 @@ mod tests {
     #[test]
     fn json_text_and_data_are_kept() {
         let text = r#"{ "b": 1.0, "a": "\u7406智", "n": 12345678901234567890123 }"#;
-        let raw = || RawValue::from_string(text.to_owned()).unwrap();
         let task = Task {
             kind: TaskType::Fight,
-            params: raw(),
+            params: RawValue::from_string(text.to_owned()).unwrap(),
         };
-        let message = CoreMessage {
-            kind: MessageKind::Unknown(7),
-            details: raw(),
-        };
+        let message = Event::Message(maa_callback::Event {
+            task_id: Some(7),
+            ..maa_callback::Event::new(EventKind::TaskChainStart)
+        });
         let png = b"\x89PNG\r\n\x1a\n\0\xff";
 
         let mut bytes = encode(&Request::Start(task), &[]).unwrap();
-        bytes.extend(encode(&Response::Message(message), &[]).unwrap());
+        bytes.extend(encode(&Response::Event(message), &[]).unwrap());
         bytes.extend(encode(&Response::Reply(Ok(Value::Frame)), png).unwrap());
 
         let mut reader = bytes.as_slice();
@@ -146,11 +146,15 @@ mod tests {
         };
         assert_eq!(task.kind, TaskType::Fight);
         assert_eq!(task.params.get(), text);
-        let (Response::Message(message), _) = read(&mut reader).unwrap() else {
-            panic!("not a message");
-        };
-        assert_eq!(message.kind, MessageKind::Unknown(7));
-        assert_eq!(message.details.get(), text);
+        let (response, _) = read(&mut reader).unwrap();
+        assert!(matches!(
+            response,
+            Response::Event(Event::Message(maa_callback::Event {
+                task_id: Some(7),
+                kind: EventKind::TaskChainStart,
+                ..
+            }))
+        ));
         let (response, data) = read(&mut reader).unwrap();
         assert!(matches!(response, Response::Reply(Ok(Value::Frame))));
         assert_eq!(data, png);

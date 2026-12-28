@@ -33,7 +33,7 @@ maa-executor    在一台设备上执行运行和操作
 4. 提交运行的连接断开后，该运行被取消，除非提交时要求它在后台执行。其他连接断开不影响运行。
 5. 客户端读取缓慢不影响运行。
 6. 收到运行结束的通知后，可以立即提交这台设备的下一次运行或直接操作。不保留设备时，设备锁也已经释放。
-7. 状态、消息和错误中不包含账号和上报使用的用户 ID，除非客户端将它们写入显示名称。
+7. 订阅者可以看到提交方指定的会话名称和游戏中切换到的账号名。任务参数和上报请求不进入订阅消息。
 8. 相同的 `DeviceSpec` 和 `RunPlan`，通过 Daemon 执行与直接使用 `maa-executor` 执行的过程相同。
 
 ### 资源占用
@@ -48,7 +48,7 @@ maa-executor    在一台设备上执行运行和操作
 
 ```rust
 struct Submission {
-    name: String,           // 用于显示，例如 `run daily`，不能包含账号
+    name: String,           // 用于显示，例如 `run daily`
     device: DeviceSpec,
     plan: RunPlan,
     when_busy: WhenBusy,
@@ -61,13 +61,13 @@ enum WhenBusy {
 }
 ```
 
-`DeviceSpec` 和 `RunPlan` 的定义见 `maa-executor` 的 [SPEC.md](../maa-executor/SPEC.md) 第 3 节。
+[maa-run-types](../maa-run-types/SPEC.md) 的 `plan` 功能提供 `Submission` 及其所有字段的类型。`maa-daemon` 也导出 `Submission` 和 `WhenBusy`。`DeviceSpec` 和 `RunPlan` 的字段含义见 `maa-executor` 的 [SPEC.md](../maa-executor/SPEC.md) 第 3 节。
 
 `WhenBusy::Fail` 用于依赖当前游戏画面的命令，例如 `maa fight`：排队结束时，画面和账号可能已经改变。
 
 ### 路径
 
-`DeviceSpec` 和任务参数中的路径都是绝对路径，因为 Daemon 的当前目录和 `PATH` 可能与客户端不同。`adb_path` 同样如此，默认的 `adb` 由客户端按自身的 `PATH` 解析。PlayCover 不使用 ADB，`adb_path` 为空。`library` 可以只是文件名，此时由系统查找动态库。
+`DeviceSpec` 和任务参数中的路径都是绝对路径，因为 Daemon 的当前目录和 `PATH` 可能与客户端不同。`adb_path` 同样如此，默认的 `adb` 由客户端按自身的 `PATH` 解析。PlayCover 不使用 ADB，没有 `adb_path`。`library` 可以只是文件名，此时由系统查找动态库。
 
 ### 设备
 
@@ -124,7 +124,7 @@ enum Waiting {
 }
 ```
 
-`RunStatus` 的定义见 `maa-executor` 的 SPEC 第 6 节。`finished` 为 `true` 时，`status` 的 `phase` 为 `Phase::Finished`，`RunInfo` 不再改变。
+`RunInfo`、`RunStatus` 和 `RunMessage` 由 [maa-run-types](../maa-run-types/SPEC.md) 提供。任务状态和运行结局见 `maa-executor` 的 SPEC 第 6 节。`finished` 为 `true` 时，`status` 的 `phase` 为 `Phase::Finished`，`RunInfo` 不再改变。
 
 ### 执行过程
 
@@ -219,7 +219,7 @@ Rust 类型按以下规则转换为 JSON：
 
 ### 协议版本
 
-`protocol` 是 `u32` 类型的整数，初值为 1，只在修改不兼容时递增。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
+`protocol` 是 `u32` 类型的整数，当前为 1，只在修改不兼容时递增。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
 
 接口为实验性，协议版本可能随任何一次发布递增。以下部分永久不变，用于更新程序后查看和取消运行、重启旧 Daemon：
 
@@ -238,12 +238,18 @@ Rust 类型按以下规则转换为 JSON：
 | 通知 | 内容 | 用途 |
 | --- | --- | --- |
 | `run.updated` | 完整的 `RunInfo` | 状态、掉落等详情或错误改变时发送 |
-| `run.message` | `id`、任务的位置、MaaCore 的消息 | 显示日志 |
+| `run.message` | `RunMessage`，包含 `id`、`at` 和 `message` | 显示日志 |
 | `run.lagged` | `id`、`count` | 有 `count` 条消息因读取缓慢而没有发送 |
+
+`run.message` 的 `at` 是从 0 开始的会话和任务位置，消息不属于特定任务时为 `null`。`message` 是 Worker 转发的 `maa_callback::Event`。以下通知表示运行 3 的首个任务开始。
+
+```json
+{"jsonrpc":"2.0","method":"run.message","params":{"id":3,"at":{"session":0,"task":0},"message":{"task_id":7,"task_chain":"Fight","type":"task_chain_start"}}}
+```
 
 - 通知在 `run.submit` 或 `run.subscribe` 的结果之后开始，两者之间没有遗漏。订阅之前的消息不补发。
 - 结果中的 `finished` 为 `true` 时没有订阅，也没有通知。否则最后一条通知是 `finished` 为 `true` 的 `run.updated`。
-- 客户端只根据 `run.updated` 判断状态，不需要解析 MaaCore 的消息。
+- 客户端以提交或订阅返回的 `RunInfo` 和之后的 `run.updated` 为准。`run.message` 仅供展示，不包含回调原文和上报请求。
 - 客户端读取缓慢时，`run.updated` 只发送最新的一条，`run.message` 从最早的开始丢弃。Daemon 不因此断开连接，因为断开连接可能取消该客户端提交的运行。
 
 ### 错误
@@ -285,7 +291,7 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 | 情况 | 处理 |
 | --- | --- |
 | 入口不存在，或没有程序监听 | 在本进程中执行 |
-| 已连接，maa-cli 版本不同 | 请求重启 Daemon，最多请求一次 |
+| 已连接，maa-cli 版本或协议版本不同 | 请求重启 Daemon，最多请求一次 |
 | 接受重启请求，或返回 `restarting` | 最多等待 30 秒，向新的 Daemon 提交。没有 Daemon 时在本进程中执行，`--detach` 报错 |
 | 拒绝重启，协议版本相同 | 提示旧版本、拒绝原因和重启方法，通过旧 Daemon 执行 |
 | maa-cli 和协议版本相同 | 通过 Daemon 执行 |

@@ -11,25 +11,31 @@ license.workspace = true
 jiff = { workspace = true }
 log = { workspace = true }
 maa-dirs = { workspace = true }
-maa-executor = { workspace = true }
 maa-question = { workspace = true }
+maa-run-types = { workspace = true, features = ["plan"] }
 maa-str-ext = { workspace = true }
-maa-task-params = { workspace = true }
+maa-task-params = { workspace = true, features = ["template"] }
 maa-types = { workspace = true, features = ["serde"] }
+schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+serde_path_to_error = { workspace = true }
 thiserror = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 winreg = { workspace = true }
 
 [dev-dependencies]
+maa-run-types = { workspace = true, features = ["schema"] }
 boon = { workspace = true }
 maa-task-params = { workspace = true, features = ["schema"] }
 schemars = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
 yaml_serde = { workspace = true }
+
+[features]
+schema = ["dep:schemars", "maa-task-params/schema", "maa-run-types/schema"]
 
 [lints]
 workspace = true

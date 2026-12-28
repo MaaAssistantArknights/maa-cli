@@ -27,10 +27,11 @@ flowchart LR
     C -->|stdout| S["监管任务<br/>持有子进程"]
     S -->|回复| W
     S -->|事件| E["Events"]
+    S -->|上报请求| R["上报处理函数"]
     E --> UP
 ```
 
-1. 持续读取 stdout，将回复交给 `Worker`，将事件交给 `Events`。它不等待上层读取，因此上层读取缓慢时子进程不会阻塞。
+1. 持续读取 stdout，将回复交给 `Worker`，将公开事件交给 `Events`，将私有的 `ReportRequest` 直接交给上报处理函数。它不等待上层读取，因此上层读取缓慢时子进程不会阻塞。
 2. 收到结束请求时，强制结束子进程，但继续读取到管道末尾，以保留退出前的消息。收到格式错误的消息时，停止读取并强制结束子进程。
 3. 读取完毕后，等待子进程退出并记录原因。
 
@@ -50,22 +51,26 @@ flowchart LR
 
 所有状态只由主线程访问，因此不需要锁，写出消息的顺序与队列一致。回调不等待任何操作，因此不会阻塞 MaaCore，销毁实例时也不会死锁。
 
+回调只复制消息类型和文本。主线程调用 `maa_callback::Callback::decode`，处理异步操作结果，将上报请求交给上报处理函数。对 `Callback::Event`，主线程先检查任务编号，在缺少任务链名称时根据编号补全，再更新连接和任务的状态，按序写出原生事件和 `Finished`。
+
 加载分为两步：先加载动态库并取得版本，再设置用户目录和 OCR、加载资源并创建实例。查询版本只执行第一步。
+
+子进程在连接时将 `Controller` 转换为 MaaCore 的实例选项、连接名和额外参数。MaaCore 按连接名在进程内保存额外参数，因此执行器更换控制器时会更换 Worker。
 
 ## 5. 协议
 
-两个进程通过子进程的 stdin 和 stdout 通信。协议不对外公开，消息的格式见 `src/protocol.rs`。
+两个进程通过子进程的 stdin 和 stdout 通信。协议不对外公开，消息的格式见 `src/protocol.rs`。子进程先发送协议版本，父进程只接受相同版本。第 3 版的 `Connect` 请求携带客户端类型和已解析的控制器，额外参数 JSON 只在子进程中生成。
 
 以执行 1-7 并在中途取消为例：
 
 ```text
 父 → 子   {"Start":{"kind":"Fight","params":{"stage":"1-7"}}}
 子 → 父   {"Reply":{"Ok":"Done"}}
-子 → 父   {"Message":{"kind":"TaskChainStart","details":{"taskid":3,…}}}
+子 → 父   {"Event":{"Message":{"task_id":3,"task_chain":"Fight","type":"task_chain_start"}}}
 父 → 子   "Stop"
 子 → 父   {"Reply":{"Ok":"Done"}}
-子 → 父   {"Message":{"kind":"TaskChainStopped","details":{"taskid":3,…}}}
-子 → 父   {"Finished":{"connected":true}}
+子 → 父   {"Event":{"Message":{"task_id":3,"task_chain":"Fight","type":"task_chain_stopped"}}}
+子 → 父   {"Event":{"Finished":{"connected":true}}}
 ```
 
 ## 6. MaaCore 的限制

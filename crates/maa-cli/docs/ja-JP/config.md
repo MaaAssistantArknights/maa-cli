@@ -76,6 +76,8 @@ Profile はディレクトリ `$MAA_CONFIG_DIR/profiles` にあります。デ�
 | --- | --- | --- |
 | `ADB` | ADB で接続できる任意のエミュレータまたは実機 | 唯一のオンラインのデバイス |
 | `AVD` | Android Emulator または ModAVD | `avd_name` 指定時は `emulator-5554`、省略時は唯一のオンラインデバイス |
+| `MuMu` | MuMu (Windows) | MuMuManager から取得、設定不可 |
+| `LDPlayer` | LDPlayer (Windows) | `index` から決定、設定不可 |
 | `MuMuPro` | macOS の MuMu Player Pro | `127.0.0.1:16384` |
 | `Androws` | Windows の Tencent Androws | `127.0.0.1:5555` |
 | `Waydroid` | Linux の Waydroid | 自動で取得。設定不可 |
@@ -113,6 +115,27 @@ type = "MuMuPro"
 | `adb_lite` | `false` | `adb` の代わりに MaaCore 内蔵の ADB クライアントを使用する |
 | `config` | デバイスの種類とシステムによる | MaaCore の接続設定。通常は設定不要。MaaCore のリソースにある `config.json` の `configName` を指定する |
 
+#### MuMu / LDPlayer (Windows)
+
+`maa init` は Windows レジストリからインストール先を検索します。Enter キーで検出結果を採用するか、別のパスを入力してください。インスタンス番号と高速スクリーンショットの有無を選択すると、ADB アドレスは自動で決まります。
+
+```toml
+version = 2
+
+[device]
+type = "MuMu"
+path = 'C:\Program Files\Netease\MuMu'
+index = 0
+lifecycle = "auto"
+extras = true
+```
+
+`path` はインストール先、`index` はインスタンス番号（既定値 0）です。LDPlayer では `type = "LDPlayer"` とし、`ldconsole.exe` のあるディレクトリを `path` に指定します。ローカル ADB デバッグを有効にしてください。
+
+MuMu と LDPlayer では `address` を指定できません。MuMu の ADB アドレスは MuMuManager から取得します。LDPlayer では `emulator-` に `5554 + 2 × index` を付けます。たとえば、インスタンス 1 は `emulator-5556` です。LDPlayer 9 と 14 で同じ番号のインスタンスを同時に起動するとポートが競合するため、同時に起動しないでください。
+
+ゲームを起動するタスクの `lifecycle` は [Waydroid](#waydroid) と同じです。既定の `extras = true` では、MaaCore がエミュレータの高速スクリーンショットと ADB を比較し、最速の方式を選びます。`false` にしても自動起動には影響しません。`adb_lite` の既定値は `false` です。
+
 #### Android Emulator
 
 ```toml
@@ -121,7 +144,6 @@ version = 2
 [device]
 type = "AVD"
 avd_name = "demo"
-extras = "~/modavd"
 ```
 
 `AVD` では以下のフィールドを使用できます。`ADB` のほかのフィールドは使用できません。
@@ -134,7 +156,7 @@ extras = "~/modavd"
 | `window` | `false` | maa-cli が起動する場合に、エミュレータのウィンドウを表示するかどうか |
 | `gpu` | `host` | maa-cli が起動する場合の描画方法。エミュレータの `-gpu` オプションに渡されます。`host` は GPU を使用します。GPU やドライバが対応していない場合は `software` を指定してください。`DISPLAY` のない Linux では、既定値は `auto` です。仮想デバイス自体の設定より優先されます |
 | `sdk_path` | 自動検出 | Android SDK のディレクトリ。デフォルトでは `ANDROID_HOME`、Android Studio の既定のディレクトリ、`PATH` にある `adb` と `emulator` の順に使用します。ModAVD ではルートディレクトリの `sdk` を指定します |
-| `extras` | | ModAVD のルートディレクトリ、または `extras/` を含むディレクトリ（後述） |
+| `extras` | `true` | ModAVDExtras でスクリーンショットとタッチ操作を高速化します。`false` にすると、ライブラリの検索もダウンロードも行いません |
 | `adb_lite` | `false` | `adb` の代わりに MaaCore 内蔵の ADB クライアントを使用する |
 
 `avd_name` を指定したエミュレータは、`maa device start` と `maa device stop` でも起動・停止できます。
@@ -143,7 +165,9 @@ extras = "~/modavd"
 
 デスクトップ環境のない Linux では、`auto` はソフトウェア描画になり、CPU 使用率が高くなります。GPU を使うには、`GALLIUM_DRIVER=zink xvfb-run -a` を通して maa を実行します。Xvfb と、GPU 用の Mesa ドライバが必要です。
 
-`extras` を指定すると、MaaCore（v6.23.0 以降）はエミュレータの画面を直接読み取り、コンソール経由でタッチ操作を行います。ADB によるスクリーンショットよりはるかに高速です。必要なライブラリは ModAVD に付属しています。公式エミュレータでは、[ModAVDExtras のリリース][modavd]からお使いのシステム用のライブラリをダウンロードし、このディレクトリの `extras/` に置いてください。macOS 用は Apple Silicon のみに対応し、Linux 用は作者の CI でのみテストされています。ライブラリが見つからない場合、コマンドはエラーになります。
+`extras` が有効な場合、maa-cli はまず Android SDK の親ディレクトリにある `extras/` から、ModAVD に付属する [ModAVDExtras][modavd] を探します。MaaCore（v6.23.0 以降）はこのライブラリでエミュレータの画面を直接読み取り、コンソール経由でタッチ操作を行います。エミュレータで `GuestAngle` 機能が有効な場合、このライブラリを使うとエミュレータがクラッシュするか、スクリーンショットが真っ黒になるため、`extras = false` を設定してください。
+
+Apple Silicon 搭載の Mac、Windows x86-64、Linux x86-64（glibc 2.34 以降）では、付属のライブラリが見つからない場合、maa-cli はデータディレクトリ（`maa dir data`）内の `modavd/v1.0.2/extras/` を使用します。初回使用時にライブラリをダウンロードして SHA-256 を検証します。ダウンロードまたは検証に失敗すると、警告を表示し、低速な ADB 経由のスクリーンショットに切り替え、次回の実行時に再試行します。他のプラットフォームや `--dry-run` ではダウンロードしません。
 
 #### PlayCover
 

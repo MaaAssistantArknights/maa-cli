@@ -16,7 +16,7 @@ MaaCore 子进程
 | `maa-executor` 的职责 | 上层的职责 |
 | --- | --- |
 | 持有设备锁 | 设备被占用时等待或报错 |
-| 启动和停止 Waydroid 和 AVD，启动 PlayCover 的游戏 | 读取配置，询问用户，选择资源和 MaaCore 版本 |
+| 启动和停止模拟器和 Waydroid，启动 PlayCover 的游戏 | 读取配置，询问用户，选择资源和 MaaCore 版本 |
 | 启动、更换和关闭 Worker，重新连接设备 | 关闭空闲的设备 |
 | 登录和关闭游戏，安排任务的执行顺序，处理失败 | 决定登录的账号，生成任务参数 |
 | 收集任务的结果和详情 | 显示日志和汇总，决定退出码 |
@@ -32,16 +32,14 @@ MaaCore 子进程
 
 ## 3. 输入
 
-`DeviceSpec` 指定 MaaCore 和设备，`RunPlan` 指定要执行的任务。两者只包含最终值，执行层不读取配置。登录和关闭游戏使用的 `StartUp` 和 `CloseDown` 由执行层生成，客户端类型取自 `connection`。
+`DeviceSpec` 指定 MaaCore 和设备，`RunPlan` 指定要执行的任务。两者由 [maa-run-types](../maa-run-types/SPEC.md) 的 `plan` 功能提供，`maa-executor` 也导出这些类型。执行层不读取配置。客户端在提交前确定控制器及其参数，执行层在环境就绪后补齐运行时信息。
 
 ```rust
 struct DeviceSpec {
     core: CoreSpec,               // MaaCore 和资源
-    connection: Connection,       // 地址、客户端类型、触控方式等
-    environment: Option<Env>,     // 可以启动和停止的环境，None 表示没有
+    client_type: ClientType,     // 登录、切号和关闭游戏使用的客户端
+    device: DeviceKind,          // 环境及该设备可用的控制器
 }
-
-enum Env { Waydroid, Avd { name: String, emulator: String, args: Vec<String> } }
 
 struct RunPlan {
     sessions: Vec<SessionPlan>,   // 依次执行
@@ -69,8 +67,7 @@ struct Login {
 
 struct TaskPlan {
     name: Option<String>,         // 仅用于显示
-    kind: TaskType,
-    params: Map<String, Value>,   // 原样传给 MaaCore，掉线后继续执行时除外
+    params: TaskParams,           // 任务类型及其参数，掉线续跑时可调低上限
 }
 
 struct Behavior {
@@ -81,13 +78,15 @@ struct Behavior {
 enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 ```
 
-`CoreSpec` 的定义见 `maa-worker` 的 [SPEC.md](../maa-worker/SPEC.md) 第 3 节，`Connection` 的定义见其 Rustdoc。
+`TaskParams` 的每个变体对应一种 MaaCore 任务。序列化后，`TaskPlan` 在同一层包含 `name`、`type` 和 `params`，例如 `{"name":"daily","type":"Fight","params":{"times":3}}`。未设置的参数省略，未知参数保留。
 
-Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connection.address` 必须为空。其他情况下不能为空。`Env::Avd` 的 `name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。
+`DeviceKind` 限定控制器的选择。`Generic` 和 Waydroid 使用普通 ADB，PlayCover 使用 PlayTools，AVD、MuMu 和雷电可选各自的增强控制器或普通 ADB。执行器将完整的 `Connection` 交给 Worker。具体类型见 [maa-run-types](../maa-run-types/SPEC.md#设备与连接)。
+
+使用 Waydroid、MuMu 和雷电时，由环境确定 ADB 地址。AVD 有 `launch` 时，`name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。没有 `launch` 时只连接已有设备。
+
+Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指定实例。MuMu 的 ADB 地址由 MuMuManager 提供。雷电的地址为 `emulator-N`，其中 `N = 5554 + 2 × index`。启用雷电截图增强时，执行器将该实例的进程 ID 传给 MaaCore。
 
 若 `args` 中没有 `-gpu`，执行层在启动模拟器时默认使用 `-gpu host`，仅在 Linux 上 `DISPLAY` 未设置或为空时使用 `-gpu auto`。不显示窗口时，`auto` 使用软件渲染，而在没有 X 显示服务器的 Linux 上，`host` 会导致模拟器在启动时挂起。
-
-`connection.touch_mode` 为 `MacPlayTools` 时，设备是 PlayCover 中的游戏。它没有环境，见第 8 节。
 
 ## 4. 操作
 
@@ -101,7 +100,7 @@ Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connecti
 | `state_dir` | 状态目录，存放设备锁和 MaaCore 的日志，见第 8 节 |
 | `agent` | 发送上报的 HTTP 客户端 |
 
-`open(spec)` 检查 `DeviceSpec`，获取设备锁并返回 `Device`。设备被占用时立即返回 `InUse`。MaaCore 在首次使用时加载。
+`check_device(&spec)` 检查设备设置和当前平台是否支持指定环境。`open(spec)` 执行相同的检查，获取设备锁并返回 `Device`。设备被占用时立即返回 `InUse`。MaaCore 在首次使用时加载。
 
 ### Device
 
@@ -119,6 +118,7 @@ Waydroid 的地址在启动后才能确定，因此使用 Waydroid 时 `connecti
 - PlayCover 的游戏未运行时，`screenshot` 和 `click` 同样报错。
 - 同一时间只能有一次运行。运行期间，除 `close` 以外的方法返回 `Busy`。
 - `screenshot` 和 `click` 优先使用已有的连接，失败时重新连接并重试一次，因此设备可能收到两次点击。首次连接后的失败不重试。
+- 运行、截图或点击复用连接前，执行器重新查询 MuMu 的地址或雷电的进程 ID。发生变化时重新连接。查询失败时本次操作报错，后续操作不再复用旧连接。
 - `close` 不返回错误。MaaCore 未能正常退出时记录警告，并照常释放设备。
 - 丢弃一个操作的 future 即取消该操作，之后仍可使用设备。`close` 除外，丢弃它的 future 等同于丢弃 `Device`。
 - 取消运行使用 `Run::cancel` 或 `close`。
@@ -219,7 +219,7 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 
 ## 6. 状态和事件
 
-`RunStatus` 完全由计划和事件决定：以 `RunStatus::new(&plan)` 为初始状态，依次对每个事件调用 `apply`。会话有 `login` 时，它的第一个任务是登录，类型为 `StartUp`。运行期间它表示当前进度，结束后表示最终结果。`RunStatus` 不包含任务参数，因为参数中可能有账号和上报 ID。
+`Event` 是 [maa-run-types](../maa-run-types/SPEC.md) 的 `RunEvent`。以 `RunStatus::new(&plan)` 为初始状态，依次对每个事件调用 `apply` 即可重现运行状态。会话有 `login` 时，它的第一个任务是登录，类型为 `StartUp`。运行期间它表示当前进度，结束后表示最终结果。`RunStatus` 不包含任务参数，因为参数中可能有账号和上报 ID。
 
 ### 结局
 
@@ -243,13 +243,13 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 
 ### MaaCore 的消息
 
-消息原文随所属任务的位置一起转发。没有位置的消息不属于特定任务，只能用于显示。
+`RunEvent::Message` 带有 Worker 转发的 `maa_callback::Event` 和所属任务的位置。没有位置的消息不属于特定任务，只能用于显示。
 
-消息中不包含账号和用户 ID：切换账号的消息只保留账号的首尾两个字符，不足三个字符时全部隐藏，`ReportRequest` 不转发。
+上报请求不进入运行事件和状态。
 
 ### 上报
 
-收到 `ReportRequest` 后，上报在后台发送。发送失败时记录警告，不重试，不影响运行结果。`close` 最多等待 10 秒，以发送剩余的上报。
+Worker 单独交付 `ReportRequest`，由执行器在后台发送。发送失败时记录警告，网络错误可能包含上报地址。失败不会重试，也不影响运行结果。`close` 最多等待 10 秒，以发送剩余的上报。
 
 ## 7. 上层的责任
 
@@ -275,11 +275,13 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
   waydroid/
 ```
 
-目录名只由地址决定，不能用于文件名的字符替换为 `_`，Waydroid 固定使用 `waydroid`。`emulator-5554`、`localhost:5555` 和 `127.0.0.1:5555` 视为同一台设备。同一台手机的 USB 序列号和网络地址视为两台设备。
+Waydroid 固定使用 `waydroid`，MuMu 使用 `mumu-<index>`。其他设备使用 ADB 序列号或连接地址，不能用于文件名的字符替换为 `_`。雷电使用实例编号对应的 ADB 序列号。`emulator-5554`、`localhost:5555` 和 `127.0.0.1:5555` 视为同一台设备。同一台手机的 USB 序列号和网络地址视为两台设备。
 
 ### 设备锁
 
 设备锁是 `device.lock` 上的独占锁，从 `open` 持有到 `close`，程序退出时由系统释放。不经过 `Executor` 而控制设备或修改设备目录时，先通过 `DeviceLock::new(device_dir(..))` 获取同一个锁，例如执行 v1 配置和 `maa cleanup`。`device.lock` 不能删除，否则后来的程序会锁住另一个新建的文件，设备锁随之失效。
+
+MuMu 实例就绪后，执行器还会锁定其 ADB 地址，防止通过普通 ADB 同时操作同一实例。地址已被占用时，连接和停止操作都会失败。地址变化时释放旧地址的锁，关闭设备时释放所有锁。
 
 ### 环境
 
@@ -289,12 +291,16 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 | --- | --- | --- | --- |
 | Waydroid | 存在 session | `waydroid session start` | `waydroid session stop` |
 | AVD | 控制台的端口没有拒绝连接 | `emulator -avd <name> -port <N> <args>` | `adb -s emulator-N emu kill` |
+| MuMu | MuMuManager 报告进程已启动 | `MuMuManager control -v <index> launch` | `MuMuManager control -v <index> shutdown` |
+| 雷电 | `ldconsole list2` 报告实例正在启动或运行 | `ldconsole launch --index <index>` | `ldconsole quit --index <index>` |
 
 其他设备由用户启动和停止，始终视为运行。
 
 Waydroid 的容器处于冻结状态或仍在启动时，同样视为运行，执行层会等待到启动完成并取得地址。启动的时限为 60 秒，停止的时限为 30 秒。超时或取消不会撤回已经启动的环境，但一次运行中启动环境失败后，仍然收尾。
 
 AVD 的端口由另一个虚拟设备使用时，启动、停止和执行任务都会报错。启动时等待 Android 启动完成，时限为 180 秒。停止时等待模拟器退出，时限为 60 秒，超时后不强制结束它，以免损坏快照。
+
+MuMu 和雷电启动时等待 Android 就绪，时限为 180 秒。停止时等待实例退出，时限为 30 秒。
 
 ### PlayCover
 

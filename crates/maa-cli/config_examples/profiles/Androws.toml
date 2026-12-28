@@ -1,0 +1,14 @@
+[device]
+type = "Androws"
+# address = "127.0.0.1:5555"
+# By default the one of the emulator
+# adb_path = "adb"
+
+[device.controller]
+type = "ADB"
+# "MaaTouch", "MiniTouch" or "ADB"
+# touch_mode = "MaaTouch"
+# Use the ADB client of MaaCore instead of `adb_path` where possible
+# adb_lite = false
+# Connection config of MaaCore
+# config = "Androws"

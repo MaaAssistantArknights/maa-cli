@@ -33,6 +33,12 @@ macro_rules! builder_methods {
             self.description = Some(description.into());
             self
         }
+
+        /// Uses the supplied description only if the question has none.
+        pub fn set_default_description(&mut self, description: &str) {
+            self.description
+                .get_or_insert_with(|| description.to_owned().into());
+        }
     };
 }
 
@@ -52,13 +58,16 @@ macro_rules! question_methods {
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(
     feature = "serde",
-    derive(serde::Deserialize),
+    derive(serde::Deserialize, serde::Serialize),
     serde(deny_unknown_fields)
 )]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Confirm {
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     id: Option<CowStr>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     description: Option<CowStr>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     default: Option<bool>,
 }
 
@@ -111,13 +120,16 @@ impl Question for Confirm {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(
     feature = "serde",
-    derive(serde::Deserialize),
+    derive(serde::Deserialize, serde::Serialize),
     serde(deny_unknown_fields)
 )]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Inquiry<T> {
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     id: Option<CowStr>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     description: Option<CowStr>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     default: Option<T>,
 }
 
@@ -196,6 +208,21 @@ pub struct Choice<T> {
     description: Option<CowStr>,
 }
 
+#[cfg(feature = "serde")]
+impl<T: serde::Serialize> serde::Serialize for Choice<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+
+        let Some(description) = &self.description else {
+            return self.value.serialize(serializer);
+        };
+        let mut choice = serializer.serialize_struct("Choice", 2)?;
+        choice.serialize_field("value", &self.value)?;
+        choice.serialize_field("description", description)?;
+        choice.end()
+    }
+}
+
 impl<T> Choice<T> {
     pub fn new(value: T) -> Self {
         Self {
@@ -228,7 +255,7 @@ impl<T> From<T> for Choice<T> {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(
     feature = "serde",
-    derive(serde::Deserialize),
+    derive(serde::Deserialize, serde::Serialize),
     serde(try_from = "de::RawSelect<T>")
 )]
 #[cfg_attr(
@@ -237,11 +264,27 @@ impl<T> From<T> for Choice<T> {
     schemars(description = "A question answered by choosing one of several options.")
 )]
 pub struct Select<T> {
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     id: Option<CowStr>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     description: Option<CowStr>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(skip_serializing_if = "Option::is_none", serialize_with = "one_based")
+    )]
     default_index: Option<usize>,
+    #[cfg_attr(feature = "serde", serde(rename = "options"))]
     choices: Vec<Choice<T>>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "std::ops::Not::not"))]
     allow_custom: bool,
+}
+
+#[cfg(feature = "serde")]
+fn one_based<S: serde::Serializer>(
+    index: &Option<usize>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&index.map(|index| index + 1), serializer)
 }
 
 impl<T> Select<T> {

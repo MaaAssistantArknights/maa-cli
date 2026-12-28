@@ -3,7 +3,7 @@
 //! The test binary starts itself with a filter that selects a test which calls
 //! [`worker_process`].
 //!
-//! The address of the [`Connection`] tells the fake what to do: `bad` refuses the connection,
+//! The controller's address tells the fake what to do: `bad` refuses the connection,
 //! `hang` never answers, and with any other one it succeeds, but `drop` disconnects right
 //! afterwards, `blind` has no screenshots, and instead of taking one, `resized` disconnects and
 //! `vanish` crashes. With `sticky`, a `CloseDown` fails.
@@ -48,8 +48,8 @@ use serde_json::{Value, json};
 use tokio::io::AsyncBufReadExt;
 
 use crate::{
-    Connection, CoreSpec, Launcher, Rejected, Task,
-    serve::{self, Core},
+    CoreSpec, Launcher, Rejected, Task,
+    serve::{self, ConnectParams, Core},
     worker::Process,
 };
 
@@ -171,10 +171,10 @@ impl Core for FakeCore {
         Ok(core)
     }
 
-    fn connect(&self, connection: &Connection) -> CoreResult<()> {
-        let address = connection.address.as_str();
-        if let Some(extras) = &connection.extras {
-            self.log(&format!("extras {} {}", connection.config, json!(extras)));
+    fn connect(&self, params: ConnectParams<'_>) -> CoreResult<()> {
+        let address = params.address;
+        if let Some(extras) = params.extras {
+            self.log(&format!("extras {} {extras}", params.config));
         }
         self.log(&format!("connect {address}"));
         self.address.lock().unwrap().replace_range(.., address);
@@ -402,7 +402,7 @@ fn run_task(state: &State, messages: &Sender<(MessageKind, Value)>, offline: &Pa
             "offline" => fs::remove_file(offline).unwrap(),
             "report" => {
                 let details = json!({
-                    "subtask": "ReportToNobody",
+                    "subtask": "ReportToPenguinStats",
                     "url": params["url"],
                     "headers": {},
                     "body": "{}",

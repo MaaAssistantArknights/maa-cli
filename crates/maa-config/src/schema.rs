@@ -1,29 +1,26 @@
-//! The JSON Schemas in `crates/maa-cli/schemas/v2`, which let editors complete and check profiles
-//! and task files.
+//! Editor schemas for version 2 profiles and task files.
 //!
 //! They are generated from the types that parse the files. Rules that depend on several settings,
 //! such as which clients support reports, are only checked by the parser.
 
-use std::{env, fs, path::Path};
-
+#[cfg(test)]
 use boon::{Compiler, SchemaIndex, Schemas};
-use maa_task_params::InputType;
-use maa_types::{ClientType, TaskType};
+#[cfg(test)]
+use maa_task_params::{Kind, known};
+use maa_types::ClientType;
+#[cfg(test)]
+use maa_types::TaskType;
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
     transform::RecursiveTransform,
 };
+#[cfg(test)]
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
-use crate::{
-    PROFILE_PARAMS,
-    profile::Profile,
-    task::{
-        TaskFile,
-        params::{Kind, known},
-    },
-};
+#[cfg(test)]
+use crate::PROFILE_PARAMS;
+use crate::{profile::Profile, task::TaskFile};
 
 pub const TIME: &str = r"^\d{1,2}:\d{1,2}(:\d{1,2})?$";
 pub const DATE: &str = r"^\d{4}-\d{1,2}-\d{1,2}T\d{1,2}:\d{1,2}(:\d{1,2})?$";
@@ -36,20 +33,7 @@ pub fn client_type(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "enum": ClientType::VARIANTS })
 }
 
-pub fn touch_mode(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "enum": ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"] })
-}
-
-/// Returns the default as it is spelled in the schema, which is not how MaaCore spells it.
-pub fn default_touch_mode() -> &'static str {
-    "MaaTouch"
-}
-
-pub fn task_type(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "enum": task_types().collect::<Vec<_>>() })
-}
-
-/// Returns the types of tasks that a task file can contain.
+#[cfg(test)]
 fn task_types() -> impl Iterator<Item = TaskType> {
     let is_supported = |kind: &TaskType| !matches!(kind, TaskType::StartUp | TaskType::CloseDown);
     TaskType::VARIANTS.into_iter().filter(is_supported)
@@ -119,119 +103,6 @@ pub fn require_changes(schema: &mut Schema) {
     schema.insert("anyOf".to_owned(), required(&["params", "inputs"]).into());
 }
 
-/// The objects of a task whose fields are parameters.
-#[derive(Clone, Copy, Debug)]
-enum Block {
-    Params,
-    Inputs,
-    /// The `inputs` of an override.
-    ChangedInputs,
-}
-
-pub fn params(generator: &mut SchemaGenerator) -> Schema {
-    Block::Params.schema(generator)
-}
-
-pub fn inputs(generator: &mut SchemaGenerator) -> Schema {
-    Block::Inputs.schema(generator)
-}
-
-pub fn changed_inputs(generator: &mut SchemaGenerator) -> Schema {
-    Block::ChangedInputs.schema(generator)
-}
-
-/// Restricts the parameters of a task and its overrides to those of its type.
-pub fn params_by_task_type(schema: &mut Schema) {
-    let types = task_types().map(|kind| {
-        let of_kind = |block: Block| json!({ "$ref": format!("#/definitions/{kind}{block:?}") });
-        let changes = json!({
-            "params": of_kind(Block::Params),
-            "inputs": of_kind(Block::ChangedInputs),
-        });
-        json!({
-            "if": { "properties": { "type": { "const": kind } }, "required": ["type"] },
-            "then": {
-                "properties": {
-                    "params": of_kind(Block::Params),
-                    "inputs": of_kind(Block::Inputs),
-                    "overrides": { "items": { "properties": changes } },
-                },
-            },
-        })
-    });
-    schema.insert("allOf".to_owned(), types.collect::<Vec<_>>().into());
-}
-
-impl Block {
-    /// Returns the schema for all types of tasks.
-    ///
-    /// This also defines the schemas that [`params_by_task_type`] refers to.
-    fn schema(self, generator: &mut SchemaGenerator) -> Schema {
-        for kind in task_types() {
-            let properties: Map<_, _> = known(kind)
-                .map(|(name, kind)| (name.to_owned(), self.param(Some(kind), generator)))
-                .collect();
-            let definitions = generator.definitions_mut();
-            definitions.insert(
-                format!("{kind}{self:?}"),
-                json!({ "properties": properties }),
-            );
-        }
-        let reserved = PROFILE_PARAMS.map(|name| (name.to_owned(), json!(false)));
-        json_schema!({
-            "type": "object",
-            "properties": Map::from_iter(reserved),
-            "additionalProperties": self.param(None, generator),
-        })
-    }
-
-    /// Returns the schema of a parameter, whose type is not always known.
-    fn param(self, kind: Option<Kind>, generator: &mut SchemaGenerator) -> Value {
-        let schema_of = match self {
-            Self::Params => return kind.map_or_else(any_value, value),
-            Self::Inputs => InputType::declaration_schema,
-            Self::ChangedInputs => InputType::change_schema,
-        };
-        const ALL: &[InputType] = &[
-            InputType::Bool,
-            InputType::Int,
-            InputType::Float,
-            InputType::String,
-        ];
-        let types = kind.map_or(ALL, Kind::answers);
-        let mut references = Vec::new();
-        for answer in types {
-            let name = format!("{answer:?}{self:?}");
-            let schema = schema_of(*answer, generator).to_value();
-            generator.definitions_mut().insert(name.clone(), schema);
-            references.push(json!({ "$ref": format!("#/definitions/{name}") }));
-        }
-        match references.len() {
-            0 => json!(false),
-            1 => references.remove(0),
-            _ => json!({ "anyOf": references }),
-        }
-    }
-}
-
-fn any_value() -> Value {
-    json!({ "type": ["string", "number", "boolean", "array", "object"] })
-}
-
-fn value(kind: Kind) -> Value {
-    match kind {
-        Kind::Bool => json!({ "type": "boolean" }),
-        Kind::Int => json!({ "type": "integer" }),
-        Kind::Number => json!({ "type": "number" }),
-        Kind::String => json!({ "type": "string" }),
-        Kind::Ints => json!({ "type": "array", "items": value(Kind::Int) }),
-        Kind::Strings => json!({ "type": "array", "items": value(Kind::String) }),
-        Kind::IntMap => json!({ "type": "object", "additionalProperties": value(Kind::Int) }),
-        Kind::Array => json!({ "type": "array" }),
-        Kind::Object => json!({ "type": "object" }),
-    }
-}
-
 /// An optional setting should be left out instead of being `null`.
 fn forbid_null(schema: &mut Schema) {
     let Some(schema) = schema.as_object_mut() else {
@@ -258,32 +129,33 @@ fn generate<T: JsonSchema>() -> Value {
     schema.to_value()
 }
 
+/// Generates the JSON Schemas and their paths relative to the schema directory.
+pub fn schemas() -> [(&'static str, Value); 2] {
+    [
+        ("v2/profile.schema.json", generate::<Profile>()),
+        ("v2/task.schema.json", generate::<TaskFile>()),
+    ]
+}
+
 #[test]
 fn files_are_up_to_date() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../maa-cli/schemas/v2");
-    for (name, schema) in [
-        ("profile.schema.json", generate::<Profile>()),
-        ("task.schema.json", generate::<TaskFile>()),
-    ] {
-        let path = dir.join(name);
-        if env::var_os("UPDATE_SCHEMAS").is_some() {
-            let json = serde_json::to_string_pretty(&schema).unwrap();
-            fs::create_dir_all(&dir).unwrap();
-            fs::write(&path, json + "\n").unwrap();
-        }
-        let file = fs::read_to_string(&path).unwrap_or_default();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../maa-cli/schemas");
+    for (name, schema) in schemas() {
+        let file = std::fs::read(dir.join(name)).unwrap_or_default();
         assert!(
-            serde_json::from_str(&file).is_ok_and(|file: Value| file == schema),
-            "{name} is outdated, run `UPDATE_SCHEMAS=1 cargo test -p maa-config schema`",
+            serde_json::from_slice(&file).is_ok_and(|file: Value| file == schema),
+            "{name} is outdated, run `cargo x schema`",
         );
     }
 }
 
+#[cfg(test)]
 struct Validator {
     schemas: Schemas,
     index: SchemaIndex,
 }
 
+#[cfg(test)]
 impl Validator {
     fn new<T: JsonSchema>() -> Self {
         let mut compiler = Compiler::new();
@@ -301,6 +173,7 @@ impl Validator {
 }
 
 /// Checks whether the schema and the parser accept each of the files in YAML.
+#[cfg(test)]
 #[track_caller]
 fn assert_accepted<T: JsonSchema + DeserializeOwned>(
     files: impl IntoIterator<Item = impl AsRef<str>>,
@@ -325,48 +198,65 @@ fn profiles() {
             .map(|settings| format!("version: 2\n{settings}"))
             .collect()
     };
-    let example = include_str!("../../maa-cli/config_examples/profiles/default.toml");
-    let example: Value = toml::from_str(example).unwrap();
-    let mut valid = profiles(&[
-        "device: { type: ADB }",
+    let valid = profiles(&[
+        "device: { type: Generic }",
+        "device: { type: MuMu }",
+        "device: { type: MuMu, path: ~/MuMu, index: 2, lifecycle: keep }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, controller: { type: ADB } }",
         "device: { type: AVD }",
-        "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, adb_lite: true, extras: ~/modavd }",
+        "device: { type: AVD, controller: { type: ADB } }",
+        "device: { type: AVD, address: emulator-5554, sdk_path: ~/sdk, avd_name: demo, lifecycle: auto, window: true, gpu: auto, controller: { type: ModAVD, adb_lite: true } }",
         "\
 $schema: ./profile.schema.json
 client_type: txwy
 account: '1234'
 device:
-  type: ADB
+  type: Generic
   address: emulator-5554
   adb_path: adb
-  touch_mode: MaaFwAdb
-  adb_lite: true
-  config: CompatMac
+  controller:
+    type: ADB
+    touch_mode: MaaTouch
+    adb_lite: true
+    config: CompatMac
 behavior: { auto_reconnect: never, deployment_with_pause: true }
 advanced: { inference_engine: 'webgpu:0', user_resource: true }",
         "\
-device: { type: Waydroid, touch_mode: ADB, lifecycle: keep }
+device: { type: Waydroid, lifecycle: keep, controller: { type: ADB, touch_mode: ADB } }
 report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
-        "device: { type: PlayCover, address: '127.0.0.1:1717', screencap_mode: SCK }",
-        "device: { type: MuMuPro, touch_mode: MiniTouch }",
-        "device: { type: Androws, touch_mode: MaaTouch }",
+        "device: { type: PlayCover, address: '127.0.0.1:1717', controller: { type: PlayTools, screencap_mode: SCK } }",
+        "device: { type: MuMuPro, address: '127.0.0.1:16416', controller: { type: ADB, touch_mode: MiniTouch } }",
+        "device: { type: Androws, controller: { type: ADB, touch_mode: MaaTouch } }",
+        "device: { type: MuMu, path: ~/MuMu, controller: { type: MuMu, touch_mode: MuMu } }",
     ]);
-    valid.push(example.to_string());
     assert_accepted::<Profile>(valid, true, true);
 
-    let adb = "device: { type: ADB }";
+    let adb = "device: { type: Generic }";
     assert_accepted::<Profile>([adb, &format!("version: 1\n{adb}")], false, false);
     let mut invalid = profiles(&[
         "",
         "device: { address: emulator-5554 }",
         "device: { type: Emulator }",
-        "device: { type: ADB, lifecycle: auto }",
-        "device: { type: ADB, extras: ~/modavd }",
+        "device: { type: ADB }",
+        "device: { type: Generic, lifecycle: auto }",
+        "device: { type: Generic, controller: {} }",
+        "device: { type: Generic, controller: { type: MuMu } }",
+        "device: { type: Generic, controller: { type: ADB, touch_mode: MaaFwAdb } }",
+        "device: { type: Generic, controller: { type: MaaFw } }",
+        "device: { type: Generic, controller: { type: ADB, address: emulator-5554 } }",
+        "device: { type: MuMu, path: ~/MuMu, controller: { type: ADB, touch_mode: MuMu } }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, controller: { type: LDPlayer, address: emulator-5554 } }",
+        "device: { type: MuMu, path: '' }",
+        "device: { type: MuMu, path: ~/MuMu, address: '127.0.0.1:16416' }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, address: emulator-5554 }",
+        "device: { type: LDPlayer, path: ~/LDPlayer, index: -1 }",
+        "device: { type: AVD, extras: false }",
         "device: { type: AVD, config: General }",
+        "device: { type: AVD, extras: ~/modavd }",
         "device: { type: AVD, adb_path: adb }",
         "device: { type: AVD, avd_name: '' }",
         "device: { type: AVD, touch_mode: MaaTouch }",
-        "device: { type: ADB, touch_mode: Mouse }",
+        "device: { type: Generic, controller: { type: ADB, touch_mode: Mouse } }",
         "device: { type: Waydroid, address: '127.0.0.1:5555' }",
         "device: { type: PlayCover, adb_path: adb }",
     ]);
@@ -387,15 +277,16 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "device: { type: AVD, lifecycle: keep }",
         "device: { type: AVD, window: false }",
         "device: { type: AVD, gpu: host }",
-        "client_type: YoStarEN\naccount: '1234'\ndevice: { type: ADB }",
-        "client_type: txwy\nreport: { penguin: { enable: true } }\ndevice: { type: ADB }",
+        "client_type: YoStarEN\naccount: '1234'\ndevice: { type: Generic }",
+        "client_type: txwy\nreport: { penguin: { enable: true } }\ndevice: { type: Generic }",
     ]);
     assert_accepted::<Profile>(unsupported, true, false);
 
-    let default = "version: 2\ndevice: { type: ADB }";
-    let explicit = default.replace("ADB", &format!("ADB, touch_mode: {}", default_touch_mode()));
+    let default = "version: 2\ndevice: { type: Generic }";
+    let explicit =
+        "version: 2\ndevice: { type: Generic, controller: { type: ADB, touch_mode: MaaTouch } }";
     let parse = |yaml: &str| yaml_serde::from_str::<Profile>(yaml).unwrap();
-    assert_eq!(parse(default), parse(&explicit));
+    assert_eq!(parse(default), parse(explicit));
 }
 
 #[test]

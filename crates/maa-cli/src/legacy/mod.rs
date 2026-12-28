@@ -15,7 +15,7 @@ use callback::summary;
 use log::{debug, warn};
 use maa_core::Assistant;
 use maa_dirs::{Ensure, MAA_CORE_LIB};
-use maa_executor::{DeviceLock, Env, device_dir};
+use maa_executor::{DeviceLock, address_dir};
 use maa_types::InstanceOptionKey;
 use task::TaskConfigTemplate;
 
@@ -70,9 +70,6 @@ fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     // Load asst config
     let mut asst_config = find_profile(app.dirs().config(), args.profile.as_deref())?;
 
-    if let Some(addr) = &args.addr {
-        asst_config.connection.set_address(addr);
-    }
     if args.user_resource {
         asst_config.resource.use_user_resource();
     }
@@ -225,8 +222,12 @@ pub fn run(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
 
 /// Locks the device in the same way as config v2.
 fn lock_device(state_dir: &Path, preset: Preset, address: &str) -> Result<DeviceLock> {
-    let env = matches!(preset, Preset::Waydroid).then_some(&Env::Waydroid);
-    Ok(DeviceLock::new(&device_dir(state_dir, env, address))?)
+    let address = if matches!(preset, Preset::Waydroid) {
+        "waydroid"
+    } else {
+        address
+    };
+    Ok(DeviceLock::new(&address_dir(state_dir, address))?)
 }
 
 fn load_core(core: &CoreFiles) -> Result<()> {
@@ -286,11 +287,11 @@ mod tests {
     #[test]
     fn device_is_locked_for_config_v2() {
         let state = tempfile::tempdir().unwrap();
-        for (preset, address, env, address_of_v2) in [
-            (Preset::Adb, "emulator-5554", None, "127.0.0.1:5555"),
-            (Preset::Waydroid, "waydroid", Some(&Env::Waydroid), ""),
+        for (preset, address, address_of_v2) in [
+            (Preset::Adb, "emulator-5554", "127.0.0.1:5555"),
+            (Preset::Waydroid, "waydroid", "waydroid"),
         ] {
-            let dir = device_dir(state.path(), env, address_of_v2);
+            let dir = address_dir(state.path(), address_of_v2);
             let lock = lock_device(state.path(), preset, address).unwrap();
             assert!(matches!(
                 DeviceLock::new(&dir),
@@ -311,11 +312,8 @@ mod tests {
             address = "test_addr"
         "#;
 
-        let sample_config = {
-            let mut config = AsstConfig::default();
-            config.connection.set_address("test_addr");
-            config
-        };
+        let mut sample_config = AsstConfig::default();
+        sample_config.connection.address = Some("test_addr".to_owned());
 
         assert_eq!(
             find_profile(&test_dir, None).unwrap(),

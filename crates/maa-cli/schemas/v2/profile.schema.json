@@ -60,36 +60,21 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "ADB"
+              "const": "Generic"
             },
             "address": {
               "type": "string",
-              "description": "The serial number or network address of the device."
+              "description": "The serial number or network address. `Generic` detects a single online device."
             },
             "adb_path": {
               "type": "string",
-              "description": "The path of the ADB executable."
+              "description": "The path of the adb executable."
             },
-            "touch_mode": {
-              "enum": [
-                "ADB",
-                "MiniTouch",
-                "MaaTouch",
-                "MaaFwAdb"
-              ],
-              "description": "How MaaCore touches the screen.",
-              "default": "MaaTouch"
-            },
-            "adb_lite": {
-              "type": "boolean",
-              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
-              "default": false
-            },
-            "config": {
-              "type": "string",
-              "description": "The name of a connection config of MaaCore."
+            "controller": {
+              "$ref": "#/definitions/AdbOnly"
             }
           },
+          "description": "A device that is only known by its ADB address.",
           "required": [
             "type"
           ]
@@ -131,14 +116,72 @@
               "type": "string",
               "description": "The emulator's `-gpu` option. Defaults to `host` (the graphics card), or `auto` on Linux\nif `DISPLAY` is unset or empty in the process that starts the emulator."
             },
-            "adb_lite": {
-              "type": "boolean",
-              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
-              "default": false
-            },
-            "extras": {
+            "controller": {
+              "$ref": "#/definitions/AvdConfig"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
               "type": "string",
-              "description": "The directory containing the ModAVDExtras library in its `extras` subdirectory."
+              "const": "MuMu"
+            },
+            "path": {
+              "type": "string",
+              "description": "The installation directory of the emulator. By default, it is read from the registry.",
+              "minLength": 1
+            },
+            "index": {
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0,
+              "maximum": 65535,
+              "description": "The instance number in the emulator manager.",
+              "default": 0
+            },
+            "lifecycle": {
+              "$ref": "#/definitions/Lifecycle"
+            },
+            "controller": {
+              "$ref": "#/definitions/MuMuConfig"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "LDPlayer"
+            },
+            "path": {
+              "type": "string",
+              "description": "The installation directory of the emulator. By default, it is read from the registry.",
+              "minLength": 1
+            },
+            "index": {
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0,
+              "maximum": 65535,
+              "description": "The instance number in the emulator manager.",
+              "default": 0
+            },
+            "lifecycle": {
+              "$ref": "#/definitions/Lifecycle"
+            },
+            "controller": {
+              "$ref": "#/definitions/LdPlayerConfig"
             }
           },
           "required": [
@@ -155,32 +198,17 @@
             },
             "address": {
               "type": "string",
-              "description": "The serial number or network address of the device."
+              "description": "The serial number or network address. `Generic` detects a single online device."
             },
             "adb_path": {
               "type": "string",
-              "description": "The path of the ADB executable."
+              "description": "The path of the adb executable."
             },
-            "touch_mode": {
-              "enum": [
-                "ADB",
-                "MiniTouch",
-                "MaaTouch",
-                "MaaFwAdb"
-              ],
-              "description": "How MaaCore touches the screen.",
-              "default": "MaaTouch"
-            },
-            "adb_lite": {
-              "type": "boolean",
-              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
-              "default": false
-            },
-            "config": {
-              "type": "string",
-              "description": "The name of a connection config of MaaCore."
+            "controller": {
+              "$ref": "#/definitions/AdbOnly"
             }
           },
+          "description": "A device that is only known by its ADB address.",
           "required": [
             "type"
           ]
@@ -195,32 +223,17 @@
             },
             "address": {
               "type": "string",
-              "description": "The serial number or network address of the device."
+              "description": "The serial number or network address. `Generic` detects a single online device."
             },
             "adb_path": {
               "type": "string",
-              "description": "The path of the ADB executable."
+              "description": "The path of the adb executable."
             },
-            "touch_mode": {
-              "enum": [
-                "ADB",
-                "MiniTouch",
-                "MaaTouch",
-                "MaaFwAdb"
-              ],
-              "description": "How MaaCore touches the screen.",
-              "default": "MaaTouch"
-            },
-            "adb_lite": {
-              "type": "boolean",
-              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
-              "default": false
-            },
-            "config": {
-              "type": "string",
-              "description": "The name of a connection config of MaaCore."
+            "controller": {
+              "$ref": "#/definitions/AdbOnly"
             }
           },
+          "description": "A device that is only known by its ADB address.",
           "required": [
             "type"
           ]
@@ -235,29 +248,13 @@
             },
             "adb_path": {
               "type": "string",
-              "description": "The path of the ADB executable."
-            },
-            "touch_mode": {
-              "enum": [
-                "ADB",
-                "MiniTouch",
-                "MaaTouch",
-                "MaaFwAdb"
-              ],
-              "description": "How MaaCore touches the screen.",
-              "default": "MaaTouch"
-            },
-            "adb_lite": {
-              "type": "boolean",
-              "description": "Whether to use the ADB client of MaaCore instead of the executable where possible.",
-              "default": false
-            },
-            "config": {
-              "type": "string",
-              "description": "The name of a connection config of MaaCore."
+              "description": "The path of the adb executable."
             },
             "lifecycle": {
               "$ref": "#/definitions/Lifecycle"
+            },
+            "controller": {
+              "$ref": "#/definitions/AdbOnly"
             }
           },
           "required": [
@@ -274,10 +271,10 @@
             },
             "address": {
               "type": "string",
-              "description": "The address of PlayTools."
+              "description": "The address of `PlayTools` in the game."
             },
-            "screencap_mode": {
-              "$ref": "#/definitions/ScreencapMode"
+            "controller": {
+              "$ref": "#/definitions/PlayCoverConfig"
             }
           },
           "required": [
@@ -286,6 +283,48 @@
         }
       ],
       "description": "The type of the device, and how to start and connect to it."
+    },
+    "AdbOnly": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ADB"
+            },
+            "config": {
+              "type": "string",
+              "description": "The MaaCore connection configuration."
+            },
+            "touch_mode": {
+              "default": "MaaTouch",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/AdbTouchMode"
+                }
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ],
+      "description": "The controller of devices that MaaCore can only control through standard ADB."
+    },
+    "AdbTouchMode": {
+      "type": "string",
+      "enum": [
+        "ADB",
+        "MiniTouch",
+        "MaaTouch"
+      ]
     },
     "Lifecycle": {
       "oneOf": [
@@ -307,14 +346,210 @@
       ],
       "description": "Who starts and stops the environment that the game runs in."
     },
+    "AvdConfig": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ModAVD"
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "Use the bundled `ModAVDExtras` library or download it on first use."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ADB"
+            },
+            "touch_mode": {
+              "default": "MaaTouch",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/AdbTouchMode"
+                }
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "MuMuConfig": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "MuMu"
+            },
+            "touch_mode": {
+              "default": "MaaTouch",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/MuMuTouchMode"
+                }
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ADB"
+            },
+            "touch_mode": {
+              "default": "MaaTouch",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/AdbTouchMode"
+                }
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "MuMuTouchMode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "ADB",
+            "MiniTouch",
+            "MaaTouch"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "MuMu",
+          "description": "Use `MuMu` for touch input as well as screenshots."
+        }
+      ]
+    },
+    "LdPlayerConfig": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "LDPlayer"
+            },
+            "touch_mode": {
+              "default": "MiniTouch",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/AdbTouchMode"
+                }
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ADB"
+            },
+            "touch_mode": {
+              "default": "MiniTouch",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/AdbTouchMode"
+                }
+              ]
+            },
+            "adb_lite": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "PlayCoverConfig": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "PlayTools"
+            },
+            "screencap_mode": {
+              "default": "Default",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ScreencapMode"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
     "ScreencapMode": {
       "type": "string",
       "enum": [
         "Default",
         "BGR",
         "SCK"
-      ],
-      "description": "The method that PlayCover uses to take screenshots."
+      ]
     },
     "Behavior": {
       "type": "object",

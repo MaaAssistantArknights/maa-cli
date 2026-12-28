@@ -20,7 +20,7 @@ use tokio::{
 };
 
 use crate::{
-    Connection, CoreSpec, Error, Event, Frame, Lost, Rejected, Result, Task,
+    Connection, CoreSpec, Error, Event, Frame, Lost, Rejected, ReportRequest, Result, Task,
     protocol::{
         self, Greeting, HEADER_LEN, Launch, PROTOCOL_VERSION, Request, Response, Value,
         decode_header,
@@ -92,6 +92,9 @@ impl Launcher {
     /// This does not access the device. MaaCore writes its logs and caches to `user_dir`, which no
     /// other process may use at the same time.
     ///
+    /// The nonblocking `report` handler receives private requests separately from [`Events`],
+    /// including during setup. Use [`drop`] to discard them.
+    ///
     /// This must be called within a Tokio runtime with I/O and time enabled, like all other
     /// methods.
     ///
@@ -107,12 +110,17 @@ impl Launcher {
     /// # Cancel safety
     ///
     /// The process is killed if the future is dropped.
-    pub async fn launch(&self, core: &CoreSpec, user_dir: &Path) -> Result<(Worker, Events)> {
+    pub async fn launch(
+        &self,
+        core: &CoreSpec,
+        user_dir: &Path,
+        report: impl Fn(ReportRequest) + Send + 'static,
+    ) -> Result<(Worker, Events)> {
         let launch = Launch::Worker {
             core: core.clone(),
             user_dir: user_dir.to_owned(),
         };
-        self.start(&launch, Timeouts::default()).await
+        self.start(&launch, Timeouts::default(), report).await
     }
 
     /// Returns the version of a MaaCore library, for example `v6.0.0`.
@@ -124,7 +132,7 @@ impl Launcher {
         let launch = Launch::Version {
             library: library.to_owned(),
         };
-        let (mut worker, _events) = self.start(&launch, Timeouts::default()).await?;
+        let (mut worker, _events) = self.start(&launch, Timeouts::default(), drop).await?;
         let version = std::mem::take(&mut worker.version);
         // The answer is right, no matter how the process ends.
         let _ = worker.shutdown().await;
@@ -135,6 +143,7 @@ impl Launcher {
         &self,
         launch: &Launch,
         timeouts: Timeouts,
+        report: impl Fn(ReportRequest) + Send + 'static,
     ) -> Result<(Worker, Events)> {
         let process = self.spawn().map_err(|error| Lost::Spawn(Arc::new(error)))?;
         #[cfg(any(test, feature = "testing"))]
@@ -143,7 +152,7 @@ impl Launcher {
         } else {
             process
         };
-        Worker::load(process, launch, timeouts).await
+        Worker::load(process, launch, timeouts, report).await
     }
 
     fn spawn(&self) -> io::Result<Process> {
@@ -232,7 +241,12 @@ impl Events {
 
 impl Worker {
     /// Creates a worker from a new process and waits until it has loaded MaaCore.
-    async fn load(process: Process, launch: &Launch, timeouts: Timeouts) -> Result<(Self, Events)> {
+    async fn load(
+        process: Process,
+        launch: &Launch,
+        timeouts: Timeouts,
+        report: impl Fn(ReportRequest) + Send + 'static,
+    ) -> Result<(Self, Events)> {
         let Process {
             child,
             stdin,
@@ -244,7 +258,13 @@ impl Worker {
         let (alive, given_up) = oneshot::channel();
         let (ended_sender, ended) = watch::channel(None);
         tokio::spawn(async move {
-            let read = read_responses(stdout, timeouts.startup, reply_sender, &event_sender);
+            let read = read_responses(
+                stdout,
+                timeouts.startup,
+                reply_sender,
+                &event_sender,
+                report,
+            );
             let lost = supervise(child, read, given_up).await;
             debug!("The MaaCore process is gone: {lost}");
             ended_sender.send_replace(Some(lost));
@@ -289,8 +309,8 @@ impl Worker {
     ///
     /// # Errors
     ///
-    /// Returns [`Rejected::ConnectFailed`] with the last problem that MaaCore reported, for example
-    /// `ConnectFailed: ConfigNotFound`.
+    /// Returns [`Rejected::ConnectFailed`] with the reported problem, for example
+    /// `UnsupportedResolution: Not 16:9 (1920 × 1200)`, or `unknown` if none was reported.
     pub async fn connect(&mut self, connection: &Connection) -> Result<()> {
         let request = Request::Connect(connection.clone());
         self.call(&request, self.timeouts.connect).await?;
@@ -522,6 +542,7 @@ async fn read_responses(
     startup: Duration,
     replies: mpsc::Sender<Reply>,
     events: &mpsc::UnboundedSender<Event>,
+    report: impl Fn(ReportRequest),
 ) -> Result<(), Lost> {
     let greeting = timeout(startup, read_greeting(&mut stdout))
         .await
@@ -554,8 +575,8 @@ async fn read_responses(
                     return Err(invalid_data("unexpected reply").into());
                 }
             }
-            Response::Message(message) => drop(events.send(Event::Message(message))),
-            Response::Finished { connected } => drop(events.send(Event::Finished { connected })),
+            Response::Event(event) => drop(events.send(event)),
+            Response::Report(request) => report(request),
         }
     }
 }
@@ -598,7 +619,13 @@ fn invalid_data(message: impl Into<String>) -> io::Error {
 mod tests {
     use std::{fs::File, path::Path, process::ExitStatus, time::Instant};
 
-    use maa_types::MessageKind::{self, *};
+    use maa_callback::{
+        ConnectionInfo,
+        EventKind::{self, TaskChainCompleted, TaskChainStart, TaskChainStopped},
+        Failure, SubTaskError,
+    };
+    use maa_run_types::{ClientType, Controller};
+    use maa_types::primitive::AsstTaskId;
     use tokio::{task::JoinSet, time::sleep};
 
     use super::*;
@@ -617,13 +644,15 @@ mod tests {
     }
 
     /// Receive the messages of a task, and whether it has finished or the worker is gone.
-    async fn until_finished(events: &mut Events) -> (Vec<(MessageKind, String)>, Option<bool>) {
+    async fn until_finished(
+        events: &mut Events,
+    ) -> (Vec<(EventKind, Option<AsstTaskId>)>, Option<bool>) {
         let mut messages = Vec::new();
         loop {
             let event = timeout(Duration::from_secs(10), events.recv()).await;
             match event.expect("the task must end") {
-                Some(Event::Message(message)) => {
-                    messages.push((message.kind, message.details.get().to_owned()));
+                Some(Event::Message(event)) => {
+                    messages.push((event.kind, event.task_id));
                 }
                 Some(Event::Finished { connected }) => return (messages, Some(connected)),
                 None => return (messages, None),
@@ -631,19 +660,19 @@ mod tests {
         }
     }
 
-    async fn kinds(events: &mut Events) -> Vec<MessageKind> {
+    async fn messages(events: &mut Events) -> Vec<EventKind> {
         let (messages, finished) = until_finished(events).await;
         assert_eq!(finished, Some(true));
-        messages.into_iter().map(|(kind, _)| kind).collect()
+        messages.into_iter().map(|(message, _)| message).collect()
     }
 
     /// Receive events until MaaCore has sent this message `count` times.
-    async fn wait_for(events: &mut Events, kind: MessageKind, count: usize) {
+    async fn wait_for(events: &mut Events, expected: EventKind, count: usize) {
         for _ in 0..count {
             loop {
                 let event = timeout(Duration::from_secs(10), events.recv()).await;
                 match event.expect("the message must arrive") {
-                    Some(Event::Message(message)) if message.kind == kind => break,
+                    Some(Event::Message(event)) if event.kind == expected => break,
                     Some(Event::Message(_)) => {}
                     event => panic!("{event:?}"),
                 }
@@ -687,11 +716,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let launched = testing::launch_with("fake", dir.path(), &[], Timeouts::default()).await;
         let (mut worker, _events) = launched.unwrap();
-        let mut device = connection("emulator-5554");
-        device.extras = Some(serde_json::from_str(r#"{"root":"dir"}"#).unwrap());
+        let device = Connection {
+            client_type: ClientType::Official,
+            controller: Controller::ModAvd {
+                adb: testing::adb("emulator-5554"),
+                root: "dir".to_owned(),
+            },
+        };
         worker.connect(&device).await.unwrap();
         let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
-        let expected = r#"extras General {"root":"dir"}"#;
+        let expected = r#"extras ModAVD {"root":"dir"}"#;
         assert_eq!(calls, format!("load\n{expected}\nconnect emulator-5554\n"));
     }
 
@@ -699,14 +733,23 @@ mod tests {
     async fn lost_connection() {
         let (mut worker, mut events) = connected().await;
         worker.connect(&connection("drop")).await.unwrap();
-        wait_for(&mut events, ConnectionInfo, 1).await;
+        wait_for(
+            &mut events,
+            EventKind::ConnectionInfo(ConnectionInfo::Disconnect),
+            1,
+        )
+        .await;
         assert_rejected(worker.start(&task("a")).await, &Rejected::NotConnected);
 
         worker.connect(&connection("good")).await.unwrap();
         worker.start(&task("disconnect")).await.unwrap();
         let (messages, finished) = until_finished(&mut events).await;
-        let kinds: Vec<_> = messages.into_iter().map(|(kind, _)| kind).collect();
-        assert_eq!(kinds, [TaskChainStart, ConnectionInfo, TaskChainStopped]);
+        let kinds: Vec<_> = messages.into_iter().map(|(message, _)| message).collect();
+        assert_eq!(kinds, [
+            TaskChainStart,
+            EventKind::ConnectionInfo(ConnectionInfo::Disconnect),
+            TaskChainStopped
+        ]);
         assert_eq!(finished, Some(false));
     }
 
@@ -725,7 +768,12 @@ mod tests {
             worker.connect(&connection(address)).await.unwrap();
             assert_rejected(worker.screenshot().await, &Rejected::ScreenshotFailed);
         }
-        wait_for(&mut events, ConnectionInfo, 1).await;
+        wait_for(
+            &mut events,
+            EventKind::ConnectionInfo(ConnectionInfo::ResolutionChanged(None)),
+            1,
+        )
+        .await;
         assert_rejected(worker.screenshot().await, &Rejected::NotConnected);
     }
 
@@ -743,7 +791,7 @@ mod tests {
             &Rejected::Busy,
         );
         worker.stop().await.unwrap();
-        kinds(&mut events).await;
+        messages(&mut events).await;
         worker.set_deployment_with_pause(true).await.unwrap();
     }
 
@@ -752,8 +800,14 @@ mod tests {
         let (mut worker, mut events) = connected().await;
         for name in ["a", "b"] {
             worker.start(&task(name)).await.unwrap();
-            let expected = [TaskChainStart, TaskChainCompleted, AllTasksCompleted];
-            assert_eq!(kinds(&mut events).await, expected);
+            let expected = [
+                TaskChainStart,
+                TaskChainCompleted,
+                EventKind::AllTasksCompleted {
+                    finished_tasks: vec![],
+                },
+            ];
+            assert_eq!(messages(&mut events).await, expected);
         }
         assert_quiet(&mut events).await;
     }
@@ -766,12 +820,12 @@ mod tests {
         worker.start(&task("long")).await.unwrap();
         wait_for(&mut events, TaskChainStart, 1).await;
         worker.stop().await.unwrap();
-        assert_eq!(kinds(&mut events).await, [TaskChainStopped]);
+        assert_eq!(messages(&mut events).await, [TaskChainStopped]);
         // Without a final message, and with one that is too late.
         for name in ["late", "straggler"] {
             worker.start(&task(name)).await.unwrap();
             worker.stop().await.unwrap();
-            assert_eq!(kinds(&mut events).await, [], "{name}");
+            assert_eq!(messages(&mut events).await, [], "{name}");
             assert_quiet(&mut events).await;
         }
     }
@@ -788,7 +842,7 @@ mod tests {
         };
         tokio::select! {
             () = requests => {}
-            kinds = kinds(&mut events) => assert!(kinds.is_empty()),
+            kinds = messages(&mut events) => assert!(kinds.is_empty()),
         }
     }
 
@@ -805,9 +859,9 @@ mod tests {
 
                     let (messages, finished) = until_finished(&mut events).await;
                     assert_eq!(finished, Some(true));
-                    for (_, details) in messages {
+                    for (_, task_id) in messages {
                         // The fake counts from one.
-                        assert_eq!(details, format!(r#"{{"taskid":{}}}"#, i + 1));
+                        assert_eq!(task_id, Some(AsstTaskId::try_from(i + 1).unwrap()));
                     }
                 }
                 assert_quiet(&mut events).await;
@@ -828,9 +882,18 @@ mod tests {
         assert_rejected(result, &Rejected::InvalidTask { index: 0 });
 
         // The explanations of MaaCore arrive later. Nothing of the rejected tasks is left.
-        wait_for(&mut events, SubTaskError, 2).await;
+        wait_for(
+            &mut events,
+            EventKind::SubTaskError(SubTaskError {
+                what: Some(Failure::CopilotFileReadError),
+                subtask: None,
+                details: None,
+            }),
+            2,
+        )
+        .await;
         worker.start(&task("a")).await.unwrap();
-        assert_eq!(kinds(&mut events).await.len(), 3);
+        assert_eq!(messages(&mut events).await.len(), 3);
     }
 
     #[tokio::test]
@@ -1015,7 +1078,7 @@ mod tests {
     async fn missing_program() {
         let launcher = Launcher::new("/missing/maa", ["worker"]);
         let result = launcher
-            .launch(&testing::spec(&[]), "missing".as_ref())
+            .launch(&testing::spec(&[]), "missing".as_ref(), drop)
             .await;
         assert!(matches!(result, Err(Error::Lost(Lost::Spawn(_)))));
     }

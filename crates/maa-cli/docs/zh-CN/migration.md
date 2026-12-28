@@ -9,6 +9,7 @@
 | Linux 的预编译版本需要 glibc 2.39 或更高版本 | 在更旧的系统上[从源码编译](install.md#从源码编译) |
 | `maa fight` 等[预定义任务](usage.md#预定义任务)需要 v2 的 profile | 使用 `maa init` 创建，或者[迁移](#迁移-v1-配置)已有的 profile |
 | `maa startup`、`maa closedown` 和 `maa fight` 不再接受客户端、账号和上报的参数 | 写在 [profile](config.md#profile) 中 |
+| v1 和 v2 均不再接受 `-a` 和 `--addr` | 将地址写入 profile（v1 用 `connection.address`，v2 用 `device.address`），脚本和定时任务改用 `-p <名字>` 选择 profile |
 | 不再读取 `overlays/` 中的文件，预定义任务有对应的文件时会报错 | 将需要的参数写在命令行或者[自定义任务](tasks.md)中，然后删除文件 |
 | `maa init` 创建 v2 的 profile，默认使用 TOML 格式 | 已有 v1 的任务文件时，使用 `--name` 换一个名字，或者先迁移任务文件 |
 | `maa migrate wpf` 生成 v2 的任务文件 | 配合 v2 的 profile 使用 |

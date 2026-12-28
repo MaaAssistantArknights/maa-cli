@@ -1,12 +1,12 @@
 use std::{collections::BTreeMap, fmt, path::Path};
 
 use jiff::{Timestamp, tz};
-use maa_executor::{Login, SessionPlan, TaskPlan, mask};
 use maa_question::Resolver;
+use maa_run_types::{Login, SessionPlan, TaskPlan};
 use maa_str_ext::ToUtf8String;
-use maa_task_params::{ParamsTemplate, ParseError};
+use maa_task_params::{ParamsTemplate, ParseError, TaskParams};
 use maa_types::{ClientType, TaskType};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::{Condition, OverrideStrategy, Task, TaskFile, condition::Clock, input_ids};
 use crate::TaskContext;
@@ -34,7 +34,7 @@ pub struct EvaluateArgs<'a> {
 /// The tasks of an account in a run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccountTasks {
-    /// The masked account, or `None` for the one that is logged in.
+    /// The configured account, or `None` for the one that is logged in.
     pub account: Option<String>,
     /// The login before the tasks, or `None` if `start_game` is not set or all tasks are skipped.
     pub login: Option<Login>,
@@ -77,7 +77,6 @@ impl EvaluatedTask {
         };
         Some(TaskPlan {
             name: self.name.clone(),
-            kind: self.kind,
             params: params.clone(),
         })
     }
@@ -91,7 +90,7 @@ pub enum TaskOutcome {
     /// The task is executed.
     Planned {
         /// The final parameters.
-        params: Map<String, Value>,
+        params: TaskParams,
         /// The indices of the overrides that apply.
         overrides: Vec<usize>,
         /// The parameters that come from an input.
@@ -147,6 +146,11 @@ pub enum EvaluateError {
     Input {
         task: TaskLocation,
         source: maa_question::Error,
+    },
+    #[error("{task}: invalid parameters")]
+    Params {
+        task: TaskLocation,
+        source: serde_json::Error,
     },
     #[error("{task}: the path of a file is not valid UTF-8")]
     Filename {
@@ -238,7 +242,7 @@ impl TaskFile {
     }
 }
 
-/// Returns the sessions of a [`RunPlan`](maa_executor::RunPlan), which are empty if all tasks are
+/// Returns the sessions of a [`RunPlan`](maa_run_types::RunPlan), which are empty if all tasks are
 /// skipped.
 pub fn sessions(accounts: &[AccountTasks]) -> Vec<SessionPlan> {
     let sessions = accounts.iter().map(|account| SessionPlan {
@@ -270,8 +274,7 @@ impl Evaluation<'_> {
         tasks: &[Task],
         resolver: &mut Resolver<'_>,
     ) -> Result<AccountTasks, EvaluateError> {
-        let account = context.account.as_deref().map(mask);
-        let heading = account.as_ref().filter(|_| session.is_some());
+        let heading = context.account.as_ref().filter(|_| session.is_some());
         let presets = set.iter().chain(self.args.answers);
         resolver.start_group(
             heading.map(|account| format!("Account {account}")),
@@ -292,7 +295,7 @@ impl Evaluation<'_> {
         let is_planned = |task: &EvaluatedTask| matches!(task.outcome, TaskOutcome::Planned { .. });
         let logs_in = self.start_game && evaluated.iter().any(is_planned);
         Ok(AccountTasks {
-            account,
+            account: context.account.clone(),
             login: logs_in.then(|| Login {
                 account: context.account.clone(),
             }),
@@ -351,7 +354,12 @@ impl Evaluation<'_> {
                 source,
             })?;
         }
-        context.fill(task.kind, &mut params);
+        let mut params =
+            TaskParams::from_params(task.kind, params).map_err(|source| EvaluateError::Params {
+                task: location,
+                source,
+            })?;
+        context.fill(&mut params);
         Ok(TaskOutcome::Planned {
             params,
             overrides,
@@ -479,10 +487,9 @@ sessions:
         tz::offset(8).to_timestamp(datetime).unwrap()
     }
 
-    /// Returns a session that logs in to an account, which is masked in its name.
-    fn session(name: &str, account: &str, tasks: Vec<TaskPlan>) -> SessionPlan {
+    fn session(account: &str, tasks: Vec<TaskPlan>) -> SessionPlan {
         SessionPlan {
-            name: Some(name.to_owned()),
+            name: Some(account.to_owned()),
             login: Some(Login {
                 account: Some(account.to_owned()),
             }),
@@ -496,8 +503,7 @@ sessions:
         };
         TaskPlan {
             name: None,
-            kind,
-            params,
+            params: TaskParams::from_params(kind, params).unwrap(),
         }
     }
 
@@ -537,17 +543,20 @@ sessions:
         let TaskOutcome::Planned { params, .. } = &account.tasks[0].outcome else {
             panic!("the task is not skipped");
         };
-        let mut params = params.clone();
-        params.retain(|name, _| !["client_type", "server"].contains(&name.as_str()));
-        params.into()
+        let mut params = json!(params.as_params());
+        params
+            .as_object_mut()
+            .unwrap()
+            .retain(|name, _| !["client_type", "server"].contains(&name.as_str()));
+        params
     }
 
     #[test]
     fn accounts_share_tasks_but_not_answers() {
         assert_eq!(sessions(&Run::new(DAILY).batch()), [
-            session("1**4", "1234", vec![fight("1-7", 0), mall()]),
-            session("5**8", "5678", vec![fight("CE-6", 3), mall()]),
-            session("9**2", "9012", vec![recruit()]),
+            session("1234", vec![fight("1-7", 0), mall()]),
+            session("5678", vec![fight("CE-6", 3), mall()]),
+            session("9012", vec![recruit()]),
         ]);
 
         let run = Run {
@@ -556,9 +565,9 @@ sessions:
         };
         let accounts = run.batch();
         assert_eq!(sessions(&accounts), [
-            session("1**4", "1234", vec![fight("1-7", 0)]),
-            session("5**8", "5678", vec![fight("1-7", 3)]),
-            session("9**2", "9012", vec![recruit()]),
+            session("1234", vec![fight("1-7", 0)]),
+            session("5678", vec![fight("1-7", 3)]),
+            session("9012", vec![recruit()]),
         ]);
 
         let [fight, mall] = &accounts[1].tasks[..] else {
@@ -599,9 +608,9 @@ sessions: [{ account: main, set: { medicine: 1 } }, { account: alt }]
         assert_eq!(sessions[1].tasks, [fight("LS-6", 2)]);
         assert_eq!(
             String::from_utf8(output).unwrap(),
-            "Account m**n\n\
+            "Account main\n\
              Please input stage [default: 1-7]: \
-             Account a*t\n\
+             Account alt\n\
              Please input stage [default: 1-7]: \
              Please input medicine [default: 0]: "
         );
@@ -747,7 +756,7 @@ sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
             fight.outcome,
             TaskOutcome::Skipped(SkipReason::Disabled(None))
         );
-        assert_eq!(sessions(&accounts), [session("a*t", "alt", vec![task(
+        assert_eq!(sessions(&accounts), [session("alt", vec![task(
             TaskType::Award,
             json!({})
         )])]);
@@ -778,9 +787,11 @@ tasks:
             .unwrap();
         let output = String::from_utf8(output).unwrap();
         assert!(output.find("enable") < output.find("stage"), "{output}");
-        let params = &sessions(&accounts)[0].tasks[0].params;
-        assert_eq!(params["enable"], json!(true));
-        assert_eq!(params["stage"], json!("CE-6"));
+        let TaskParams::Fight(params) = &sessions(&accounts)[0].tasks[0].params else {
+            panic!("expected Fight");
+        };
+        assert_eq!(params.enable, Some(true));
+        assert_eq!(params.stage.as_deref(), Some("CE-6"));
     }
 
     #[test]
@@ -789,7 +800,7 @@ tasks:
             format!("{{ version: 2, start_game: {start_game}, tasks: [{{ type: Award }}] }}")
         };
         let award = task(TaskType::Award, json!({}));
-        let expected = session("1**4", "1234", vec![award.clone()]);
+        let expected = session("1234", vec![award.clone()]);
         let run = Run::new(&yaml(true));
         assert_eq!(sessions(&run.account("1234").batch()), [expected]);
 
@@ -830,7 +841,10 @@ tasks:
                 "tasks": [{ "type": "Infrast", "params": { "filename": filename } }],
             });
             let sessions = sessions(&Run::new(&yaml.to_string()).batch());
-            assert_eq!(sessions[0].tasks[0].params["filename"], json!(expected));
+            let TaskParams::Infrast(params) = &sessions[0].tasks[0].params else {
+                panic!("expected Infrast");
+            };
+            assert_eq!(params.filename.as_deref(), expected.to_str());
         }
     }
 }

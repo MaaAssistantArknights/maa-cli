@@ -4,8 +4,10 @@ use std::{
 };
 
 use jiff::Timestamp;
-use maa_executor::{CoreMessage, Event, Outcome, Phase, RunStatus, TaskPosition, TaskState};
-use serde::{Deserialize, Serialize};
+use maa_run_types::{
+    Outcome, Phase, RunEvent as Event, RunId, RunInfo, RunMessage, RunStatus, TaskPosition,
+    TaskState, Waiting,
+};
 use tokio::{
     select,
     sync::{broadcast, watch},
@@ -17,50 +19,6 @@ use crate::{Error, Result};
 const MESSAGES: usize = 1024;
 /// The number of finished runs that are kept.
 const FINISHED: usize = 100;
-
-/// The number of a run, starting at 1 for each [`Daemon`](crate::Daemon).
-pub type RunId = u64;
-
-/// A run and its progress, which is also its result once it has finished.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RunInfo {
-    /// The number of the run.
-    pub id: RunId,
-    /// The name to display, for example `run daily`.
-    pub name: String,
-    /// The name of the device, which is also the one of its
-    /// [directory](maa_executor::device_dir).
-    pub device: String,
-    /// Whether the run has ended. Nothing changes any more then.
-    pub finished: bool,
-    /// The name and version of the program that submitted the run.
-    pub client: String,
-    /// The time when the run was submitted.
-    pub submitted_at: Timestamp,
-    /// The reason why the run has not started, unless it only waits for a screenshot or a click.
-    pub waiting: Option<Waiting>,
-    /// The status of the tasks.
-    pub status: RunStatus,
-}
-
-/// The reason why a run has not started yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Waiting {
-    /// Other runs on the same device were submitted before.
-    Runs,
-    /// Another program uses the device.
-    Program,
-}
-
-/// A message of MaaCore during a run.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct RunMessage {
-    /// The task that the message belongs to, or `None` if it does not belong to a particular one.
-    pub at: Option<TaskPosition>,
-    /// The message, which contains neither accounts nor user IDs.
-    pub message: CoreMessage,
-}
 
 /// Something that has happened in a run.
 #[derive(Clone, Debug)]
@@ -283,7 +241,7 @@ impl Runs {
             && let Some(run) = self.active.get(&id)
         {
             // Nobody may be interested.
-            let _ = run.messages.send(RunMessage { at, message });
+            let _ = run.messages.send(RunMessage { id, at, message });
         }
     }
 
@@ -409,17 +367,17 @@ fn end(status: &mut RunStatus, outcome: Outcome, error: Option<String>) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_executor::{AutoReconnect, Behavior, EnvPlan, RunPlan, SessionPlan, TaskPlan};
-    use maa_types::{MessageKind, TaskType};
-    use serde_json::{Map, value::RawValue};
+    use maa_run_types::{
+        AutoReconnect, Behavior, EnvPlan, RunPlan, SessionPlan, TaskPlan, TaskType, callback,
+    };
+    use serde_json::Map;
 
     use super::*;
 
     fn info() -> RunInfo {
         let task = TaskPlan {
             name: None,
-            kind: TaskType::Fight,
-            params: Map::new(),
+            params: maa_run_types::TaskParams::from_params(TaskType::Fight, Map::new()).unwrap(),
         };
         let plan = RunPlan {
             sessions: vec![SessionPlan {
@@ -457,10 +415,9 @@ mod tests {
     fn message() -> Event {
         Event::Message {
             at: None,
-            message: CoreMessage {
-                kind: MessageKind::SubTaskExtraInfo,
-                details: RawValue::from_string("{}".to_owned()).unwrap(),
-            },
+            message: callback::Event::new(callback::EventKind::AllTasksCompleted {
+                finished_tasks: vec![],
+            }),
         }
     }
 

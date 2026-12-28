@@ -99,7 +99,6 @@ fn broken_cli_config_only_blocks_commands_that_require_it() -> std::io::Result<(
 
     sandbox.run(&["dir", "config"]);
     sandbox.run(&["version", "cli"]);
-    sandbox.run(&["init"]);
 
     let output = sandbox.maa(&["hot-update"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -243,7 +242,7 @@ fn remainder() {
     assert!(is_current(&[], "Local"));
 
     sandbox.write("profiles/default.toml", PROFILE_V2);
-    let global = "version = 2\nclient_type = 'YoStarEN'\ndevice.type = 'ADB'";
+    let global = "version = 2\nclient_type = 'YoStarEN'\ndevice.type = 'Generic'";
     sandbox.write("profiles/global.toml", global);
     assert!(is_current(&[], "4"));
     assert!(is_current(&["-p", "global"], "-11"));
@@ -265,28 +264,52 @@ fn closedown_succeeds_if_the_game_is_not_running() {
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     assert_eq!(sandbox.run(&["closedown"]), "");
 
-    let device = "device = { type = 'ADB', adb_path = 'missing-adb', address = '127.0.0.1:1' }";
+    let device = "device = { type = 'Generic', adb_path = 'missing-adb', address = '127.0.0.1:1' }";
     sandbox.write("profiles/adb.toml", &format!("version = 2\n{device}"));
     let stderr = sandbox.fail(&["closedown", "-p", "adb"]);
     assert!(stderr.contains("`missing-adb` was not found"), "{stderr}");
 }
 
 #[test]
-fn missing_avd_library() -> std::io::Result<()> {
-    use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
+fn automatic_avd_library() -> std::io::Result<()> {
+    use std::env::consts::{ARCH, DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX, OS};
 
     let sandbox = Sandbox::new();
+    let profile =
+        "version = 2\n[device]\ntype = 'AVD'\naddress = 'emulator-5554'\nsdk_path = 'modavd/sdk'";
+    touch(&sandbox.dir(&format!("modavd/sdk/platform-tools/adb{EXE_SUFFIX}")));
+    fs::create_dir_all(sandbox.dir("data/resource"))?;
+    sandbox.write("cli.toml", "github_proxy = 'http://127.0.0.1:1'");
+    let run = || {
+        // Stop after resolving the device, before executing anything.
+        let stderr = sandbox.fail(&["closedown", "--detach"]);
+        assert!(stderr.contains("requires a running daemon"), "{stderr}");
+        stderr
+    };
+
     sandbox.write(
         "profiles/default.toml",
-        "version = 2\n[device]\ntype = 'AVD'\naddress = 'emulator-5554'\nextras = 'modavd'",
+        &format!("{profile}\ncontroller = {{ type = 'ADB' }}"),
     );
-    fs::create_dir_all(sandbox.dir("data/resource"))?;
-    let stderr = sandbox.fail(&["closedown"]);
-    let library = sandbox
-        .dir("modavd")
-        .join("extras")
-        .join(format!("{DLL_PREFIX}modavd_extras{DLL_SUFFIX}"));
-    assert!(stderr.contains(&library.display().to_string()), "{stderr}");
+    assert!(!run().contains("ModAVDExtras"));
+    sandbox.write("profiles/default.toml", profile);
+    sandbox.run(&["closedown", "--dry-run"]);
+    assert!(!sandbox.dir("data/modavd").exists());
+
+    let supported = matches!(
+        (OS, ARCH),
+        ("macos", "aarch64") | ("windows" | "linux", "x86_64")
+    );
+    let stderr = run();
+    assert_eq!(
+        stderr.contains("Taking screenshots with ADB"),
+        supported,
+        "{stderr}"
+    );
+    touch(&sandbox.dir(&format!(
+        "modavd/extras/{DLL_PREFIX}modavd_extras{DLL_SUFFIX}"
+    )));
+    assert!(!run().contains("ModAVDExtras"));
     Ok(())
 }
 
@@ -311,7 +334,7 @@ fn start_named_avd() -> std::io::Result<()> {
         .find(|&port| TcpListener::bind(("127.0.0.1", port)).is_ok())
         .ok_or(std::io::ErrorKind::AddrInUse)?;
     let profile = format!(
-        "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-{port}'\nlifecycle = 'manual'"
+        "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-{port}'\nlifecycle = 'manual'\ncontroller = {{ type = 'ADB' }}"
     );
     sandbox.write("profiles/default.toml", &profile);
     let run = |action| {
@@ -585,6 +608,7 @@ fn device_of_another_program() {
 fn daemon_of_another_version() {
     use std::os::unix::net::UnixListener;
 
+    use maa_daemon::PROTOCOL;
     use serde_json::json;
 
     let sandbox = Sandbox::new();
@@ -599,23 +623,32 @@ fn daemon_of_another_version() {
         let restarting = json!({"error":{"message":"try later", "data":"restarting"}});
         let ok = json!({"result": {}});
         for (protocol, replies) in [
-            (1, vec![
+            (PROTOCOL, vec![
                 ("daemon.restart", refused.clone()),
                 ("run.submit", submitted),
             ]),
-            (1, vec![("run.list", json!({"result": []}))]),
-            (2, vec![("daemon.restart", refused)]),
-            (2, vec![("daemon.restart", ok.clone())]),
-            (1, vec![("device.click", restarting)]),
-            (1, vec![("device.click", ok)]),
+            (PROTOCOL, vec![("run.list", json!({"result": []}))]),
+            (PROTOCOL + 1, vec![("daemon.restart", refused)]),
+            (PROTOCOL + 1, vec![("daemon.restart", ok.clone())]),
+            (PROTOCOL, vec![("device.click", restarting)]),
+            (PROTOCOL, vec![("device.click", ok)]),
         ] {
             let (mut client, _) = listener.accept().unwrap();
             let mut requests = BufReader::new(client.try_clone().unwrap()).lines();
-            let hello = json!({"result":{"protocol":protocol, "server":"maa-cli/0.0.0"}});
+            // Builds with the same program version may use different protocols.
+            let server = if protocol == PROTOCOL {
+                "maa-cli/0.0.0"
+            } else {
+                concat!("maa-cli/", env!("MAA_VERSION"))
+            };
+            let hello = json!({"result":{"protocol":protocol, "server":server}});
             for (method, mut answer) in std::iter::once(("hello", hello)).chain(replies) {
                 let line = requests.next().unwrap().unwrap();
                 let request: serde_json::Value = serde_json::from_str(&line).unwrap();
                 assert_eq!(request["method"], method);
+                if method == "hello" {
+                    assert_eq!(request["params"]["protocol"], PROTOCOL);
+                }
                 answer["jsonrpc"] = json!("2.0");
                 answer["id"] = request["id"].clone();
                 writeln!(client, "{answer}").unwrap();
@@ -709,40 +742,17 @@ fn wait_for_log(log: &Path, text: &str, process: &mut Child) {
 }
 
 #[test]
-fn init_preserves_existing_profile_on_eof() -> std::io::Result<()> {
-    let sandbox = Sandbox::new();
-    let profile = sandbox.dir("config/profiles/default.json");
-    fs::create_dir_all(sandbox.dir("config/profiles"))?;
-    let original = r#"{"connection":{"preset":"PlayCover"}}"#;
-    fs::write(&profile, original)?;
-
-    let answers = sandbox.dir("answers");
-    fs::write(&answers, "1\n5\n")?;
-    let output = sandbox
-        .command(&["init", "--force"])
-        .stdin(fs::File::open(answers)?)
-        .output()?;
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("input ended"), "{stderr}");
-    assert_eq!(fs::read_to_string(profile)?, original);
-    Ok(())
-}
-
-#[test]
 fn init_and_convert() {
     let sandbox = Sandbox::new();
 
-    sandbox.run(&["init"]);
-    let profile = sandbox.dir("config").join("profiles").join("default.toml");
-    assert!(profile.exists());
-    // The preset commands need a profile of config v2.
+    sandbox.run(&["init", "Generic"]);
     sandbox.run(&["fight", "--dry-run"]);
+    let stderr = sandbox.fail(&["init", "AVD"]);
+    assert!(stderr.contains("default.toml already exists"), "{stderr}");
+    sandbox.run(&["init", "AVD", "--name", "avd"]);
+    sandbox.run(&["fight", "--dry-run", "-p", "avd"]);
 
-    // An existing profile is not overwritten without --force
-    assert!(!sandbox.maa(&["init"]).status.success());
-    sandbox.run(&["init", "--force"]);
-
+    let profile = sandbox.dir("config").join("profiles").join("default.toml");
     let json = sandbox.dir("default.json");
     sandbox.run(&["convert", profile.to_str().unwrap(), json.to_str().unwrap()]);
     let converted: serde_json::Value =
@@ -891,7 +901,10 @@ fn migrate_wpf_without_activity_data() {
 #[test]
 fn migrate_wpf_creates_tasks_of_config_v2() {
     let sandbox = Sandbox::new();
-    sandbox.run(&["init"]);
+    sandbox.write(
+        "profiles/default.toml",
+        "version = 2\ndevice.type = 'Generic'",
+    );
     fs::write(
         sandbox.dir("gui.json"),
         r#"{
@@ -909,9 +922,9 @@ fn migrate_wpf_creates_tasks_of_config_v2() {
     sandbox.run(&["migrate", "wpf", "gui.json", "config/tasks/daily.toml"]);
     assert_eq!(
         sandbox.run(&["run", "daily", "--dry-run"]),
-        r#"Account m**n
+        r#"Account main
 - StartUp
-- Fight: {"series":0,"stage":"CE-6","client_type":"Official","server":"CN"}
+- Fight: {"stage":"CE-6","series":0,"client_type":"Official","server":"CN"}
 "#
     );
 }
@@ -921,7 +934,7 @@ version = 2
 account = "1234"
 
 [device]
-type = "ADB"
+type = "Generic"
 address = "127.0.0.1:5555"
 
 [report.penguin]
@@ -980,21 +993,21 @@ fn preview_task_file_of_v2() {
     sandbox.write("profiles/default.toml", PROFILE_V2);
     sandbox.write("tasks/daily.toml", TASKS_V2);
 
-    let report = r#""client_type":"Official","server":"CN","report_to_penguin":true,"penguin_id":"1******8""#;
+    let report = r#""client_type":"Official","server":"CN","report_to_penguin":true,"penguin_id":"12345678""#;
     let skipped = r#"skipped, condition not met: date_until: "2020-01-01T00:00:00""#;
     assert_eq!(
         sandbox.run(&["run", "daily", "--dry-run", "-S", "medicine=1"]),
         format!(
-            r#"Account 1**4
+            r#"Account 1234
 - StartUp
-- Fight: {{"series":1,"times":2,"stage":"1-7","medicine":1,{report}}}
+- Fight: {{"stage":"1-7","medicine":1,"times":2,"series":1,{report}}}
   overrides[0] applies
   stage comes from its input
   medicine comes from `--set`
 - Mall (shop): {skipped}
-Account 5**8
+Account 5678
 - StartUp
-- Fight: {{"series":1,"times":2,"stage":"CE-6","medicine":1,{report}}}
+- Fight: {{"stage":"CE-6","medicine":1,"times":2,"series":1,{report}}}
   overrides[0] applies
   stage comes from `set` of the session
   medicine comes from `--set`
@@ -1111,20 +1124,20 @@ fn preset_commands() {
         "{stdout}"
     );
     assert!(stdout.contains(r#""stage":"1-7""#), "{stdout}");
-    assert!(stdout.contains(r#""penguin_id":"1******8""#), "{stdout}");
+    assert!(stdout.contains(r#""penguin_id":"12345678""#), "{stdout}");
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("current account of the game"), "{stderr}");
 
     assert_eq!(
         sandbox.run(&["startup", "--dry-run"]),
-        "Account 1**4\n- StartUp\n"
+        "Account 1234\n- StartUp\n"
     );
     assert_eq!(sandbox.run(&["closedown", "--dry-run"]), "Close the game\n");
     // Only an environment can be started and stopped apart from the game.
     for command in ["start", "stop"] {
         let stderr = sandbox.fail(&["device", command]);
         assert!(
-            stderr.contains("only start or stop Waydroid or an AVD"),
+            stderr.contains("only start or stop MuMu, LDPlayer, Waydroid or an AVD"),
             "{stderr}"
         );
     }
@@ -1278,8 +1291,10 @@ esac
     screen.resize(screen.len() + 1920 * 1080 * 4, 0xff);
     fs::write(sandbox.dir("screen"), screen).unwrap();
 
-    let connection = format!("adb_path = {adb:?}\ntouch_mode = 'Adb'\nconfig = 'General'\n[report");
-    let profile = PROFILE_V2.replace("[report", &connection);
+    let device = format!(
+        "adb_path = {adb:?}\n[device.controller]\ntype = 'ADB'\ntouch_mode = 'ADB'\nconfig = 'General'\n[report"
+    );
+    let profile = PROFILE_V2.replace("[report", &device);
     sandbox.write("profiles/default.toml", &profile);
     sandbox.write("tasks/daily.toml", TASKS_V2);
     sandbox.write("cli.toml", "resource.auto_update = false");
@@ -1350,11 +1365,10 @@ esac
         let stderr = fs::read_to_string(&log).unwrap();
         assert!(!output.status.success());
         assert!(stderr.contains("Interrupted by user!"), "{stderr}");
-        assert!(stderr.contains("Account 1**4"), "{stderr}");
-        assert!(!stderr.contains("1234"), "{stderr}");
+        assert!(stderr.contains("Account 1234"), "{stderr}");
         let summary = String::from_utf8_lossy(&output.stdout);
         assert!(summary.contains(" Stopped\n"), "{summary}");
-        assert!(summary.contains("Account 5**8\n"), "{summary}");
+        assert!(summary.contains("Account 5678\n"), "{summary}");
         assert!(summary.contains("[Fight] Unstarted\n"), "{summary}");
         if let Some(daemon) = &mut daemon {
             assert!(sandbox.run(&["watch", "1"]).ends_with(&*summary));

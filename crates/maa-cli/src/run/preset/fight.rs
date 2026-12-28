@@ -1,6 +1,7 @@
+use std::collections::BTreeMap;
+
 use anyhow::{Context, bail};
-use maa_json_ext::{Map, Value, insert};
-use maa_types::TaskType;
+use maa_task_params::Fight;
 
 #[derive(clap::Args)]
 pub struct FightParams {
@@ -48,29 +49,28 @@ pub struct FightParams {
 }
 
 impl super::Preset for FightParams {
-    const KIND: TaskType = TaskType::Fight;
+    type Params = Fight;
 
-    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Map<String, Value>> {
+    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Fight> {
         if self.expiring_medicine.is_some() {
             log::warn!("--expiring-medicine is deprecated; use --medicine-expire-days instead");
         }
 
-        let mut params = Map::new();
-        insert!(params,
-            "stage" => self.stage.unwrap_or_default(),
-            "DrGrandet" => self.dr_grandet,
-            "medicine" => @if_some self.medicine,
-            "medicine_expire_days" => @if_some self.medicine_expire_days,
-            "expiring_medicine" => @if_some self.expiring_medicine,
-            "stone" => @if_some self.stone,
-            "times" => @if_some self.times,
-            "series" => @if_some self.series
-        );
+        let mut params = Fight {
+            stage: Some(self.stage.unwrap_or_default()),
+            dr_grandet: Some(self.dr_grandet),
+            medicine: self.medicine.map(i64::from),
+            medicine_expire_days: self.medicine_expire_days.map(i64::from),
+            expiring_medicine: self.expiring_medicine.map(i64::from),
+            stone: self.stone.map(i64::from),
+            times: self.times.map(i64::from),
+            series: self.series.map(i64::from),
+            ..Default::default()
+        };
 
-        // Drops handling
         let drops = self.drops;
         if !drops.is_empty() {
-            let mut drop_map = Map::new();
+            let mut drop_map = BTreeMap::new();
 
             for drop in drops {
                 let mut parts = drop.split('=');
@@ -91,7 +91,7 @@ impl super::Preset for FightParams {
                 }
             }
 
-            insert!(params, "drops" => drop_map);
+            params.drops = Some(drop_map);
         }
 
         Ok(params)
@@ -102,8 +102,8 @@ impl super::Preset for FightParams {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use maa_json_ext::{MapOps, object};
+    use serde_json::Value;
 
-    use super::*;
     use crate::command::{Command, parse_from};
 
     #[test]

@@ -1,7 +1,6 @@
-use std::{collections::BTreeMap, convert::Infallible, time::Duration};
+use std::{convert::Infallible, time::Duration};
 
-use maa_worker::CoreMessage;
-use serde::Deserialize;
+use maa_worker::ReportRequest;
 use tokio::{
     sync::mpsc::{self, Receiver, Sender},
     time::timeout,
@@ -23,14 +22,6 @@ pub(crate) struct Reporter {
     all_done: Receiver<Infallible>,
 }
 
-#[derive(Deserialize)]
-struct ReportRequest {
-    subtask: String,
-    url: String,
-    headers: BTreeMap<String, String>,
-    body: String,
-}
-
 impl Reporter {
     pub fn new(agent: reqwest::Client) -> Self {
         let (pending, all_done) = mpsc::channel(1);
@@ -41,19 +32,18 @@ impl Reporter {
         }
     }
 
-    /// Sends the report described by a `ReportRequest` in the background.
-    pub fn report(&self, message: &CoreMessage) {
-        let Ok(request) = serde_json::from_str::<ReportRequest>(message.details.get()) else {
-            // The error may quote the user ID.
-            log::warn!("MaaCore requested a report in an unknown format");
-            return;
-        };
+    /// Hands private requests from the worker directly to the HTTP client.
+    pub fn handler(&self) -> impl Fn(ReportRequest) + use<> {
         let agent = self.agent.clone();
         let pending = self.pending.clone();
-        tokio::spawn(async move {
-            request.send(&agent).await;
-            drop(pending);
-        });
+        move |request| {
+            let agent = agent.clone();
+            let pending = pending.clone();
+            tokio::spawn(async move {
+                send(request, &agent).await;
+                drop(pending);
+            });
+        }
     }
 
     /// Waits until all reports are sent or have failed, but not longer than `limit`.
@@ -67,51 +57,39 @@ impl Reporter {
     }
 }
 
-impl ReportRequest {
-    async fn send(self, agent: &reqwest::Client) {
-        let Self {
-            subtask,
-            url,
-            headers,
-            body,
-        } = self;
-        log::info!("{subtask}: {url}");
+async fn send(request: ReportRequest, agent: &reqwest::Client) {
+    let ReportRequest {
+        subtask,
+        url,
+        headers,
+        body,
+    } = request;
 
-        let mut request = agent
-            .post(url)
-            .timeout(REQUEST_TIMEOUT)
-            .header("Content-Type", "application/json");
-        for (name, value) in headers {
-            request = request.header(name, value);
+    let mut request = agent
+        .post(url)
+        .timeout(REQUEST_TIMEOUT)
+        .header("Content-Type", "application/json");
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    match request.body(body).send().await {
+        Ok(response) if response.status().is_success() => {
+            log::info!("Sent report to {subtask:?}");
         }
-        match request.body(body).send().await {
-            Ok(response) if response.status().is_success() => {
-                log::info!("Successfully {subtask}");
-            }
-            Ok(response) => log::warn!("Failed to {subtask}: HTTP {}", response.status()),
-            Err(error) => {
-                let error = error.without_url();
-                let mut cause: &dyn std::error::Error = &error;
-                while let Some(source) = cause.source() {
-                    cause = source;
-                }
-                log::warn!("Failed to {subtask}: {cause}");
-            }
-        }
+        Ok(response) => log::warn!(
+            "Failed to report to {subtask:?}: HTTP {}",
+            response.status()
+        ),
+        Err(error) => log::warn!("Failed to report to {subtask:?}: {error}"),
     }
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{
-        net::TcpListener,
-        sync::{Mutex, Once},
-        time::Instant,
-    };
+    use std::{cell::RefCell, net::TcpListener, sync::Once, time::Instant};
 
-    use maa_types::MessageKind;
-    use serde_json::{Value, json, value::to_raw_value};
+    use maa_worker::ReportTarget;
     use tiny_http::{Request, Response, Server};
 
     use super::*;
@@ -120,9 +98,11 @@ mod tests {
     const SHORT: Duration = Duration::from_millis(100);
     const USER_ID: &str = "123456789";
 
-    static LOGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    thread_local! {
+        static LOGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
 
-    /// Records the logs of all tests, including those of the HTTP client.
+    /// Each test and its HTTP client run on the same thread.
     struct Logger;
 
     impl log::Log for Logger {
@@ -131,7 +111,7 @@ mod tests {
         }
 
         fn log(&self, record: &log::Record) {
-            LOGS.lock().unwrap().push(record.args().to_string());
+            LOGS.with_borrow_mut(|logs| logs.push(record.args().to_string()));
         }
 
         fn flush(&self) {}
@@ -147,12 +127,13 @@ mod tests {
     }
 
     fn logs_containing(text: &str) -> Vec<String> {
-        let logs = LOGS.lock().unwrap();
-        assert!(logs.iter().all(|line| !line.contains(USER_ID)), "{logs:?}");
-        logs.iter()
-            .filter(|line| line.contains(text))
-            .cloned()
-            .collect()
+        LOGS.with_borrow(|logs| {
+            assert!(logs.iter().all(|line| !line.contains(USER_ID)), "{logs:?}");
+            logs.iter()
+                .filter(|line| line.contains(text))
+                .cloned()
+                .collect()
+        })
     }
 
     fn server() -> (Server, String) {
@@ -161,25 +142,18 @@ mod tests {
         (server, url)
     }
 
-    fn message(details: &Value) -> CoreMessage {
-        CoreMessage {
-            kind: MessageKind::ReportRequest,
-            details: to_raw_value(details).unwrap(),
+    fn request(url: &str) -> ReportRequest {
+        ReportRequest {
+            subtask: ReportTarget::PenguinStats,
+            url: url.to_owned(),
+            headers: [
+                ("authorization".into(), format!("PenguinID {USER_ID}")),
+                ("User-Agent".into(), "MaaAssistantArknights/6.23.5".into()),
+                ("X-Penguin-Idempotency-Key".into(), "MAA1".into()),
+            ]
+            .into(),
+            body: format!(r#"{{ "uuid":"{USER_ID}" }}"#),
         }
-    }
-
-    /// The subtask identifies the logs of a test.
-    fn request(subtask: &str, url: &str) -> CoreMessage {
-        message(&json!({
-            "subtask": subtask,
-            "url": url,
-            "headers": {
-                "authorization": format!("PenguinID {USER_ID}"),
-                "User-Agent": "MaaAssistantArknights/6.23.5",
-                "X-Penguin-Idempotency-Key": "MAA1",
-            },
-            "body": format!(r#"{{ "uuid":"{USER_ID}" }}"#),
-        }))
     }
 
     async fn receive(server: &Server) -> Request {
@@ -202,7 +176,7 @@ mod tests {
     async fn send_unchanged() {
         let (server, url) = server();
         let reporter = reporter();
-        reporter.report(&request("ReportUnchanged", &url));
+        reporter.handler()(request(&url));
 
         let mut received = receive(&server).await;
         assert_eq!(received.method(), &tiny_http::Method::Post);
@@ -227,17 +201,16 @@ mod tests {
 
         respond(received, 200);
         reporter.finish(LONG).await;
-        assert_eq!(logs_containing("ReportUnchanged").len(), 2);
-        assert_eq!(logs_containing("Successfully ReportUnchanged").len(), 1);
+        assert_eq!(logs_containing("Sent report to PenguinStats").len(), 1);
     }
 
     #[tokio::test]
     async fn wait_for_slow_reports() {
         let (server, url) = server();
         let reporter = reporter();
-        reporter.report(&request("ReportSlowly", &url));
+        reporter.handler()(request(&url));
         // Not blocked by the first one, which is not answered yet
-        reporter.report(&request("ReportSlowly", &url));
+        reporter.handler()(request(&url));
         let requests = [receive(&server).await, receive(&server).await];
 
         let finish = tokio::spawn(reporter.finish(LONG));
@@ -247,14 +220,14 @@ mod tests {
             respond(request, 200);
         }
         finish.await.unwrap();
-        assert_eq!(logs_containing("Successfully ReportSlowly").len(), 2);
+        assert_eq!(logs_containing("Sent report to PenguinStats").len(), 2);
     }
 
     #[tokio::test]
     async fn give_up_after_timeout() {
         let (server, url) = server();
         let reporter = reporter();
-        reporter.report(&request("ReportTooLate", &url));
+        reporter.handler()(request(&url));
         let received = receive(&server).await;
 
         let start = Instant::now();
@@ -264,7 +237,7 @@ mod tests {
 
         // As long as the runtime lives, the report can still succeed.
         respond(received, 200);
-        while logs_containing("Successfully ReportTooLate").is_empty() {
+        while logs_containing("Sent report to PenguinStats").is_empty() {
             assert!(start.elapsed() < LONG);
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -274,28 +247,21 @@ mod tests {
     async fn log_failures() {
         let reporter = reporter();
         let (server, url) = server();
-        reporter.report(&request("ReportRejected", &url));
+        reporter.handler()(request(&url));
         respond(receive(&server).await, 500);
         let unused = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
         let url = format!("http://{}/report", unused.unwrap());
-        reporter.report(&request("ReportToNobody", &url));
+        reporter.handler()(ReportRequest {
+            subtask: ReportTarget::Yituliu,
+            ..request(&url)
+        });
         reporter.finish(LONG).await;
 
-        assert_eq!(logs_containing("Failed to ReportRejected"), [
-            "Failed to ReportRejected: HTTP 500 Internal Server Error"
+        assert_eq!(logs_containing("Failed to report to PenguinStats"), [
+            "Failed to report to PenguinStats: HTTP 500 Internal Server Error"
         ]);
-        let failures = logs_containing("Failed to ReportToNobody");
+        let failures = logs_containing("Failed to report to Yituliu");
         assert_eq!(failures.len(), 1);
-        assert!(failures[0].contains("os error"), "{failures:?}");
-    }
-
-    #[tokio::test]
-    async fn ignore_malformed_request() {
-        let reporter = reporter();
-        reporter.report(&message(
-            &json!({ "subtask": "ReportMalformed", "headers": USER_ID }),
-        ));
-        reporter.finish(LONG).await;
-        assert_eq!(logs_containing("unknown format").len(), 1);
+        assert!(failures[0].contains(&url), "{failures:?}");
     }
 }

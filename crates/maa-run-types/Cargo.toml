@@ -1,0 +1,27 @@
+[package]
+name = "maa-run-types"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Serializable plans, events and results of MaaCore runs"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true, features = ["serde"] }
+maa-callback = { workspace = true }
+maa-task-params = { workspace = true, optional = true }
+maa-types = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+schemars = { workspace = true, optional = true }
+
+[features]
+device = []
+schema = ["device", "dep:schemars"]
+plan = ["device", "dep:maa-task-params"]
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

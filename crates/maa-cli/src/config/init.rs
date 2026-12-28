@@ -1,401 +1,107 @@
-use std::path::{Path, PathBuf};
+//! Templates of new profiles.
 
-use anyhow::{Context, Result, bail};
-use maa_json_ext::{Value, insert, object};
-use maa_question::{Choice, Confirm, Inquiry, Resolver, Select};
+use anyhow::{Result, bail};
 
-use super::{Filetype, FromFile, is_v2, read_version};
-use crate::{context::AppContext, legacy::task::TaskConfigTemplate};
+use super::find_config_file;
+use crate::context::AppContext;
 
-fn confirm(resolver: &mut Resolver<'_>, description: &'static str, default: bool) -> Result<bool> {
-    Ok(Confirm::new()
-        .with_description(description)
-        .with_default(default)
-        .resolve(resolver)?)
+/// The settings that do not depend on the device, with a mark where those of the device belong.
+const COMMON: &str = include_str!("../../config_examples/profiles/common.toml");
+const DEVICE: &str = "# {device}";
+
+/// The types of devices, named as in a profile.
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+pub enum Device {
+    /// MuMu on Windows
+    #[value(name = "MuMu")]
+    MuMu,
+    /// LDPlayer on Windows
+    #[value(name = "LDPlayer")]
+    LdPlayer,
+    /// Tencent Androws on Windows
+    #[value(name = "Androws")]
+    Androws,
+    /// MuMu on macOS
+    #[value(name = "MuMuPro")]
+    MuMuPro,
+    /// PlayCover on macOS
+    #[value(name = "PlayCover")]
+    PlayCover,
+    /// Waydroid on Linux
+    #[value(name = "Waydroid")]
+    Waydroid,
+    /// Android Emulator or ModAVD
+    #[value(name = "AVD")]
+    Avd,
+    /// Any other device that is connected through ADB
+    #[value(name = "Generic")]
+    Generic,
 }
 
-fn select(
-    resolver: &mut Resolver<'_>,
-    description: &'static str,
-    choices: &[(&str, &'static str)],
-    default_index: usize,
-) -> Result<String> {
-    let choices = choices.iter().map(|&(value, hint)| {
-        let choice = Choice::new(value.to_owned());
-        if hint.is_empty() {
-            choice
-        } else {
-            choice.with_description(hint)
-        }
-    });
-    Ok(Select::<String>::new(choices)
-        .and_then(|question| question.with_default_index(default_index))
-        .with_context(|| format!("Invalid default for {description}"))?
-        .with_description(description)
-        .resolve(resolver)?)
-}
-
-fn override_value(
-    resolver: &mut Resolver<'_>,
-    description: &'static str,
-    default: &str,
-) -> Result<Option<String>> {
-    let value = Inquiry::new()
-        .with_description(description)
-        .with_default(default.to_owned())
-        .resolve(resolver)?;
-    Ok((value != default).then_some(value))
-}
-
-fn device(resolver: &mut Resolver<'_>) -> Result<Value> {
-    let kind = select(
-        resolver,
-        "device type",
-        &[
-            ("MuMuPro", ""),
-            ("PlayCover", "macOS"),
-            ("Waydroid", "Linux"),
-            ("Androws", "Windows, Tencent Androws emulator"),
-            ("ADB", ""),
-            ("AVD", "Android Emulator or ModAVD"),
-        ],
-        5,
-    )?;
-    let mut device = object!("type" => kind.as_str());
-    if kind == "ADB" {
-        insert!(device, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
-    }
-    if kind == "AVD" {
-        insert!(device,
-            "avd_name" => @if_some override_value(resolver, "AVD name to start and stop", "none")?,
-            "sdk_path" => @if_some override_value(resolver, "Android SDK directory", "auto")?,
-            "extras" => @if_some override_value(resolver, "directory containing extras/ of ModAVDExtras", "none")?,
-        );
-    }
-    // The address of Waydroid is only known while it is running.
-    if kind != "Waydroid" {
-        let default = if device["avd_name"].is_string() {
-            "emulator-5554"
-        } else {
-            "auto"
+impl Device {
+    fn template(self) -> String {
+        let device = match self {
+            Self::MuMu => include_str!("../../config_examples/profiles/MuMu.toml"),
+            Self::LdPlayer => include_str!("../../config_examples/profiles/LDPlayer.toml"),
+            Self::Androws => include_str!("../../config_examples/profiles/Androws.toml"),
+            Self::MuMuPro => include_str!("../../config_examples/profiles/MuMuPro.toml"),
+            Self::PlayCover => include_str!("../../config_examples/profiles/PlayCover.toml"),
+            Self::Waydroid => include_str!("../../config_examples/profiles/Waydroid.toml"),
+            Self::Avd => include_str!("../../config_examples/profiles/AVD.toml"),
+            Self::Generic => include_str!("../../config_examples/profiles/Generic.toml"),
         };
-        let address = override_value(resolver, "address to connect", default)?;
-        insert!(device, "address" => @if_some address);
+        COMMON.replace(DEVICE, device.trim_end())
     }
-    Ok(device)
 }
 
-/// Asks for the options of a device that have a suitable default.
-fn device_options(resolver: &mut Resolver<'_>, device: &mut Value) -> Result<()> {
-    if device["type"] == "PlayCover" {
-        let mode = select(
-            resolver,
-            "screencap mode",
-            &[
-                ("Default", ""),
-                ("BGR", ""),
-                ("SCK", "ScreenCaptureKit of macOS"),
-            ],
-            1,
-        )?;
-        insert!(*device, "screencap_mode" => mode);
-        return Ok(());
-    }
-    let lite = "enable ADB Lite (a lightweight ADB implementation)";
-    if device["type"] == "AVD" {
-        insert!(*device, "adb_lite" => confirm(resolver, lite, false)?);
-        return Ok(());
-    }
-    let touch_mode = select(
-        resolver,
-        "touch mode",
-        &[
-            ("ADB", "most compatible but slow"),
-            ("MiniTouch", "faster but may not work on some devices"),
-            (
-                "MaaTouch",
-                "rewrite of MiniTouch, fast and compatible with most devices",
-            ),
-            (
-                "MaaFwAdb",
-                "use MaaFramework ADB controller for emulator extras support",
-            ),
-        ],
-        3,
-    )?;
-    let config = "configuration name to connect (auto for most cases)";
-    insert!(
-        *device,
-        "touch_mode" => touch_mode,
-        "adb_lite" => confirm(resolver, lite, false)?,
-        "config" => @if_some override_value(resolver, config, "auto")?,
-    );
-    Ok(())
-}
-
-fn profile(resolver: &mut Resolver<'_>) -> Result<Value> {
-    let client = select(
-        resolver,
-        "game client",
-        &[
-            ("Official", "Simplified Chinese"),
-            ("Bilibili", "Simplified Chinese"),
-            ("txwy", "Traditional Chinese"),
-            ("YoStarEN", "English"),
-            ("YoStarJP", "Japanese"),
-            ("YoStarKR", "Korean"),
-        ],
-        1,
-    )?;
-    let mut device = device(resolver)?;
-    let mut profile = object!("version" => 2, "client_type" => client);
-    if !confirm(resolver, "setup advanced options", false)? {
-        insert!(profile, "device" => device);
-        return Ok(profile);
-    }
-
-    device_options(resolver, &mut device)?;
-    let pause = confirm(resolver, "deploy operator with pause", false)?;
-    let engine =
-        "inference engine, cpu or a GPU like webgpu:0 (make sure your MAA Core supports it)";
-    let engine = override_value(resolver, engine, "auto")?;
-    let user_resource = confirm(
-        resolver,
-        "load custom resource from user configuration directory",
-        false,
-    )?;
-    insert!(
-        profile,
-        "device" => device,
-        "behavior" => object!("deployment_with_pause" => pause),
-        "advanced" => object!(
-            "inference_engine" => @if_some engine,
-            "user_resource" => user_resource,
-        ),
-    );
-    Ok(profile)
-}
-
-/// Returns a task file of config v1, which cannot be used with a new profile.
-fn find_v1_task(dir: &Path) -> Result<Option<PathBuf>> {
-    if !dir.exists() {
-        return Ok(None);
-    }
-    for entry in dir.read_dir()? {
-        let path = entry?.path();
-        // An invalid file did not work before either.
-        let is_v1 = Filetype::is_valid_file(&path)
-            && read_version(&path).is_ok_and(|version| !is_v2(&version))
-            && TaskConfigTemplate::from_file(&path).is_ok();
-        if is_v1 {
-            return Ok(Some(path));
-        }
-    }
-    Ok(None)
-}
-
-pub fn init(
-    cx: &AppContext,
-    name: Option<&Path>,
-    filetype: Option<Filetype>,
-    force: bool,
-) -> Result<()> {
-    let name = name.unwrap_or_else(|| Path::new("default"));
-    let filetype = filetype.unwrap_or(Filetype::Toml);
-    let profile_dir = join!(cx.dirs().config(), "profiles");
-    let dest = join!(&profile_dir, &name; filetype.to_str());
-
-    // check if profiles with same name already exists
-    let mut tobe_removed = Vec::new();
-
-    for ext in super::SUPPORTED_EXTENSION.iter() {
-        let path = dest.with_extension(ext);
-        if path.exists() {
-            if force {
-                if path != dest {
-                    tobe_removed.push(path);
-                }
-            } else {
-                bail!(
-                    "profile `{}` already exists or use another name to create a new profile or use --force to overwrite the existing profile.",
-                    name.display()
-                );
-            }
-        }
-    }
-
-    // Without the default profile, these tasks run with the defaults of config v1.
-    if dest.file_stem() == Some("default".as_ref())
-        && !force
-        && let Some(task) = find_v1_task(&cx.dirs().config().join("tasks"))?
-    {
+/// Creates a profile from the template of the device.
+pub fn init(cx: &AppContext, device: Device, name: &str) -> Result<()> {
+    let dir = cx.dirs().config().join("profiles");
+    let path = dir.join(name);
+    if let Some(path) = find_config_file(&path) {
         bail!(
-            "The task file {} uses config v1 and would not run with the new default profile. \
-             Convert your task files with `maa migrate v1 task` and use --force, or choose another \
-             name for the profile with --name.",
-            task.display()
+            "The profile {} already exists, remove it or choose another name with `--name`",
+            path.display()
         );
     }
-
-    let profile = profile(&mut cx.resolver())?;
-    std::fs::create_dir_all(&profile_dir)?;
-    filetype.write(&dest, &profile)?;
-
-    // remove same name profiles
-    for path in tobe_removed {
-        std::fs::remove_file(path)?;
-    }
-
+    let path = path.with_extension("toml");
+    std::fs::create_dir_all(dir)?;
+    maa_atomic_fs::write(&path, device.template())?;
+    eprintln!("Created {}", path.display());
     Ok(())
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-mod test {
+mod tests {
+    use clap::ValueEnum;
     use maa_config::profile::Profile;
-    use serde::Deserialize;
-    use serde_json::json;
 
     use super::*;
 
-    fn interactive(answers: &str) -> Result<Value> {
-        profile(&mut Resolver::io(&mut answers.as_bytes(), &mut Vec::new()))
-    }
-
-    /// Checks the answers, and that maa-cli can load the profile.
-    #[track_caller]
-    fn assert_profile(answers: &str, expected: Value) {
-        let profile = interactive(answers).unwrap();
-        Profile::deserialize(&profile).unwrap();
-        assert_eq!(profile, expected);
-    }
-
     #[test]
-    fn defaults() -> Result<()> {
-        let expected = json!({
-            "version": 2,
-            "client_type": "Official",
-            "device": {"type": "ADB"},
-        });
-        assert_eq!(profile(&mut Resolver::batch())?, expected);
-        assert_profile(&"\n".repeat(5), expected);
-        assert_profile(
-            &("\n".repeat(4) + "y\n" + &"\n".repeat(6)),
-            json!({
-                "version": 2,
-                "client_type": "Official",
-                "device": {
-                    "type": "ADB",
-                    "touch_mode": "MaaTouch",
-                    "adb_lite": false,
-                },
-                "behavior": {"deployment_with_pause": false},
-                "advanced": {"user_resource": false},
-            }),
-        );
-        Ok(())
-    }
+    fn templates() {
+        let parse = |profile: &str| match toml::from_str::<Profile>(profile) {
+            Ok(profile) => profile,
+            Err(error) => panic!("{error}:\n{profile}"),
+        };
+        for &device in Device::value_variants() {
+            let name = device.to_possible_value().unwrap();
+            let template = device.template();
+            // What is not commented out is the default.
+            let minimal = format!("version = 2\ndevice.type = '{}'", name.get_name());
+            assert_eq!(parse(&template), parse(&minimal));
 
-    #[test]
-    fn answers() {
-        assert_profile(
-            "1\n6\ndemo\n~/sdk\n~/modavd\nemulator-5582\ny\ny\nn\n\nn\n",
-            json!({
-                "version": 2,
-                "client_type": "Official",
-                "device": {
-                    "type": "AVD",
-                    "avd_name": "demo",
-                    "sdk_path": "~/sdk",
-                    "extras": "~/modavd",
-                    "address": "emulator-5582",
-                    "adb_lite": true,
-                },
-                "behavior": {"deployment_with_pause": false},
-                "advanced": {"user_resource": false},
-            }),
-        );
-        assert_profile(
-            "4\n5\n/local/adb\n127.0.0.1:5555\ny\n1\ny\nCustom\ny\nwebgpu:0\ny\n",
-            json!({
-                "version": 2,
-                "client_type": "YoStarEN",
-                "device": {
-                    "type": "ADB",
-                    "adb_path": "/local/adb",
-                    "address": "127.0.0.1:5555",
-                    "touch_mode": "ADB",
-                    "adb_lite": true,
-                    "config": "Custom",
-                },
-                "behavior": {"deployment_with_pause": true},
-                "advanced": {"inference_engine": "webgpu:0", "user_resource": true},
-            }),
-        );
-        assert_profile(
-            "1\n2\n127.0.0.1:1717\ny\n3\nn\ncpu\nn\n",
-            json!({
-                "version": 2,
-                "client_type": "Official",
-                "device": {
-                    "type": "PlayCover",
-                    "address": "127.0.0.1:1717",
-                    "screencap_mode": "SCK",
-                },
-                "behavior": {"deployment_with_pause": false},
-                "advanced": {"inference_engine": "cpu", "user_resource": false},
-            }),
-        );
-        assert_profile(
-            "2\n3\nn\n",
-            json!({
-                "version": 2,
-                "client_type": "Bilibili",
-                "device": {"type": "Waydroid"},
-            }),
-        );
-    }
-
-    #[test]
-    fn test_init() -> Result<()> {
-        let tmp = tempfile::tempdir()?;
-        let cx = AppContext::for_test_at(tmp.path());
-        let profile_dir = cx.dirs().config().join("profiles");
-        let name = Path::new("__test__");
-
-        // First time init
-        init(&cx, Some(name), None, false)?;
-        assert!(profile_dir.join("__test__.toml").exists());
-
-        // Second time init, same name
-        assert!(init(&cx, Some(name), None, false).is_err());
-
-        // Force write with a different format.
-        init(&cx, Some(name), Some(Filetype::Json), true)?;
-        assert!(profile_dir.join("__test__.json").exists());
-        assert!(!profile_dir.join("__test__.toml").exists());
-
-        Ok(())
-    }
-
-    #[test]
-    fn default_profile_does_not_break_v1_tasks() -> Result<()> {
-        let tmp = tempfile::tempdir()?;
-        let cx = AppContext::for_test_at(tmp.path());
-        let tasks = cx.dirs().config().join("tasks");
-        std::fs::create_dir_all(&tasks)?;
-        std::fs::write(tasks.join("new.toml"), "version = 2")?;
-        std::fs::write(tasks.join("notes.txt"), "")?;
-        std::fs::write(tasks.join("broken.toml"), "?")?;
-        std::fs::write(tasks.join("other.json"), "{}")?;
-        assert_eq!(find_v1_task(&tasks)?, None);
-
-        std::fs::write(tasks.join("old.toml"), "tasks = []")?;
-        for name in [None, Some(Path::new("default.toml"))] {
-            let error = init(&cx, name, None, false).unwrap_err().to_string();
-            assert!(error.contains("old.toml uses config v1"), "{error}");
+            let is_setting = |line: &str| {
+                let key = line.split_once(" = ").map(|(key, _)| key);
+                key.is_some_and(|key| key.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+            };
+            let uncommented = template.lines().map(|line| match line.strip_prefix("# ") {
+                Some(setting) if is_setting(setting) => setting,
+                _ => line,
+            });
+            let uncommented: Vec<_> = uncommented.collect();
+            parse(&uncommented.join("\n"));
         }
-        init(&cx, Some(Path::new("other")), None, false)?;
-        init(&cx, None, None, true)
     }
 }

@@ -21,12 +21,14 @@ use maa_config::{
     profile::{Installation, Overrides, Profile},
     task::{AccountTasks, EvaluateArgs, TaskFile, sessions},
 };
-use maa_daemon::{Daemon, RunInfo, Submission, WhenBusy};
-use maa_executor::{
-    AutoReconnect, DeviceSpec, Env, EnvPlan, Login, RunPlan, SessionPlan, StopEnv, TaskPlan, mask,
-};
+use maa_daemon::{Daemon, Submission, WhenBusy};
 use maa_question::Resolver;
+use maa_run_types::{
+    AutoReconnect, AvdController, DeviceKind, DeviceSpec, EnvPlan, Login, RunInfo, RunPlan,
+    SessionPlan, StopEnv, TaskPlan,
+};
 use maa_snapshot::Snapshot;
+use maa_task_params::Task;
 use maa_types::{ClientType, TaskType};
 use tokio::select;
 
@@ -89,17 +91,12 @@ impl<'a> Runner<'a> {
             return Ok(None);
         }
 
-        let load = || {
-            let mut profile = Profile::from_file(&path)?;
-            profile.apply(Overrides {
-                address: args.addr.clone(),
-                user_resource: args.user_resource,
-                auto_reconnect: args.no_auto_reconnect.then_some(AutoReconnect::Never),
-            })?;
-            anyhow::Ok(profile)
-        };
-        let profile =
-            load().with_context(|| format!("Failed to load profile {}", path.display()))?;
+        let mut profile = Profile::from_file(&path)
+            .with_context(|| format!("Failed to load profile {}", path.display()))?;
+        profile.apply(Overrides {
+            user_resource: args.user_resource,
+            auto_reconnect: args.no_auto_reconnect.then_some(AutoReconnect::Never),
+        });
         Ok(Some(Self { app, args, profile }))
     }
 
@@ -153,7 +150,7 @@ impl<'a> Runner<'a> {
         self.update_resources().await?;
         let account = self.profile.task_context().account.clone();
         let session = SessionPlan {
-            name: account.as_deref().map(mask),
+            name: account.clone(),
             login: Some(Login { account }),
             tasks: Vec::new(),
         };
@@ -171,26 +168,23 @@ impl<'a> Runner<'a> {
 
     /// Runs the task of a preset command in the game as it is.
     pub async fn run_preset<P: Preset>(&self, preset: P) -> Result<()> {
-        self.check_overlay(P::KIND)?;
+        let kind = P::Params::KIND;
+        self.check_overlay(kind)?;
         self.update_resources().await?;
         let files = self.files()?;
         let cx = PresetContext {
             app: self.app,
             resources: &files.resources,
         };
-        let mut params = preset.into_params(&cx).await?;
-        self.profile.task_context().fill(P::KIND, &mut params);
+        let mut params = preset.into_params(&cx).await?.into();
+        self.profile.task_context().fill(&mut params);
         let session = SessionPlan {
             name: None,
             login: None,
-            tasks: vec![TaskPlan {
-                name: None,
-                kind: P::KIND,
-                params,
-            }],
+            tasks: vec![TaskPlan { name: None, params }],
         };
         let plan = self.profile.run_plan(vec![session], false, false);
-        self.run(P::KIND.to_str().to_lowercase(), &files, None, plan)
+        self.run(kind.to_str().to_lowercase(), &files, None, plan)
             .await
     }
 
@@ -227,7 +221,9 @@ impl<'a> Runner<'a> {
 
     async fn change_environment(&self, name: &str, environment: EnvPlan) -> Result<()> {
         if !self.profile.has_environment() {
-            bail!("maa can only start or stop Waydroid or an AVD with `device.avd_name`");
+            bail!(
+                "maa can only start or stop MuMu, LDPlayer, Waydroid or an AVD with `device.avd_name`"
+            );
         }
         let plan = RunPlan {
             environment,
@@ -238,8 +234,7 @@ impl<'a> Runner<'a> {
 
     /// Executes a plan, or shows it with `--dry-run`.
     ///
-    /// `name` is shown to other programs, so it must not contain an account. `accounts` are the
-    /// tasks of a task file, which the plan does not contain if they are skipped.
+    /// The preview uses `accounts` to include tasks skipped during evaluation.
     async fn run(
         &self,
         name: impl Into<String>,
@@ -267,7 +262,7 @@ impl<'a> Runner<'a> {
 
         let submission = Submission {
             name: name.into(),
-            device: self.device_spec(files)?,
+            device: self.device_spec(files).await?,
             plan,
             // All other commands depend on what the game shows right now.
             when_busy: if accounts.is_some() {
@@ -295,7 +290,7 @@ impl<'a> Runner<'a> {
     }
 
     /// Returns the device to use, which refers to `files`.
-    fn device_spec(&self, files: &Files) -> Result<DeviceSpec> {
+    async fn device_spec(&self, files: &Files) -> Result<DeviceSpec> {
         let Files {
             core,
             maa_resource,
@@ -321,20 +316,34 @@ impl<'a> Runner<'a> {
             let hot_update = self.app.dirs().hot_update_resource();
             migrate_legacy_tasks_json(&dir.join("resource"), hot_update)?;
         }
-        // The daemon can have another `PATH`. PlayCover does not use adb.
-        let adb = &mut spec.connection.adb_path;
-        if !adb.is_empty() {
-            *adb = find_program(adb).with_context(|| {
-                format!(
-                    "`{adb}` was not found, install it or set `device.adb_path` in the profile, \
-                     which is `device.sdk_path` for an AVD"
-                )
-            })?;
-        }
-        if let Some(Env::Avd { emulator, .. }) = &mut spec.environment {
-            *emulator = find_program(emulator).with_context(|| {
-                format!("`{emulator}` was not found, install the Android Emulator or set `device.sdk_path`")
-            })?;
+        // Resolve paths in the submitting process, which can have a different environment
+        // from the daemon.
+        match &mut spec.device {
+            DeviceKind::Generic(adb) => {
+                resolve_adb(&mut adb.adb.adb_path, "device.adb_path")?;
+            }
+            DeviceKind::Avd {
+                adb,
+                launch,
+                controller,
+            } => {
+                resolve_adb(&mut adb.adb_path, "device.sdk_path")?;
+                if let Some(launch) = launch {
+                    launch.emulator = find_program(&launch.emulator).with_context(|| {
+                        format!("`{}` was not found, install the Android Emulator or set `device.sdk_path`", launch.emulator)
+                    })?;
+                }
+                if let AvdController::ModAvd { root } = controller
+                    && root.is_none()
+                {
+                    *root = installer::modavd::extras(self.app).await;
+                }
+            }
+            DeviceKind::MuMu { instance, .. } | DeviceKind::LdPlayer { instance, .. } => {
+                resolve_adb(&mut instance.adb_path, "device.path")?;
+            }
+            DeviceKind::Waydroid { adb_path, .. } => resolve_adb(adb_path, "device.adb_path")?,
+            DeviceKind::PlayCover(_) => {}
         }
         Ok(spec)
     }
@@ -353,21 +362,21 @@ impl<'a> Runner<'a> {
 }
 
 /// Resolves the device and keeps the installed files locked until submission.
-fn device(app: &AppContext, profile: Option<String>) -> Result<(Files, DeviceSpec)> {
+async fn device(app: &AppContext, profile: Option<String>) -> Result<(Files, DeviceSpec)> {
     let args = CommonArgs {
         profile,
         ..CommonArgs::default()
     };
     let runner = Runner::new(app, &args)?;
     let files = runner.files()?;
-    let spec = runner.device_spec(&files)?;
+    let spec = runner.device_spec(&files).await?;
     Ok((files, spec))
 }
 
 /// Saves a screenshot as PNG.
 pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Result<()> {
-    let (_files, spec) = device(app, profile)?;
     let png = worker::block_on(async {
+        let (_files, spec) = device(app, profile).await?;
         if let Some(png) = daemon::execute(app, async |mut client| {
             client.screenshot(spec.clone()).await
         })
@@ -393,8 +402,8 @@ pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Resu
 
 /// Clicks a pixel of the screenshot.
 pub fn click(app: &AppContext, profile: Option<String>, x: i32, y: i32) -> Result<()> {
-    let (_files, spec) = device(app, profile)?;
     worker::block_on(async {
+        let (_files, spec) = device(app, profile).await?;
         if let Some(()) = daemon::execute(app, async |mut client| {
             client.click(spec.clone(), x, y).await
         })
@@ -407,6 +416,13 @@ pub fn click(app: &AppContext, profile: Option<String>, x: i32, y: i32) -> Resul
         local.shutdown().await;
         Ok(result?)
     })?
+}
+
+fn resolve_adb(adb: &mut String, setting: &str) -> Result<()> {
+    *adb = find_program(adb).with_context(|| {
+        format!("`{adb}` was not found, install it or set `{setting}` in the profile")
+    })?;
+    Ok(())
 }
 
 /// Returns the absolute path of a program, which is searched for in `PATH` if it is only a name.

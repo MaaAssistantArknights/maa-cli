@@ -2,19 +2,18 @@ use std::{
     fs::{self, File, TryLockError},
     path::{Path, PathBuf},
     pin::{Pin, pin},
-    sync::Arc,
     time::Duration,
 };
 
 use log::warn;
-use maa_worker::{
-    Connection, CoreMessage, Error as WorkerError, Event, Events, Launcher, Rejected, Task, Worker,
-};
+use maa_worker::{Error as WorkerError, Event, Events, Launcher, Rejected, Task, Worker};
 use tokio::time::timeout;
 
 use crate::{
-    DeviceSpec,
-    env::{Environment, MayStart},
+    DeviceKind, DeviceSpec,
+    connection::connect_to,
+    device::dir_name,
+    env::{Environment, MayStart, Target, WindowsStatus},
     error::{Error, Result, describe},
     report::Reporter,
 };
@@ -28,7 +27,7 @@ const REPORTS: Duration = Duration::from_secs(10);
 /// them at the end.
 pub(crate) struct Control {
     pub spec: DeviceSpec,
-    pub env: Arc<Environment>,
+    pub env: Environment,
     pub launcher: Launcher,
     pub user_dir: PathBuf,
     pub reporter: Reporter,
@@ -37,6 +36,8 @@ pub(crate) struct Control {
     /// It stays here even if an operation is abandoned, so that whoever loads MaaCore again or
     /// unlocks the device first waits for the end of the process.
     pub loaded: Option<Loaded>,
+    /// MuMu's dynamic address can also be used by a generic ADB profile.
+    pub adb_lock: Option<(String, DeviceLock)>,
     /// The lock of the device. It is the last field, so that the worker is dropped before the
     /// device is unlocked.
     pub _lock: DeviceLock,
@@ -56,13 +57,13 @@ pub(crate) struct Loaded {
 pub(crate) enum State {
     /// The worker has not been connected yet.
     New,
-    /// The worker is connected to the device with this address.
-    Connected(String),
+    /// The worker is connected to this instance of the device.
+    Connected(Target),
     /// The worker is only kept to be shut down properly.
     Broken,
 }
 
-pub(crate) type OnMessage<'a> = &'a mut (dyn FnMut(CoreMessage) + Send);
+pub(crate) type OnMessage<'a> = &'a mut (dyn FnMut(maa_run_types::callback::Event) + Send);
 type Call<'a, T> = Pin<Box<dyn Future<Output = maa_worker::Result<T>> + Send + 'a>>;
 
 /// The lock of a device, which proves that nobody else controls it.
@@ -117,21 +118,73 @@ impl Control {
         Ok(result?)
     }
 
-    /// Makes sure that MaaCore can connect, and returns the address.
+    /// Makes sure that MaaCore can connect to the current instance.
     ///
     /// `started_env` is set if this starts the environment, even if something else fails.
     pub async fn ensure_running(
         &mut self,
         may_start: MayStart,
         started_env: &mut bool,
-    ) -> Result<String> {
+    ) -> Result<Target> {
         let mut started = false;
-        let address = self.env.ensure_running(may_start, &mut started).await;
+        let target = self.env.ensure_running(may_start, &mut started).await;
         *started_env |= started && self.env.exists();
-        if started {
+        if started || (matches!(self.env, Environment::Windows(_)) && target.is_err()) {
             self.disconnect();
         }
-        Ok(address?)
+        let target = target?;
+        self.update_target(&target).await?;
+        Ok(target)
+    }
+
+    /// Stops using a previous instance before releasing the lock on its ADB address.
+    async fn update_target(&mut self, target: &Target) -> Result<()> {
+        if let Some(loaded) = &mut self.loaded
+            && let State::Connected(previous) = &loaded.state
+            && previous != target
+        {
+            loaded.state = State::Broken;
+        }
+        if let Target::Windows(target) = target
+            && matches!(self.spec.device, DeviceKind::MuMu { .. })
+        {
+            let name = dir_name(&target.address);
+            if let Some((previous, _)) = &self.adb_lock {
+                if *previous == name {
+                    return Ok(());
+                }
+                self.unload().await;
+                self.adb_lock = None;
+            }
+            let lock = DeviceLock::new(&self.user_dir.with_file_name(&name))?;
+            self.adb_lock = Some((name, lock));
+        }
+        Ok(())
+    }
+
+    /// Returns whether the environment is running and checks the current Windows instance.
+    pub async fn refresh_environment(&mut self) -> Result<bool> {
+        let Environment::Windows(emulator) = &self.env else {
+            return Ok(self.env.is_running().await?);
+        };
+        match emulator.query().await {
+            Ok(WindowsStatus::Ready(target)) => {
+                self.update_target(&Target::Windows(target)).await?;
+                Ok(true)
+            }
+            status => {
+                self.disconnect();
+                Ok(status? != WindowsStatus::Stopped)
+            }
+        }
+    }
+
+    pub async fn stop_env(&mut self) -> Result<()> {
+        self.disconnect();
+        if matches!(self.env, Environment::Windows(_)) && !self.refresh_environment().await? {
+            return Ok(());
+        }
+        Ok(self.env.stop().await?)
     }
 
     /// Makes sure that the connection works.
@@ -143,29 +196,25 @@ impl Control {
         started_env: &mut bool,
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
-        let address = self.ensure_running(may_start, started_env).await?;
+        let target = self.ensure_running(may_start, started_env).await?;
 
         if let Some(loaded) = self.connected() {
             let screenshot = loaded.worker.screenshot();
             // The device may be gone by now.
-            if loaded.state != State::Connected(address.clone())
-                || listen(&mut loaded.events, on_message, screenshot)
-                    .await
-                    .is_err()
+            if listen(&mut loaded.events, on_message, screenshot)
+                .await
+                .is_err()
             {
                 loaded.state = State::Broken;
             }
         }
-        let connection = Connection {
-            address: address.clone(),
-            ..self.spec.connection.clone()
-        };
+        let connection = connect_to(&self.spec, &target)?;
         let loaded = self.load().await?;
         if loaded.state == State::New {
             loaded.state = State::Broken;
             let connect = loaded.worker.connect(&connection);
             listen(&mut loaded.events, on_message, connect).await?;
-            loaded.state = State::Connected(address);
+            loaded.state = State::Connected(target);
         }
         Ok(loaded)
     }
@@ -185,6 +234,9 @@ impl Control {
     /// If the previous connection does not work any more, this connects again and repeats the
     /// operation.
     pub async fn call<T>(&mut self, call: impl Fn(&mut Worker) -> Call<'_, T>) -> Result<T> {
+        if matches!(self.env, Environment::Windows(_)) && self.connected().is_some() {
+            self.refresh_environment().await?;
+        }
         loop {
             let retry = self.connected().is_some();
             let loaded = match self.connected() {
@@ -223,21 +275,27 @@ impl Control {
         tokio::join!(shutdown, self.reporter.finish(REPORTS));
     }
 
+    async fn unload(&mut self) {
+        if let Some(loaded) = &mut self.loaded {
+            loaded.shutdown().await;
+            self.loaded = None;
+        }
+    }
+
     /// Returns the worker if it can still be used, or starts another one.
     async fn load(&mut self) -> Result<&mut Loaded> {
         if let Some(loaded) = &mut self.loaded
             && (loaded.state == State::Broken || loaded.worker.is_lost())
         {
             // The next one uses the same log file.
-            loaded.shutdown().await;
-            self.loaded = None;
+            self.unload().await;
         }
         match &mut self.loaded {
             Some(loaded) => Ok(loaded),
             loaded => {
                 let (worker, events) = self
                     .launcher
-                    .launch(&self.spec.core, &self.user_dir)
+                    .launch(&self.spec.core, &self.user_dir, self.reporter.handler())
                     .await?;
                 Ok(loaded.insert(Loaded {
                     worker,

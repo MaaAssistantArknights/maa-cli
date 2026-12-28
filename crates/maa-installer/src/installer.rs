@@ -214,7 +214,9 @@ where
     }
 }
 
-fn rewrite_github_url(url: &str, proxy: &str) -> Option<String> {
+/// Prefixes a GitHub release download URL with the proxy, returning `None` for other URLs or an
+/// invalid proxy.
+pub fn rewrite_github_url(url: &str, proxy: &str) -> Option<String> {
     let proxy = proxy.trim().trim_end_matches('/');
     let rest = url.strip_prefix("https://github.com/")?;
     if proxy.is_empty() || !rest.contains("/releases/download/") {

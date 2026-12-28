@@ -6,15 +6,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use maa_types::{ClientType, TaskType, TouchMode};
+use maa_run_types::{
+    Adb, AdbConnection, DeviceKind, LdPlayerController, MuMuController, WindowsInstance,
+};
+use maa_types::{ClientType, TaskType};
 use maa_worker::fake;
 use serde_json::{Map, Value};
 use tempfile::TempDir;
 use tokio::time::sleep;
 
 use crate::{
-    AutoReconnect, Behavior, Connection, CoreSpec, Device, DeviceSpec, EnvPlan, Event, Events,
-    Executor, Login, Outcome, Phase, Run, RunPlan, RunStatus, SessionPlan, TaskPlan, TaskState,
+    AutoReconnect, Behavior, CoreSpec, Device, DeviceSpec, EnvPlan, Event, Events, Executor, Login,
+    Outcome, Phase, Run, RunPlan, RunStatus, SessionPlan, TaskPlan, TaskState,
 };
 
 const LONG: Duration = Duration::from_secs(20);
@@ -71,30 +74,68 @@ pub(crate) fn spec(address: &str) -> DeviceSpec {
             resources: vec![],
             locks: vec![],
         },
-        connection: Connection {
-            adb_path: "adb".to_owned(),
-            address: address.to_owned(),
+        client_type: ClientType::YoStarEN,
+        device: DeviceKind::Generic(Adb {
+            adb: AdbConnection {
+                adb_path: "adb".to_owned(),
+                address: address.to_owned(),
+                adb_lite: false,
+            },
             config: "General".to_owned(),
-            extras: None,
-            client_type: ClientType::YoStarEN,
-            touch_mode: TouchMode::MaaTouch,
+            touch_mode: Default::default(),
+        }),
+    }
+}
+
+pub(crate) fn waydroid_spec() -> DeviceSpec {
+    DeviceSpec {
+        device: DeviceKind::Waydroid {
+            adb_path: "adb".to_owned(),
             adb_lite: false,
+            config: "Waydroid".to_owned(),
+            touch_mode: Default::default(),
         },
-        environment: None,
+        ..spec("")
+    }
+}
+
+pub(crate) fn windows_device(mumu: bool, index: u16) -> DeviceKind {
+    let instance = WindowsInstance {
+        manager: "manager".into(),
+        path: "emulator".into(),
+        index,
+        adb_path: "adb".into(),
+        adb_lite: false,
+    };
+    if mumu {
+        DeviceKind::MuMu {
+            instance,
+            controller: MuMuController::MuMu {
+                touch_mode: Default::default(),
+            },
+        }
+    } else {
+        DeviceKind::LdPlayer {
+            instance,
+            controller: LdPlayerController::LdPlayer {
+                touch_mode: Default::default(),
+            },
+        }
     }
 }
 
 /// Creates a task whose name tells the fake what to do.
 pub(crate) fn task(name: &str) -> TaskPlan {
+    // The fake pretends that this is what goes offline.
+    let kind = if name.starts_with("offline") {
+        TaskType::Fight
+    } else {
+        TaskType::Custom
+    };
+    let params = Map::from_iter([("name".to_owned(), Value::from(name))]);
     TaskPlan {
         name: None,
-        // The fake pretends that this is what goes offline.
-        kind: if name.starts_with("offline") {
-            TaskType::Fight
-        } else {
-            TaskType::Custom
-        },
-        params: Map::from_iter([("name".to_owned(), Value::from(name))]),
+        params: crate::TaskParams::from_params(kind, params).unwrap(),
     }
 }
 

@@ -9,11 +9,12 @@ use std::{
     time::Duration,
 };
 
-use maa_types::{ClientType, MessageKind, TaskType, TouchMode};
-use serde_json::{json, value::RawValue};
+use maa_run_types::{Adb, AdbConnection, AdbTouchMode, Controller};
+use maa_types::{ClientType, TaskType};
+use serde_json::json;
 
 use crate::{
-    Connection, CoreMessage, CoreSpec, Events, Launcher, Rejected, Result, Task, Worker,
+    Connection, CoreSpec, Event, Events, Launcher, Rejected, Result, Task, Worker,
     fake::{self, MODE_PREFIX, READY, VERSION},
     protocol::{self, Launch, PROTOCOL_VERSION, Request, Response, Value as Reply},
     worker::Timeouts,
@@ -40,7 +41,7 @@ pub(crate) async fn launch_with(
         core: spec(locks),
         user_dir: dir.to_owned(),
     };
-    launcher(mode).start(&launch, timeouts).await
+    launcher(mode).start(&launch, timeouts, drop).await
 }
 
 pub(crate) fn spec(locks: &[PathBuf]) -> CoreSpec {
@@ -52,16 +53,23 @@ pub(crate) fn spec(locks: &[PathBuf]) -> CoreSpec {
     }
 }
 
+pub(crate) fn adb(address: &str) -> AdbConnection {
+    AdbConnection {
+        adb_path: "adb".to_owned(),
+        address: address.to_owned(),
+        adb_lite: false,
+    }
+}
+
 /// The address tells [`FakeCore`](fake::FakeCore) what to do.
 pub(crate) fn connection(address: &str) -> Connection {
     Connection {
-        adb_path: "adb".to_owned(),
-        address: address.to_owned(),
-        config: "General".to_owned(),
-        extras: None,
         client_type: ClientType::Official,
-        touch_mode: TouchMode::MaaTouch,
-        adb_lite: false,
+        controller: Controller::Adb(Adb {
+            adb: adb(address),
+            config: "General".to_owned(),
+            touch_mode: AdbTouchMode::MaaTouch,
+        }),
     }
 }
 
@@ -121,11 +129,10 @@ fn worker_process() {
         }
         "crash" => {
             answer_launch(Ok(Reply::Version(VERSION.to_owned())));
-            let message = CoreMessage {
-                kind: MessageKind::SubTaskStart,
-                details: RawValue::NULL.to_owned(),
-            };
-            let message = protocol::encode(&Response::Message(message), &[]).unwrap();
+            let message = Event::Message(maa_callback::Event::new(
+                maa_callback::EventKind::TaskChainStart,
+            ));
+            let message = protocol::encode(&Response::Event(message), &[]).unwrap();
             write(&message.repeat(CRASH_MESSAGES));
             // In the middle of the next one.
             write(&message[..message.len() / 2]);

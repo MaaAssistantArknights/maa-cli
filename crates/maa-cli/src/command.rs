@@ -130,7 +130,7 @@ pub(crate) enum Command {
         #[command(flatten)]
         common: run::CommonArgs,
     },
-    /// Start or stop Waydroid or a named Android Virtual Device
+    /// Start or stop MuMu, LDPlayer, Waydroid or a named Android Virtual Device
     #[command(subcommand)]
     Device(DeviceCommand),
     /// Save a screenshot as PNG, or write it to stdout with `-`
@@ -277,23 +277,17 @@ pub(crate) enum Command {
     /// config directory. It can be used to add new tasks, profiles, and other configurations.
     #[command(verbatim_doc_comment)]
     Import(crate::config::import::ImportOptions),
-    /// Initialize configurations for maa-cli
+    /// Create a profile from the template of a device
+    ///
+    /// The template lists all settings with their defaults.
+    #[command(arg_required_else_help = true)]
     Init {
+        /// Type of the device
+        #[arg(ignore_case = true)]
+        device: config::init::Device,
         /// Name of the profile
-        ///
-        /// The name of the profile to initialize.
-        /// If not specified, the default profile will be initialized.
-        #[arg(short, long)]
-        name: Option<PathBuf>,
-        /// Format of the configuration file
-        ///
-        /// The type of the configuration file to save can be one of "toml", "yaml" and "json".
-        /// If not specified, default to "toml".
-        #[arg(short, long)]
-        format: Option<config::Filetype>,
-        /// Force to initialize even if the profile already exists
-        #[arg(long)]
-        force: bool,
+        #[arg(short, long, default_value = "default")]
+        name: String,
     },
     /// Generate completion script for given shell
     Complete { shell: Shell },
@@ -767,28 +761,12 @@ mod test {
                 .is_err()
         );
 
-        assert!(matches!(
-            parse_from(["maa", "run", "task", "-a", "addr"]).command,
-            Command::Run {
-                task,
-                common: run::CommonArgs {
-                    addr: Some(addr),
-                    ..
-                },
-                ..
-            } if task == "task" && addr == "addr"
-        ));
-        assert!(matches!(
-            parse_from(["maa", "run", "task", "--addr", "addr"]).command,
-            Command::Run {
-                task,
-                common: run::CommonArgs {
-                    addr: Some(addr),
-                    ..
-                },
-                ..
-            } if task == "task" && addr == "addr"
-        ));
+        for flag in ["-a", "--addr"] {
+            assert_matches!(
+                Cli::try_parse_from(["maa", "run", "task", flag, "emulator-5554"]),
+                Err(error) if error.kind() == clap::error::ErrorKind::UnknownArgument
+            );
+        }
 
         assert!(matches!(
             parse_from(["maa", "run", "task", "--user-resource"]).command,
@@ -1021,36 +999,9 @@ mod test {
 
     #[test]
     fn init() {
-        assert_matches!(parse_from(["maa", "init"]).command, Command::Init {
-            name: None,
-            format: None,
-            force: false,
-        });
-
         assert_matches!(
-            parse_from(["maa", "init", "--name", "name"]).command,
-            Command::Init {
-                name: Some(name),
-                ..
-            } if name == Path::new("name")
-        );
-
-        assert_matches!(
-            parse_from(["maa", "init", "--format", "yaml"]).command,
-            Command::Init {
-                format: Some(config::Filetype::Yaml),
-                ..
-            }
-        );
-
-        assert_matches!(parse_from(["maa", "init", "-ft"]).command, Command::Init {
-            format: Some(config::Filetype::Toml),
-            ..
-        });
-
-        assert_matches!(
-            parse_from(["maa", "init", "--force"]).command,
-            Command::Init { force: true, .. }
+            parse_from(["maa", "init", "avd"]).command,
+            Command::Init { device: config::init::Device::Avd, name } if name == "default"
         );
     }
 

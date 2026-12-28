@@ -1,15 +1,12 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::path::{Path, PathBuf};
 
 use maa_worker::{Frame, Launcher};
 use tokio::sync::oneshot::error::TryRecvError;
 
 use crate::{
-    DeviceSpec, Env, Events, Run, RunPlan,
+    DeviceKind, DeviceSpec, Events, Run, RunPlan,
     control::{Control, DeviceLock},
-    env::Environment,
+    env::{Environment, ldplayer_address},
     error::{Error, Result},
     report::Reporter,
     run::{self, Running},
@@ -34,31 +31,32 @@ impl Executor {
     /// Opens a device and locks it, so that no other program can control it.
     ///
     /// This returns immediately. MaaCore is loaded when it is needed for the first time.
+    /// For `MuMu`, the ADB address is locked once it is known. An operation can
+    /// still fail with [`Error::InUse`] if another program already controls that address.
     ///
     /// # Errors
     ///
     /// - [`Error::InUse`]: Another program controls the device.
-    /// - [`Error::InvalidSpec`]: The address is missing or must not be set.
+    /// - [`Error::InvalidSpec`]: The address is missing.
     /// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
     /// - [`Error::Lock`]: The directory of the device could not be created or locked.
     pub fn open(&self, spec: DeviceSpec) -> Result<Device> {
-        spec.check()?;
-        let env = Environment::new(&spec)?;
+        let env = checked_environment(&spec)?;
         self.lock(spec, env)
     }
 
     pub(crate) fn lock(&self, spec: DeviceSpec, env: Environment) -> Result<Device> {
-        let environment = spec.environment.as_ref();
-        let user_dir = device_dir(&self.state_dir, environment, &spec.connection.address);
+        let user_dir = device_dir(&self.state_dir, &spec.device);
         let lock = DeviceLock::new(&user_dir)?;
 
         let control = Control {
             spec,
-            env: Arc::new(env),
+            env,
             launcher: self.launcher.clone(),
             user_dir,
             reporter: Reporter::new(self.agent.clone()),
             loaded: None,
+            adb_lock: None,
             _lock: lock,
         };
         Ok(Device {
@@ -66,6 +64,31 @@ impl Executor {
             run: None,
         })
     }
+}
+
+/// Checks everything that does not depend on the state of the device.
+///
+/// [`Executor::open`](crate::Executor::open) does this as well.
+///
+/// # Errors
+///
+/// - [`Error::InvalidSpec`]: The address is missing.
+/// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
+pub fn check_device(spec: &DeviceSpec) -> Result<()> {
+    checked_environment(spec).map(drop)
+}
+
+fn checked_environment(spec: &DeviceSpec) -> Result<Environment> {
+    let address = match &spec.device {
+        DeviceKind::Generic(adb) => Some(&adb.adb.address),
+        DeviceKind::Avd { adb, .. } => Some(&adb.address),
+        DeviceKind::PlayCover(play) => Some(&play.address),
+        _ => None,
+    };
+    if address.is_some_and(String::is_empty) {
+        return Err(Error::InvalidSpec("the address is missing"));
+    }
+    Ok(Environment::new(spec)?)
 }
 
 /// A device that no other program can control.
@@ -157,15 +180,22 @@ impl Device {
     }
 }
 
-/// Returns the directory of a device in the directory for the state of all devices.
-///
-/// The address is ignored for [`Env::Waydroid`].
-pub fn device_dir(state_dir: &Path, env: Option<&Env>, address: &str) -> PathBuf {
-    let name = match env {
-        Some(Env::Waydroid) => "waydroid".to_owned(),
-        _ => dir_name(address),
+/// Returns the shared lock and log directory of a device, independent of the controller.
+pub fn device_dir(state_dir: &Path, device: &DeviceKind) -> PathBuf {
+    let name = match device {
+        DeviceKind::Generic(adb) => dir_name(&adb.adb.address),
+        DeviceKind::Avd { adb, .. } => dir_name(&adb.address),
+        DeviceKind::PlayCover(play) => dir_name(&play.address),
+        DeviceKind::MuMu { instance, .. } => format!("mumu-{}", instance.index),
+        DeviceKind::LdPlayer { instance, .. } => dir_name(&ldplayer_address(instance.index)),
+        DeviceKind::Waydroid { .. } => "waydroid".to_owned(),
     };
     state_dir.join("devices").join(name)
+}
+
+/// Returns the same directory for a known address, including the v1 Waydroid key.
+pub fn address_dir(state_dir: &Path, address: &str) -> PathBuf {
+    state_dir.join("devices").join(dir_name(address))
 }
 
 /// Returns the name of the directory for the device with this address.
@@ -173,7 +203,7 @@ pub fn device_dir(state_dir: &Path, env: Option<&Env>, address: &str) -> PathBuf
 /// The name is the same for the same device as far as the address tells. Nothing else is part of
 /// it, because two programs that use different settings must not control the device at the same
 /// time.
-fn dir_name(address: &str) -> String {
+pub(crate) fn dir_name(address: &str) -> String {
     // adb lists an emulator by the port of its console, which is followed by the one for adb.
     let console = address.strip_prefix("emulator-");
     let port = console.and_then(|port| port.parse::<u16>().ok()?.checked_add(1));
@@ -214,18 +244,20 @@ mod tests {
     }
 
     #[test]
+    fn windows_emulator_locks() {
+        let root = Path::new("state");
+        let mumu = crate::testing::windows_device(true, 3);
+        let ld = crate::testing::windows_device(false, 1);
+        assert_eq!(device_dir(root, &mumu), root.join("devices/mumu-3"));
+        assert_eq!(device_dir(root, &ld), address_dir(root, "127.0.0.1:5557"));
+    }
+
+    #[test]
     fn invalid_spec() {
-        let program = Program::new();
-        for (address, env) in [("", None), ("127.0.0.1:5555", Some(Env::Waydroid))] {
-            let spec = DeviceSpec {
-                environment: env,
-                ..spec(address)
-            };
-            assert!(matches!(
-                program.executor.open(spec),
-                Err(Error::InvalidSpec(_))
-            ));
-        }
+        assert!(matches!(
+            check_device(&spec("")),
+            Err(Error::InvalidSpec(_))
+        ));
     }
 
     #[test]
@@ -237,12 +269,22 @@ mod tests {
             ("", false),
         ] {
             let mut spec = spec(address);
-            spec.environment = Some(Env::Avd {
-                name: "demo".to_owned(),
-                emulator: "emulator".to_owned(),
-                args: vec![],
-            });
-            assert_eq!(spec.check().is_ok(), valid, "{address}");
+            spec.device = DeviceKind::Avd {
+                adb: maa_run_types::AdbConnection {
+                    adb_path: "adb".into(),
+                    address: address.into(),
+                    adb_lite: false,
+                },
+                launch: Some(maa_run_types::AvdLaunch {
+                    name: "demo".to_owned(),
+                    emulator: "emulator".to_owned(),
+                    args: vec![],
+                }),
+                controller: maa_run_types::AvdController::Adb {
+                    touch_mode: Default::default(),
+                },
+            };
+            assert_eq!(check_device(&spec).is_ok(), valid, "{address}");
         }
     }
 
@@ -329,7 +371,8 @@ mod tests {
             let control = device.idle().unwrap();
             let worker = &mut control.loaded.as_mut().unwrap().worker;
             // An abandoned operation kills it.
-            let connection = spec("hang").connection;
+            let connection =
+                crate::connection::connect_to(&spec("hang"), &crate::env::Target::Fixed).unwrap();
             tokio::select! {
                 result = worker.connect(&connection) => panic!("{result:?}"),
                 () = tokio::task::yield_now() => {}
