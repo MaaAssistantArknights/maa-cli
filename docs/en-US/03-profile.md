@@ -153,6 +153,8 @@ Custom resources are off by default. To override a file, put your modified copy 
 - For one run, append `--user-resource` to the command.
 - For every run with a particular profile, set `user_resource = true` under `[advanced]` in that profile.
 
+If you use the [background service](07-background.md#background-service), restart it after changing resources so that the changes apply immediately. For an installed service, run `maa daemon restart`. For one you started by hand, press `Ctrl+C` and run `maa daemon serve` again.
+
 ## File formats
 
 This guide uses TOML for profiles and YAML for tasks. Both support TOML, YAML, and JSON. maa-cli detects the format by file extension. See the [annotated examples][example-config] for complete configurations.

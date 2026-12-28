@@ -153,6 +153,8 @@ Windows에서는 `inference_engine`을 `"0"`으로 설정해 DirectML을 통해 
 - 이번에만 사용: 명령 끝에 `--user-resource`를 추가합니다.
 - 특정 프로필을 사용할 때마다 적용: 해당 프로필의 `[advanced]` 아래에 `user_resource = true`를 설정합니다.
 
+[백그라운드 서비스](07-background.md#백그라운드-서비스)를 사용하는 경우, 리소스 변경 사항을 바로 적용하려면 서비스를 다시 시작하세요. 설치한 서비스는 `maa daemon restart`를 실행하고, 직접 시작한 서비스는 `Ctrl+C`로 중지한 뒤 `maa daemon serve`를 다시 실행합니다.
+
 ## 파일 형식
 
 이 가이드에서는 프로필에 TOML, 작업 파일에 YAML을 사용합니다. 둘 다 TOML, YAML, JSON 중 원하는 형식으로 작성할 수 있으며 maa-cli는 확장자로 형식을 구분합니다. 전체 작성법은 [주석이 달린 설정 예제][example-config]를 참고하세요.

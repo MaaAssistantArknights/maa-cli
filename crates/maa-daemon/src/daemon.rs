@@ -539,14 +539,9 @@ mod tests {
         let run = async || finish(&mut program.run("a", "x").await).await;
         run().await;
         assert_eq!(program.count_calls("a", "load"), 1);
-        fs::write(program.dir.path().join("core/resource/tasks.json"), "{}").unwrap();
-        daemon.click(spec.clone(), 640, 360).await.unwrap();
-        assert_eq!(program.count_calls("a", "load"), 1);
-        run().await;
-        assert_eq!(program.count_calls("a", "load"), 2);
         adb(&mut spec).adb.adb_lite = true;
         daemon.screenshot(spec.clone()).await.unwrap();
-        assert_eq!(program.count_calls("a", "load"), 3);
+        assert_eq!(program.count_calls("a", "load"), 2);
         // An invalid position leaves the connection intact.
         assert!(daemon.click(spec.clone(), 1280, 0).await.is_err());
         assert!(matches!(other.open(spec.clone()), Err(DeviceError::InUse)));
@@ -629,8 +624,6 @@ mod tests {
         assert_eq!(run(true, AdbTouchMode::MaaTouch).await, 2);
         assert_eq!(run(true, AdbTouchMode::MiniTouch).await, 3);
         assert_eq!(run(true, AdbTouchMode::MiniTouch).await, 3);
-        fs::write(program.dir.path().join("core/resource/tasks.json"), "{}").unwrap();
-        assert_eq!(run(true, AdbTouchMode::MiniTouch).await, 4);
         program.daemon.shutdown().await;
     }
 
