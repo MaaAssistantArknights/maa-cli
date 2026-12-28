@@ -134,153 +134,91 @@ pub mod tests {
         }
     }
 
-    mod serde {
-        use serde_test::{Token, assert_de_tokens};
-
-        use super::*;
-
-        #[test]
-        fn deserialize_cli_components() {
-            assert_de_tokens(&CLIComponents { binary: true }, &[
-                Token::Map { len: Some(0) },
-                Token::MapEnd,
-            ]);
-            assert_de_tokens(&CLIComponents { binary: false }, &[
-                Token::Map { len: Some(1) },
-                Token::Str("binary"),
-                Token::Bool(false),
-                Token::MapEnd,
-            ]);
-        }
-
-        #[test]
-        fn deserialize_config() {
-            assert_de_tokens(
-                &Config {
-                    channel: Channel::Nightly,
-                    api_url: "https://foo.bar/api/".to_owned(),
-                    download_url: "https://foo.bar/download/".to_owned(),
-                    components: CLIComponents { binary: false },
-                },
-                &[
-                    Token::Map { len: Some(4) },
-                    Token::Str("channel"),
-                    Token::UnitVariant {
-                        name: "Channel",
-                        variant: "Nightly",
-                    },
-                    Token::Str("api_url"),
-                    Token::Str("https://foo.bar/api/"),
-                    Token::Str("download_url"),
-                    Token::Str("https://foo.bar/download/"),
-                    Token::Str("components"),
-                    Token::Map { len: Some(1) },
-                    Token::Str("binary"),
-                    Token::Bool(false),
-                    Token::MapEnd,
-                    Token::MapEnd,
-                ],
-            );
-
-            assert_de_tokens(&Config::default(), &[
-                Token::Map { len: Some(0) },
-                Token::MapEnd,
-            ]);
+    #[test]
+    fn urls_and_component_defaults_from_toml() {
+        for (toml, api_url, download_url, binary) in [
+            (
+                "",
+                "https://github.com/MaaAssistantArknights/maa-cli/raw/version/stable.json",
+                "https://github.com/MaaAssistantArknights/maa-cli/releases/download",
+                true,
+            ),
+            (
+                "channel = 'Beta'",
+                "https://github.com/MaaAssistantArknights/maa-cli/raw/version/beta.json",
+                "https://github.com/MaaAssistantArknights/maa-cli/releases/download",
+                true,
+            ),
+            (
+                "channel = 'nightly'\napi_url = 'https://foo.bar/cli/'\ndownload_url = 'https://foo.bar/download/'\n[components]\nbinary = false",
+                "https://foo.bar/cli/nightly.json",
+                "https://foo.bar/download",
+                false,
+            ),
+        ] {
+            let config: Config = toml::from_str(toml).unwrap();
+            assert_eq!(config.api_url(), api_url, "toml: {toml}");
+            assert_eq!(config.download_url(), download_url, "toml: {toml}");
+            assert_eq!(config.components().binary, binary, "toml: {toml}");
         }
     }
 
-    mod methods {
-        use super::*;
+    #[test]
+    fn with_args_overrides_only_present_fields() {
+        let base: Config = toml::from_str(
+            "channel = 'beta'\napi_url = 'https://base.example/api'\ndownload_url = 'https://base.example/dl'\n[components]\nbinary = false",
+        )
+        .unwrap();
 
-        #[test]
-        fn channel() {
-            assert_eq!(Config::default().channel(), Default::default());
-            assert_eq!(
-                Config::default().set_channel(Channel::Nightly).channel(),
-                Channel::Nightly,
-            );
-        }
-
-        #[test]
-        fn api_url() {
-            assert_eq!(
-                Config::default().api_url(),
-                "https://github.com/MaaAssistantArknights/maa-cli/raw/version/stable.json",
-            );
-
-            assert_eq!(
-                Config::default()
-                    .set_api_url("https://foo.bar/cli/")
-                    .api_url(),
-                "https://foo.bar/cli/stable.json",
-            );
-
-            assert_eq!(
-                Config {
-                    channel: Channel::Nightly,
-                    api_url: "https://foo.bar/cli/".to_string(),
-                    ..Default::default()
-                }
-                .api_url(),
-                "https://foo.bar/cli/nightly.json",
-            );
-        }
-
-        #[test]
-        fn download_url() {
-            assert_eq!(
-                Config::default().download_url(),
-                "https://github.com/MaaAssistantArknights/maa-cli/releases/download",
-            );
-
-            assert_eq!(
-                Config::default()
-                    .set_download_url("https://foo.bar/download/")
-                    .download_url(),
-                "https://foo.bar/download",
-            );
-        }
-
-        #[test]
-        fn components() {
-            assert_eq!(Config::default().components(), &CLIComponents {
-                binary: true
-            },);
-
-            assert_eq!(
-                Config {
-                    components: CLIComponents { binary: false },
-                    ..Default::default()
-                }
-                .components(),
-                &CLIComponents { binary: false },
-            );
-        }
-
-        #[test]
-        fn with_args() {
-            assert_eq!(
-                Config::default().with_args(&CommonArgs {
-                    channel: None,
-                    api_url: None,
-                    download_url: None,
-                }),
-                Config::default(),
-            );
-
-            assert_eq!(
-                Config::default().with_args(&CommonArgs {
+        let cases = [
+            (CommonArgs::default(), base.clone()),
+            (
+                CommonArgs {
                     channel: Some(Channel::Nightly),
-                    api_url: Some("https://foo.bar/api/".to_string()),
-                    download_url: Some("https://foo.bar/download/".to_string()),
-                }),
-                Config {
-                    channel: Channel::Nightly,
-                    api_url: "https://foo.bar/api/".to_string(),
-                    download_url: "https://foo.bar/download/".to_string(),
                     ..Default::default()
                 },
-            );
+                Config {
+                    channel: Channel::Nightly,
+                    ..base.clone()
+                },
+            ),
+            (
+                CommonArgs {
+                    api_url: Some("https://override.example/api/".to_string()),
+                    ..Default::default()
+                },
+                Config {
+                    api_url: "https://override.example/api/".to_string(),
+                    ..base.clone()
+                },
+            ),
+            (
+                CommonArgs {
+                    download_url: Some("https://override.example/dl/".to_string()),
+                    ..Default::default()
+                },
+                Config {
+                    download_url: "https://override.example/dl/".to_string(),
+                    ..base.clone()
+                },
+            ),
+            (
+                CommonArgs {
+                    channel: Some(Channel::Stable),
+                    api_url: Some("https://all.example/api".to_string()),
+                    download_url: Some("https://all.example/dl".to_string()),
+                },
+                Config {
+                    channel: Channel::Stable,
+                    api_url: "https://all.example/api".to_string(),
+                    download_url: "https://all.example/dl".to_string(),
+                    components: CLIComponents { binary: false },
+                },
+            ),
+        ];
+
+        for (args, expected) in cases {
+            assert_eq!(base.clone().with_args(&args), expected, "args: {args:?}");
         }
     }
 }

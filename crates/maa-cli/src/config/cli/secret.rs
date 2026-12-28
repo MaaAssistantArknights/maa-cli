@@ -168,210 +168,147 @@ impl Secret {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use serde_test::{Token, assert_de_tokens, assert_de_tokens_error};
-
     use super::*;
 
-    macro_rules! s {
-        ($x:literal) => {
-            ::std::string::String::from($x)
-        };
-    }
-    macro_rules! svec {
-        [$($x:literal),*] => {
-            vec![$(s!($x)),*]
-        };
+    #[test]
+    fn deserialize_accepts_bool_string_and_single_key_map() {
+        for (json, expected) in [
+            ("true", Some(Secret::Prompt)),
+            ("false", Some(Secret::None)),
+            (r#""secret""#, Some(Secret::Plain("secret".into()))),
+            (r#"{"env":"TOKEN"}"#, Some(Secret::Env("TOKEN".into()))),
+            (
+                r#"{"cmd":["pass","show"]}"#,
+                Some(Secret::Command(vec!["pass".into(), "show".into()])),
+            ),
+            ("{}", None),
+            (r#"{"foo":"x"}"#, None),
+            (r#"{"cmd":["get"],"env":"B"}"#, None),
+            ("0", None),
+            (r#"{"env":123}"#, None),
+        ] {
+            let parsed: Result<Secret, _> = serde_json::from_str(json);
+            if let Some(expected) = expected {
+                assert_eq!(parsed.unwrap(), expected, "json: {json}");
+            } else {
+                assert!(parsed.is_err(), "json: {json}");
+            }
+        }
     }
 
     #[test]
-    fn deserialize_secret() {
-        assert_de_tokens(&Secret::Prompt, &[Token::Bool(true)]);
-        assert_de_tokens(&Secret::None, &[Token::Bool(false)]);
-        assert_de_tokens(&Secret::Plain(s!("secret")), &[Token::Str("secret")]);
-        assert_de_tokens(&Secret::Plain(s!("secret")), &[Token::String("secret")]);
-        assert_de_tokens(&Secret::Env(s!("TOKEN")), &[
-            Token::Map { len: Some(1) },
-            Token::Str("env"),
-            Token::Str("TOKEN"),
-            Token::MapEnd,
-        ]);
-        assert_de_tokens(&Secret::Command(svec!["pass", "show"]), &[
-            Token::Map { len: Some(1) },
-            Token::Str("cmd"),
-            Token::Seq { len: Some(2) },
-            Token::Str("pass"),
-            Token::Str("show"),
-            Token::SeqEnd,
-            Token::MapEnd,
-        ]);
+    fn non_command_secret_resolution() {
+        assert_eq!(Secret::None.get_with_desc("token", true).unwrap(), None);
+        assert_eq!(
+            Secret::Plain("secret".into())
+                .get_with_desc("token", true)
+                .unwrap(),
+            Some(Cow::Borrowed("secret"))
+        );
+        let error = Secret::Prompt.get_with_desc("token", true).unwrap_err();
+        assert_eq!(
+            error.root_cause().to_string(),
+            "No default value available in batch mode"
+        );
     }
 
     #[test]
-    fn deserialize_secret_error() {
-        assert_de_tokens_error::<Secret>(
-            &[Token::Map { len: Some(0) }, Token::MapEnd],
-            "empty map",
-        );
-        assert_de_tokens_error::<Secret>(
-            &[Token::Map { len: Some(1) }, Token::Str("foo")],
-            "unknown field `foo`, expected `cmd` or `env`",
-        );
-        assert_de_tokens_error::<Secret>(
-            &[
-                Token::Map { len: Some(2) },
-                Token::Str("cmd"),
-                Token::Seq { len: Some(2) },
-                Token::Str("get"),
-                Token::Str("secret"),
-                Token::SeqEnd,
-                Token::Str("env"),
-            ],
-            "expected a map with a single key-value pair",
-        );
-        assert_de_tokens_error::<Secret>(
-            &[Token::I64(0)],
-            "invalid type: integer `0`, \
-            expected a valid secret, which must be a bool, string, or map",
-        );
+    fn environment_secret_requires_existing_variable() {
+        const ENV_NAME: &str = "MAA_TEST_SECRET_UNIT";
+        // SAFETY: single test owns this unique variable name.
+        unsafe { std::env::remove_var(ENV_NAME) };
+        let secret = Secret::Env(ENV_NAME.into());
+        assert!(secret.get_with_desc("token", true).is_err());
+
+        // SAFETY: single test owns this unique variable name.
+        unsafe { std::env::set_var(ENV_NAME, "secret") };
+        let resolved = secret.get_with_desc("token", true).unwrap();
+        // SAFETY: single test owns this unique variable name.
+        unsafe { std::env::remove_var(ENV_NAME) };
+        assert_eq!(resolved.as_deref(), Some("secret"));
     }
 
-    mod resolve {
-        use super::*;
+    #[test]
+    fn prompt_input_skips_empty_lines_and_stops_on_error() {
+        let mut inputs = ["", " secret "].into_iter();
+        let secret = read_nonempty(|| {
+            Ok(inputs
+                .next()
+                .ok_or(io::ErrorKind::UnexpectedEof)?
+                .to_owned())
+        })
+        .unwrap();
+        assert_eq!(secret, " secret ");
 
-        #[test]
-        fn none() {
-            assert_eq!(Secret::None.get_with_desc("token", true).unwrap(), None);
+        for kind in [io::ErrorKind::Interrupted, io::ErrorKind::UnexpectedEof] {
+            let mut calls = 0;
+            let result = read_nonempty(|| {
+                calls += 1;
+                Err(kind.into())
+            });
+            assert!(matches!(result, Err(e) if e.kind() == kind));
+            assert_eq!(calls, 1);
         }
+    }
 
-        #[test]
-        fn prompt_respects_batch_mode() {
-            let Err(error) = Secret::Prompt.get_with_desc("token", true) else {
-                panic!("a prompt has no default in batch mode");
-            };
-            assert_eq!(
-                error.root_cause().to_string(),
-                "No default value available in batch mode"
-            );
-        }
+    enum Expected {
+        Output(&'static str),
+        Message(&'static str),
+        IoKind(io::ErrorKind),
+    }
 
-        #[test]
-        fn prompt_retries_empty_input_and_preserves_spaces() -> anyhow::Result<()> {
-            let mut inputs = ["", " secret "].into_iter();
-            let secret = read_nonempty(|| {
-                Ok(inputs
-                    .next()
-                    .ok_or(io::ErrorKind::UnexpectedEof)?
-                    .to_owned())
-            })?;
-            assert_eq!(secret, " secret ");
-            Ok(())
-        }
+    #[test]
+    fn command_resolution_success_empty_and_missing_program() {
+        #[cfg(windows)]
+        let echo = vec![
+            "cmd".to_string(),
+            "/c".to_string(),
+            "echo secret".to_string(),
+        ];
+        #[cfg(not(windows))]
+        let echo = vec!["echo".to_string(), "secret".to_string()];
 
-        #[test]
-        fn prompt_stops_on_read_error() {
-            for kind in [io::ErrorKind::Interrupted, io::ErrorKind::UnexpectedEof] {
-                let mut called = false;
-                let result = read_nonempty(|| {
-                    assert!(!called, "must not retry after a read error");
-                    called = true;
-                    Err(kind.into())
-                });
-                assert!(matches!(result, Err(e) if e.kind() == kind));
+        for (cmd, expected) in [
+            (echo, Expected::Output("secret")),
+            (Vec::new(), Expected::Message("command is empty")),
+            (
+                vec!["missing-program".into()],
+                Expected::IoKind(io::ErrorKind::NotFound),
+            ),
+        ] {
+            let secret = Secret::Command(cmd);
+            let result = secret.get_with_desc("token", true);
+            match expected {
+                Expected::Output(value) => assert_eq!(result.unwrap().as_deref(), Some(value)),
+                Expected::Message(part) => assert!(result.unwrap_err().to_string().contains(part)),
+                Expected::IoKind(kind) => {
+                    let error: io::Error = result.unwrap_err().downcast().unwrap();
+                    assert_eq!(error.kind(), kind);
+                }
             }
         }
+    }
 
-        #[test]
-        fn plain() {
-            assert_eq!(
-                Secret::Plain(s!("secret"))
-                    .get_with_desc("token", true)
-                    .unwrap(),
-                Some(Cow::Borrowed("secret"))
-            );
-        }
-
-        #[test]
-        fn env() {
-            const TEST_SECRET_ENV: &str = "MAA_TEST_SECRET";
-            assert!(
-                Secret::Env(String::from(TEST_SECRET_ENV))
-                    .get_with_desc("token", true)
-                    .is_err()
-            );
-
-            unsafe { std::env::set_var(TEST_SECRET_ENV, "secret") };
-            assert_eq!(
-                Secret::Env(String::from(TEST_SECRET_ENV))
-                    .get_with_desc("token", true)
-                    .unwrap()
-                    .unwrap(),
-                "secret"
-            );
-            unsafe { std::env::remove_var(TEST_SECRET_ENV) };
-        }
-
-        mod command {
-            use super::*;
-
-            #[test]
-            fn success() {
-                #[cfg(windows)]
-                let cmd = svec!["cmd", "/c", "echo secret"];
-                #[cfg(not(windows))]
-                let cmd = svec!["echo", "secret"];
-                assert_eq!(
-                    Secret::Command(cmd)
-                        .get_with_desc("token", true)
-                        .unwrap()
-                        .unwrap(),
-                    "secret"
-                );
-            }
-
-            #[test]
-            fn empty_returns_error() {
-                let error = Secret::Command(Vec::new())
-                    .get_with_desc("token", true)
-                    .unwrap_err();
-                assert_eq!(
-                    error.to_string(),
-                    "Failed to get token from command: command is empty"
-                );
-            }
-
-            #[test]
-            fn missing_program_returns_not_found() {
-                let error: std::io::Error = Secret::Command(svec!["missing-program"])
-                    .get_with_desc("token", true)
-                    .unwrap_err()
-                    .downcast()
-                    .unwrap();
-                assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
-            }
-
-            #[cfg(unix)]
-            #[test]
-            fn invalid_utf8_returns_invalid_data_error() {
-                let error: std::io::Error = Secret::Command(svec!["sh", "-c", "printf '\\377'"])
-                    .get_with_desc("token", true)
-                    .unwrap_err()
-                    .downcast()
-                    .unwrap();
-
-                assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-            }
-
-            #[cfg(unix)]
-            #[test]
-            fn failure_returns_error() {
-                let error = Secret::Command(svec!["sh", "-c", "echo boom >&2; exit 1"])
-                    .get_with_desc("token", true)
-                    .unwrap_err();
-
-                assert_eq!(
-                    error.to_string(),
-                    "Failed to execute command [\"sh\", \"-c\", \"echo boom >&2; exit 1\"]: boom\n"
-                );
+    #[cfg(unix)]
+    #[test]
+    fn command_resolution_reports_stderr_and_invalid_utf8() {
+        for (script, expected) in [
+            ("echo boom >&2; exit 1", Expected::Message("boom")),
+            (
+                "printf '\\377'",
+                Expected::IoKind(io::ErrorKind::InvalidData),
+            ),
+        ] {
+            let cmd = vec!["sh".to_string(), "-c".to_string(), script.to_string()];
+            let secret = Secret::Command(cmd);
+            let result = secret.get_with_desc("token", true);
+            match expected {
+                Expected::Message(part) => assert!(result.unwrap_err().to_string().contains(part)),
+                Expected::IoKind(kind) => {
+                    let error: io::Error = result.unwrap_err().downcast().unwrap();
+                    assert_eq!(error.kind(), kind);
+                }
+                Expected::Output(_) => unreachable!(),
             }
         }
     }

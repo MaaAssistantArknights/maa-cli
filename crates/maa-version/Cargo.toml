@@ -13,7 +13,6 @@ serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }
-serde_test = { workspace = true }
 
 [features]
 clap = ["dep:clap"]

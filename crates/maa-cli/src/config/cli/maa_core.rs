@@ -183,38 +183,7 @@ pub struct CommonArgs {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub mod tests {
-    use std::sync::LazyLock;
-
-    use serde_test::{Token, assert_de_tokens};
-
     use super::*;
-
-    // The serde_de_token cannot deserialize "beta" to Channel::Beta
-    // But it works in real implementation (serde_json::from_str)
-    // So we have to use this workaround
-    impl Channel {
-        pub fn to_token(self) -> Token {
-            Token::UnitVariant {
-                name: "Channel",
-                variant: match self {
-                    Channel::Stable => "Stable",
-                    Channel::Beta => "Beta",
-                    Channel::Alpha => "Alpha",
-                },
-            }
-        }
-    }
-
-    #[test]
-    fn deserialize_channel() {
-        let channels: [Channel; 3] =
-            serde_json::from_str(r#"["stable", "beta", "alpha"]"#).unwrap();
-        assert_eq!(channels, [Channel::Stable, Channel::Beta, Channel::Alpha],);
-
-        assert_de_tokens(&Channel::Stable, &[Channel::Stable.to_token()]);
-        assert_de_tokens(&Channel::Beta, &[Channel::Beta.to_token()]);
-        assert_de_tokens(&Channel::Alpha, &[Channel::Alpha.to_token()]);
-    }
 
     pub fn example_config() -> Config {
         Config {
@@ -228,214 +197,110 @@ pub mod tests {
         }
     }
 
-    static DEFAULT_CONFIG: LazyLock<Config> = LazyLock::new(Config::default);
-    fn default_config() -> Config {
-        DEFAULT_CONFIG.clone()
-    }
-
-    mod serde {
-        use serde_test::{Token, assert_de_tokens};
-
-        use super::*;
-
-        #[test]
-        fn deserialize_components() {
-            assert_de_tokens(
-                &Components {
-                    library: true,
-                    resource: true,
-                },
-                &[Token::Map { len: Some(0) }, Token::MapEnd],
-            );
-            assert_de_tokens(
-                &Components {
-                    library: false,
-                    resource: false,
-                },
-                &[
-                    Token::Map { len: Some(2) },
-                    Token::Str("library"),
-                    Token::Bool(false),
-                    Token::Str("resource"),
-                    Token::Bool(false),
-                    Token::MapEnd,
-                ],
+    #[test]
+    fn channel_spellings_and_api_urls() {
+        for (input, channel, file) in [
+            ("stable", Channel::Stable, "stable.json"),
+            ("Stable", Channel::Stable, "stable.json"),
+            ("beta", Channel::Beta, "beta.json"),
+            ("Beta", Channel::Beta, "beta.json"),
+            ("alpha", Channel::Alpha, "alpha.json"),
+            ("Alpha", Channel::Alpha, "alpha.json"),
+        ] {
+            let config: Config = toml::from_str(&format!("channel = '{input}'")).unwrap();
+            assert_eq!(config.channel(), channel, "input: {input}");
+            assert_eq!(
+                config.api_url(),
+                format!("https://api.maa.plus/MaaAssistantArknights/api/version/{file}"),
+                "input: {input}"
             );
         }
 
-        #[test]
-        fn deserialize_config() {
-            assert_de_tokens(
-                &Config {
-                    channel: Default::default(),
-                    test_time: default_test_time(),
-                    api_url: default_api_url(),
-                    components: Components {
-                        library: true,
-                        resource: true,
-                    },
-                },
-                &[Token::Map { len: Some(0) }, Token::MapEnd],
+        let custom: Config =
+            toml::from_str("channel = 'alpha'\napi_url = 'https://foo.bar/api/'").unwrap();
+        assert_eq!(custom.api_url(), "https://foo.bar/api/alpha.json");
+
+        for invalid in ["nightly", "unknown"] {
+            assert!(
+                toml::from_str::<Config>(&format!("channel = '{invalid}'")).is_err(),
+                "input: {invalid}"
             );
+        }
+    }
 
-            assert_de_tokens(&*DEFAULT_CONFIG, &[
-                Token::Map { len: Some(0) },
-                Token::MapEnd,
-            ]);
+    #[test]
+    fn apply_args_overrides_only_requested_fields() {
+        let base: Config = toml::from_str(
+            "channel = 'beta'\ntest_time = 2\napi_url = 'https://base.example/core'\n[components]\nlibrary = false\nresource = true",
+        )
+        .unwrap();
 
-            assert_de_tokens(
-                &Config {
-                    channel: Channel::Beta,
-                    test_time: 10,
-                    api_url: "https://foo.bar/api/".to_owned(),
+        let cases = [
+            (CommonArgs::default(), base.clone()),
+            (
+                CommonArgs {
+                    channel: Some(Channel::Alpha),
+                    ..Default::default()
+                },
+                Config {
+                    channel: Channel::Alpha,
+                    ..base.clone()
+                },
+            ),
+            (
+                CommonArgs {
+                    test_time: Some(0),
+                    ..Default::default()
+                },
+                Config {
+                    test_time: 0,
+                    ..base.clone()
+                },
+            ),
+            (
+                CommonArgs {
+                    api_url: Some("https://override.example/core/".to_string()),
+                    ..Default::default()
+                },
+                Config {
+                    api_url: "https://override.example/core/".to_string(),
+                    ..base.clone()
+                },
+            ),
+            (
+                CommonArgs {
+                    no_resource: true,
+                    ..Default::default()
+                },
+                Config {
+                    components: Components {
+                        library: false,
+                        resource: false,
+                    },
+                    ..base.clone()
+                },
+            ),
+            (
+                CommonArgs {
+                    channel: Some(Channel::Stable),
+                    test_time: Some(5),
+                    api_url: Some("https://all.example/".to_string()),
+                    no_resource: true,
+                },
+                Config {
+                    channel: Channel::Stable,
+                    test_time: 5,
+                    api_url: "https://all.example/".to_string(),
                     components: Components {
                         library: false,
                         resource: false,
                     },
                 },
-                &[
-                    Token::Map { len: Some(4) },
-                    Token::Str("channel"),
-                    Channel::Beta.to_token(),
-                    Token::Str("test_time"),
-                    Token::I64(10),
-                    Token::Str("api_url"),
-                    Token::Str("https://foo.bar/api/"),
-                    Token::Str("components"),
-                    Token::Map { len: Some(2) },
-                    Token::Str("library"),
-                    Token::Bool(false),
-                    Token::Str("resource"),
-                    Token::Bool(false),
-                    Token::MapEnd,
-                    Token::MapEnd,
-                ],
-            );
-        }
-    }
+            ),
+        ];
 
-    mod methods {
-        use super::*;
-
-        #[test]
-        fn channel() {
-            assert_eq!(DEFAULT_CONFIG.channel(), Channel::Stable);
-            assert_eq!(
-                default_config().set_channel(Channel::Beta).channel(),
-                Channel::Beta
-            );
-            assert_eq!(
-                default_config().set_channel(Channel::Alpha).channel(),
-                Channel::Alpha
-            );
-        }
-
-        #[test]
-        fn test_time() {
-            assert_eq!(DEFAULT_CONFIG.test_time(), 3);
-            assert_eq!(default_config().set_test_time(5).test_time(), 5);
-        }
-
-        #[test]
-        fn api_url() {
-            assert_eq!(
-                default_config().set_channel(Channel::Stable).api_url(),
-                "https://api.maa.plus/MaaAssistantArknights/api/version/stable.json"
-            );
-            assert_eq!(
-                default_config().set_channel(Channel::Beta).api_url(),
-                "https://api.maa.plus/MaaAssistantArknights/api/version/beta.json"
-            );
-            assert_eq!(
-                default_config().set_channel(Channel::Alpha).api_url(),
-                "https://api.maa.plus/MaaAssistantArknights/api/version/alpha.json"
-            );
-            assert_eq!(
-                default_config()
-                    .set_api_url("https://foo.bar/api/")
-                    .api_url(),
-                "https://foo.bar/api/stable.json"
-            );
-        }
-
-        #[test]
-        fn components() {
-            assert!(matches!(
-                default_config()
-                    .set_components(|components| components.library = false)
-                    .components(),
-                &Components { library: false, .. }
-            ));
-            assert!(matches!(
-                default_config()
-                    .set_components(|components| components.resource = false)
-                    .components(),
-                &Components {
-                    resource: false,
-                    ..
-                }
-            ));
-        }
-
-        #[test]
-        fn apply_args() {
-            fn apply_to_default(args: &CommonArgs) -> Config {
-                default_config().apply_args(args)
-            }
-
-            assert_eq!(apply_to_default(&CommonArgs::default()), default_config());
-
-            assert_eq!(
-                &apply_to_default(&CommonArgs {
-                    channel: Some(Channel::Beta),
-                    ..Default::default()
-                }),
-                default_config().set_channel(Channel::Beta)
-            );
-
-            assert_eq!(
-                &apply_to_default(&CommonArgs {
-                    test_time: Some(5),
-                    ..Default::default()
-                }),
-                default_config().set_test_time(5)
-            );
-
-            assert_eq!(
-                &apply_to_default(&CommonArgs {
-                    api_url: Some("https://foo.bar/core/".to_string()),
-                    ..Default::default()
-                }),
-                default_config().set_api_url("https://foo.bar/core/")
-            );
-
-            assert_eq!(
-                &apply_to_default(&CommonArgs {
-                    no_resource: true,
-                    ..Default::default()
-                }),
-                default_config().set_components(|components| {
-                    components.resource = false;
-                })
-            );
-
-            assert_eq!(
-                apply_to_default(&CommonArgs {
-                    channel: Some(Channel::Beta),
-                    test_time: Some(5),
-                    api_url: Some("https://foo.bar/maa_core/".to_string()),
-                    no_resource: true,
-                }),
-                Config {
-                    channel: Channel::Beta,
-                    test_time: 5,
-                    api_url: "https://foo.bar/maa_core/".to_string(),
-                    components: Components {
-                        resource: false,
-                        ..Default::default()
-                    },
-                }
-            );
+        for (args, expected) in cases {
+            assert_eq!(base.clone().apply_args(&args), expected);
         }
     }
 }

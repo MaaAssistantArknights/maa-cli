@@ -2528,7 +2528,6 @@ dependencies = [
  "maa-ffi-types",
  "schemars",
  "serde",
- "serde_test",
 ]
 
 [[package]]
@@ -2539,7 +2538,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "serde_test",
 ]
 
 [[package]]
