@@ -27,8 +27,8 @@ flowchart LR
 以登录后刷理智为例：
 
 ```text
-检查计划    由 login 生成 StartUp，MaaCore 检查 StartUp 和 Fight 的参数
-准备设备    启动环境或 PlayCover 的游戏 → 启动 Worker → 连接
+检查计划    由 login 生成 StartUp → 启动或复用 Worker → MaaCore 检查 StartUp 和 Fight 的参数
+准备设备    启动环境或 PlayCover 的游戏 → 连接
 StartUp     start → 消息 → Finished
 Fight       start → 消息 → Finished
 收尾        CloseDown
@@ -48,13 +48,13 @@ AVD 的地址由设置决定，因此启动之前就可以按地址排队和加�
 
 ### 运行时目标
 
-`DeviceSpec` 在一次打开期间不变。`Target` 只记录可能变化的实例信息。固定连接只要设备配置没变就可复用，Windows 模拟器还要比较地址和进程 ID，Waydroid 还要比较地址。`connect_to` 将设备设置和运行时目标合成 Worker 的 `Connection`。
+`DeviceSpec` 在一次打开期间不变。`Target` 只记录可能变化的实例信息。MuMu 和 Waydroid 记录 ADB 地址，雷电记录进程 ID，其他设备使用固定目标。`connect_to` 将设备设置和运行时目标合成 Worker 的 `Connection`。
 
 ### Windows 模拟器的连接
 
 雷电的 ADB 序列号由实例编号决定，可以在启动前按地址加锁。MuMu 的端口可能随重启改变，因此先按实例编号加锁。取得地址后，`Control` 再获取对应的 ADB 设备锁。更换地址时，先等待使用旧地址的 Worker 退出，再释放旧锁。
 
-雷电的截图句柄依赖进程 ID。复用连接时，`Control` 将管理器报告的地址和进程 ID 与 Worker 连接时的值比较。旧进程退出后，即使 ADB 序列号相同，截图句柄也可能已经失效。
+雷电的截图句柄依赖进程 ID。旧进程退出后，即使 ADB 序列号相同，截图句柄也可能已经失效。因此 `Control` 在进程 ID 变化时重新连接，普通 ADB 控制器也采用相同的判断。
 
 ## 3. Worker 的更换
 
@@ -63,11 +63,11 @@ stateDiagram-v2
     [*] --> New: 启动
     New --> Connected: 连接成功
     New --> Broken: 连接失败或被取消
-    Connected --> Broken: 任务未成功、操作失败或环境重启
+    Connected --> Broken: 任务未成功、连接失效或环境重启
     Broken --> [*]: 关闭
 ```
 
-每个 Worker 只连接一次。出现任何失败后，下一次操作前启动新的 Worker，不区分失败的原因：MaaCore 不能检测所有断线（例如 PlayCover），也不能从所有错误中恢复（例如显卡重置），而更换 Worker 只比重新连接多约 0.2 秒。
+每个 Worker 只连接一次。连接失效后，下一次操作前启动新的 Worker。MaaCore 不能检测所有断线（例如 PlayCover），也不能从所有错误中恢复（例如显卡重置），而更换 Worker 只比重新连接多约 0.2 秒。
 
 上次运行留下的连接，先通过截图确认有效，再继续使用。
 

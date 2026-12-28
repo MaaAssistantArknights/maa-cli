@@ -1,13 +1,14 @@
 //! Resolve the controller once the environment has identified the running instance.
 
-use std::num::NonZeroU32;
-
 use maa_run_types::{
     Adb, AdbConnection, AdbTouchMode, AvdController, Connection, Controller, DeviceKind,
     DeviceSpec, LdPlayerController, MuMuController, WindowsInstance,
 };
 
-use crate::{Error, Result, env::Target};
+use crate::{
+    Error, Result,
+    env::{Target, ldplayer_address},
+};
 
 fn adb(adb: AdbConnection, config: &str, touch_mode: AdbTouchMode) -> Controller {
     Controller::Adb(Adb {
@@ -17,10 +18,10 @@ fn adb(adb: AdbConnection, config: &str, touch_mode: AdbTouchMode) -> Controller
     })
 }
 
-fn windows(instance: &WindowsInstance, address: &str) -> AdbConnection {
+fn windows(instance: &WindowsInstance, address: String) -> AdbConnection {
     AdbConnection {
         adb_path: instance.adb_path.clone(),
-        address: address.to_owned(),
+        address,
         adb_lite: instance.adb_lite,
     }
 }
@@ -51,9 +52,9 @@ pub(crate) fn connect_to(spec: &DeviceSpec, target: &Target) -> Result<Connectio
                 instance,
                 controller,
             },
-            Target::Windows(target),
+            Target::MuMu { address },
         ) => {
-            let endpoint = windows(instance, &target.address);
+            let endpoint = windows(instance, address.clone());
             match controller {
                 MuMuController::Adb { touch_mode } => adb(endpoint, "MuMuEmulator12", *touch_mode),
                 MuMuController::MuMu { touch_mode } => Controller::MuMu {
@@ -69,9 +70,9 @@ pub(crate) fn connect_to(spec: &DeviceSpec, target: &Target) -> Result<Connectio
                 instance,
                 controller,
             },
-            Target::Windows(target),
+            Target::LdPlayer { pid },
         ) => {
-            let endpoint = windows(instance, &target.address);
+            let endpoint = windows(instance, ldplayer_address(instance.index));
             match controller {
                 LdPlayerController::Adb { touch_mode } => adb(endpoint, "LDPlayer", *touch_mode),
                 LdPlayerController::LdPlayer { touch_mode } => Controller::LdPlayer {
@@ -79,10 +80,7 @@ pub(crate) fn connect_to(spec: &DeviceSpec, target: &Target) -> Result<Connectio
                     path: instance.path.clone(),
                     index: instance.index,
                     touch_mode: *touch_mode,
-                    pid: target
-                        .pid
-                        .and_then(NonZeroU32::new)
-                        .ok_or(Error::InvalidSpec("LDPlayer did not report its process ID"))?,
+                    pid: *pid,
                 },
             }
         }
