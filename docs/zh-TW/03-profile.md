@@ -155,6 +155,8 @@ user_resource = false
 - 只在本次執行中啟用：在指令末尾加上 `--user-resource`。
 - 每次使用某份 profile 時都啟用：在這份 profile 的 `[advanced]` 下設定 `user_resource = true`。
 
+使用[背景服務](07-background.md#背景服務)時，修改資源後要重新啟動服務，改動才會立即生效：系統服務執行 `maa daemon restart`，手動啟動的服務按 `Ctrl+C` 結束後重新執行 `maa daemon serve`。
+
 ## 檔案格式
 
 本指南用 TOML 寫 profile，用 YAML 寫任務檔案。兩者都可以改用 TOML、YAML 或 JSON，maa-cli 根據副檔名辨識格式。完整寫法見[帶註解的設定範例][example-config]。

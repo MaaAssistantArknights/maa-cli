@@ -12,7 +12,6 @@ use tokio::{
 use crate::{
     Error, Result, RunInfo, SubmittedRun,
     daemon::{SharedRuns, lock},
-    resources::fingerprint,
     runs::Handle,
 };
 
@@ -68,8 +67,6 @@ pub(crate) struct Queue {
 pub(crate) struct Open {
     device: Device,
     spec: DeviceSpec,
-    /// The state of the resources before MaaCore has loaded them.
-    resources: u64,
     /// They are the last field, so that they are unlocked last.
     _locks: Vec<File>,
 }
@@ -126,8 +123,7 @@ impl Queue {
             return;
         }
         let goes_on = !plan.close_game && plan.environment.stop == StopEnv::Never;
-        let resources = self.fingerprint(&spec, goes_on).await;
-        let device = match self.reuse(&spec, resources).await {
+        let device = match self.reuse(&spec).await {
             Some(device) => Ok(device),
             None => self.executor.open(spec.clone()),
         };
@@ -145,7 +141,6 @@ impl Queue {
             self.keep(Open {
                 device,
                 spec,
-                resources,
                 _locks: locks,
             })
             .await;
@@ -174,13 +169,9 @@ impl Queue {
                 Some(open) => open,
                 None => {
                     self.close().await;
-                    let device = self.executor.open(spec.clone())?;
-                    // The next run needs the fingerprint from before MaaCore was loaded.
-                    let resources = self.fingerprint(&spec, true).await;
                     Open {
-                        device,
+                        device: self.executor.open(spec.clone())?,
                         spec,
-                        resources,
                         _locks: locks,
                     }
                 }
@@ -192,15 +183,6 @@ impl Queue {
         .await;
         lock(&self.runs).end_operation();
         let _ = reply.send(result);
-    }
-
-    /// A fingerprint is only needed to check or keep a device.
-    async fn fingerprint(&self, spec: &DeviceSpec, goes_on: bool) -> u64 {
-        if self.kept.is_some() || (goes_on && !self.idle_timeout.is_zero()) {
-            fingerprint(&spec.core).await
-        } else {
-            0
-        }
     }
 
     async fn keep(&mut self, mut open: Open) {
@@ -275,10 +257,9 @@ impl Queue {
         started
     }
 
-    /// Returns the device that was kept open. Closes it instead if MaaCore has to be loaded again.
-    async fn reuse(&mut self, spec: &DeviceSpec, resources: u64) -> Option<Device> {
-        let same = |open: &mut Open| open.spec == *spec && open.resources == resources;
-        if let Some(open) = self.kept.take_if(same) {
+    /// Returns the device that was kept open. Closes it instead if `spec` differs.
+    async fn reuse(&mut self, spec: &DeviceSpec) -> Option<Device> {
+        if let Some(open) = self.kept.take_if(|open| &open.spec == spec) {
             return Some(open.device);
         }
         self.close().await;

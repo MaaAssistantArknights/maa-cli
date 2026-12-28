@@ -153,6 +153,8 @@ Windows では `inference_engine` を `"0"` にすると DirectML 経由で GPU 
 - 今回だけ有効にするには、コマンドの末尾に `--user-resource` を付けます。
 - 特定のプロファイルで常に有効にするには、その `[advanced]` に `user_resource = true` を設定します。
 
+[バックグラウンドサービス](07-background.md#バックグラウンドサービス)を使っている場合、リソースの変更をすぐに反映するにはサービスを再起動します。インストールしたサービスでは `maa daemon restart` を実行します。手動で起動したサービスでは、`Ctrl+C` で停止してから `maa daemon serve` を実行し直します。
+
 ## ファイル形式
 
 本ガイドではプロファイルに TOML、タスクファイルに YAML を使いますが、どちらも TOML、YAML、JSON に対応しています。形式は拡張子で判定します。詳細は[コメント付きの設定例][example-config]を参照してください。

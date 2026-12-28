@@ -17,7 +17,6 @@ mod daemon;
 mod error;
 mod protocol;
 mod queue;
-mod resources;
 mod runs;
 mod server;
 mod socket;
