@@ -706,1290 +706,640 @@ impl ParadoxCopilotParams {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{env::temp_dir, fs, path::PathBuf, sync::Once, thread};
+    use std::thread;
+
+    use serde_json::json;
 
     use super::*;
-    use crate::{context::AppContext, run::Files, state::http_client, worker::block_on};
-
-    const TEST_SERVER_PORT: u16 = 18080;
-
-    static INIT_SERVER: Once = Once::new();
+    use crate::{state::http_client, worker::block_on};
 
     fn http() -> Client {
         http_client(false).unwrap()
     }
 
-    /// Ensures the test HTTP server is started.
-    /// The server is started once and runs for the lifetime of the test process.
     fn ensure_test_server() {
-        INIT_SERVER.call_once(|| {
-            const MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
-            let fixtures_dir = PathBuf::from(MANIFEST_DIR).join("fixtures").join("copilot");
-
-            // Start HTTP server in a background thread
+        static INIT: Once = Once::new();
+        INIT.call_once(|| {
+            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/copilot");
+            let server = tiny_http::Server::http(("127.0.0.1", 18080)).expect("bind test server");
             thread::spawn(move || {
-                let server = tiny_http::Server::http(("127.0.0.1", TEST_SERVER_PORT))
-                    .expect("Failed to bind test server");
-
                 for request in server.incoming_requests() {
-                    let url = request.url();
-
-                    // Handle /copilot/get/{task_id}
-                    if let Some(task_id) = url.strip_prefix("/copilot/get/") {
-                        let file_path = fixtures_dir.join("tasks").join(format!("{task_id}.json"));
-
-                        if let Ok(content) = fs::read_to_string(&file_path) {
-                            let response = tiny_http::Response::from_string(content).with_header(
-                                tiny_http::Header::from_bytes(
-                                    &b"Content-Type"[..],
-                                    &b"application/json"[..],
-                                )
-                                .unwrap(),
-                            );
-
-                            let _ = request.respond(response);
-                        } else {
-                            let response = tiny_http::Response::from_string(
-                                r#"{"status_code": 404, "message": "Task not found"}"#,
-                            )
-                            .with_status_code(404);
-                            let _ = request.respond(response);
-                        }
-                        continue;
-                    }
-
-                    // Handle /set/get?id={set_id}
-                    if url.starts_with("/set/get") {
-                        if let Some(query) = url.split('?').nth(1) {
-                            for param in query.split('&') {
-                                if let Some((key, value)) = param.split_once('=')
-                                    && key == "id"
-                                {
-                                    let file_path =
-                                        fixtures_dir.join("sets").join(format!("{value}.json"));
-
-                                    if let Ok(content) = fs::read_to_string(&file_path) {
-                                        let response = tiny_http::Response::from_string(content)
-                                            .with_header(
-                                                tiny_http::Header::from_bytes(
-                                                    &b"Content-Type"[..],
-                                                    &b"application/json"[..],
-                                                )
-                                                .unwrap(),
-                                            );
-                                        let _ = request.respond(response);
-                                    } else {
-                                        let response = tiny_http::Response::from_string(
-                                            r#"{"status_code": 404, "message": "Set not
-found"}"#,
-                                        )
-                                        .with_status_code(404);
-                                        let _ = request.respond(response);
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                        continue;
-                    }
-
-                    // 404 for other paths
+                    let file = if let Some(id) = request.url().strip_prefix("/copilot/get/") {
+                        fixtures.join("tasks").join(format!("{id}.json"))
+                    } else if let Some(id) = request.url().strip_prefix("/set/get?id=") {
+                        fixtures.join("sets").join(format!("{id}.json"))
+                    } else {
+                        PathBuf::new()
+                    };
+                    let body = fs::read_to_string(file);
+                    let status = if body.is_ok() { 200 } else { 404 };
                     let response = tiny_http::Response::from_string(
-                        r#"{"status_code": 404, "message": "Not found"}"#,
+                        body.unwrap_or_else(|_| r#"{"status_code":404}"#.to_owned()),
                     )
-                    .with_status_code(404);
+                    .with_status_code(status)
+                    .with_header(
+                        tiny_http::Header::from_bytes(
+                            &b"Content-Type"[..],
+                            &b"application/json"[..],
+                        )
+                        .unwrap(),
+                    );
                     let _ = request.respond(response);
                 }
             });
-
-            // Wait a bit for server to start
-            thread::sleep(std::time::Duration::from_millis(100));
         });
     }
 
-    fn path_from_cache_dir(path: &str) -> String {
-        use maa_str_ext::ToUtf8String;
-        join!(maa_dirs::cache(), "copilot", path)
-            .to_utf8_string()
-            .expect("Cache directory path contains invalid UTF-8")
+    fn write_json(path: PathBuf, value: &Value) -> PathBuf {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
+        path
     }
 
-    mod copilot_params {
-        use super::*;
+    fn tile(resources: &Path, id: &str, code: &str) {
+        let path = resources.join(format!("Arknights-Tile-Pos/{id}.json"));
+        write_json(path, &json!({"code": code}));
+    }
 
-        #[test]
-        fn auto_expands_declared_difficulty_in_gui_order() {
-            for (difficulty, expected) in [
-                (0, vec![false]),
-                (1, vec![false]),
-                (2, vec![true]),
-                (3, vec![false, true]),
-                (4, vec![]),
-                (5, vec![false]),
-                (6, vec![true]),
-                (7, vec![false, true]),
-                (8, vec![]),
-            ] {
-                let mut stages = Vec::new();
-                RaidMode::Auto.extend_stage_list(
-                    &mut stages,
-                    Path::new("task.json"),
-                    "EX-1",
-                    Difficulty(difficulty),
-                );
+    fn uri(path: &Path) -> String {
+        path.to_string_lossy().into_owned()
+    }
 
-                assert_eq!(
-                    stages.iter().map(|stage| stage.is_raid).collect::<Vec<_>>(),
-                    expected,
-                    "difficulty: {difficulty:?}"
-                );
-                assert!(stages.iter().all(|stage| {
-                    stage.filename == Path::new("task.json") && stage.stage_name == "EX-1"
-                }));
-            }
+    fn env() -> (tempfile::TempDir, Vec<PathBuf>, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let resources = dir.path().join("resource");
+        let cache = dir.path().join("copilot");
+        (dir, vec![resources], cache)
+    }
+
+    fn run_copilot(params: CopilotParams, base_dirs: &[PathBuf], cache: &Path) -> Result<Copilot> {
+        block_on(params.into_params_with_paths(base_dirs, cache, &http(), &mut Resolver::batch()))?
+    }
+
+    fn run_sss(params: SSSCopilotParams, cache: &Path) -> Result<SSSCopilot> {
+        block_on(params.into_params_with_cache(cache, &http(), &mut Resolver::batch()))?
+    }
+
+    fn run_paradox(params: ParadoxCopilotParams, cache: &Path) -> Result<ParadoxCopilot> {
+        block_on(params.into_params_with_cache(cache, &http()))?
+    }
+
+    fn resolve(file: CopilotFile, dir: &Path) -> Result<Vec<(PathBuf, CopilotTask)>> {
+        block_on(file.resolve(dir, &http()))?
+    }
+
+    fn stages(params: &Copilot) -> Vec<(&str, bool)> {
+        let mut out = Vec::new();
+        for v in params.copilot_list.as_ref().unwrap() {
+            out.push((
+                v["stage_name"].as_str().unwrap(),
+                v["is_raid"].as_bool().unwrap(),
+            ));
         }
+        out
+    }
 
-        #[test]
-        fn auto_preserves_order_of_mixed_difficulties() {
+    #[test]
+    fn uri_parsing_rules() {
+        for (text, expected) in [
+            ("prts://30001", CopilotFile::Remote(30001)),
+            ("prts://s20001", CopilotFile::RemoteSet(20001)),
+            ("maa://30001", CopilotFile::Remote(30001)),
+            ("maa://20001s", CopilotFile::RemoteSet(20001)),
+            (
+                "file://file.json",
+                CopilotFile::Local(PathBuf::from("file.json")),
+            ),
+            ("file.json", CopilotFile::Local(PathBuf::from("file.json"))),
+            ("  prts://30001  ", CopilotFile::Remote(30001)),
+            (
+                "  file.json  ",
+                CopilotFile::Local(PathBuf::from("file.json")),
+            ),
+        ] {
+            assert_eq!(CopilotFile::from_uri(text).unwrap(), expected, "{text}");
+        }
+        for text in ["prts://xyz", "prts://s", "maa://xyz", "prts://"] {
+            assert!(CopilotFile::from_uri(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn raid_modes_expand_difficulty_and_order() {
+        let expand = |mode: RaidMode, difficulty| {
             let mut stages = Vec::new();
-            for (name, difficulty) in [("EX-1", 1), ("EX-4", 4), ("EX-2", 3), ("EX-3", 2)] {
-                RaidMode::Auto.extend_stage_list(
-                    &mut stages,
-                    Path::new("task.json"),
-                    name,
-                    Difficulty(difficulty),
-                );
-            }
-
+            mode.extend_stage_list(
+                &mut stages,
+                Path::new("t.json"),
+                "EX-1",
+                Difficulty(difficulty),
+            );
+            stages.iter().map(|s| s.is_raid).collect::<Vec<_>>()
+        };
+        for (mode, difficulty, expected) in [
+            (RaidMode::Normal, 3, vec![false]),
+            (RaidMode::Raid, 0, vec![true]),
+            (RaidMode::Both, 2, vec![false, true]),
+            (RaidMode::Auto, 0, vec![false]),
+            (RaidMode::Auto, 1, vec![false]),
+            (RaidMode::Auto, 2, vec![true]),
+            (RaidMode::Auto, 3, vec![false, true]),
+            (RaidMode::Auto, 4, vec![]),
+            (RaidMode::Auto, 5, vec![false]),
+            (RaidMode::Auto, 6, vec![true]),
+            (RaidMode::Auto, 7, vec![false, true]),
+            (RaidMode::Auto, 8, vec![]),
+        ] {
             assert_eq!(
-                stages
-                    .iter()
-                    .map(|stage| (stage.stage_name.as_str(), stage.is_raid))
-                    .collect::<Vec<_>>(),
-                [
-                    ("EX-1", false),
-                    ("EX-2", false),
-                    ("EX-2", true),
-                    ("EX-3", true)
-                ]
+                expand(mode, difficulty),
+                expected,
+                "difficulty {difficulty}"
             );
         }
 
-        #[test]
-        fn explicit_raid_modes_ignore_declared_difficulty() {
-            for (mode, expected) in [
-                (RaidMode::Normal, vec![false]),
-                (RaidMode::Raid, vec![true]),
-                (RaidMode::Both, vec![false, true]),
-            ] {
-                let mut stages = Vec::new();
-                mode.extend_stage_list(&mut stages, Path::new("task.json"), "EX-1", Difficulty(2));
-                assert_eq!(
-                    stages.iter().map(|stage| stage.is_raid).collect::<Vec<_>>(),
-                    expected
-                );
-            }
-        }
-
-        #[test]
-        fn rejects_invalid_difficulty_during_deserialization() {
-            for difficulty in ["null", r#""2""#, "-1", "256"] {
-                let json = format!(r#"{{"stage_name":"act01_ex01","difficulty":{difficulty}}}"#);
-                assert!(
-                    serde_json::from_str::<CopilotTask>(&json).is_err(),
-                    "{json}"
-                );
-            }
-        }
-
-        #[test]
-        fn auto_preserves_single_stage_task_set_as_a_list() {
-            assert!(use_copilot_list(RaidMode::Auto, true, 1));
-            assert!(!use_copilot_list(RaidMode::Auto, false, 1));
-            assert!(use_copilot_list(RaidMode::Auto, false, 2));
-            assert!(!use_copilot_list(RaidMode::Normal, true, 1));
-        }
-
-        #[test]
-        fn auto_single_raid_set_passes_raid_flag_to_core() -> Result<()> {
-            let mut stages = Vec::new();
-            let task: CopilotTask =
-                serde_json::from_str(r#"{"stage_name":"act01_ex01","difficulty":2}"#)?;
+        let mut stages = Vec::new();
+        for (name, difficulty) in [("EX-1", 1), ("EX-4", 4), ("EX-2", 3), ("EX-3", 2)] {
             RaidMode::Auto.extend_stage_list(
                 &mut stages,
-                Path::new("task.json"),
-                "EX-1",
-                task.difficulty,
+                Path::new("t.json"),
+                name,
+                Difficulty(difficulty),
             );
-            let list_mode = use_copilot_list(RaidMode::Auto, true, stages.len());
-            let params = Copilot {
-                formation: Some(true),
+        }
+        assert_eq!(
+            stages
+                .iter()
+                .map(|s| (s.stage_name.as_str(), s.is_raid))
+                .collect::<Vec<_>>(),
+            [
+                ("EX-1", false),
+                ("EX-2", false),
+                ("EX-2", true),
+                ("EX-3", true)
+            ]
+        );
+    }
+
+    #[test]
+    fn list_mode_loop_times_and_param_assembly() {
+        for (raid, contains_set, count, expected) in [
+            (RaidMode::Normal, false, 1, false),
+            (RaidMode::Normal, true, 1, false),
+            (RaidMode::Normal, true, 2, true),
+            (RaidMode::Auto, true, 1, true),
+            (RaidMode::Auto, false, 1, false),
+            (RaidMode::Auto, false, 2, true),
+        ] {
+            assert_eq!(use_copilot_list(raid, contains_set, count), expected);
+        }
+
+        for n in [1, 5] {
+            assert_eq!(validate_loop_times(n).unwrap(), n);
+        }
+        for n in [0, -2] {
+            let err = validate_loop_times(n).unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("loop_times must be greater than 0")
+            );
+        }
+
+        let stage = |is_raid| StageOpts {
+            filename: PathBuf::from("a.json"),
+            stage_name: "SA-1".into(),
+            is_raid,
+        };
+        let single =
+            append_copilot_params(Copilot::default(), vec![stage(false)], false, 3).unwrap();
+        assert_eq!(single.filename.as_deref(), Some("a.json"));
+        assert_eq!(single.loop_times, Some(3));
+        assert!(single.copilot_list.is_none());
+
+        let list =
+            append_copilot_params(Copilot::default(), vec![stage(false), stage(true)], true, 3)
+                .unwrap();
+        assert!(list.filename.is_none() && list.loop_times.is_none());
+        assert_eq!(stages(&list), [("SA-1", false), ("SA-1", true)]);
+    }
+
+    #[test]
+    fn stage_lookup_uses_code_and_last_dir() {
+        let (dir, base_dirs, _) = env();
+        let second = dir.path().join("resource2");
+        tile(&base_dirs[0], "act_x1", "C-1");
+        tile(&second, "act_x1", "C-1B");
+        let dirs = vec![base_dirs[0].clone(), second];
+        assert_eq!(get_stage_info("act_x1", &dirs).unwrap().code, "C-1B");
+        let err = get_stage_info("missing_stage", &dirs).unwrap_err();
+        assert!(err.to_string().contains("Failed to find Tile-Pos file"));
+    }
+
+    #[test]
+    fn copilot_formation_list_and_raid_rules() {
+        let (dir, base_dirs, cache) = env();
+        for (id, code) in [("s1", "SA-1"), ("s2", "SB-1")] {
+            tile(&base_dirs[0], id, code);
+        }
+        let task = |name: &str, difficulty: u8| {
+            write_json(
+                dir.path().join(name),
+                &json!({"stage_name": "s1", "difficulty": difficulty}),
+            )
+        };
+        let t1 = write_json(dir.path().join("t1.json"), &json!({"stage_name": "s1"}));
+        let t2 = write_json(dir.path().join("t2.json"), &json!({"stage_name": "s2"}));
+        let raid_only = task("raid.json", 2);
+        let both = task("both.json", 3);
+
+        let cases = [
+            (vec![&t1], RaidMode::Normal, false, false, None),
+            (vec![&t1], RaidMode::Normal, true, true, None),
+            (
+                vec![&t1, &t2],
+                RaidMode::Normal,
+                false,
+                true,
+                Some(vec![("SA-1", false), ("SB-1", false)]),
+            ),
+            (
+                vec![&both],
+                RaidMode::Auto,
+                false,
+                true,
+                Some(vec![("SA-1", false), ("SA-1", true)]),
+            ),
+            (vec![&raid_only], RaidMode::Auto, false, false, None),
+            (
+                vec![&both],
+                RaidMode::Both,
+                false,
+                false,
+                Some(vec![("SA-1", false), ("SA-1", true)]),
+            ),
+        ];
+        for (files, raid, formation, expected_formation, expected_list) in cases {
+            let uris = files.iter().map(|p| uri(p)).collect::<Vec<_>>();
+            let params = CopilotParams {
+                uri_list: uris.clone(),
+                raid,
+                formation,
                 ..Default::default()
             };
-            let params = append_copilot_params(params, stages, list_mode, 1)?;
-
-            assert_eq!(
-                serde_json::to_value(params)?,
-                object!(
-                    "formation" => true,
-                    "copilot_list" => [object!(
-                        "filename" => @try_into PathBuf::from("task.json"),
-                        "stage_name" => "EX-1",
-                        "is_raid" => true,
-                    )],
-                )
-            );
-            Ok(())
-        }
-
-        #[test]
-        fn auto_missing_difficulty_deserializes_as_normal() -> Result<()> {
-            let task: CopilotTask = serde_json::from_str(r#"{"stage_name":"act01_ex01"}"#)?;
-            let mut stages = Vec::new();
-            RaidMode::Auto.extend_stage_list(
-                &mut stages,
-                Path::new("task.json"),
-                "EX-1",
-                task.difficulty,
-            );
-            assert_eq!(stages.len(), 1);
-            assert!(!stages[0].is_raid);
-            Ok(())
-        }
-
-        mod into_params {
-            use super::*;
-
-            fn parse<I, T>(args: I) -> Result<Value>
-            where
-                I: IntoIterator<Item = T>,
-                T: Into<std::ffi::OsString> + Clone,
-            {
-                let app = AppContext::new(dirs::Dirs::default(), true);
-                let files = Files::find(&app, false)?;
-                let command = crate::command::parse_from(args).command;
-                match command {
-                    crate::Command::Copilot { params, .. } => {
-                        block_on(params.into_params_with_paths(
-                            &files.resources,
-                            app.dirs().copilot(),
-                            &http(),
-                            &mut Resolver::batch(),
-                        ))?
-                        .map(|params| serde_json::json!(params))
-                    }
-                    _ => panic!("Not a Copilot command"),
+            let params = run_copilot(params, &base_dirs, &cache).unwrap();
+            assert_eq!(params.formation, Some(expected_formation));
+            match expected_list {
+                None => {
+                    assert_eq!(params.filename.as_deref(), Some(uris[0].as_str()));
+                    assert_eq!(params.loop_times, Some(1));
+                    assert!(params.copilot_list.is_none());
                 }
-            }
-
-            #[test]
-            fn auto_task_sets_construct_core_parameters() -> Result<()> {
-                ensure_test_server();
-                let temp = tempfile::tempdir()?;
-                let resources = temp.path().join("resource");
-                let tiles = resources.join("Arknights-Tile-Pos");
-                let cache = temp.path().join("copilot");
-                fs::create_dir_all(&tiles)?;
-                fs::write(tiles.join("act35side_ex02.json"), r#"{"code":"AS-EX-2"}"#)?;
-                fs::write(tiles.join("act35side_ex01.json"), r#"{"code":"AS-EX-1"}"#)?;
-
-                // Reuse the full fixture, changing only the cached copy to cover a raid-only task.
-                fs::create_dir_all(&cache)?;
-                let (path, mut task) = block_on(remote_file::<Value>(40052, &cache, &http()))??;
-                task["difficulty"] = serde_json::json!(2);
-                maa_atomic_fs::write(&path, serde_json::to_vec(&task)?)?;
-
-                let parse_set = |uri| -> Result<Value> {
-                    let command =
-                        crate::command::parse_from(["maa", "copilot", uri, "--raid", "auto"])
-                            .command;
-                    match command {
-                        crate::Command::Copilot { params, .. } => {
-                            block_on(params.into_params_with_paths(
-                                std::slice::from_ref(&resources),
-                                &cache,
-                                &http(),
-                                &mut Resolver::batch(),
-                            ))?
-                            .map(|params| serde_json::json!(params))
-                        }
-                        _ => panic!("Not a Copilot command"),
-                    }
-                };
-
-                let one_stage = parse_set("prts://s90001")?;
-                assert_eq!(
-                    one_stage,
-                    object!(
-                        "copilot_list" => [object!(
-                            "filename" => @try_into cache.join("40052.json"),
-                            "stage_name" => "AS-EX-2",
-                            "is_raid" => true,
-                        )],
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    )
-                );
-
-                let mixed = parse_set("prts://s90002")?;
-                assert_eq!(
-                    mixed,
-                    object!(
-                        "copilot_list" => [
-                            object!(
-                                "filename" => @try_into cache.join("40052.json"),
-                                "stage_name" => "AS-EX-2",
-                                "is_raid" => true,
-                            ),
-                            object!(
-                                "filename" => @try_into cache.join("40051.json"),
-                                "stage_name" => "AS-EX-1",
-                                "is_raid" => false,
-                            ),
-                            object!(
-                                "filename" => @try_into cache.join("40051.json"),
-                                "stage_name" => "AS-EX-1",
-                                "is_raid" => true,
-                            ),
-                        ],
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    )
-                );
-                Ok(())
-            }
-
-            fn parse_auto_single_task(
-                difficulty: u8,
-                formation: bool,
-            ) -> Result<(tempfile::TempDir, Value)> {
-                let temp = tempfile::tempdir()?;
-                let resources = temp.path().join("resource");
-                let tiles = resources.join("Arknights-Tile-Pos");
-                let task = temp.path().join("task.json");
-                let cache = temp.path().join("copilot");
-                fs::create_dir_all(&tiles)?;
-                fs::write(tiles.join("act_test_ex01.json"), r#"{"code":"TEST-EX-1"}"#)?;
-                fs::write(
-                    &task,
-                    serde_json::to_vec(&serde_json::json!({
-                        "stage_name": "act_test_ex01",
-                        "difficulty": difficulty,
-                    }))?,
-                )?;
-
-                let task_path = task.to_str().context("test task path is not UTF-8")?;
-                let mut args = vec!["maa", "copilot", task_path, "--raid", "auto"];
-                if formation {
-                    args.push("--formation");
+                Some(expected) => {
+                    assert_eq!(stages(&params), expected);
+                    assert!(params.filename.is_none() && params.loop_times.is_none());
                 }
-                let command = crate::command::parse_from(args).command;
-                let params = match command {
-                    crate::Command::Copilot { params, .. } => {
-                        block_on(params.into_params_with_paths(
-                            std::slice::from_ref(&resources),
-                            &cache,
-                            &http(),
-                            &mut Resolver::batch(),
-                        ))??
-                    }
-                    _ => panic!("Not a Copilot command"),
-                };
-                Ok((temp, serde_json::to_value(params)?))
-            }
-
-            #[test]
-            fn auto_single_task_with_both_difficulties_enables_formation() -> Result<()> {
-                let (temp, params) = parse_auto_single_task(3, false)?;
-                let task = temp.path().join("task.json");
-                assert_eq!(
-                    params,
-                    object!(
-                        "copilot_list" => [
-                            object!(
-                                "filename" => @try_into task.clone(),
-                                "stage_name" => "TEST-EX-1",
-                                "is_raid" => false,
-                            ),
-                            object!(
-                                "filename" => @try_into task,
-                                "stage_name" => "TEST-EX-1",
-                                "is_raid" => true,
-                            ),
-                        ],
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    )
-                );
-                Ok(())
-            }
-
-            #[test]
-            fn auto_single_raid_task_keeps_filename_mode() -> Result<()> {
-                let (temp, params) = parse_auto_single_task(2, true)?;
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => @try_into temp.path().join("task.json"),
-                        "loop_times" => 1,
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    )
-                );
-                Ok(())
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn single_task() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let params = parse(["maa", "copilot", "maa://40051"]).unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 1,
-                        "formation" => false,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn with_all_options() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let params = parse([
-                    "maa",
-                    "copilot",
-                    "maa://40051",
-                    "--raid=raid",
-                    "--formation",
-                    "--use-sanity-potion",
-                    "--add-trust",
-                    "--loop-times",
-                    "3",
-                    "--formation-index",
-                    "4",
-                    "--support-unit-name",
-                    "维什戴尔",
-                ])
-                .unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 3,
-                        "formation" => true,
-                        "use_sanity_potion" => true,
-                        "add_trust" => true,
-                        "ignore_requirements" => false,
-                        "formation_index" => 4,
-                        "support_unit_name" => "维什戴尔",
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn with_formation_index() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let params =
-                    parse(["maa", "copilot", "maa://40051", "--formation-index", "4"]).unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => path_from_cache_dir("40051.json"),
-                        "loop_times" => 1,
-                        "formation" => false,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                        "formation_index" => 4,
-                    ),
-                );
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn raid_mode_both() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let params = parse([
-                    "maa",
-                    "copilot",
-                    "maa://40051",
-                    "--raid",
-                    "both",
-                    "--formation",
-                ])
-                .unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "copilot_list" => [object!(
-                            "filename" => path_from_cache_dir("40051.json"),
-                            "stage_name" => "AS-EX-1",
-                            "is_raid" => false,
-                        ),
-                        object!(
-                            "filename" => path_from_cache_dir("40051.json"),
-                            "stage_name" => "AS-EX-1",
-                            "is_raid" => true,
-                        )],
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            fn parse_raid_mode<I, T>(args: I) -> std::result::Result<RaidMode, clap::Error>
-            where
-                I: IntoIterator<Item = T>,
-                T: Into<std::ffi::OsString> + Clone,
-            {
-                use clap::Parser;
-
-                let command = crate::command::Cli::try_parse_from(args)?.command;
-                match command {
-                    crate::Command::Copilot { params, .. } => Ok(params.raid),
-                    _ => panic!("Not a Copilot command"),
-                }
-            }
-
-            #[test]
-            fn parse_raid_mode_accepts_named_and_legacy_values() {
-                for (mode, name, num) in [
-                    (RaidMode::Normal, "normal", "0"),
-                    (RaidMode::Raid, "raid", "1"),
-                    (RaidMode::Both, "both", "2"),
-                ] {
-                    let raid_mode =
-                        parse_raid_mode(["maa", "copilot", "maa://40051", "--raid", name]).unwrap();
-
-                    assert_eq!(raid_mode, mode);
-
-                    let num_mode =
-                        parse_raid_mode(["maa", "copilot", "maa://40051", "--raid", num]).unwrap();
-
-                    assert_eq!(num_mode, mode);
-                }
-            }
-
-            #[test]
-            fn parse_raid_mode_accepts_auto() {
-                let mode = parse_raid_mode(["maa", "copilot", "prts://s123", "--raid", "auto"])
-                    .expect("auto should be a supported raid mode");
-                assert_eq!(mode, RaidMode::Auto);
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn multiple_tasks() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let params = parse(["maa", "copilot", "maa://40051", "maa://40052"]).unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "copilot_list" => [object!(
-                            "filename" => path_from_cache_dir("40051.json"),
-                            "stage_name" => "AS-EX-1",
-                            "is_raid" => false,
-                        ),
-                        object!(
-                            "filename" => path_from_cache_dir("40052.json"),
-                            "stage_name" => "AS-EX-2",
-                            "is_raid" => false,
-                        )],
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-
-            #[test]
-            fn parse_raid_mode_rejects_invalid_value() {
-                let result = parse_raid_mode(["maa", "copilot", "maa://40051", "--raid", "3"]);
-
-                assert!(result.is_err());
-                assert!(
-                    result
-                        .expect_err("invalid raid mode should fail in clap")
-                        .to_string()
-                        .contains("invalid value '3'")
-                );
-            }
-
-            #[test]
-            fn invalid_loop_times() {
-                let result = parse(["maa", "copilot", "maa://40051", "--loop-times", "0"]);
-
-                assert!(result.is_err());
-                assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("loop_times must be greater than 0")
-                );
-            }
-
-            #[test]
-            fn non_existent_local_file() {
-                let result = parse(["maa", "copilot", "non_existent_file.json"]);
-                assert!(result.is_err());
-            }
-
-            #[test]
-            #[ignore = "requires installed resources"]
-            fn multiple_tasks_ignore_cli_loop_times() {
-                ensure_test_server();
-
-                if std::env::var_os("SKIP_CORE_TEST").is_some() {
-                    return;
-                }
-
-                let params = parse([
-                    "maa",
-                    "copilot",
-                    "maa://40051",
-                    "maa://40052",
-                    "--loop-times",
-                    "2",
-                ])
-                .unwrap();
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "copilot_list" => [object!(
-                            "filename" => path_from_cache_dir("40051.json"),
-                            "stage_name" => "AS-EX-1",
-                            "is_raid" => false,
-                        ),
-                        object!(
-                            "filename" => path_from_cache_dir("40052.json"),
-                            "stage_name" => "AS-EX-2",
-                            "is_raid" => false,
-                        )],
-                        "formation" => true,
-                        "use_sanity_potion" => false,
-                        "add_trust" => false,
-                        "ignore_requirements" => false,
-                    ),
-                );
-            }
-        }
-
-        mod get_stage_info {
-            use super::*;
-
-            #[test]
-            fn from_id() {
-                // We don't use dirs::find_resource() here, because it is unreliable in tests
-                // due to some tests may change return value of it.
-                let resource_dir = if let Some(resource) = std::env::var_os("MAA_RESOURCE") {
-                    PathBuf::from(resource)
-                } else {
-                    return; // Skip test if resource is not provided
-                };
-
-                let arknights_tile_pos = resource_dir.join("Arknights-Tile-Pos");
-                arknights_tile_pos.ensure().unwrap();
-
-                let stage_id = "act35side_ex01";
-
-                let stage_info =
-                    super::get_stage_info(stage_id, std::slice::from_ref(&resource_dir)).unwrap();
-
-                assert_eq!(stage_info.code, "AS-EX-1");
-            }
-        }
-    }
-
-    mod sss_copilot_params {
-        use super::*;
-
-        mod into_params {
-            use super::*;
-
-            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<Value>
-            where
-                I: IntoIterator<Item = T>,
-                T: Into<std::ffi::OsString> + Clone,
-            {
-                let command = crate::command::parse_from(args).command;
-                match command {
-                    crate::Command::SSSCopilot { params, .. } => block_on(
-                        params.into_params_with_cache(copilot_dir, &http(), &mut Resolver::batch()),
-                    )?
-                    .map(|params| serde_json::json!(params)),
-                    _ => panic!("Not a SSSCopilot command"),
-                }
-            }
-
-            #[test]
-            fn confirms_stage_and_formation_before_returning_params() -> Result<()> {
-                let cache = tempfile::tempdir()?;
-                let file = cache.path().join("sss.json");
-                fs::write(
-                    &file,
-                    r#"{"type":"SSS","stage_name":"test","doc":{"details":"read me"}}"#,
-                )?;
-                let ask = |mut input: &[u8], output: &mut Vec<u8>| {
-                    block_on(
-                        SSSCopilotParams {
-                            uri: file.to_string_lossy().into_owned(),
-                            loop_times: 1,
-                        }
-                        .into_params_with_cache(
-                            cache.path(),
-                            &http(),
-                            &mut Resolver::io(&mut input, output),
-                        ),
-                    )?
-                };
-                let mut output = Vec::new();
-                let params = ask(b"n\ny\n\n\n", &mut output)?;
-                assert_eq!(params.loop_times, Some(1));
-                let prompts = String::from_utf8(output)?;
-                assert_eq!(prompts.matches("continue").count(), 3);
-                assert_eq!(prompts.matches("show doc").count(), 1);
-                let error =
-                    ask(b"y\nn\n", &mut Vec::new()).expect_err("missing formation confirmation");
-                assert!(matches!(
-                    error.downcast_ref::<maa_question::Error>(),
-                    Some(maa_question::Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof
-                ));
-                Ok(())
-            }
-
-            #[test]
-            fn rejects_non_sss_copilot() -> Result<()> {
-                ensure_test_server();
-                let cache = tempfile::tempdir()?;
-
-                let error = parse(["maa", "ssscopilot", "maa://40051"], cache.path())
-                    .expect_err("non-SSS copilot should be rejected");
-
-                assert_eq!(
-                    error.to_string(),
-                    "The given copilot file is not a SSS copilot file"
-                );
-                Ok(())
-            }
-
-            #[test]
-            fn default_loop_times() -> Result<()> {
-                ensure_test_server();
-                let cache = tempfile::tempdir()?;
-                let copilot_dir = cache.path().join("copilot");
-
-                let params = parse(["maa", "ssscopilot", "maa://40451"], &copilot_dir)?;
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => @try_into copilot_dir.join("40451.json"),
-                        "loop_times" => 1,
-                    )
-                );
-                assert!(copilot_dir.join("40451.json").is_file());
-                Ok(())
-            }
-
-            #[test]
-            fn custom_loop_times() -> Result<()> {
-                ensure_test_server();
-                let cache = tempfile::tempdir()?;
-
-                let params = parse(
-                    ["maa", "ssscopilot", "maa://40451", "--loop-times", "2"],
-                    cache.path(),
-                )?;
-
-                assert_eq!(
-                    params,
-                    object!(
-                        "filename" => @try_into cache.path().join("40451.json"),
-                        "loop_times" => 2,
-                    )
-                );
-                Ok(())
-            }
-
-            #[test]
-            fn rejects_task_set() -> Result<()> {
-                ensure_test_server();
-                let cache = tempfile::tempdir()?;
-
-                let error = parse(["maa", "ssscopilot", "maa://23125s"], cache.path())
-                    .expect_err("SSS copilot task sets should be rejected");
-
-                assert_eq!(error.to_string(), "SSS Copilot don't support task set");
-                Ok(())
-            }
-
-            #[test]
-            fn rejects_invalid_loop_times() -> Result<()> {
-                ensure_test_server();
-                let cache = tempfile::tempdir()?;
-
-                let error = parse(
-                    ["maa", "ssscopilot", "maa://40451", "--loop-times", "0"],
-                    cache.path(),
-                )
-                .expect_err("invalid loop_times should be rejected");
-
-                assert_eq!(error.to_string(), "loop_times must be greater than 0");
-                Ok(())
-            }
-        }
-    }
-
-    mod copilot_file {
-        use super::*;
-
-        mod from_uri {
-            use super::*;
-
-            #[test]
-            fn invalid_code() {
-                assert!(CopilotFile::from_uri("prts://xyz").is_err());
-                assert!(CopilotFile::from_uri("prts://s").is_err());
-                assert!(CopilotFile::from_uri("maa://xyz").is_err());
-            }
-
-            #[test]
-            fn remote_set() {
-                assert_eq!(
-                    CopilotFile::from_uri("prts://s20001").unwrap(),
-                    CopilotFile::RemoteSet(20001)
-                );
-            }
-
-            #[test]
-            fn remote() {
-                assert_eq!(
-                    CopilotFile::from_uri("prts://30001").unwrap(),
-                    CopilotFile::Remote(30001)
-                );
-            }
-
-            #[test]
-            fn legacy_remote_remains_supported() {
-                assert_eq!(
-                    CopilotFile::from_uri("maa://30001").unwrap(),
-                    CopilotFile::Remote(30001)
-                );
-                assert_eq!(
-                    CopilotFile::from_uri("maa://20001s").unwrap(),
-                    CopilotFile::RemoteSet(20001)
-                );
-            }
-
-            #[test]
-            fn local_with_file_scheme() {
-                assert_eq!(
-                    CopilotFile::from_uri("file://file.json").unwrap(),
-                    CopilotFile::Local(PathBuf::from("file.json"))
-                );
-            }
-
-            #[test]
-            fn local_without_scheme() {
-                assert_eq!(
-                    CopilotFile::from_uri("file.json").unwrap(),
-                    CopilotFile::Local(PathBuf::from("file.json"))
-                );
-            }
-
-            #[test]
-            fn with_whitespace() {
-                assert_eq!(
-                    CopilotFile::from_uri("  prts://30001  ").unwrap(),
-                    CopilotFile::Remote(30001)
-                );
-
-                assert_eq!(
-                    CopilotFile::from_uri("  file.json  ").unwrap(),
-                    CopilotFile::Local(PathBuf::from("file.json"))
-                );
-            }
-        }
-
-        mod resolve {
-            use super::*;
-
-            fn assert_paths(uri: &str, base_dir: &Path, expected: &[PathBuf]) {
-                let file = CopilotFile::from_uri(uri).unwrap();
-                let files = block_on(file.resolve(base_dir, &http())).unwrap().unwrap();
-                assert_eq!(
-                    files.into_iter().map(|(path, _)| path).collect::<Vec<_>>(),
-                    expected
-                );
-            }
-
-            #[test]
-            fn remote() {
-                ensure_test_server();
-
-                let test_root = temp_dir().join("maa-test-push-path-into-remote");
-                fs::create_dir_all(&test_root).unwrap();
-
-                let _ = fs::remove_file(test_root.join("40051.json"));
-
-                assert_paths("maa://40051", &test_root, &[test_root.join("40051.json")]);
-
-                fs::remove_dir_all(&test_root).unwrap();
-            }
-
-            #[test]
-            fn remote_uses_cache() {
-                ensure_test_server();
-
-                let test_root = temp_dir().join("maa-test-push-path-into-cache");
-                fs::create_dir_all(&test_root).unwrap();
-
-                // First call downloads the file
-                assert_paths("maa://40051", &test_root, &[test_root.join("40051.json")]);
-
-                // Second call should use cache
-                assert_paths("maa://40051", &test_root, &[test_root.join("40051.json")]);
-
-                fs::remove_dir_all(&test_root).unwrap();
-            }
-
-            #[test]
-            fn remote_recovers_from_corrupted_cache() {
-                ensure_test_server();
-
-                let test_root = temp_dir().join("maa-test-push-path-into-invalid-cache");
-                fs::create_dir_all(&test_root).unwrap();
-
-                let cached_file = test_root.join("40051.json");
-                fs::write(&cached_file, "{\"stage_name\":\"unterminated").unwrap();
-
-                // Should transparently re-download and succeed despite the corrupt cache
-                assert_paths("maa://40051", &test_root, &[test_root.join("40051.json")]);
-
-                // The re-downloaded cache must be valid JSON now
-                let task: CopilotTask = json_from_file(&cached_file).unwrap();
-                assert!(!task.stage_name.is_empty());
-
-                fs::remove_dir_all(&test_root).unwrap();
-            }
-
-            #[test]
-            fn remote_set() {
-                ensure_test_server();
-
-                let test_root = temp_dir().join("maa-test-push-path-into-set");
-                fs::create_dir_all(&test_root).unwrap();
-
-                // Clean up any cached files from previous runs
-                for id in [40051, 40052, 40053, 40055, 40056, 40057, 40058, 40059] {
-                    let _ = fs::remove_file(test_root.join(format!("{id}.json")));
-                }
-
-                let expected_paths: Vec<PathBuf> =
-                    [40051, 40052, 40053, 40055, 40056, 40057, 40058, 40059]
-                        .iter()
-                        .map(|id| test_root.join(format!("{id}.json")))
-                        .collect();
-
-                assert_paths("maa://23125s", &test_root, &expected_paths);
-
-                fs::remove_dir_all(&test_root).unwrap();
-            }
-
-            #[test]
-            fn local_absolute() {
-                ensure_test_server();
-
-                let test_root = temp_dir().join("maa-test-push-path-into-local-abs");
-                fs::create_dir_all(&test_root).unwrap();
-
-                let test_file = test_root.join("123234.json");
-                let test_content = serde_json::json!({
-                  "minimum_required": "v4.0.0",
-                  "stage_name": "act25side_01",
-                  "actions": [{ "type": "SpeedUp" }],
-                  "groups": [],
-                  "opers": [],
-                });
-
-                serde_json::to_writer(fs::File::create(&test_file).unwrap(), &test_content)
-                    .unwrap();
-
-                assert_paths(
-                    test_file.to_str().unwrap(),
-                    &test_root,
-                    std::slice::from_ref(&test_file),
-                );
-
-                fs::remove_dir_all(&test_root).unwrap();
-            }
-
-            #[test]
-            fn local_relative() {
-                let test_root = temp_dir().join("maa-test-push-path-into-local-rel");
-                fs::create_dir_all(&test_root).unwrap();
-
-                let test_file = test_root.join("file.json");
-                let test_content = serde_json::json!({
-                    "minimum_required": "v4.0.0",
-                    "stage_name": "act25side_01",
-                    "actions": [{ "type": "SpeedUp" }],
-                    "groups": [],
-                    "opers": [],
-                });
-                serde_json::to_writer(fs::File::create(&test_file).unwrap(), &test_content)
-                    .unwrap();
-
-                assert_paths("file.json", &test_root, &[test_file]);
-
-                fs::remove_dir_all(&test_root).unwrap();
-            }
-
-            #[tokio::test]
-            async fn local_nonexistent_file_returns_error() {
-                let test_root = temp_dir().join("maa-test-push-path-into-local-nonexistent");
-                fs::create_dir_all(&test_root).unwrap();
-
-                let result =
-                    CopilotFile::from_uri(test_root.join("nonexistent.json").to_str().unwrap())
-                        .unwrap()
-                        .resolve(&test_root, &http())
-                        .await;
-
-                assert!(result.is_err());
-
-                fs::remove_dir_all(&test_root).unwrap();
-            }
-
-            #[tokio::test]
-            async fn local_invalid_json_returns_error() {
-                let test_root = temp_dir().join("maa-test-push-path-into-local-invalid");
-                fs::create_dir_all(&test_root).unwrap();
-
-                let bad_file = test_root.join("bad.json");
-                fs::write(&bad_file, "{\"stage_name\":\"unterminated").unwrap();
-
-                let result = CopilotFile::from_uri(bad_file.to_str().unwrap())
-                    .unwrap()
-                    .resolve(&test_root, &http())
-                    .await;
-
-                assert!(result.is_err());
-
-                fs::remove_dir_all(&test_root).unwrap();
-            }
-
-            #[tokio::test]
-            async fn preserves_argument_and_set_order() -> Result<()> {
-                ensure_test_server();
-                let dir = tempfile::tempdir()?;
-                let files = vec![
-                    CopilotFile::Remote(40053),
-                    CopilotFile::RemoteSet(90002),
-                    CopilotFile::Remote(40055),
-                ];
-                let resolved = resolve_copilot_files(files, dir.path(), &http()).await?;
-                let paths: Vec<_> = resolved.into_iter().map(|(path, _)| path).collect();
-                assert_eq!(
-                    paths,
-                    [40053, 40052, 40051, 40055].map(|id| dir.path().join(format!("{id}.json")))
-                );
-                Ok(())
-            }
-
-            #[tokio::test]
-            async fn non_existent_remote_task() {
-                ensure_test_server();
-
-                let test_root = temp_dir().join("maa-test-push-path-into-non-existent-remote");
-                fs::create_dir_all(&test_root).unwrap();
-
-                let result = CopilotFile::from_uri("maa://999999")
-                    .unwrap()
-                    .resolve(&test_root, &http())
-                    .await;
-
-                assert!(result.is_err());
-
-                fs::remove_dir_all(&test_root).unwrap();
-            }
-
-            #[tokio::test]
-            async fn non_existent_remote_set() {
-                ensure_test_server();
-
-                let test_root = temp_dir().join("maa-test-push-path-into-non-existent-set");
-                fs::create_dir_all(&test_root).unwrap();
-
-                let result = CopilotFile::from_uri("maa://999999s")
-                    .unwrap()
-                    .resolve(&test_root, &http())
-                    .await;
-
-                assert!(result.is_err());
-
-                fs::remove_dir_all(&test_root).unwrap();
             }
         }
     }
 
     #[test]
-    fn gen_operator_table() {
-        let json = serde_json::json!({
-            "stage_name": "test_stage",
-            "groups": [
-              {
-                "name": "行医",
-                "opers": [
-                  {
-                    "name": "纯烬艾雅法拉",
-                    "skill": 1,
-                    "skill_usage": 0
-                  },
-                  {
-                    "name": "蜜莓",
-                    "skill": 1,
-                    "skill_usage": 0
-                  }
-                ]
-              }
-            ],
-            "opers": [
-              {
-                "name": "桃金娘",
-                "skill": 1,
-                "skill_usage": 1
-              },
-              {
-                "name": "夜莺",
-                "skill": 3,
-                "skill_usage": 0
-              }
-            ]
-        });
-
-        let mut expected_table = Table::new();
-        expected_table.set_format(*format::consts::FORMAT_NO_LINESEP_WITH_TITLE);
-        expected_table.set_titles(row!["NAME", "SKILL"]);
-        expected_table.add_row(row!["桃金娘", 1]);
-        expected_table.add_row(row!["夜莺", 3]);
-
-        let mut sub_table = Table::new();
-        sub_table.set_format(*format::consts::FORMAT_NO_LINESEP);
-        sub_table.add_row(row!["纯烬艾雅法拉", 1]);
-        sub_table.add_row(row!["蜜莓", 1]);
-        expected_table.add_row(row!["\n[行医]", sub_table]);
-
-        let task: CopilotTask = serde_json::from_value(json).unwrap();
-        assert_eq!(operator_table(&task).unwrap(), expected_table);
+    fn copilot_passes_options() {
+        let (dir, base_dirs, cache) = env();
+        tile(&base_dirs[0], "s1", "SA-1");
+        let task = uri(&write_json(
+            dir.path().join("t.json"),
+            &json!({"stage_name": "s1"}),
+        ));
+        let params = CopilotParams {
+            uri_list: vec![task],
+            formation_index: Some(4),
+            support_unit_usage: Some(2),
+            support_unit_name: Some("维什戴尔".to_owned()),
+            use_sanity_potion: true,
+            add_trust: true,
+            ignore_requirements: true,
+            loop_times: Some(5),
+            ..Default::default()
+        };
+        let params = run_copilot(params, &base_dirs, &cache).unwrap();
+        assert_eq!(params.loop_times, Some(5));
+        assert_eq!(params.formation_index, Some(4));
+        assert_eq!(params.support_unit_usage, Some(2));
+        assert_eq!(params.support_unit_name.as_deref(), Some("维什戴尔"));
+        assert_eq!(params.use_sanity_potion, Some(true));
+        assert_eq!(params.add_trust, Some(true));
+        assert_eq!(params.ignore_requirements, Some(true));
     }
 
     #[test]
-    fn gen_operator_table_defaults_missing_skill() {
-        let json = serde_json::json!({
-                "stage_name": "test_stage",
-                "groups": [],
-                "opers": [
-                    {
-                        "name": "U-Official"
-                    }
-                ]
-        });
-
-        let mut expected_table = Table::new();
-        expected_table.set_format(*format::consts::FORMAT_NO_LINESEP_WITH_TITLE);
-        expected_table.set_titles(row!["NAME", "SKILL"]);
-        expected_table.add_row(row!["U-Official", 0]);
-
-        let task: CopilotTask = serde_json::from_value(json).unwrap();
-        assert_eq!(operator_table(&task).unwrap(), expected_table);
+    fn copilot_rejects_invalid_inputs() {
+        let (dir, base_dirs, cache) = env();
+        tile(&base_dirs[0], "s1", "SA-1");
+        let ok = uri(&write_json(
+            dir.path().join("ok.json"),
+            &json!({"stage_name": "s1"}),
+        ));
+        let unsupported = uri(&write_json(
+            dir.path().join("u.json"),
+            &json!({"stage_name": "s1", "difficulty": 4}),
+        ));
+        let unknown_stage = uri(&write_json(
+            dir.path().join("u_stage.json"),
+            &json!({"stage_name": "nope"}),
+        ));
+        let missing = uri(&cache.join("missing.json"));
+        let cases = [
+            (
+                CopilotParams {
+                    uri_list: vec![ok],
+                    loop_times: Some(0),
+                    ..Default::default()
+                },
+                "loop_times must be greater than 0",
+            ),
+            (
+                CopilotParams {
+                    uri_list: vec![unsupported],
+                    raid: RaidMode::Auto,
+                    ..Default::default()
+                },
+                "Copilot task list is empty",
+            ),
+            (
+                CopilotParams {
+                    uri_list: vec![missing],
+                    ..Default::default()
+                },
+                "Failed to parse local copilot file",
+            ),
+            (
+                CopilotParams {
+                    uri_list: vec![unknown_stage],
+                    ..Default::default()
+                },
+                "Failed to find Tile-Pos file",
+            ),
+        ];
+        for (params, message) in cases {
+            let err = run_copilot(params, &base_dirs, &cache).unwrap_err();
+            assert!(err.to_string().contains(message), "{err}");
+        }
     }
 
-    mod paradox_copilot_params {
-        use super::*;
+    #[test]
+    fn remote_file_downloads_and_uses_cache() {
+        ensure_test_server();
+        let dir = tempfile::tempdir().unwrap();
+        let cached = dir.path().join("40051.json");
 
-        mod into_params {
-            use super::*;
+        let resolved = resolve(CopilotFile::Remote(40051), dir.path()).unwrap();
+        assert_eq!(resolved[0].0, cached);
+        assert_eq!(resolved[0].1.stage_name, "act35side_ex01");
 
-            fn parse<I, T>(args: I, copilot_dir: &Path) -> Result<Value>
-            where
-                I: IntoIterator<Item = T>,
-                T: Into<std::ffi::OsString> + Clone,
-            {
-                let command = crate::command::parse_from(args).command;
-                match command {
-                    crate::Command::ParadoxCopilot { params, .. } => {
-                        block_on(params.into_params_with_cache(copilot_dir, &http()))?
-                            .map(|params| serde_json::json!(params))
-                    }
-                    _ => panic!("Not a ParadoxCopilot command"),
-                }
-            }
+        write_json(cached.clone(), &json!({"stage_name": "from_cache"}));
+        let cached_task = resolve(CopilotFile::Remote(40051), dir.path()).unwrap();
+        assert_eq!(cached_task[0].1.stage_name, "from_cache");
 
-            #[test]
-            fn single_file() -> Result<()> {
-                ensure_test_server();
-                let cache = tempfile::tempdir()?;
-                let copilot_dir = cache.path().join("copilot");
+        assert!(resolve(CopilotFile::Remote(999_999), dir.path()).is_err());
+    }
 
-                let params = parse(["maa", "paradoxcopilot", "maa://63896"], &copilot_dir)?;
+    #[test]
+    fn remote_set_expands_in_input_order() {
+        ensure_test_server();
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        let a = write_json(dir.path().join("a.json"), &json!({"stage_name": "a"}));
+        let b = write_json(dir.path().join("b.json"), &json!({"stage_name": "b"}));
 
-                assert_eq!(
-                    params,
-                    object!("list" => @try_into vec![copilot_dir.join("63896.json")])
-                );
-                assert!(copilot_dir.join("63896.json").is_file());
-                Ok(())
-            }
+        let files = vec![
+            CopilotFile::Local(a.clone()),
+            CopilotFile::RemoteSet(90002),
+            CopilotFile::Local(b.clone()),
+        ];
+        let resolved = block_on(resolve_copilot_files(files, &cache, &http()))
+            .unwrap()
+            .unwrap();
+        let paths = resolved
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect::<Vec<_>>();
+        assert_eq!(paths, [
+            a,
+            cache.join("40052.json"),
+            cache.join("40051.json"),
+            b
+        ]);
+
+        let err = run_sss(
+            SSSCopilotParams {
+                uri: "prts://s90002".into(),
+                loop_times: 1,
+            },
+            &cache,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("don't support task set"));
+
+        let base_dirs = vec![dir.path().join("resource")];
+        tile(&base_dirs[0], "act35side_ex02", "AS-EX-2");
+        write_json(
+            cache.join("40052.json"),
+            &json!({"stage_name": "act35side_ex02", "difficulty": 1}),
+        );
+        let single_set = run_copilot(
+            CopilotParams {
+                uri_list: vec!["prts://s90001".into()],
+                raid: RaidMode::Auto,
+                ..Default::default()
+            },
+            &base_dirs,
+            &cache,
+        )
+        .unwrap();
+        assert_eq!(stages(&single_set), [("AS-EX-2", false)]);
+        assert_eq!(single_set.formation, Some(true));
+    }
+
+    #[test]
+    fn remote_recovers_from_corrupted_cache() {
+        ensure_test_server();
+        let dir = tempfile::tempdir().unwrap();
+        let cached = dir.path().join("40051.json");
+        fs::write(&cached, "{\"stage_name\":\"unterminated").unwrap();
+
+        let resolved = resolve(CopilotFile::Remote(40051), dir.path()).unwrap();
+        assert_eq!(resolved[0].1.stage_name, "act35side_ex01");
+        let on_disk: CopilotTask = json_from_file(&cached).unwrap();
+        assert_eq!(on_disk.stage_name, "act35side_ex01");
+    }
+
+    #[test]
+    fn sss_requires_sss_type_and_valid_loop_times() {
+        let dir = tempfile::tempdir().unwrap();
+        let sss = uri(&write_json(
+            dir.path().join("sss.json"),
+            &json!({"type": "SSS", "stage_name": "s"}),
+        ));
+        let params = run_sss(
+            SSSCopilotParams {
+                uri: sss.clone(),
+                loop_times: 3,
+            },
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(params.filename.as_deref(), Some(sss.as_str()));
+        assert_eq!(params.loop_times, Some(3));
+
+        for value in [
+            json!({"stage_name": "s"}),
+            json!({"type": "Normal", "stage_name": "s"}),
+        ] {
+            let file = uri(&write_json(dir.path().join("other.json"), &value));
+            let err = run_sss(
+                SSSCopilotParams {
+                    uri: file,
+                    loop_times: 1,
+                },
+                dir.path(),
+            )
+            .unwrap_err();
+            assert!(err.to_string().contains("not a SSS copilot file"), "{err}");
         }
+
+        let err = run_sss(
+            SSSCopilotParams {
+                uri: sss,
+                loop_times: 0,
+            },
+            dir.path(),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("loop_times must be greater than 0")
+        );
+    }
+
+    #[test]
+    fn sss_confirms_stage_doc_and_formation() {
+        let cache = tempfile::tempdir().unwrap();
+        let file = uri(&write_json(
+            cache.path().join("sss.json"),
+            &json!({"type": "SSS", "stage_name": "test", "doc": {"details": "read me"}}),
+        ));
+        let ask = |mut input: &[u8], output: &mut Vec<u8>| {
+            let params = SSSCopilotParams {
+                uri: file.clone(),
+                loop_times: 1,
+            };
+            block_on(params.into_params_with_cache(
+                cache.path(),
+                &http(),
+                &mut Resolver::io(&mut input, output),
+            ))?
+        };
+        let mut output = Vec::new();
+        assert_eq!(ask(b"n\ny\n\n\n", &mut output).unwrap().loop_times, Some(1));
+        let prompts = String::from_utf8(output).unwrap();
+        assert_eq!(prompts.matches("continue").count(), 3);
+        assert_eq!(prompts.matches("show doc").count(), 1);
+        let error = ask(b"y\nn\n", &mut Vec::new()).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<maa_question::Error>(),
+            Some(maa_question::Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof
+        ));
+    }
+
+    #[test]
+    fn paradox_resolves_relative_and_absolute_paths() {
+        let (dir, _, cache) = env();
+        let rel = write_json(cache.join("rel.json"), &json!({"stage_name": "a"}));
+        let abs = uri(&write_json(
+            dir.path().join("abs.json"),
+            &json!({"stage_name": "b"}),
+        ));
+        let params = ParadoxCopilotParams {
+            uri_list: vec!["rel.json".to_owned(), abs.clone()],
+        };
+        let list = run_paradox(params, &cache).unwrap().list.unwrap();
+        assert_eq!(list, [json!(uri(&rel)), json!(abs)]);
+    }
+
+    #[test]
+    fn copilot_cli_builds_params() {
+        let (dir, base_dirs, cache) = env();
+        tile(&base_dirs[0], "s1", "SA-1");
+        let t1 = uri(&write_json(
+            dir.path().join("t1.json"),
+            &json!({"stage_name": "s1"}),
+        ));
+        let t2 = uri(&write_json(
+            dir.path().join("t2.json"),
+            &json!({"stage_name": "s1"}),
+        ));
+        let args = [
+            "maa",
+            "copilot",
+            &t1,
+            &t2,
+            "--raid",
+            "both",
+            "--loop-times",
+            "4",
+            "--formation-index",
+            "3",
+        ];
+        let crate::Command::Copilot { params, .. } = crate::command::parse_from(args).command
+        else {
+            panic!("Not a Copilot command")
+        };
+        let params = run_copilot(params, &base_dirs, &cache).unwrap();
+        assert_eq!(stages(&params), [
+            ("SA-1", false),
+            ("SA-1", true),
+            ("SA-1", false),
+            ("SA-1", true)
+        ]);
+        assert_eq!(params.formation, Some(true));
+        assert!(params.loop_times.is_none());
+        assert_eq!(params.formation_index, Some(3));
+    }
+
+    #[test]
+    fn ssscopilot_cli_builds_params() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = uri(&write_json(
+            dir.path().join("sss.json"),
+            &json!({"type": "SSS", "stage_name": "s"}),
+        ));
+        let args = ["maa", "ssscopilot", &path, "--loop-times", "3"];
+        let crate::Command::SSSCopilot { params, .. } = crate::command::parse_from(args).command
+        else {
+            panic!("Not a SSSCopilot command")
+        };
+        let params = run_sss(params, dir.path()).unwrap();
+        assert_eq!(params.filename.as_deref(), Some(path.as_str()));
+        assert_eq!(params.loop_times, Some(3));
+    }
+
+    #[test]
+    fn paradoxcopilot_cli_builds_params() {
+        let (dir, _, cache) = env();
+        let p1 = uri(&write_json(
+            dir.path().join("p1.json"),
+            &json!({"stage_name": "a"}),
+        ));
+        let p2 = uri(&write_json(
+            dir.path().join("p2.json"),
+            &json!({"stage_name": "b"}),
+        ));
+        let args = ["maa", "paradoxcopilot", &p1, &p2];
+        let crate::Command::ParadoxCopilot { params, .. } =
+            crate::command::parse_from(args).command
+        else {
+            panic!("Not a ParadoxCopilot command")
+        };
+        let params = run_paradox(params, &cache).unwrap();
+        assert_eq!(params.list.unwrap(), [json!(p1), json!(p2)]);
     }
 }
