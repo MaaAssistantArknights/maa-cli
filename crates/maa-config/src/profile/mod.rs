@@ -104,13 +104,13 @@ impl Profile {
         }
     }
 
-    /// Returns the device with all defaults filled in.
+    /// Returns the device with absolute program paths and all defaults filled in.
     ///
     /// This runs `adb devices` for a generic ADB device or unnamed `AVD` without an address.
     ///
     /// # Errors
     ///
-    /// Returns an error if device discovery fails or an emulator path cannot be resolved as UTF-8.
+    /// Returns an error if a program or device cannot be found or a path is not UTF-8.
     pub fn device_spec(&self, installation: Installation) -> Result<DeviceSpec, Error> {
         let client_type = self.context.client_type;
         let device = self.device.resolve(adb::online_device)?;
@@ -426,7 +426,7 @@ mod tests {
             client_type: ClientType::YoStarKR,
             device: DeviceKind::Generic(Adb {
                 adb: AdbConnection {
-                    adb_path: "/opt/adb".to_owned(),
+                    adb_path: adb::program("/opt/adb", "device.adb_path").unwrap(),
                     address: "127.0.0.1:5555".to_owned(),
                     adb_lite: true,
                 },
@@ -481,7 +481,9 @@ mod tests {
             ]),
             ("window = true", &[]),
         ] {
-            let profile = with_device(&format!("{{ type = 'AVD', avd_name = 'demo', {options} }}"));
+            let profile = with_device(&format!(
+                "{{ type = 'AVD', avd_name = 'demo', sdk_path = 'sdk', {options} }}"
+            ));
             let (_root, installation) = installation(&[]);
             let spec = profile.device_spec(installation).unwrap();
             assert!(
@@ -546,7 +548,8 @@ mod tests {
 
     #[test]
     fn overrides_take_precedence() {
-        let mut profile = with_device("{ type = 'Generic', address = 'original' }");
+        let mut profile =
+            with_device("{ type = 'Generic', adb_path = 'cargo', address = 'original' }");
         let original = profile.clone();
         profile.apply(Overrides::default());
         assert_eq!(profile, original);

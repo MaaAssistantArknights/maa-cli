@@ -312,34 +312,13 @@ impl<'a> Runner<'a> {
                 .map(Snapshot::lock_path)
                 .collect(),
         })?;
-        // Resolve paths in the submitting process, which can have a different environment
-        // from the daemon.
-        match &mut spec.device {
-            DeviceKind::Generic(adb) => {
-                resolve_adb(&mut adb.adb.adb_path, "device.adb_path")?;
-            }
-            DeviceKind::Avd {
-                adb,
-                launch,
-                controller,
-            } => {
-                resolve_adb(&mut adb.adb_path, "device.sdk_path")?;
-                if let Some(launch) = launch {
-                    launch.emulator = find_program(&launch.emulator).with_context(|| {
-                        format!("`{}` was not found, install the Android Emulator or set `device.sdk_path`", launch.emulator)
-                    })?;
-                }
-                if let AvdController::ModAvd { root } = controller
-                    && root.is_none()
-                {
-                    *root = installer::modavd::extras(self.app).await;
-                }
-            }
-            DeviceKind::MuMu { instance, .. } | DeviceKind::LdPlayer { instance, .. } => {
-                resolve_adb(&mut instance.adb_path, "device.path")?;
-            }
-            DeviceKind::Waydroid { adb_path, .. } => resolve_adb(adb_path, "device.adb_path")?,
-            DeviceKind::PlayCover(_) => {}
+        if let DeviceKind::Avd {
+            controller: AvdController::ModAvd { root },
+            ..
+        } = &mut spec.device
+            && root.is_none()
+        {
+            *root = installer::modavd::extras(self.app).await;
         }
         Ok(spec)
     }
@@ -412,48 +391,4 @@ pub fn click(app: &AppContext, profile: Option<String>, x: i32, y: i32) -> Resul
         local.shutdown().await;
         Ok(result?)
     })?
-}
-
-fn resolve_adb(adb: &mut String, setting: &str) -> Result<()> {
-    *adb = find_program(adb).with_context(|| {
-        format!("`{adb}` was not found, install it or set `{setting}` in the profile")
-    })?;
-    Ok(())
-}
-
-/// Returns the absolute path of a program, which is searched for in `PATH` if it is only a name.
-fn find_program(program: &str) -> Option<String> {
-    let mut path = PathBuf::from(program);
-    if cfg!(windows) && path.extension().is_none() {
-        path.set_extension("exe");
-    }
-    if path.components().count() == 1 {
-        let dirs = std::env::var_os("PATH")?;
-        path = std::env::split_paths(&dirs)
-            .map(|dir| dir.join(&path))
-            .find(|path| path.is_file())?;
-    }
-    std::path::absolute(path)
-        .ok()?
-        .into_os_string()
-        .into_string()
-        .ok()
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn programs_have_absolute_paths() {
-        // Cargo is always there during a test.
-        let cargo = find_program("cargo").unwrap();
-        assert!(Path::new(&cargo).is_absolute());
-        assert_eq!(find_program(&cargo).unwrap(), cargo);
-        assert_eq!(find_program("no-such-program"), None);
-        let relative = Path::new("tools").join("adb");
-        let path = find_program(relative.to_str().unwrap()).unwrap();
-        assert!(Path::new(&path).is_absolute());
-    }
 }

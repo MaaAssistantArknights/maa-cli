@@ -3,6 +3,8 @@ use std::io;
 /// An error that prevents a valid profile from being used.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("`{name}` was not found, install it or set `{setting}` in the profile")]
+    ProgramNotFound { name: String, setting: &'static str },
     #[error("failed to resolve the emulator installation directory")]
     EmulatorRoot(#[source] io::Error),
     #[error("the emulator was not found, set its installation directory with `device.path`")]

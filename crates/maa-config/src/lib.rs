@@ -7,8 +7,9 @@
 //! [`DeviceSpec`](maa_run_types::DeviceSpec) and the [`RunPlan`](maa_run_types::RunPlan) for
 //! `maa-executor`, in which all conditions are decided and all questions are answered.
 //!
-//! Both can be deserialized from TOML, YAML or JSON. Finding the files, MaaCore and its resources
-//! is up to the caller.
+//! This crate finds devices and programs on the submitting host.
+//! Both files can be deserialized from TOML, YAML or JSON. Finding the files, MaaCore and its
+//! resources is up to the caller.
 
 mod context;
 pub mod profile;

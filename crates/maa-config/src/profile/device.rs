@@ -238,7 +238,7 @@ impl DeviceConfig {
                 controller: ctrl::AdbOnly::Adb(options),
                 ..
             } => DeviceKind::Waydroid {
-                adb_path: adb_path.clone().unwrap_or_else(|| "adb".into()),
+                adb_path: adb::program(adb_path.as_deref().unwrap_or("adb"), "device.adb_path")?,
                 adb_lite: options.adb_lite,
                 config: options.config.clone().unwrap_or_else(|| "Waydroid".into()),
                 touch_mode: options.touch_mode,
@@ -262,7 +262,10 @@ impl AdbDevice {
         find_device: impl FnOnce(&str) -> Result<String, Error>,
     ) -> Result<DeviceKind, Error> {
         let ctrl::AdbOnly::Adb(options) = &self.controller;
-        let adb_path = self.adb_path.clone().unwrap_or_else(default_adb);
+        let adb_path = adb::program(
+            &self.adb_path.clone().unwrap_or_else(default_adb),
+            "device.adb_path",
+        )?;
         let address = match &self.address {
             Some(address) => address.clone(),
             None => find_device(&adb_path)?,
@@ -291,14 +294,16 @@ impl AvdDevice {
             .sdk_path
             .clone()
             .or_else(android_sdk)
-            .map(|path| maa_dirs::expand_tilde(&path).into_owned());
+            .map(|path| path::absolute(maa_dirs::expand_tilde(&path)))
+            .transpose()
+            .map_err(Error::EmulatorRoot)?;
         let program = |dir: &str, name: &str| match &sdk {
             Some(root) => root
                 .join(dir)
                 .join(format!("{name}{EXE_SUFFIX}"))
                 .to_utf8_string()
                 .map_err(Error::AvdPathEncoding),
-            None => Ok(name.to_owned()),
+            None => adb::program(name, "device.sdk_path"),
         };
         let adb_path = program("platform-tools", "adb")?;
         let (address, launch) = if let Some(name) = &self.avd_name {
@@ -334,10 +339,6 @@ impl AvdDevice {
             } => (AvdController::Adb { touch_mode }, adb_lite),
             ctrl::AvdConfig::ModAvd { adb_lite } => {
                 let root = sdk
-                    .map(path::absolute)
-                    .transpose()
-                    .map_err(Error::EmulatorRoot)?;
-                let root = root
                     .as_deref()
                     .and_then(Path::parent)
                     .filter(|root| {
@@ -479,7 +480,10 @@ mod tests {
     fn adb(path: &str, address: &str, config: &str) -> DeviceKind {
         DeviceKind::Generic(Adb {
             adb: AdbConnection {
-                adb_path: path.into(),
+                adb_path: path::absolute(format!("{path}{EXE_SUFFIX}"))
+                    .unwrap()
+                    .to_utf8_string()
+                    .unwrap(),
                 address: address.into(),
                 adb_lite: false,
             },
@@ -495,13 +499,16 @@ mod tests {
             adb(MUMU_PRO_ADB, "127.0.0.1:16384", config_of_host())
         );
         assert_eq!(
-            resolve("type = 'Androws'"),
-            adb(&adb::androws_adb_path(), "127.0.0.1:5555", "Androws")
+            resolve("type = 'Androws'\nadb_path = 'tools/adb'"),
+            adb("tools/adb", "127.0.0.1:5555", "Androws")
         );
         let options = "address = 'device'\nadb_path = '/opt/adb'\n[controller]\ntype = 'ADB'\nconfig = 'Custom'\ntouch_mode = 'MiniTouch'\nadb_lite = true";
         let expected = DeviceKind::Generic(Adb {
             adb: AdbConnection {
-                adb_path: "/opt/adb".into(),
+                adb_path: path::absolute(format!("/opt/adb{EXE_SUFFIX}"))
+                    .unwrap()
+                    .to_utf8_string()
+                    .unwrap(),
                 address: "device".into(),
                 adb_lite: true,
             },
@@ -569,16 +576,20 @@ mod tests {
 
     #[test]
     fn find_the_device_without_an_address() -> Result<(), Box<dyn std::error::Error>> {
-        let sdk_adb = Path::new("sdk")
+        let sdk_adb = path::absolute("sdk")?
             .join("platform-tools")
             .join(format!("adb{EXE_SUFFIX}"))
             .to_utf8_string()?;
         for (device, path) in [
-            ("type = 'Generic'\nadb_path = '/opt/adb'", "/opt/adb"),
+            (
+                "type = 'Generic'\nadb_path = 'cargo'",
+                adb::program("cargo", "device.adb_path")?.as_str(),
+            ),
             ("type = 'AVD'\nsdk_path = 'sdk'", sdk_adb.as_str()),
         ] {
             let config: DeviceConfig = toml::from_str(device)?;
             let device = config.resolve(|adb_path| {
+                assert!(Path::new(adb_path).is_absolute());
                 assert_eq!(adb_path, path);
                 Ok("emulator-5554".into())
             })?;
