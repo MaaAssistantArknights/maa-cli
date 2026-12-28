@@ -134,7 +134,9 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
 
     Some(match info {
         AccountSwitch { account_name } => (Info, format!("Switched to account {account_name}")),
-        UseMedicine { count, is_expiring } => {
+        UseMedicine {
+            count, is_expiring, ..
+        } => {
             let kind = if *is_expiring {
                 "expiring medicine"
             } else {
@@ -154,52 +156,52 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
                 .collect();
             (Info, format!("Drops: {}", join(&items)))
         }
-        RecruitRobotTag { tag } | RecruitSpecialTag { tag } => {
-            (Info, format!("RecruitingTips: {tag}"))
-        }
-        RecruitResult { level, tags } => {
+        RecruitSpecialTag { tag, .. } => (Info, format!("RecruitingTips: {tag}")),
+        RecruitResult { level, tags, .. } => {
             let stars = "★".repeat(*level as usize);
             (Info, format!("RecruitResult: {stars} {}", join(tags)))
         }
         RecruitTagsSelected { tags } => (Info, format!("RecruitTagsSelected: {}", join(tags))),
-        RecruitTagsRefreshed { count } => (Info, format!("RecruitTagsRefreshed: {count} times")),
+        RecruitTagsRefreshed { count, .. } => {
+            (Info, format!("RecruitTagsRefreshed: {count} times"))
+        }
         EnterFacility(room) => (
             Info,
             format!("EnterFacility {} #{}", room.facility, room.index),
         ),
-        ProductIncorrect => (Warn, "ProductIncorrect".into()),
-        ProductUnknown => (Error, "ProductUnknown".into()),
-        ProductChanged => (Info, "ProductChanged".into()),
-        NotEnoughStaff => (Error, "NotEnoughStaff".into()),
+        ProductIncorrect { .. } => (Warn, "ProductIncorrect".into()),
+        ProductChanged { .. } => (Info, "ProductChanged".into()),
+        NotEnoughStaff(_) => (Error, "NotEnoughStaff".into()),
         ProductOfFacility { product, .. } => (Info, format!("ProductOfFacility: {product}")),
         CustomInfrastRoomOperators { names, .. } => {
             (Info, format!("CustomInfrastRoomOperators: {}", join(names)))
         }
-        StageInfo { name } => (Info, format!("StartCombat {name}")),
+        StageInfo { name, .. } => (Info, format!("StartCombat {name}")),
         StageInfoError => (Error, "StageInfoError".into()),
         RoguelikeInvestment {
             count,
-            total: Some(total),
-            deposit: Some(deposit),
+            total,
+            deposit,
         } => (
             Info,
             format!("Deposit {count} / {total} / {deposit} originium ingots"),
         ),
-        RoguelikeSettlement { exp: Some(exp) } => {
+        RoguelikeSettlement(settlement) => {
+            let exp = settlement.exp?;
             (Info, format!("Gain {exp} exp during this exploration"))
         }
         BattleFormation { formation } => (Info, format!("BattleFormation {}", join(formation))),
-        BattleFormationSelected { selected } => {
+        BattleFormationSelected { selected, .. } => {
             (Info, format!("BattleFormationSelected {selected}"))
         }
-        CopilotAction { action, target } => (Info, format!("CurrentSteps {action} {target}")),
+        CopilotAction { action, target, .. } => (Info, format!("CurrentSteps {action} {target}")),
         SssStage { stage } => (Info, format!("CurrentStage {stage}")),
         SssSettlement(details) => {
             let reason = details.as_ref().and_then(|d| d.why.as_deref()).or(why)?;
             (Info, format!("SSSSettlement {reason}"))
         }
         SssGamePass => (Info, "SSSGamePass".into()),
-        UnsupportedLevel => (Error, "UnsupportedLevel".into()),
+        UnsupportedLevel { .. } => (Error, "UnsupportedLevel".into()),
         DepotInfo(result) => (
             Info,
             format!("Depot: {}", serde_json::to_string_pretty(result).ok()?),
@@ -216,11 +218,7 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
             Debug,
             format!("{task:?} reached its execution limit ({exec_times}/{max_times})"),
         ),
-        Unknown
-        | FightTimes { .. }
-        | SanityBeforeStage { .. }
-        | RoguelikeInvestment { .. }
-        | RoguelikeSettlement { exp: None } => return None,
+        _ => return None,
     })
 }
 
@@ -404,24 +402,43 @@ mod tests {
             UseMedicine {
                 count: 2,
                 is_expiring: true,
+                medicines: vec![],
             },
             "Use 2 expiring medicine",
         );
         let item = DropItem {
-            item_id: None,
+            item_id: "4001".into(),
+            drop_type: "NORMAL_DROP".into(),
             item_name: "LMD".into(),
             quantity: 240,
         };
-        let drops = |drops| StageDrops { stage: None, drops };
+        let drops = |drops| StageDrops {
+            stage: Box::new(maa_run_types::callback::Stage {
+                code: "1-7".into(),
+                id: None,
+            }),
+            stars: 3,
+            cur_times: None,
+            annihilation_weekly_process: None,
+            stats: vec![],
+            drops,
+        };
         show(drops(vec![item]), "Drops: LMD × 240");
         show(drops(vec![]), "Drops: none");
         let tags = vec!["Healing".into(), "Support".into()];
         show(
-            RecruitResult { level: 4, tags },
+            RecruitResult {
+                level: 4,
+                tags,
+                result: vec![],
+            },
             "RecruitResult: ★★★★ Healing, Support",
         );
         show(
-            RoguelikeSettlement { exp: Some(100) },
+            RoguelikeSettlement(Box::new(maa_run_types::callback::Settlement {
+                exp: Some(100),
+                ..Default::default()
+            })),
             "Gain 100 exp during this exploration",
         );
         let formation = vec!["A".into(), "B".into()];
@@ -431,7 +448,7 @@ mod tests {
         check(&with_reason(settlement, "done"), Info, "SSSSettlement done");
 
         let sanity = |current_sanity, max_sanity| SanityBeforeStage {
-            report_time: Some("2026-12-28 00:00:00.000".into()),
+            report_time: "2026-12-28 00:00:00.000".into(),
             current_sanity,
             max_sanity,
         };

@@ -8,7 +8,7 @@
 //! ```
 //! use maa_callback::{Callback, EventKind, ExtraInfo, MessageKind};
 //!
-//! let text = r#"{"taskid":7,"what":"UseMedicine","details":{"count":2,"is_expiring":false}}"#;
+//! let text = r#"{"taskid":7,"what":"UseMedicine","details":{"count":2,"is_expiring":false,"medicines":[{"use":2,"inventory":4,"expire_days":-1}]}}"#;
 //! let Callback::Event(event) = Callback::decode(MessageKind::SubTaskExtraInfo, text)? else {
 //!     panic!("expected a task event");
 //! };
@@ -17,7 +17,8 @@
 //!     event.kind,
 //!     EventKind::SubTaskExtraInfo(ExtraInfo::UseMedicine {
 //!         count: 2,
-//!         is_expiring: false
+//!         is_expiring: false,
+//!         ..
 //!     })
 //! ));
 //! # Ok::<(), serde_json::Error>(())
@@ -29,7 +30,7 @@ mod report;
 mod subtask;
 
 pub use connection::{AsyncCallInfo, AsyncResult, ConnectionInfo, Resolution};
-pub use extra::{Depot, DropItem, ExtraInfo, SettlementReason, Stage};
+pub use extra::*;
 pub use maa_types::{
     Facility, MessageKind, OperBox, Operator, OwnedOperator, Room, TaskType, primitive::AsstTaskId,
 };
@@ -373,26 +374,68 @@ mod tests {
 
         let info = |raw| event(MessageKind::SubTaskExtraInfo, raw).kind;
         for raw in [
-            r#"{"what":"ProductChanged"}"#,
-            r#"{"details":{"ignored":true},"what":"ProductChanged"}"#,
+            r#"{"what":"ProductChanged","details":{"facility":"Mfg","index":0,"product":"PureGold"}}"#,
+            r#"{"what":"StageDrops","details":{"stage":{"stageCode":"1-7","stageId":"main_01-07"},"stars":3,"cur_times":2,"drops":[{"itemId":"30012","itemName":"Orirock Cube","quantity":2,"dropType":"NORMAL_DROP"}],"stats":[{"itemId":"30012","itemName":"Orirock Cube","quantity":5,"addQuantity":2}]}}"#,
+            r#"{"what":"RecruitResult","details":{"level":3,"tags":["Guard"],"result":[{"tags":["Guard"],"level":3,"opers":[{"id":"char_283_midn","name":"Midnight","level":3}]}]}}"#,
+            r#"{"what":"OperProgressDetail","details":{"role":"Warrior","name":"Midnight","result":"Success","result_detail":"Completed","skill_level":7}}"#,
+            r#"{"what":"BlackFlowStartRun","details":{"status":"reward_picked","rewards":["A"]}}"#,
+            r#"{"what":"MaterialSynthesisIngredient","details":{"material":"Orirock Cube","material_id":"30012","depth":1,"ingredient":2}}"#,
+            r#"{"what":"StrongholdSettlement","details":{"cleared":true,"progress":3,"total":60,"attempted":4,"strategy":"A"}}"#,
+            r#"{"what":"CopilotPrecheckFile","details":{"nav_name":"1-7","filename":"1-7.json"}}"#,
         ] {
-            assert_eq!(info(raw), Extra(ProductChanged));
+            let Extra(decoded) = info(raw) else {
+                panic!("{raw}")
+            };
+            assert_eq!(
+                serde_json::to_value(decoded).unwrap(),
+                serde_json::from_str::<serde_json::Value>(raw).unwrap()
+            );
         }
-        let product = info(r#"{"what":"ProductOfFacility","details":{"product":"gold"}}"#);
-        assert!(matches!(
-            product,
-            Extra(ProductOfFacility { room: None, .. })
-        ));
         let depot = info(r#"{"what":"DepotInfo","details":{"done":true,"data":"{\"4001\":123}"}}"#);
         assert!(matches!(depot, Extra(DepotInfo(items)) if items.data["4001"] == 123));
         let roster = info(
             r#"{"what":"OperBoxInfo","details":{"done":false,"all_opers":[],"own_opers":[]}}"#,
         );
         assert!(matches!(roster, Extra(OperBoxInfo(_))));
-        let ocr = info(r#"{"what":"RoguelikeSettlement","details":{"exp":" 100 "}}"#);
-        assert_eq!(ocr, Extra(RoguelikeSettlement { exp: Some(100) }));
+        let ocr =
+            info(r#"{"what":"RoguelikeSettlement","details":{"game_pass":true,"exp":" 100 "}}"#);
+        assert!(matches!(
+            ocr,
+            Extra(RoguelikeSettlement(result)) if result.game_pass && result.exp == Some(100)
+        ));
         let missing = info(r#"{"what":"UseMedicine","details":{"count":2}}"#);
         assert_eq!(missing, EventKind::Malformed(MessageKind::SubTaskExtraInfo));
+    }
+
+    #[test]
+    fn unknown_and_malformed_extra_info() {
+        let kind = MessageKind::SubTaskExtraInfo;
+        let unknown = MessageKind::Unknown(9999);
+        assert_eq!(
+            event(unknown, r#"{"what":"NewAction"}"#).kind,
+            EventKind::Unknown {
+                kind: unknown,
+                what: Some("NewAction".into()),
+            }
+        );
+        for what in ["ProductUnknown", "RecruitRobotTag", "FutureEvent"] {
+            let raw = format!(r#"{{"what":"{what}","details":{{}},"taskid":7}}"#);
+            let decoded = event(kind, &raw);
+            assert_eq!(decoded.task_id, Some(7));
+            assert_eq!(decoded.kind, EventKind::Unknown {
+                kind,
+                what: Some(what.into())
+            });
+        }
+        for raw in [
+            r#"{"what":"StageDrops","details":{"stage":{"stageCode":"1-7"},"stars":3,"stats":[],"drops":[{"itemName":"LMD","quantity":1,"dropType":"NORMAL_DROP"}]}}"#,
+            r#"{"what":"RoguelikeSettlement","details":{"game_pass":true,"exp":false}}"#,
+            r#"{"what":"StageQueueMissionCompleted","details":{"stage_code":"1-7"}}"#,
+            r#"{"what":"ProductChanged","details":{"product":"PureGold"}}"#,
+            r#"{"what":"StrongholdStrategy","details":{"name":"A","passed":true,"target":3}}"#,
+        ] {
+            assert_eq!(event(kind, raw).kind, EventKind::Malformed(kind));
+        }
     }
 
     #[test]
@@ -417,7 +460,7 @@ mod tests {
         assert_eq!(
             sanity,
             Extra(SanityBeforeStage {
-                report_time: Some("2026-12-28 00:00:00.000".into()),
+                report_time: "2026-12-28 00:00:00.000".into(),
                 current_sanity: None,
                 max_sanity: None,
             })

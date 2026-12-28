@@ -1,6 +1,6 @@
 use std::fmt;
 
-use maa_callback::{Event, EventKind, ExtraInfo, Stage, StepName};
+use maa_callback::{Event, EventKind, ExtraInfo, StepName};
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
@@ -105,24 +105,20 @@ impl FightDetail {
                 series: Some(series),
                 ..
             } => self.series = *series,
-            ExtraInfo::UseMedicine { count, is_expiring } => {
+            ExtraInfo::UseMedicine {
+                count, is_expiring, ..
+            } => {
                 self.medicine += count;
                 if *is_expiring {
                     self.expiring_medicine += count;
                 }
             }
-            ExtraInfo::StageDrops {
-                drops,
-                stage: Some(Stage { code: Some(stage) }),
-            } => {
-                // Validate the whole operation before changing totals used to resume the task.
+            ExtraInfo::StageDrops { drops, stage, .. } => {
+                let stage = &stage.code;
                 let mut items = Vec::new();
                 for drop in drops {
-                    let Some(id) = &drop.item_id else {
-                        return;
-                    };
                     let item = ItemDrop {
-                        id: id.to_owned(),
+                        id: drop.item_id.clone(),
                         name: drop.item_name.clone(),
                         count: drop.quantity,
                     };
@@ -221,7 +217,8 @@ pub enum RecruitAction {
 
 impl RecruitDetail {
     fn update(&mut self, message: &Event) {
-        if let EventKind::SubTaskExtraInfo(ExtraInfo::RecruitResult { tags, level }) = &message.kind
+        if let EventKind::SubTaskExtraInfo(ExtraInfo::RecruitResult { tags, level, .. }) =
+            &message.kind
         {
             self.detected.push(DetectedTags {
                 tags: tags.clone(),
@@ -317,16 +314,15 @@ impl InfrastDetail {
         };
         match info {
             // The product of the others is always the same.
-            ExtraInfo::ProductOfFacility {
-                room: Some(room),
-                product,
-            } if matches!(room.facility, Facility::Mfg | Facility::Trade) => {
+            ExtraInfo::ProductOfFacility { room, product }
+                if matches!(room.facility, Facility::Mfg | Facility::Trade) =>
+            {
                 self.room(*room).product = Some(product.clone());
             }
             ExtraInfo::CustomInfrastRoomOperators {
-                room: Some(room),
+                room,
                 names,
-                candidates: Some(candidates),
+                candidates,
             } => {
                 let assigned = self.room(*room);
                 assigned.operators.clone_from(names);
@@ -422,8 +418,8 @@ impl RoguelikeDetail {
             EventKind::SubTaskExtraInfo(ExtraInfo::RoguelikeInvestment { count, .. }) => {
                 *self.current().invested.get_or_insert_default() += count;
             }
-            EventKind::SubTaskExtraInfo(ExtraInfo::RoguelikeSettlement { exp }) => {
-                self.current().exp = *exp
+            EventKind::SubTaskExtraInfo(ExtraInfo::RoguelikeSettlement(settlement)) => {
+                self.current().exp = settlement.exp
             }
             _ => {}
         }
@@ -532,15 +528,21 @@ mod tests {
         let drops = drops
             .iter()
             .map(|&(name, quantity)| DropItem {
-                item_id: Some(format!("id-{name}")),
+                drop_type: "NORMAL_DROP".into(),
+                item_id: format!("id-{name}"),
                 item_name: name.to_owned(),
                 quantity,
             })
             .collect();
         extra(ExtraInfo::StageDrops {
-            stage: Some(Stage {
-                code: Some(stage.to_owned()),
+            stage: Box::new(maa_callback::Stage {
+                code: stage.to_owned(),
+                id: None,
             }),
+            stars: 3,
+            cur_times: None,
+            annihilation_weekly_process: None,
+            stats: vec![],
             drops,
         })
     }
@@ -548,30 +550,31 @@ mod tests {
     fn tags(level: u32, tags: [&str; 2]) -> Event {
         extra(ExtraInfo::RecruitResult {
             level,
+            result: vec![],
             tags: tags.map(str::to_owned).into(),
         })
     }
 
     fn product(facility: Facility, index: u32) -> Event {
         extra(ExtraInfo::ProductOfFacility {
-            room: Some(Room { facility, index }),
+            room: Room { facility, index },
             product: "Product".into(),
         })
     }
 
     fn operators(facility: Facility, index: u32, names: &[&str], candidates: &[&str]) -> Event {
         extra(ExtraInfo::CustomInfrastRoomOperators {
-            room: Some(Room { facility, index }),
+            room: Room { facility, index },
             names: names.iter().copied().map(str::to_owned).collect(),
-            candidates: Some(candidates.iter().copied().map(str::to_owned).collect()),
+            candidates: candidates.iter().copied().map(str::to_owned).collect(),
         })
     }
 
     fn invest(count: i64) -> Event {
         extra(ExtraInfo::RoguelikeInvestment {
             count,
-            total: Some(count),
-            deposit: Some(100),
+            total: count,
+            deposit: 100,
         })
     }
 
@@ -581,6 +584,7 @@ mod tests {
             extra(ExtraInfo::UseMedicine {
                 count: 1,
                 is_expiring: true,
+                medicines: vec![],
             }),
             fight_times(Some(2)),
             step(StartButton2),
@@ -719,7 +723,12 @@ mod tests {
         let detail = collect(TaskType::Roguelike, [
             step(StartExplore),
             invest(10),
-            extra(ExtraInfo::RoguelikeSettlement { exp: Some(100) }),
+            extra(ExtraInfo::RoguelikeSettlement(Box::new(
+                maa_callback::Settlement {
+                    exp: Some(100),
+                    ..Default::default()
+                },
+            ))),
             step(MissionFailedFlag2),
             step(StartExplore),
             invest(17),
@@ -727,7 +736,12 @@ mod tests {
             step(MissionFailedFlag),
             invest(1),
             step(GamePass),
-            extra(ExtraInfo::RoguelikeSettlement { exp: Some(200) }),
+            extra(ExtraInfo::RoguelikeSettlement(Box::new(
+                maa_callback::Settlement {
+                    exp: Some(200),
+                    ..Default::default()
+                },
+            ))),
             step(StartExplore),
             step(MissionFailedFlag),
         ]);
@@ -748,7 +762,12 @@ mod tests {
             invest(5),
             step(ExitThenAbandon),
             step(AbandonConfirm),
-            extra(ExtraInfo::RoguelikeSettlement { exp: None }),
+            extra(ExtraInfo::RoguelikeSettlement(Box::new(
+                maa_callback::Settlement {
+                    exp: None,
+                    ..Default::default()
+                },
+            ))),
             step(MissionFailedFlag2),
         ]);
         assert_eq!(
@@ -776,15 +795,8 @@ mod tests {
     #[test]
     fn nothing_to_record() {
         assert_eq!(TaskDetail::new(TaskType::Copilot), None);
-        // A partial list must not change the totals used to resume a task.
-        let mut partial = drops("1-7", &[("A", 1), ("B", 2)]);
-        let EventKind::SubTaskExtraInfo(ExtraInfo::StageDrops { drops, .. }) = &mut partial.kind
-        else {
-            unreachable!()
-        };
-        drops[1].item_id = None;
         for (kind, messages) in [
-            (TaskType::Fight, vec![partial, step(RecruitConfirm)]),
+            (TaskType::Fight, vec![step(RecruitConfirm)]),
             (TaskType::Recruit, vec![step(RecruitConfirm)]),
             (TaskType::Infrast, vec![product(Facility::Dorm, 0)]),
             (TaskType::Roguelike, vec![step(MissionFailedFlag)]),
