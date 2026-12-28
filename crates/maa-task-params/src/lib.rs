@@ -46,7 +46,7 @@ pub use field::{Kind, known};
 #[cfg(feature = "template")]
 pub use input::*;
 #[cfg(feature = "template")]
-pub use template::{ParamsLayer, ParamsTemplate, ParseError};
+pub use template::Parameters;
 
 // Serde otherwise treats an explicit null like an omitted field.
 fn present<'de, T: serde::Deserialize<'de>, D: serde::Deserializer<'de>>(

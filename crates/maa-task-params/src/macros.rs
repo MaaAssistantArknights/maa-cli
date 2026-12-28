@@ -57,7 +57,7 @@ macro_rules! wire_name {
     };
 }
 
-// Filter out each marked field before expanding the two input structs.
+// Only parameters that can be asked for have corresponding input fields.
 #[cfg(feature = "template")]
 macro_rules! task_inputs {
     ($(($($keep:tt)*))* @no_input ($($skip:tt)*) $($rest:tt)*) => {
@@ -68,33 +68,66 @@ macro_rules! task_inputs {
             /// Questions a task file can assign to known parameters.
             #[cfg_attr(feature = "schema", schemars(transform = input_keys))]
             Inputs {
-                $($(#[$doc])* $field: crate::InputFields<$ty, false> $(=> $key)?,)*
+                $($(#[$doc])* $field: crate::InputFields<$ty> $(=> $key)?,)*
             }
             /// Questions about parameters from newer versions of MaaCore.
             #[serde(flatten, deserialize_with = "extra_inputs")]
             pub extra: BTreeMap<String, crate::AnyInput>,
         }
-        impl From<Inputs> for BTreeMap<String, crate::Input> {
-            fn from(inputs: Inputs) -> Self {
-                let mut questions = inputs.extra;
-                $(if let Some(input) = inputs.$field {
-                    questions.insert(wire_name!($field $(=> $key)?).to_owned(), input.into());
+        impl Inputs {
+            /// Checks for conflicts with fixed parameters and fills in missing descriptions.
+            pub fn prepare(&mut self, params: &Params) -> Result<(), String> {
+                let conflict = |key: &str| format!("`{key}`: a parameter cannot be in both `params` and `inputs`");
+                $(if let Some(input) = &mut self.$field {
+                    let key = wire_name!($field $(=> $key)?);
+                    if params.$field.is_some() {
+                        return Err(conflict(key));
+                    }
+                    input.set_default_description(key);
                 })*
-                questions
+                for (key, input) in &mut self.extra {
+                    if params.extra.contains_key(key) {
+                        return Err(conflict(key));
+                    }
+                    input.set_default_description(key);
+                }
+                Ok(())
             }
-        }
 
-        parameter_struct! {
-            /// Partial changes to questions in an override.
-            #[cfg_attr(feature = "schema", schemars(transform = input_keys))]
-            InputChanges {
-                $($(#[$doc])* $field: crate::InputFields<$ty, true> $(=> $key)?,)*
+            /// IDs which can be answered by a preset.
+            pub fn ids(&self) -> impl Iterator<Item = &str> {
+                [$(self.$field.as_ref().and_then(|input| input.id())),*]
+                    .into_iter().flatten()
+                    .chain(self.extra.values().filter_map(crate::AnyInput::id))
             }
-            /// Questions about parameters from newer versions of MaaCore.
-            #[serde(flatten, deserialize_with = "extra_inputs")]
-            pub extra: BTreeMap<String, crate::AnyChange>,
+
+            fn resolve(
+                &self,
+                params: &mut Params,
+                resolver: &mut maa_question::Resolver<'_>,
+                mut answered: impl FnMut(&str, Option<&str>),
+            ) -> Result<bool, maa_question::Error> {
+                $(if params.$field.is_none() && let Some(input) = &self.$field {
+                    params.$field = Some(input.resolve(resolver)?);
+                    answered(wire_name!($field $(=> $key)?), input.id());
+                }
+                task_inputs!(@check_enabled params $field);)*
+                for (key, input) in &self.extra {
+                    if !params.extra.contains_key(key) {
+                        params.extra.insert(key.clone(), input.resolve(resolver)?);
+                        answered(key, input.id());
+                    }
+                }
+                Ok(true)
+            }
         }
     };
+    (@check_enabled $params:ident enable) => {
+        if $params.enable == Some(false) {
+            return Ok(false);
+        }
+    };
+    (@check_enabled $params:ident $field:ident) => {};
 }
 
 macro_rules! task {
@@ -147,6 +180,46 @@ macro_rules! task {
                 $($(@$marker)? ($(#[$doc])* $field: $ty $(=> $key)?))*
             }
 
+            impl From<Params> for TaskParams {
+                fn from(params: Params) -> Self {
+                    $name {
+                        enable: params.enable,
+                        $($field: params.$field,)*
+                        $($($context: None,)*)?
+                        extra: params.extra,
+                    }.into()
+                }
+            }
+
+            impl crate::Parameters for Params {
+                type Inputs = Inputs;
+                const KIND: maa_types::TaskType = maa_types::TaskType::$name;
+
+                fn merge(&mut self, other: &Self) {
+                    use crate::field::{FieldType, merge};
+                    merge(&mut self.enable, &other.enable);
+                    $(merge(&mut self.$field, &other.$field);)*
+                    self.extra.merge(&other.extra);
+                }
+
+                fn extra(&self) -> &Map<String, Value> {
+                    &self.extra
+                }
+
+                fn filename_mut(&mut self) -> Option<&mut String> {
+                    task!(@filename self $($field)*)
+                }
+
+                fn resolve(
+                    &mut self,
+                    inputs: &Inputs,
+                    resolver: &mut maa_question::Resolver<'_>,
+                    answered: impl FnMut(&str, Option<&str>),
+                ) -> Result<bool, maa_question::Error> {
+                    inputs.resolve(self, resolver, answered)
+                }
+            }
+
             fn extra_inputs<'de, D, T>(deserializer: D) -> Result<BTreeMap<String, T>, D::Error>
             where
                 D: serde::Deserializer<'de>,
@@ -166,6 +239,14 @@ macro_rules! task {
                     wire_name!($field $(=> $key)?), task!(@input $($marker)?),
                 ),)*
             ];
+        }
+    };
+    (@filename $this:ident filename $($rest:ident)*) => { $this.filename.as_mut() };
+    (@filename $this:ident $field:ident $($rest:ident)*) => { task!(@filename $this $($rest)*) };
+    (@filename $this:ident) => {
+        match $this.extra.get_mut("filename") {
+            Some(Value::String(path)) => Some(path),
+            _ => None,
         }
     };
     (@input) => { true };

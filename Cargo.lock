@@ -2493,14 +2493,12 @@ dependencies = [
 name = "maa-task-params"
 version = "0.1.0"
 dependencies = [
- "indexmap",
  "maa-question",
  "maa-types",
  "schemars",
  "serde",
  "serde_json",
  "serde_path_to_error",
- "thiserror 2.0.21",
  "yaml_serde",
 ]
 

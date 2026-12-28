@@ -455,7 +455,7 @@ mod tests {
 
     #[cfg(feature = "template")]
     #[test]
-    fn questions_and_partial_changes_use_the_parameter_type() {
+    fn questions_use_the_parameter_type() {
         let questions = json!({
             "times": {"type": "int"},
             "DrGrandet": {"default": false},
@@ -464,9 +464,6 @@ mod tests {
         });
         let inputs: fight::Inputs = serde_json::from_value(questions.clone()).unwrap();
         assert_eq!(json!(inputs), questions);
-        let patch = json!({"times": {"default_index": 1}, "future": {"allow_custom": false}});
-        let changes: fight::InputChanges = serde_json::from_value(patch.clone()).unwrap();
-        assert_eq!(json!(changes), patch);
         for invalid in [
             json!({"times": {"type": "string"}}),
             json!({"times": {"options": []}}),
@@ -474,8 +471,7 @@ mod tests {
             json!({"drops": {"type": "int"}}),
             json!({"client_type": {"type": "string"}}),
         ] {
-            assert!(serde_json::from_value::<fight::Inputs>(invalid.clone()).is_err());
-            assert!(serde_json::from_value::<fight::InputChanges>(invalid).is_err());
+            assert!(serde_json::from_value::<fight::Inputs>(invalid).is_err());
         }
         assert!(serde_json::from_value::<fight::Params>(json!({"server": "CN"})).is_err());
     }
