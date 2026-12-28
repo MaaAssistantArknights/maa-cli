@@ -120,11 +120,7 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@v2
       - name: Test
-        if: runner.environment == 'github-hosted'
-        run: cargo x test --clippy --install-core
-      - name: Test with preinstalled MaaCore
-        if: runner.environment == 'self-hosted'
-        run: XDG_DATA_HOME="${MAA_TEST_DATA_HOME:?MaaCore is not preinstalled}" cargo x test --clippy
+        run: cargo x test --clippy ${{ runner.environment == 'github-hosted' && '--install-core' || '' }}
 
   build-android:
     name: Build (Android, ${{ matrix.arch }})
@@ -286,11 +282,7 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - name: Coverage
-        if: runner.environment == 'github-hosted'
-        run: cargo x test --coverage all --install-core
-      - name: Coverage with preinstalled MaaCore
-        if: runner.environment == 'self-hosted'
-        run: XDG_DATA_HOME="${MAA_TEST_DATA_HOME:?MaaCore is not preinstalled}" cargo x test --coverage all
+        run: cargo x test --coverage all ${{ runner.environment == 'github-hosted' && '--install-core' || '' }}
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7
         with:
