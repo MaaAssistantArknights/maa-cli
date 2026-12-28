@@ -2367,7 +2367,6 @@ dependencies = [
  "constcat",
  "directories",
  "dunce",
- "log",
  "tempfile",
 ]
 

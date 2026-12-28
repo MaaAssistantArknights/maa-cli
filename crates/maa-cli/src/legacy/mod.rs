@@ -231,11 +231,6 @@ fn lock_device(state_dir: &Path, preset: Preset, address: &str) -> Result<Device
 }
 
 fn load_core(core: &CoreFiles) -> Result<()> {
-    if Assistant::loaded() {
-        debug!("MaaCore already loaded");
-        return Ok(());
-    }
-
     if let Some(lib_dir) = core.library() {
         debug!("Loading MaaCore from: {}", lib_dir.display());
         Assistant::load(lib_dir.join(MAA_CORE_LIB))
@@ -262,7 +257,7 @@ fn setup_core(cx: &RunContext) -> Result<()> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::env::{self, temp_dir};
+    use std::env;
 
     use maa_dirs::Dirs;
 
@@ -274,14 +269,11 @@ mod tests {
         if env::var_os("SKIP_CORE_TEST").is_some() {
             return;
         }
-        assert!(!Assistant::loaded());
         let core = CoreFiles::find(&Dirs::default()).unwrap();
         load_core(&core).unwrap();
         assert!(Assistant::loaded());
         load_core(&core).unwrap();
         assert!(Assistant::loaded());
-        Assistant::unload().unwrap();
-        assert!(!Assistant::loaded());
     }
 
     #[test]
@@ -304,8 +296,8 @@ mod tests {
 
     #[test]
     fn test_find_profile() {
-        let test_dir = temp_dir().join("maa_test_find_profile");
-        test_dir.ensure_clean().unwrap();
+        let temp_dir = tempfile::tempdir().unwrap();
+        let test_dir = temp_dir.path();
 
         let sample_str = r#"
             [connection]
@@ -315,36 +307,24 @@ mod tests {
         let mut sample_config = AsstConfig::default();
         sample_config.connection.address = Some("test_addr".to_owned());
 
-        assert_eq!(
-            find_profile(&test_dir, None).unwrap(),
-            AsstConfig::default()
-        );
+        assert_eq!(find_profile(test_dir, None).unwrap(), AsstConfig::default());
 
         let backcompat_path = test_dir.join("asst.toml");
         let default_path = test_dir.join("profiles").join("default.toml");
         let test_path = test_dir.join("profiles").join("test.toml");
 
         std::fs::write(&backcompat_path, sample_str).unwrap();
-        assert_eq!(find_profile(&test_dir, None).unwrap(), sample_config);
+        assert_eq!(find_profile(test_dir, None).unwrap(), sample_config);
         std::fs::remove_file(&backcompat_path).unwrap();
 
         std::fs::create_dir(test_dir.join("profiles")).unwrap();
 
         std::fs::write(&default_path, sample_str).unwrap();
-        assert_eq!(find_profile(&test_dir, None).unwrap(), sample_config);
+        assert_eq!(find_profile(test_dir, None).unwrap(), sample_config);
         std::fs::remove_file(&default_path).unwrap();
 
         std::fs::write(&test_path, sample_str).unwrap();
-        assert_eq!(
-            find_profile(&test_dir, None).unwrap(),
-            AsstConfig::default()
-        );
-        assert_eq!(
-            find_profile(&test_dir, Some("test")).unwrap(),
-            sample_config
-        );
-        std::fs::remove_file(&test_path).unwrap();
-
-        std::fs::remove_dir_all(&test_dir).unwrap();
+        assert_eq!(find_profile(test_dir, None).unwrap(), AsstConfig::default());
+        assert_eq!(find_profile(test_dir, Some("test")).unwrap(), sample_config);
     }
 }

@@ -1,6 +1,9 @@
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
-use std::ffi::{c_char, c_void};
+use std::{
+    ffi::{c_char, c_void},
+    path::Path,
+};
 
 use maa_ffi_string::ToCString;
 use maa_ffi_types::*;
@@ -14,8 +17,6 @@ mod error;
 use error::{AsstResult, BufferTooSmall};
 pub use error::{Error, Result};
 
-mod runtime_lifecycle;
-
 /// A safe and convenient wrapper of MaaCore Assistant API.
 ///
 /// The optional callback is heap-allocated (`Box<dyn Callback>`) and its
@@ -25,20 +26,73 @@ mod runtime_lifecycle;
 pub struct Assistant {
     handle: maa_sys::binding::AsstHandle,
     _callback: Option<Box<dyn Callback>>,
-    _guard: runtime_lifecycle::Guard,
 }
 
 impl Drop for Assistant {
     fn drop(&mut self) {
         // Destroy the handle before the callback is dropped to make sure the callback is not used
-        // after the Box is freed. The runtime guard is released after this call,
-        // keeping concurrent runtime changes blocked during destruction.
+        // after the Box is freed.
+        // Safety: self.handle was created by MaaCore and is not destroyed elsewhere.
         unsafe { maa_sys::binding::AsstDestroy(self.handle) };
     }
 }
 
 // Static Methods
 impl Assistant {
+    /// Load the shared library of MaaCore from the given path.
+    ///
+    /// With the `runtime` feature, MaaCore is loaded once and never unloaded;
+    /// subsequent calls do nothing. Without the `runtime` feature, this is a
+    /// no-op because MaaCore is linked at link time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the shared library or its symbols cannot be loaded,
+    /// or on Windows if the DLL search directory cannot be set.
+    pub fn load(path: impl AsRef<Path>) -> Result<()> {
+        #[cfg(feature = "runtime")]
+        {
+            let path = path.as_ref();
+            if maa_sys::binding::loaded() {
+                return Ok(());
+            }
+
+            #[cfg(target_os = "windows")]
+            if let Some(dir) = path.parent() {
+                use windows_strings::HSTRING;
+                use windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW;
+
+                if dir != Path::new(".") {
+                    // Safety: HSTRING::as_ptr returns a valid, NUL-terminated wide
+                    // string pointer that lives for the duration of this call.
+                    let code = unsafe { SetDllDirectoryW(HSTRING::from(dir).as_ptr()) };
+                    if code == 0 {
+                        windows_result::HRESULT::from_thread().ok()?;
+                    }
+                }
+            }
+
+            maa_sys::binding::load(path)?;
+        }
+        #[cfg(not(feature = "runtime"))]
+        let _ = path;
+        Ok(())
+    }
+
+    /// Check if the shared library of MaaCore is loaded.
+    ///
+    /// Always returns `true` without the `runtime` feature.
+    pub fn loaded() -> bool {
+        #[cfg(feature = "runtime")]
+        {
+            maa_sys::binding::loaded()
+        }
+        #[cfg(not(feature = "runtime"))]
+        {
+            true
+        }
+    }
+
     /// Set the user directory of the assistant.
     ///
     /// Must be called before `set_static_option` and `load_resource`.
@@ -68,11 +122,15 @@ impl Assistant {
 
     /// Get the version string of MaaCore.
     ///
-    /// In runtime mode, returns an error if MaaCore is not loaded or is changing.
+    /// With the `runtime` feature, returns [`Error::RuntimeNotLoaded`] if MaaCore
+    /// is not loaded.
     pub fn get_version() -> Result<String> {
-        let _guard = runtime_lifecycle::Guard::acquire()?;
-        // Safety: MaaCore returns a valid, NUL-terminated string. The runtime
-        // guard prevents load or unload until the string has been copied.
+        #[cfg(feature = "runtime")]
+        if !Self::loaded() {
+            return Err(Error::RuntimeNotLoaded);
+        }
+        // Safety: MaaCore returns a valid, NUL-terminated string, and the library
+        // stays loaded once loaded.
         let version =
             unsafe { std::ffi::CStr::from_ptr(maa_sys::binding::AsstGetVersion()).to_owned() };
         Ok(String::from_utf8(version.into_bytes())?)
@@ -98,8 +156,14 @@ impl Assistant {
 // Instance Methods
 impl Assistant {
     /// Create a new assistant instance without a callback.
+    ///
+    /// With the `runtime` feature, returns [`Error::RuntimeNotLoaded`] if MaaCore
+    /// is not loaded.
     pub fn new() -> Result<Self> {
-        let guard = runtime_lifecycle::Guard::acquire()?;
+        #[cfg(feature = "runtime")]
+        if !Self::loaded() {
+            return Err(Error::RuntimeNotLoaded);
+        }
 
         let handle = unsafe { maa_sys::binding::AsstCreate() };
         if handle.is_null() {
@@ -109,7 +173,6 @@ impl Assistant {
         Ok(Self {
             handle,
             _callback: None,
-            _guard: guard,
         })
     }
 
@@ -117,11 +180,17 @@ impl Assistant {
     ///
     /// Accepts any `C: Callback + 'static`, including plain functions, closures, or `Arc<C>`
     /// for sharing state with the caller (via the blanket impl on `Arc`).
+    ///
+    /// With the `runtime` feature, returns [`Error::RuntimeNotLoaded`] if MaaCore
+    /// is not loaded.
     pub fn new_with_callback<C: Callback + 'static>(callback: C) -> Result<Self> {
+        #[cfg(feature = "runtime")]
+        if !Self::loaded() {
+            return Err(Error::RuntimeNotLoaded);
+        }
+
         let boxed = Box::new(callback);
         let raw = &raw const *boxed as *mut c_void;
-
-        let guard = runtime_lifecycle::Guard::acquire()?;
 
         let handle = unsafe { maa_sys::binding::AsstCreateEx(Some(trampoline::<C>), raw) };
         if handle.is_null() {
@@ -131,7 +200,6 @@ impl Assistant {
         Ok(Self {
             handle,
             _callback: Some(boxed as Box<dyn Callback>),
-            _guard: guard,
         })
     }
 
@@ -329,8 +397,6 @@ mod tests {
     fn load_core() {
         assert!(Assistant::loaded());
         assert!(Assistant::load(std::path::Path::new("")).is_ok());
-        assert!(Assistant::loaded());
-        assert!(Assistant::unload().is_ok());
         assert!(Assistant::loaded());
     }
 }

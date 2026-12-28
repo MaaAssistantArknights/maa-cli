@@ -67,13 +67,9 @@ async fn latest(agent: &Client, endpoint: &str, cdk: &str, current: &str) -> Res
     if !status.is_success() {
         bail!("MirrorChyan request failed (HTTP {status})");
     }
-    let release = reply
+    reply
         .data
-        .context("MirrorChyan response has no release data")?;
-    if release.version_name.trim().is_empty() {
-        bail!("MirrorChyan response has no resource version");
-    }
-    Ok(release)
+        .context("MirrorChyan response has no release data")
 }
 
 fn download_url(release: &Release) -> Result<&str> {
@@ -126,9 +122,6 @@ fn install_archive(archive: &Path, writer: Writer<'_>, version: &str) -> Result<
         let path = entry
             .enclosed_name()
             .context("Unsafe path in MirrorChyan archive")?;
-        if path == Path::new("changes.json") {
-            bail!("MirrorChyan returned an incremental archive; a full snapshot is required");
-        }
         if !entry.is_file() || !path.starts_with("resource") {
             continue;
         }
@@ -304,19 +297,6 @@ mod tests {
     }
 
     #[test]
-    fn incremental_archive_preserves_previous_snapshot() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = seed_snapshot(tmp.path());
-        let package = tmp.path().join("resource.zip");
-        let mut entries = snapshot_entries();
-        entries.push(("changes.json", "{}"));
-        archive(&package, &entries);
-        let error = install_archive(&package, store.lock().unwrap(), "v1").unwrap_err();
-        assert!(error.to_string().contains("incremental archive"));
-        assert_unchanged(&store);
-    }
-
-    #[test]
     fn traversal_in_otherwise_valid_archive_is_rejected() {
         let tmp = tempfile::tempdir().unwrap();
         let store = seed_snapshot(tmp.path());
@@ -488,11 +468,6 @@ mod tests {
     async fn missing_metadata_or_http_error_is_not_success() {
         assert!(
             api_reply(503, r#"{"code":0,"data":{"version_name":"v1"}}"#, "fake")
-                .await
-                .is_err()
-        );
-        assert!(
-            api_reply(200, r#"{"code":0,"data":{"version_name":""}}"#, "fake")
                 .await
                 .is_err()
         );

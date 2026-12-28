@@ -17,7 +17,7 @@ dynamically at startup:
 maa-sys = { version = "...", features = ["runtime"] }
 ```
 
-Call `maa_sys::binding::load(path)` before using any other API:
+Call `maa_sys::binding::load(path)` before using any other API. The library is loaded only once and stays loaded; later calls to `load` do nothing.
 
 ```rust
 // Load by absolute path
