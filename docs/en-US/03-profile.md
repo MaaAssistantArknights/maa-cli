@@ -48,7 +48,7 @@ type = "Generic"
 
 In TOML, put `client_type` and `account` before the first table header, such as `[device]`. Anything you put under `[device]` becomes a device setting.
 
-Your server also determines whether you can switch accounts and report data, and sets the default [time zone](06-tasks.md#time-zones) for task conditions.
+Your server also determines whether you can switch accounts and report data, and which time zone [game time](06-tasks.md#time-zones) (`timezone: Game`) uses. Time conditions in task files use local time by default, regardless of the client.
 
 | `client_type` | Client | Time zone | Account switching | Reporting |
 | --- | --- | --- | --- | --- |

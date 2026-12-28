@@ -59,7 +59,7 @@ tasks:
 
 ## 条件
 
-在任务上设置 `if`，条件不满足时跳过该任务。所有条件只在启动任务时判断一次。例如，以下任务只在每天 16:00 至午夜之间进入信用商店购物：
+在任务上设置 `if`，条件不满足时跳过该任务。所有条件只在启动任务时判断一次。例如，以下任务只在本机时间每天 16:00 至午夜之间进入信用商店购物：
 
 ```yaml
 version: 2
@@ -88,31 +88,39 @@ tasks:
 
 ### 时区
 
-条件默认使用游戏服务器时间，时区由 profile 中的[客户端](03-profile.md#客户端)决定。每天从 04:00 开始计算，例如官服周二 03:00 仍算周一。
+条件默认使用本机时区，每天从 00:00 开始。用 `timezone` 可以指定其他时间，支持以下取值：
 
-指定 `timezone` 后，每天从 00:00 开始计算。填入相对 UTC 的小时偏移量，或用 `Local` 表示本地时区。例如，按 UTC+8 判断是否为周二：
+| `timezone` | 使用的时间 | 一天的开始 |
+| --- | --- | --- |
+| 省略或 `Local` | 本机时区 | 00:00 |
+| `Game` | profile 中[客户端](03-profile.md#客户端)服务器的游戏时间 | 04:00 |
+| 整数（-12 到 14） | UTC 小时偏移量，如 `8` 表示 UTC+8 | 00:00 |
+
+例如，按游戏时间判断是否为周二（官服周二 03:00 仍算周一）：
 
 ```yaml
-if: { weekdays: [Tue], timezone: 8 }
+if: { weekdays: [Tue], timezone: Game }
 ```
+
+任务文件中不能填写 `Official` 等客户端名称。用 `all`、`any`、`not` 组合条件时，要给每个子条件分别设置 `timezone`。
 
 ### 自定义周期
 
 每隔几天执行一次的任务，用 `divisor` 指定周期天数，`remainder` 指定周期中的第几天（从 0 开始）。例如，`{ divisor: 3, remainder: 1 }` 在每个三天周期的第二天成立。
 
-查看今天在三天周期中对应的 `remainder`：
+查看今天在三天周期中对应的 `remainder`（按本机时间）：
 
 ```bash
 maa remainder 3
 ```
 
-如果有 v2 的 `default` profile，`maa remainder` 按其中的客户端计算游戏日期，否则按本机日期计算。使用其他 profile 时，加上 `-p <名称>`。如果条件中写了 `timezone`，查询时改用 `--timezone` 指定相同的值。
+条件设置了 `timezone` 时，查询时也要用 `--timezone` 指定相同的时间：`Local` 或整数直接填写，`Game` 则换成客户端名称。例如，玩官服时运行 `maa remainder 3 --timezone Official`。
 
 ## 根据条件修改参数
 
 用 `overrides` 在指定条件下修改任务参数。每项用 `if` 指定条件，用 `params` 指定要修改的参数。默认只应用第一项满足条件的配置；都不满足时，仍按原参数执行。
 
-例如，有活动时使用游戏中当前或上次选中的关卡；没有活动时，周二、四、六选择 CE-6，其余时间选择 1-7。
+例如，有活动时使用游戏中当前或上次选中的关卡；没有活动时，周二、四、六选择 CE-6，其余时间选择 1-7。关卡按游戏日期开放，所以按星期选择关卡的 `weekdays` 条件要加 `timezone: Game`。
 
 ```yaml
 version: 2
@@ -122,13 +130,13 @@ tasks:
     overrides:
       - if: { on_side_story: true }
         params: { stage: "" }
-      - if: { weekdays: [Tue, Thu, Sat] }
+      - if: { weekdays: [Tue, Thu, Sat], timezone: Game }
         params: { stage: CE-6 }
 ```
 
 ### 多个条件同时生效
 
-将 `override_strategy` 设为 `merge` 后，所有满足条件的配置按顺序生效。例如，周二、四、六选择 CE-6，周末使用一天内过期的理智药。周六两项都生效。
+将 `override_strategy` 设为 `merge` 后，所有满足条件的配置按顺序生效。例如，按游戏日期的周二、四、六选择 CE-6，按本机时间的周末使用一天内过期的理智药。周六两项都生效。
 
 ```yaml
 version: 2
@@ -137,7 +145,7 @@ tasks:
     params: { stage: "1-7" }
     override_strategy: merge
     overrides:
-      - if: { weekdays: [Tue, Thu, Sat] }
+      - if: { weekdays: [Tue, Thu, Sat], timezone: Game }
         params: { stage: CE-6 }
       - if: { weekdays: [Sat, Sun] }
         params: { medicine_expire_days: 1 }
@@ -253,7 +261,7 @@ sessions:
 
 下面是一份比[快速开始](02-quickstart.md#自定义任务)更完整的任务清单。也可以参考仓库中的[日常任务示例](../../examples/tasks/daily.yaml)，其中还演示了如何在周日使用即将过期的理智药。
 
-这份清单依次执行基建换班、理智作战、公开招募、信用商店购物和领取奖励。没有活动时，在运行时选择关卡；有活动时，使用游戏中当前或上次选中的关卡，需提前在游戏中选好。信用商店购物仅在 16:00 至午夜之间执行。
+这份清单依次执行基建换班、理智作战、公开招募、信用商店购物和领取奖励。没有活动时，在运行时选择关卡；有活动时，使用游戏中当前或上次选中的关卡，需提前在游戏中选好。信用商店购物仅在本机时间 16:00 至午夜之间执行。
 
 ```yaml
 version: 2
@@ -281,13 +289,19 @@ tasks:
 
 每天换班三次，两天轮换六套方案。将六套方案写入 `$MAA_CONFIG_DIR/infrast/normal.json`，用 `plan_index` 选择方案，编号从 0 开始。
 
-用 `maa remainder 2` 查看今天对应哪一列。下表按游戏时间计算，一天从 04:00 开始，晚班跨过午夜后仍使用同一套方案。
+下表按游戏时间计算，一天从 04:00 开始，晚班跨过午夜后仍使用同一套方案，所以下面的周期条件和时间条件都写了 `timezone: Game`。
 
 | 班次 | 第一天（余数 0） | 第二天（余数 1） |
 | --- | --- | --- |
 | 04:00–12:00 | 方案 0 | 方案 3 |
 | 12:00–20:00 | 方案 1 | 方案 4 |
 | 20:00–次日 04:00 | 方案 2 | 方案 5 |
+
+用 `maa remainder 2 --timezone` 加客户端名称查看今天对应哪一列，客户端名称用 profile 中的 `client_type`。例如官服用：
+
+```bash
+maa remainder 2 --timezone Official
+```
 
 maa-cli 不读取方案文件中的时间段。下面的 `if` 只决定运行时选哪套方案。要自动换班，还需按[本机时间添加定时计划](07-background.md#定时运行)。
 
@@ -301,18 +315,18 @@ tasks:
       filename: normal.json # 位于 $MAA_CONFIG_DIR/infrast
     overrides:
       # 第一天
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "04:00", time_until: "12:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "04:00", time_until: "12:00", timezone: Game }] }
         params: { plan_index: 0 }
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "12:00", time_until: "20:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "12:00", time_until: "20:00", timezone: Game }] }
         params: { plan_index: 1 }
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "20:00", time_until: "04:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "20:00", time_until: "04:00", timezone: Game }] }
         params: { plan_index: 2 }
       # 第二天
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "04:00", time_until: "12:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "04:00", time_until: "12:00", timezone: Game }] }
         params: { plan_index: 3 }
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "12:00", time_until: "20:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "12:00", time_until: "20:00", timezone: Game }] }
         params: { plan_index: 4 }
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "20:00", time_until: "04:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "20:00", time_until: "04:00", timezone: Game }] }
         params: { plan_index: 5 }
 ```
 

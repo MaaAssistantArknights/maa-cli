@@ -165,11 +165,9 @@ fn main() -> Result<()> {
             }
         },
         Command::Activity { client } => activity::display_stage_activity(cx, client)?,
-        Command::Remainder {
-            divisor,
-            timezone,
-            profile,
-        } => println!("{}", run::remainder(cx, divisor, timezone, profile)?),
+        Command::Remainder { divisor, timezone } => {
+            println!("{}", run::remainder(divisor, timezone))
+        }
         Command::Cleanup { targets } => cleanup::cleanup(cx, &targets)?,
         Command::List => {
             print!("{}", tasks::Tasks::new()?)

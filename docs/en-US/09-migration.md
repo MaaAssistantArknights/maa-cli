@@ -18,7 +18,6 @@ v2 supports multiple accounts in sequence and checks your configuration before r
 | Parameter files in `overlays/` | Move the settings you still need to the command line or a [custom task](06-tasks.md), then move the old file out of the directory. The corresponding built-in task fails if the file is still there. |
 | `maa init` | Use `maa init <device-type>` to generate a v2 TOML profile. Choose a new name with `--name` to keep your v1 profile. |
 | `maa migrate wpf` | Generates v2 task files that require a v2 profile. |
-| `maa remainder` | Defaults to game time with a v2 profile. Add `--timezone=Local` to keep using local time. |
 
 ### Installation and updates
 
@@ -79,7 +78,7 @@ Migrate any other v1 tasks that share the profile first. Once you've verified ev
 | v1 | v2 |
 | --- | --- |
 | `variants` sets parameters and skips the task if nothing matches | [`if`](06-tasks.md#conditions) decides whether to run; [`overrides`](06-tasks.md#conditional-overrides) changes parameters. |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }` uses game time by default. |
+| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }` (client names are not accepted). |
 | `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | [`start_game` and `close_game`](06-tasks.md#starting-and-closing-the-game) launch the game before tasks and close it afterward by default. |
 | Interactive parameters in `params` | Move these to [`inputs`](06-tasks.md#runtime-inputs). |
 | `account_name` in `StartUp` | [`account`](03-profile.md#accounts) in the profile or [`sessions`](06-tasks.md#multiple-accounts) in the task file |

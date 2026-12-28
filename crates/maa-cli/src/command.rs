@@ -2,7 +2,6 @@ use std::{num::NonZeroU32, path::PathBuf};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use clap_complete::{ArgValueCompleter, Shell};
-use maa_config::task::TimeZone;
 use maa_daemon::RunId;
 use maa_types::ClientType;
 
@@ -253,15 +252,12 @@ pub(crate) enum Command {
     Remainder {
         /// The value of divisor
         divisor: NonZeroU32,
-        /// Time zone of the date, `Local` or a UTC offset in hours
+        /// Time zone of the date: `Local` (default), a UTC offset in hours, or a client name
         ///
-        /// By default, this is the game time for the client of the profile, where the day changes
-        /// at 04:00. Without a profile of config v2, it is `Local`.
+        /// With a client name such as `Official`, the date is the game date of that client's
+        /// server, where the day changes at 04:00. Otherwise the day changes at midnight.
         #[arg(long, allow_negative_numbers = true)]
-        timezone: Option<TimeZone>,
-        /// Name of the profile whose client decides the game time
-        #[arg(short, long, conflicts_with = "timezone")]
-        profile: Option<String>,
+        timezone: Option<run::RemainderTimeZone>,
     },
     /// Delete caches, logs and the files installed by maa-cli 0.7 that are no longer used
     Cleanup {
@@ -907,26 +903,31 @@ mod test {
 
     #[test]
     fn remainder() {
+        use maa_config::task::TimeZone;
+        use run::RemainderTimeZone;
+
         assert_matches!(
             parse_from(["maa", "remainder", "3"]).command,
             Command::Remainder {
                 divisor,
                 timezone: None,
-                profile: None,
             } if divisor.get() == 3
         );
 
         assert_matches!(
             parse_from(["maa", "remainder", "3", "--timezone", "-11"]).command,
             Command::Remainder {
-                timezone: Some(TimeZone::Utc(-11)),
+                timezone: Some(RemainderTimeZone(TimeZone::Utc(-11), _)),
                 ..
             }
         );
 
         assert_matches!(
-            parse_from(["maa", "remainder", "3", "-p", "global"]).command,
-            Command::Remainder { profile: Some(profile), .. } if profile == "global"
+            parse_from(["maa", "remainder", "3", "--timezone", "Official"]).command,
+            Command::Remainder {
+                timezone: Some(RemainderTimeZone(TimeZone::Game, ClientType::Official)),
+                ..
+            }
         );
     }
 

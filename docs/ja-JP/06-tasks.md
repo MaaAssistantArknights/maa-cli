@@ -59,7 +59,7 @@ tasks:
 
 ## 条件
 
-タスクに `if` を設定すると、条件を満たさない場合にスキップします。条件判定は実行開始時の 1 回だけです。次の例では毎日 16:00 から深夜 0 時までの間だけ FP 交換所で買い物をします。
+タスクに `if` を設定すると、条件を満たさない場合にスキップします。条件判定は実行開始時の 1 回だけです。次の例ではローカル時刻で毎日 16:00 から深夜 0 時までの間だけ FP 交換所で買い物をします。
 
 ```yaml
 version: 2
@@ -88,31 +88,39 @@ tasks:
 
 ### タイムゾーン
 
-既定ではプロファイルの[クライアント](03-profile.md#クライアント)に対応するゲームサーバーの時刻で判定します。日付は毎日 04:00 に変わるため、例えば中国大陸公式版の火曜 03:00 はまだ月曜扱いです。
+条件は既定で PC のタイムゾーンを使い、1 日は 00:00 に始まります。`timezone` で次の値を指定できます。
 
-`timezone` を指定すると日付の境界が 00:00 になります。UTC との差を時間単位で指定するか、ローカルタイムゾーンなら `Local` を指定します。UTC+8 で火曜かどうかを判定する例です。
+| `timezone` | 使う時刻 | 1 日の始まり |
+| --- | --- | --- |
+| 省略または `Local` | PC のタイムゾーン | 00:00 |
+| `Game` | プロファイルの[クライアント](03-profile.md#クライアント)のサーバーのゲーム内時刻 | 04:00 |
+| 整数（-12〜14） | UTC との差（時間）。`8` なら UTC+8 | 00:00 |
+
+ゲーム内時刻で火曜かどうかを判定する例です（中国大陸公式版では火曜 03:00 でもまだ月曜扱いです）。
 
 ```yaml
-if: { weekdays: [Tue], timezone: 8 }
+if: { weekdays: [Tue], timezone: Game }
 ```
+
+タスクファイルの `timezone` に `Official` などのクライアント名は指定できません。`all`、`any`、`not` で条件を組み合わせるときは、サブ条件ごとに `timezone` を設定してください。
 
 ### 独自の周期
 
 数日おきに実行するには、`divisor` で周期の日数、`remainder` で周期内の何日目か（0 始まり）を指定します。例えば `{ divisor: 3, remainder: 1 }` は 3 日周期の 2 日目に成立します。
 
-3 日周期での今日の `remainder` を確認します。
+ローカル時刻で、3 日周期での今日の `remainder` を確認します。
 
 ```bash
 maa remainder 3
 ```
 
-v2 の `default` プロファイルがあれば `maa remainder` はそのクライアントのゲーム内日付を使い、なければ PC の日付を使います。別のプロファイルは `-p <名前>` で指定します。条件に `timezone` を書いた場合は、代わりに `--timezone` で同じ値を指定してください。
+条件に `timezone` を設定している場合は、確認時にも `--timezone` で同じ時刻を指定します。`Local` や整数はそのまま書き、`Game` はクライアント名に置き換えます。例えば中国大陸公式版なら `maa remainder 3 --timezone Official` を実行します。
 
 ## 条件によるパラメーターの変更
 
 `overrides` で条件に応じてパラメーターを変更します。各項目の `if` に条件、`params` に変更内容を書きます。既定では最初に一致した項目だけを適用し、一致しなければ元の設定を使います。
 
-次の例ではイベント中はゲーム内で現在または前回選んだステージを使います。それ以外は火・木・土曜に CE-6、ほかの日に 1-7 を周回します。
+次の例ではイベント中はゲーム内で現在または前回選んだステージを使います。それ以外は火・木・土曜に CE-6、ほかの日に 1-7 を周回します。ステージはゲーム内の日付で開放されるため、曜日でステージを選ぶ `weekdays` 条件には `timezone: Game` を付けます。
 
 ```yaml
 version: 2
@@ -122,13 +130,13 @@ tasks:
     overrides:
       - if: { on_side_story: true }
         params: { stage: "" }
-      - if: { weekdays: [Tue, Thu, Sat] }
+      - if: { weekdays: [Tue, Thu, Sat], timezone: Game }
         params: { stage: CE-6 }
 ```
 
 ### 複数の条件の同時適用
 
-`override_strategy` を `merge` にすると、一致する項目をすべて順に適用します。次の例では火・木・土曜は CE-6 を選び、週末は期限まで 1 日以内の理性回復剤を使います。土曜は両方が適用されます。
+`override_strategy` を `merge` にすると、一致する項目をすべて順に適用します。次の例ではゲーム内の日付で火・木・土曜は CE-6 を選び、ローカル時刻の週末は期限まで 1 日以内の理性回復剤を使います。土曜は両方が適用されます。
 
 ```yaml
 version: 2
@@ -137,7 +145,7 @@ tasks:
     params: { stage: "1-7" }
     override_strategy: merge
     overrides:
-      - if: { weekdays: [Tue, Thu, Sat] }
+      - if: { weekdays: [Tue, Thu, Sat], timezone: Game }
         params: { stage: CE-6 }
       - if: { weekdays: [Sat, Sun] }
         params: { medicine_expire_days: 1 }
@@ -253,7 +261,7 @@ sessions:
 
 [クイックスタート](02-quickstart.md#カスタムタスク)よりも多くのタスクを組み合わせた例です。リポジトリの[日課の設定例](../../examples/tasks/daily.yaml)では日曜に期限間近の理性回復剤を使う方法も紹介しています。
 
-基地の配置交代、作戦、公開求人、FP 交換、報酬受け取りの順に実行します。イベントがなければ実行時にステージを選びます。イベント中は現在または前回選択したステージを使うので、事前にゲーム内で選んでください。FP 交換は 16:00 から深夜 0 時までの間だけ行います。
+基地の配置交代、作戦、公開求人、FP 交換、報酬受け取りの順に実行します。イベントがなければ実行時にステージを選びます。イベント中は現在または前回選択したステージを使うので、事前にゲーム内で選んでください。FP 交換はローカル時刻の 16:00 から深夜 0 時までの間だけ行います。
 
 ```yaml
 version: 2
@@ -281,13 +289,19 @@ tasks:
 
 毎日 3 回、2 日で六つの配置プランを順に使います。六つのプランを `$MAA_CONFIG_DIR/infrast/normal.json` にまとめ、`plan_index` で 0 から始まる番号を指定します。
 
-`maa remainder 2` で今日がどちらの列か確認します。表はゲーム内時刻で、1 日は 04:00 に始まります。夜勤は深夜 0 時を過ぎても同じプランです。
+表はゲーム内時刻で、1 日は 04:00 に始まり、夜勤は深夜 0 時を過ぎても同じプランです。そのため、以下の周期条件と時間条件の両方に `timezone: Game` を指定しています。
 
 | シフト | 1 日目（余り 0） | 2 日目（余り 1） |
 | --- | --- | --- |
 | 04:00–12:00 | プラン 0 | プラン 3 |
 | 12:00–20:00 | プラン 1 | プラン 4 |
 | 20:00–翌日 04:00 | プラン 2 | プラン 5 |
+
+`maa remainder 2 --timezone` にクライアント名（プロファイルの `client_type`）を付けて実行すると、今日がどちらの列か確認できます。中国大陸公式版の場合：
+
+```bash
+maa remainder 2 --timezone Official
+```
 
 maa-cli は配置プラン内の時間帯を読み取りません。以下の `if` は実行時のプラン選択だけを行います。自動で交代するには別途 [PC の現地時刻でスケジュールを登録](07-background.md#定期実行)してください。
 
@@ -301,18 +315,18 @@ tasks:
       filename: normal.json # $MAA_CONFIG_DIR/infrast に配置
     overrides:
       # 1 日目
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "04:00", time_until: "12:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "04:00", time_until: "12:00", timezone: Game }] }
         params: { plan_index: 0 }
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "12:00", time_until: "20:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "12:00", time_until: "20:00", timezone: Game }] }
         params: { plan_index: 1 }
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "20:00", time_until: "04:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "20:00", time_until: "04:00", timezone: Game }] }
         params: { plan_index: 2 }
       # 2 日目
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "04:00", time_until: "12:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "04:00", time_until: "12:00", timezone: Game }] }
         params: { plan_index: 3 }
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "12:00", time_until: "20:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "12:00", time_until: "20:00", timezone: Game }] }
         params: { plan_index: 4 }
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "20:00", time_until: "04:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "20:00", time_until: "04:00", timezone: Game }] }
         params: { plan_index: 5 }
 ```
 

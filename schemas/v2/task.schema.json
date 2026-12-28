@@ -1183,7 +1183,10 @@
         "timezone": {
           "anyOf": [
             {
-              "const": "Local"
+              "enum": [
+                "Local",
+                "Game"
+              ]
             },
             {
               "type": "integer",
@@ -1191,7 +1194,7 @@
               "maximum": 14
             }
           ],
-          "description": "`Local` or the hours ahead of UTC, the time of the game server if omitted."
+          "description": "`Local`, `Game` or the hours ahead of UTC, `Local` if omitted. Only `Game` starts days at\n04:00."
         }
       },
       "oneOf": [

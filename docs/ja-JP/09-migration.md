@@ -18,7 +18,6 @@ v2 では複数アカウントへの順次ログイン（対応サーバーの�
 | `overlays/` 内のパラメーターファイル | 必要な項目をコマンドラインか[カスタムタスク](06-tasks.md)に移し、元のファイルを移動します。残っていると対応する組み込みタスクがエラーになります。 |
 | `maa init` | `maa init <端末の種類>` で TOML 形式の v2 プロファイルを生成します。元の v1 設定を残すには `--name` で別名を指定します。 |
 | `maa migrate wpf` | 生成されるタスクファイルは v2 形式です。v2 プロファイルと組み合わせてください。 |
-| `maa remainder` | v2 プロファイルがある場合は既定でゲーム内時刻を使います。従来どおり現地時刻を使うには `--timezone=Local` を付けます。 |
 
 ### インストールと更新
 
@@ -79,7 +78,7 @@ maa run daily-v2 -p main
 | v1 | v2 |
 | --- | --- |
 | `variants` でパラメーターを決め、一致しなければスキップ | [`if`](06-tasks.md#条件) で実行の可否を決め、[`overrides`](06-tasks.md#条件によるパラメーターの変更) でパラメーターを変更 |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }`。既定ではゲーム内時刻で判定 |
+| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }`（クライアント名は指定不可） |
 | `StartUp` と `CloseDown` タスク、または `startup` と `closedown` | [`start_game` と `close_game`](06-tasks.md#ゲームの起動と終了)。既定で実行前に起動し、終了後にゲームを閉じる |
 | 対話入力する項目は `params` に記述 | [`inputs`](06-tasks.md#実行時のパラメーター入力) に記述 |
 | `StartUp` の `account_name` | プロファイルの [`account`](03-profile.md#アカウント) またはタスクファイルの [`sessions`](06-tasks.md#複数アカウント) |

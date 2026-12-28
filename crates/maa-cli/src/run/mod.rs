@@ -7,6 +7,7 @@ mod v2;
 use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
+    str::FromStr,
     sync::{Arc, atomic::AtomicBool},
 };
 
@@ -14,6 +15,7 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use log::warn;
 use maa_config::task::{TimeZone, current_remainder};
+use maa_types::ClientType;
 use signal_hook::consts::TERM_SIGNALS;
 pub(crate) use v2::{ActiveRun, Summary, click, screencap};
 
@@ -131,38 +133,46 @@ pub fn stop_device(app: &AppContext, profile: Option<String>) -> Result<()> {
     )?
 }
 
-/// Returns the remainder of the current day in a cycle of `divisor` days.
-///
-/// Without a time zone, it is the game time for the client of the profile. If there is no default
-/// profile of config v2, it is the local time, which is the default of config v1.
-pub fn remainder(
-    app: &AppContext,
-    divisor: NonZeroU32,
-    timezone: Option<TimeZone>,
-    profile: Option<String>,
-) -> Result<u32> {
-    let args = CommonArgs {
-        profile,
-        ..CommonArgs::default()
-    };
-    let runner = if timezone.is_some() {
-        None
-    } else if args.profile.is_some() {
-        Some(v2::Runner::new(app, &args)?)
-    } else {
-        v2::Runner::find(app, &args)?
-    };
-    let default = if runner.is_some() {
-        TimeZone::Game
-    } else {
-        TimeZone::Local
-    };
-    let client_type = runner.map(|runner| runner.client_type());
-    Ok(current_remainder(
-        divisor,
-        timezone.unwrap_or(default),
-        client_type.unwrap_or_default(),
-    ))
+/// The `--timezone` of `maa remainder`, with the client for game time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemainderTimeZone(pub TimeZone, pub ClientType);
+
+impl FromStr for RemainderTimeZone {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        match text {
+            "Local" => return Ok(Self(TimeZone::Local, ClientType::default())),
+            "Game" => {
+                return Err(
+                    "use the name of a client such as `Official` instead of `Game`".to_owned(),
+                );
+            }
+            _ => {}
+        }
+        if let Ok(hours) = text.parse::<i64>()
+            && let Some(hours) = i8::try_from(hours)
+                .ok()
+                .filter(|hours| (-12..=14).contains(hours))
+        {
+            return Ok(Self(TimeZone::Utc(hours), ClientType::default()));
+        }
+        if !text.is_empty()
+            && let Ok(client_type) = text.parse::<ClientType>()
+        {
+            return Ok(Self(TimeZone::Game, client_type));
+        }
+        Err("`timezone` must be `Local`, a UTC offset from -12 to 14, or a client name such as `Official`".to_owned())
+    }
+}
+
+/// Returns the remainder of the current day in a cycle of `divisor` days, in local time by default.
+pub fn remainder(divisor: NonZeroU32, timezone: Option<RemainderTimeZone>) -> u32 {
+    let RemainderTimeZone(timezone, client_type) = timezone.unwrap_or(RemainderTimeZone(
+        TimeZone::default(),
+        ClientType::default(),
+    ));
+    current_remainder(divisor, timezone, client_type)
 }
 
 pub(crate) fn task_file(app: &AppContext, path: &Path) -> PathBuf {

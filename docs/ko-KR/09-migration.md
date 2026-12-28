@@ -18,7 +18,6 @@ v2는 여러 계정에 순서대로 로그인할 수 있으며 작업 실행 전
 | `overlays/`의 매개변수 파일 | 필요한 매개변수를 명령줄이나 [사용자 지정 작업](06-tasks.md)에 옮기고 원본 파일을 다른 곳으로 이동하세요. 기존 파일이 남아 있으면 해당 기본 작업 실행 시 오류가 발생합니다. |
 | `maa init` | `maa init <기기 유형>`으로 TOML 형식의 v2 프로필을 생성합니다. 기존 v1 설정을 유지하려면 `--name`으로 새 이름을 지정하세요. |
 | `maa migrate wpf` | 생성되는 작업 파일은 v2 형식이므로 v2 프로필과 함께 사용해야 합니다. |
-| `maa remainder` | v2 프로필이 있으면 기본적으로 게임 시각을 기준으로 계산합니다. 현지 시각을 계속 사용하려면 `--timezone=Local`을 추가하세요. |
 
 ### 설치 및 업데이트
 
@@ -79,7 +78,7 @@ maa run daily-v2 -p main
 | v1 | v2 |
 | --- | --- |
 | `variants`로 작업 매개변수를 결정하고 일치하는 항목이 없으면 작업 생략 | [`if`](06-tasks.md#조건)로 실행 여부를 결정하고 [`overrides`](06-tasks.md#조건에-따라-매개변수-변경하기)로 매개변수 변경 |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }`. 기본적으로 게임 시각 기준 |
+| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }`(클라이언트 이름 지정 불가) |
 | `StartUp`과 `CloseDown` 작업 또는 `startup`과 `closedown` | [`start_game`과 `close_game`](06-tasks.md#게임-시작과-종료). 기본적으로 작업 전 게임 실행, 작업 후 게임 종료 |
 | 대화형 입력 매개변수를 `params`에 작성 | [`inputs`](06-tasks.md#실행-시-매개변수-입력하기)에 작성 |
 | `StartUp`의 `account_name` | 프로필의 [`account`](03-profile.md#계정) 또는 작업 파일의 [`sessions`](06-tasks.md#여러-계정-사용하기) |

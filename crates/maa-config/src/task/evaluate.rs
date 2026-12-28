@@ -420,7 +420,7 @@ tasks:
       stage: { id: stage, options: ["1-7", "CE-6"], default_index: 1 }
       medicine: { id: medicine, default: 0 }
   - type: Mall
-    if: { time_from: "16:00" }
+    if: { time_from: "16:00", timezone: Game }
     params: { shopping: true }
 sessions:
   - account: "1234"
@@ -584,7 +584,10 @@ sessions:
         let TaskOutcome::Skipped(SkipReason::Condition(condition)) = &mall.outcome else {
             panic!("the shop is not open yet");
         };
-        assert_eq!(condition.to_string(), "time_from: \"16:00:00\"");
+        assert_eq!(
+            condition.to_string(),
+            "time_from: \"16:00:00\", timezone: Game"
+        );
     }
 
     #[test]
@@ -637,9 +640,9 @@ sessions: [{ account: main, set: { medicine: 1 } }, { account: alt }]
     #[test]
     fn overrides_apply_in_order() {
         const OVERRIDES: &str = "params: { stage: x, drops: { a: 1 } }, overrides: [\
-             { if: { weekdays: [Mon] }, params: { stage: a } }, \
-             { if: { weekdays: [Tue] }, params: { stage: b, drops: { b: 2 } } }, \
-             { if: { weekdays: [Tue] }, params: { stage: c, times: 1 } }]";
+             { if: { weekdays: [Mon], timezone: Game }, params: { stage: a } }, \
+             { if: { weekdays: [Tue], timezone: Game }, params: { stage: b, drops: { b: 2 } } }, \
+             { if: { weekdays: [Tue], timezone: Game }, params: { stage: c, times: 1 } }]";
         assert_eq!(
             fight_params(OVERRIDES),
             json!({ "stage": "b", "drops": { "a": 1, "b": 2 } })
@@ -651,7 +654,7 @@ sessions: [{ account: main, set: { medicine: 1 } }, { account: alt }]
         assert_eq!(
             fight_params(
                 "params: { stage: x }, overrides: \
-                 [{ if: { weekdays: [Mon] }, params: { stage: a } }]"
+                 [{ if: { weekdays: [Mon], timezone: Game }, params: { stage: a } }]"
             ),
             json!({ "stage": "x" })
         );
@@ -665,7 +668,7 @@ tasks:
   - type: Fight
     inputs: { stage: { id: stage, type: string }, medicine: { id: medicine, default: 0 } }
     overrides:
-      - if: { weekdays: [Tue] }
+      - if: { weekdays: [Tue], timezone: Game }
         params: { stage: AP-5 }
         inputs: { medicine: { default: 5 } }
 "#;
@@ -687,8 +690,8 @@ tasks:
     inputs: { stage: { id: stage, default: "1-7" } }
     override_strategy: merge
     overrides:
-      - { if: { weekdays: [Tue] }, params: { stage: AP-5 } }
-      - { if: { weekdays: [Tue] }, inputs: { stage: { description: a stage } } }
+      - { if: { weekdays: [Tue], timezone: Game }, params: { stage: AP-5 } }
+      - { if: { weekdays: [Tue], timezone: Game }, inputs: { stage: { description: a stage } } }
 "#;
         assert_eq!(
             Run::new(yaml).error(),
@@ -703,7 +706,7 @@ tasks:
 version: 2
 tasks:
   - type: Mall
-    if: { all: [{ weekdays: [Mon] }, { on_side_story: true }] }
+    if: { all: [{ weekdays: [Mon], timezone: Game }, { on_side_story: true }] }
   - type: Award
     if: { on_side_story: true }
 "#;
@@ -739,7 +742,7 @@ tasks:
         let yaml = r#"
 version: 2
 tasks:
-  - { type: Mall, if: { weekdays: [Mon] } }
+  - { type: Mall, if: { weekdays: [Mon], timezone: Game } }
   - { type: Fight, params: { enable: false }, inputs: { stage: { type: string } } }
 sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
 "#;

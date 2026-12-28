@@ -204,7 +204,7 @@ source <(MAA_COMPLETE=bash maa)
 | `maa daemon`、`maa ps`、`maa watch`、`maa cancel` | 管理[背景服務](07-background.md#背景服務)和任務 |
 | `maa install`、`maa update`、`maa hot-update`、`maa self update` | [安裝](01-install.md)和[更新](08-update.md) |
 | `maa activity [用戶端]` | 查看目前開放的活動和關卡，預設為陸服官方版；繁中服請用 `maa activity txwy` |
-| `maa remainder <週期>` | 計算當天在[自訂週期](06-tasks.md#自訂週期)裡的餘數 |
+| `maa remainder <週期>` | 計算當天在[自訂週期](06-tasks.md#自訂週期)裡的餘數，可用 `--timezone` 指定時區或用戶端 |
 | `maa dir <目錄>` | 印出目錄路徑，例如 `maa dir config` 看設定目錄 |
 | `maa version` | 查看 maa-cli 和 MaaCore 版本 |
 | `maa convert <輸入> [輸出]` | 在 TOML、YAML 和 JSON 之間轉換格式 |
