@@ -189,7 +189,7 @@ These tasks have detailed results:
 
 ## Logs
 
-The default log level is `Info`, which shows task progress. `-q` shows only warnings and errors, `-v` adds debug details and `-vv` also shows raw messages from MaaCore. The environment variable `MAA_LOG` also sets the level, which is `Error`, `Warn`, `Info`, `Debug` or `Trace`.
+By default, only warnings and errors are printed. `-v` prints the progress, and each further `v` prints more details, such as `-vv`. `-q` does the opposite. The environment variable `MAA_LOG` also sets the level, which is `Error`, `Warn`, `Info`, `Debug` or `Trace`.
 
 With a v2 profile, the command and `maa watch` display the same kinds of task events. When switching accounts, maa-cli shows the name MaaCore reads from the game screen. Even at `Trace`, maa-cli omits raw MaaCore callbacks and report requests. `Trace` shows when subtasks start, finish or stop, along with unrecognized message or step names. `Malformed` marks a known message with missing or invalid data.
 

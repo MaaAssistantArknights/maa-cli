@@ -24,6 +24,10 @@ Profile 使用旧的 v1 格式，`maa fight` 等预定义任务只支持 v2。�
 
 使用 `on_side_story` 条件时需要活动信息，运行 `maa hot-update` 下载。它通常在运行任务时自动更新，但是 `--dry-run` 不会更新。
 
+## 看不到任务的进度
+
+默认只输出警告和错误，加上 `-v` 输出进度，参见[日志](usage.md#日志)。
+
 ## 下载 MaaCore 或者资源失败
 
 参见[下载较慢](cli-config.md#下载较慢)。

@@ -127,15 +127,15 @@ See [slow downloads](cli-config.md#slow-downloads) if the download is slow or fa
 2. Start the emulator or connect the device. Then start the game and log in:
 
    ```bash
-   maa startup
+   maa startup -v
    ```
 
-   If the connection fails, see [cannot connect to the device](faq.md#cannot-connect-to-the-device).
+   `-v` prints the progress. If the connection fails, see [cannot connect to the device](faq.md#cannot-connect-to-the-device).
 
 3. Fight 1-7 once:
 
    ```bash
-   maa fight 1-7 --times 1
+   maa fight 1-7 --times 1 -v
    ```
 
 Next, look at the other [predefined tasks](usage.md#predefined-tasks), or write your own [custom tasks](tasks.md).
