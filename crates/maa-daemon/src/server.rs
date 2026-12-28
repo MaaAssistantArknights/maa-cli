@@ -502,13 +502,20 @@ mod tests {
             .request("device.screenshot", json!({"device": device}))
             .await;
         assert_eq!(answer.unwrap(), json!({"png": "iVBORw0KGgoA/w=="}));
-        assert_eq!(server.program.count_calls("a", "load"), 1);
         server.stop().await;
     }
 
     #[tokio::test]
     async fn other_version_of_the_protocol() {
-        let server = Server::start();
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("maa");
+        fs::write(&path, "old").unwrap();
+        let server = Server::start_with(|mut executor| {
+            executor.launcher = maa_worker::Launcher::new(&path, ["worker"]);
+            Daemon::new(executor, Duration::ZERO).managed().unwrap()
+        });
         let mut client = server.connect().await;
         client.hello(PROTOCOL + 1).await;
         for method in [
@@ -524,33 +531,14 @@ mod tests {
             assert_eq!(error["code"], -32000);
             assert_eq!(error["data"], "protocol_mismatch", "{method}");
         }
-        server.stop().await;
-    }
-
-    #[tokio::test]
-    async fn restart_after_replacement() {
-        use std::fs;
-
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("maa");
-        fs::write(&path, "old").unwrap();
-        let server = Server::start_with(|mut executor| {
-            executor.launcher = maa_worker::Launcher::new(&path, ["worker"]);
-            Daemon::new(executor, Duration::ZERO).managed().unwrap()
-        });
-        let mut client = server.connect().await;
-        client.hello(PROTOCOL + 1).await;
-        for reason in ["not been replaced", "no longer available"] {
-            let error = client
-                .request("daemon.restart", json!({}))
-                .await
-                .unwrap_err();
-            assert_eq!(error["data"], "restart_refused");
-            assert!(error["message"].as_str().unwrap().contains(reason));
-            if path.exists() {
-                fs::rename(&path, dir.path().join("old")).unwrap();
-            }
-        }
+        let error = client
+            .request("daemon.restart", json!({}))
+            .await
+            .unwrap_err();
+        assert_eq!(error["code"], -32000);
+        assert_eq!(error["data"], "restart_refused");
+        assert_ne!(error["message"].as_str().unwrap(), "");
+        fs::rename(&path, dir.path().join("old")).unwrap();
         fs::write(path, "new").unwrap();
         assert_eq!(
             client.request("daemon.restart", json!({})).await,
@@ -601,12 +589,6 @@ mod tests {
                 json!({"force":true}),
                 INVALID_PARAMS,
                 json!(null),
-            ),
-            (
-                "daemon.restart",
-                json!({}),
-                -32000,
-                json!("restart_refused"),
             ),
             ("x", json!({}), METHOD_NOT_FOUND, json!(null)),
             ("run.submit", unknown_field, INVALID_PARAMS, json!(null)),

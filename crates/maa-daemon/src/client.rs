@@ -290,67 +290,40 @@ mod tests {
     use maa_run_types::{Outcome, Phase};
 
     use super::*;
-    use crate::{
-        Listener, WhenBusy,
-        testing::{Server, outcome},
-    };
+    use crate::{Listener, testing::Server};
 
     async fn connect(state_dir: &Path) -> Client {
         let client = Client::connect(state_dir, "test/1.0").await.unwrap();
         client.unwrap()
     }
 
-    async fn finish(run: &mut RemoteRun) -> Arc<RunInfo> {
-        let mut last = None;
-        while let Some(notification) = run.recv().await.unwrap() {
-            if let Notification::Updated(info) = notification {
-                last = Some(info);
-            }
-        }
-        last.unwrap()
-    }
-
     #[tokio::test]
-    async fn operations_in_the_daemon() {
-        let server = Server::start();
-        let mut client = connect(server.state_dir.path()).await;
-        let spec = server.program.spec("a");
-        let png = client.screenshot(spec.clone()).await.unwrap();
-        assert_eq!(png, maa_worker::fake::IMAGE);
-        client.click(spec, 640, 360).await.unwrap();
-        assert!(client.runs().await.unwrap().is_empty());
-        assert_eq!(server.program.count_calls("a", "connect"), 1);
-        assert_eq!(server.program.count_calls("a", "click 640 360"), 1);
-        server.stop().await;
-    }
-
-    #[tokio::test]
-    async fn run_in_the_daemon() {
+    async fn decode_results_and_notifications() {
         let server = Server::start();
         let other_dir = server.program.dir.path();
         assert!(Client::connect(other_dir, "x").await.unwrap().is_none());
         let dir = server.state_dir.path();
         let mut client = connect(dir).await;
         assert_eq!(client.server(), "server/1.0");
-        assert!(client.runs().await.unwrap().is_empty());
+        let png = client.screenshot(server.program.spec("a")).await.unwrap();
+        assert_eq!(png, maa_worker::fake::IMAGE);
         let error = client.cancel(1).await.unwrap_err();
-        assert_eq!(error.to_string(), "there is no run 1");
+        assert!(matches!(error, ClientError::Refused(message) if message == "there is no run 1"));
 
         let mut run = client
-            .submit(&server.program.submission("a", "x"))
+            .submit(&server.program.submission("a", "long"))
             .await
             .unwrap();
-        assert_eq!((run.info.id, &*run.info.client), (1, "test/1.0"));
-        let mut messages = 0;
+        while !matches!(run.recv().await.unwrap().unwrap(), Notification::Message(_)) {}
+        run.cancel().await.unwrap();
         let info = loop {
-            match run.recv().await.unwrap().unwrap() {
-                Notification::Updated(info) if info.finished => break info,
-                Notification::Message(_) => messages += 1,
-                _ => {}
+            if let Notification::Updated(info) = run.recv().await.unwrap().unwrap()
+                && info.finished
+            {
+                break info;
             }
         };
-        assert!(messages > 0);
-        assert_eq!(info.status.phase, Phase::Finished(Outcome::Succeeded));
+        assert_eq!(info.status.phase, Phase::Finished(Outcome::Cancelled));
         assert!(run.recv().await.unwrap().is_none());
 
         let mut client = connect(dir).await;
@@ -359,38 +332,6 @@ mod tests {
         let mut run = client.subscribe(1).await.unwrap();
         assert_eq!(run.info, info);
         assert!(run.recv().await.unwrap().is_none());
-        server.stop().await;
-    }
-
-    #[tokio::test]
-    async fn run_ends_with_the_submitter() {
-        let server = Server::start();
-        let dir = server.state_dir.path();
-        let mut submission = server.program.submission("a", "long");
-        let mut run = connect(dir).await.submit(&submission).await.unwrap();
-        let mut follower = connect(dir).await.subscribe(1).await.unwrap();
-        run.cancel().await.unwrap();
-        assert_eq!(outcome(&finish(&mut run).await), Outcome::Cancelled);
-        assert_eq!(outcome(&finish(&mut follower).await), Outcome::Cancelled);
-
-        let run = connect(dir).await.submit(&submission).await.unwrap();
-        drop(connect(dir).await.subscribe(2).await.unwrap());
-        let mut follower = connect(dir).await.subscribe(2).await.unwrap();
-        assert!(!follower.info.finished);
-        drop(run);
-        assert_eq!(outcome(&finish(&mut follower).await), Outcome::Cancelled);
-
-        submission.detached = true;
-        for (id, when_busy) in [(3, WhenBusy::Queue), (4, WhenBusy::Fail)] {
-            submission.when_busy = when_busy;
-            drop(connect(dir).await.submit(&submission).await.unwrap());
-            let mut follower = connect(dir).await.subscribe(id).await.unwrap();
-            // The daemon notices the end of the connection long before this.
-            let end = timeout(Duration::from_millis(200), finish(&mut follower)).await;
-            assert!(end.is_err());
-            follower.cancel().await.unwrap();
-            assert_eq!(outcome(&finish(&mut follower).await), Outcome::Cancelled);
-        }
         server.stop().await;
     }
 

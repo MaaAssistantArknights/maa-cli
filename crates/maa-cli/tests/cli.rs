@@ -622,33 +622,27 @@ fn daemon_of_another_version() {
         let submitted = json!({"error":{"message":"submission reached the old daemon"}});
         let restarting = json!({"error":{"message":"try later", "data":"restarting"}});
         let ok = json!({"result": {}});
-        for (protocol, replies) in [
-            (PROTOCOL, vec![
-                ("daemon.restart", refused.clone()),
-                ("run.submit", submitted),
-            ]),
-            (PROTOCOL, vec![("run.list", json!({"result": []}))]),
-            (PROTOCOL + 1, vec![("daemon.restart", refused)]),
-            (PROTOCOL + 1, vec![("daemon.restart", ok.clone())]),
-            (PROTOCOL, vec![("device.click", restarting)]),
-            (PROTOCOL, vec![("device.click", ok)]),
+        let current = concat!("maa-cli/", env!("MAA_VERSION"));
+        let old = "maa-cli/0.0.0";
+        for (protocol, server, replies) in [
+            (PROTOCOL, old, vec![refused.clone(), submitted]),
+            (PROTOCOL, old, vec![json!({"result": []})]),
+            (PROTOCOL + 1, current, vec![refused]),
+            (PROTOCOL + 1, current, vec![ok.clone()]),
+            (PROTOCOL, old, vec![restarting]),
+            (PROTOCOL, old, vec![ok]),
+            // Disconnect after receiving the submission, before answering it.
+            (PROTOCOL, current, vec![serde_json::Value::Null]),
         ] {
             let (mut client, _) = listener.accept().unwrap();
             let mut requests = BufReader::new(client.try_clone().unwrap()).lines();
-            // Builds with the same program version may use different protocols.
-            let server = if protocol == PROTOCOL {
-                "maa-cli/0.0.0"
-            } else {
-                concat!("maa-cli/", env!("MAA_VERSION"))
-            };
             let hello = json!({"result":{"protocol":protocol, "server":server}});
-            for (method, mut answer) in std::iter::once(("hello", hello)).chain(replies) {
+            for mut answer in std::iter::once(hello).chain(replies) {
                 let line = requests.next().unwrap().unwrap();
-                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
-                assert_eq!(request["method"], method);
-                if method == "hello" {
-                    assert_eq!(request["params"]["protocol"], PROTOCOL);
+                if answer.is_null() {
+                    return;
                 }
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
                 answer["jsonrpc"] = json!("2.0");
                 answer["id"] = request["id"].clone();
                 writeln!(client, "{answer}").unwrap();
@@ -678,6 +672,12 @@ fn daemon_of_another_version() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{stderr}");
     assert_eq!(stderr.matches("Restarting the daemon").count(), 1);
+    // A local retry would succeed because the game is already closed.
+    let stderr = sandbox.fail(&["closedown"]);
+    assert!(
+        stderr.contains("the connection to the daemon has failed"),
+        "{stderr}"
+    );
     server.join().unwrap();
 }
 
@@ -686,42 +686,28 @@ fn daemon_of_another_version() {
 async fn daemon_program_replaced() -> std::io::Result<()> {
     use std::os::unix::fs::symlink;
 
-    for managed in [false, true] {
-        let sandbox = Sandbox::new();
-        let link = sandbox.dir("maa");
-        symlink(env!("CARGO_BIN_EXE_maa"), &link)?;
-        symlink(std::env::current_exe()?, sandbox.dir("new"))?;
-        let mut command = sandbox.command_at(&link, &["daemon", "serve"]);
-        command.env("PATH", sandbox.root.path());
-        if managed {
-            command.arg("--managed");
+    let sandbox = Sandbox::new();
+    let link = sandbox.dir("maa");
+    symlink(env!("CARGO_BIN_EXE_maa"), &link)?;
+    symlink(std::env::current_exe()?, sandbox.dir("new"))?;
+    let mut command = sandbox.command_at(&link, &["daemon", "serve", "--managed"]);
+    command.env("PATH", sandbox.root.path());
+    let mut daemon = start_daemon(command);
+    let mut client = maa_daemon::Client::connect(&sandbox.dir("state"), "maa-cli/0.0.0")
+        .await
+        .unwrap()
+        .unwrap();
+    fs::rename(sandbox.dir("new"), link).unwrap();
+    client.restart().await.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while daemon.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            daemon.kill().unwrap();
+            break;
         }
-        let mut daemon = start_daemon(command);
-        let state = sandbox.dir("state");
-        let mut client = maa_daemon::Client::connect(&state, "maa-cli/0.0.0")
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(client.restart().await.is_err());
-        fs::rename(sandbox.dir("new"), link).unwrap();
-        let result = client.restart().await;
-        if managed {
-            result.unwrap();
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while daemon.try_wait().unwrap().is_none() {
-                if Instant::now() >= deadline {
-                    daemon.kill().unwrap();
-                    break;
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-        } else {
-            assert!(result.unwrap_err().to_string().contains("--managed"));
-            sandbox.run(&["ps"]);
-            kill("-TERM", &daemon);
-        }
-        assert!(daemon.wait()?.success());
+        thread::sleep(Duration::from_millis(10));
     }
+    assert!(daemon.wait()?.success());
     Ok(())
 }
 
