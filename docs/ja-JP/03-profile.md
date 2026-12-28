@@ -163,21 +163,24 @@ Windows では `inference_engine` を `"0"` にすると DirectML 経由で GPU 
 
 ### エディターでの入力補完
 
-[JSON Schema](https://json-schema.org/) 対応エディターでは、設定項目の補完と名前や値の検証ができます。
+[JSON Schema](https://json-schema.org/) 対応エディターでは、設定項目の補完と名前や値の検証ができます。`maa init` で作成したプロファイルにはスキーマの URL が最初から含まれているため、そのまま補完を使えます。
 
-| 設定ファイル | JSON Schema |
-| --- | --- |
-| プロファイル | [`v2/profile.schema.json`][profile-schema] |
-| タスクファイル | [`v2/task.schema.json`][task-schema] |
-| `cli.toml` | [`cli.schema.json`][cli-schema] |
+それ以外のプロファイルには、ファイルの先頭に `"$schema"` を追加します。
 
-TOML と JSON では最上位に `"$schema"` を追加し、該当するスキーマのパスか URL を指定します。YAML ではリポジトリの [`daily.yaml`](../../examples/tasks/daily.yaml) のように先頭行のコメントで指定します。
+```toml
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/profile.schema.json"
+```
+
+YAML のタスクファイルでは、先頭行のコメントでスキーマを指定します。
 
 ```yaml
-# yaml-language-server: $schema=../../schemas/v2/task.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/task.schema.json
+```
+
+`cli.toml` では、最上位（最初のテーブルヘッダーの前）に `"$schema"` を追加します。
+
+```toml
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/cli.schema.json"
 ```
 
 [example-config]: ../../examples
-[profile-schema]: ../../schemas/v2/profile.schema.json
-[task-schema]: ../../schemas/v2/task.schema.json
-[cli-schema]: ../../schemas/cli.schema.json

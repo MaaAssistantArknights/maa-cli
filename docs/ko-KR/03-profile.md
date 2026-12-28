@@ -163,21 +163,24 @@ Windows에서는 `inference_engine`을 `"0"`으로 설정해 DirectML을 통해 
 
 ### 편집기 자동 완성
 
-[JSON Schema](https://json-schema.org/)를 지원하는 편집기에서는 설정 항목을 자동 완성하고 이름과 값을 검사할 수 있습니다.
+[JSON Schema](https://json-schema.org/)를 지원하는 편집기에서는 설정 항목을 자동 완성하고 이름과 값을 검사할 수 있습니다. `maa init`으로 만든 프로필에는 스키마 주소가 이미 들어 있어 바로 자동 완성을 사용할 수 있습니다.
 
-| 설정 파일 | JSON Schema |
-| --- | --- |
-| 프로필 | [`v2/profile.schema.json`][profile-schema] |
-| 작업 파일 | [`v2/task.schema.json`][task-schema] |
-| `cli.toml` | [`cli.schema.json`][cli-schema] |
+다른 프로필에는 파일 맨 앞에 `"$schema"` 필드를 추가하세요.
 
-TOML이나 JSON 파일의 최상위에 `"$schema"` 필드를 추가하고 해당 스키마의 경로나 URL을 입력하세요. YAML에서는 저장소의 [`daily.yaml`](../../examples/tasks/daily.yaml)처럼 첫 줄에 주석으로 지정합니다.
+```toml
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/profile.schema.json"
+```
+
+작업 파일은 YAML 첫 줄에 주석으로 스키마를 지정하세요.
 
 ```yaml
-# yaml-language-server: $schema=../../schemas/v2/task.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/task.schema.json
+```
+
+`cli.toml`은 최상위(첫 번째 테이블 헤더 앞)에 `"$schema"` 필드를 추가하세요.
+
+```toml
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/cli.schema.json"
 ```
 
 [example-config]: ../../examples
-[profile-schema]: ../../schemas/v2/profile.schema.json
-[task-schema]: ../../schemas/v2/task.schema.json
-[cli-schema]: ../../schemas/cli.schema.json
