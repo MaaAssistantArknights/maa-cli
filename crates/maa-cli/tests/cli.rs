@@ -1345,7 +1345,7 @@ esac
         fs::remove_file(clicked).unwrap();
 
         let log = sandbox.dir("log");
-        let mut child = command(&["run", "daily", "-v"])
+        let mut child = command(&["run", "daily"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(fs::File::create(&log).unwrap())
