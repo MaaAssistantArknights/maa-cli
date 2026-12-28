@@ -20,8 +20,12 @@ pub enum Kind {
     Object,
 }
 
-pub(crate) trait FieldType {
+pub(crate) trait FieldType: Clone {
     const KIND: Kind;
+
+    fn merge(&mut self, other: &Self) {
+        self.clone_from(other);
+    }
 }
 
 macro_rules! field_types {
@@ -39,9 +43,39 @@ field_types! {
     String => String,
     Vec<i64> => Ints,
     Vec<String> => Strings,
-    BTreeMap<String, i64> => IntMap,
     Vec<Value> => Array,
-    Map<String, Value> => Object,
+}
+
+impl FieldType for BTreeMap<String, i64> {
+    const KIND: Kind = Kind::IntMap;
+
+    fn merge(&mut self, other: &Self) {
+        self.extend(other.iter().map(|(key, value)| (key.clone(), *value)));
+    }
+}
+
+impl FieldType for Map<String, Value> {
+    const KIND: Kind = Kind::Object;
+
+    fn merge(&mut self, other: &Self) {
+        for (name, value) in other {
+            match (self.get_mut(name), value) {
+                (Some(Value::Object(current)), Value::Object(new)) => current.merge(new),
+                _ => {
+                    self.insert(name.clone(), value.clone());
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn merge<T: FieldType>(current: &mut Option<T>, other: &Option<T>) {
+    if let Some(value) = other {
+        match current {
+            Some(current) => current.merge(value),
+            None => *current = Some(value.clone()),
+        }
+    }
 }
 
 pub(crate) struct Field {

@@ -89,10 +89,6 @@ pub fn require_tasks(schema: &mut Schema) {
     schema.insert("anyOf".to_owned(), variants);
 }
 
-pub fn require_changes(schema: &mut Schema) {
-    schema.insert("anyOf".to_owned(), required(&["params", "inputs"]).into());
-}
-
 /// `resource.source` cannot be combined with the legacy `backend` or `remote` settings.
 pub fn single_resource_source(schema: &mut Schema) {
     let conflicts = json!({
@@ -306,13 +302,9 @@ tasks:
       - if: { on_side_story: true }
         params: { stage: '' }
       - if: { weekdays: [Sat] }
-        inputs:
-          stage: { default_index: 1 }
-          medicine: { default: 5 }
-          times: { type: int }
+        params: { stage: CE-6, medicine: 5, times: 2 }
       - if: { weekdays: [Sun] }
         params: { medicine: 0 }
-        inputs: { stone: { default: 0 } }
     override_strategy: merge
 sessions:
   - account: '1234'
@@ -409,7 +401,8 @@ fn invalid_task_files() {
         "overrides: []",
         "overrides: [{ params: {} }]",
         "overrides: [{ if: { on_side_story: true } }]",
-        "overrides: [{ if: { on_side_story: true }, inputs: { a: 1 } }]",
+        "overrides: [{ if: { on_side_story: true }, inputs: { a: { default: 1 } } }]",
+        "overrides: [{ if: { on_side_story: true }, params: {}, inputs: {} }]",
         // Conditions
         "if: {}",
         "if: { unknown: 1 }",
@@ -430,6 +423,8 @@ fn invalid_task_files() {
         "if: { any: [{}] }",
         // Inputs
         "inputs: { a: 1 }",
+        "inputs: { a: { type: int, default: null } }",
+        "inputs: { a: { type: int, id: ' a' } }",
         "inputs: { a: {} }",
         "inputs: { a: { default: [1] } }",
         "inputs: { a: { type: text } }",
@@ -459,7 +454,6 @@ fn task_files_that_only_the_parser_rejects() {
         "{ type: Mall, if: { time_from: '25:00' } }",
         "{ type: Mall, inputs: { a: { options: [1], default_index: 2 } } }",
         "{ type: Mall, params: { a: 1 }, inputs: { a: { default: 1 } } }",
-        "{ type: Mall, overrides: [{ if: { on_side_story: true }, inputs: { a: {} } }] }",
     ]
     .map(|task| format!("version: 2\ntasks: [{task}]"));
     assert_accepted::<TaskFile>(files, true, false);
@@ -494,10 +488,14 @@ fn types_of_parameters() {
             ("inputs", json!({ "default": valid }), has_answer),
             ("inputs", json!({ "default": invalid }), false),
         ] {
+            let fixed = block == "params";
             let block = json!({ block: { name: value } });
             let mut item = block.clone();
             item["if"] = json!({ "on_side_story": true });
-            for mut fields in [block, json!({ "overrides": [item] })] {
+            for (mut fields, is_valid) in [
+                (block, is_valid),
+                (json!({ "overrides": [item] }), fixed && is_valid),
+            ] {
                 fields["type"] = json!(task);
                 let file = json!({ "version": 2, "tasks": [fields] });
                 assert_eq!(validator.accepts(&file), is_valid, "{file}");

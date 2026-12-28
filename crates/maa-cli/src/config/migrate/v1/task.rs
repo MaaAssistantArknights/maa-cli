@@ -54,6 +54,7 @@ struct Session {
 }
 
 /// A task of config v2.
+#[derive(Clone)]
 struct Task {
     name: Option<String>,
     kind: TaskType,
@@ -92,23 +93,20 @@ pub(in super::super) fn convert(value: Value, notes: &mut Vec<String>) -> Result
         None => client_type(&convert_tasks(ClientType::default(), &mut Vec::new())?)?,
     };
     notes.push(format!("`client_type` of the profile must be `{client}`"));
-    let mut tasks = convert_tasks(client, notes)?;
-    note_reports(&tasks, client, notes);
-    for (i, task) in tasks.iter_mut().enumerate() {
-        task.take_profile_params()
-            .with_context(|| format!("`tasks[{i}]`"))?;
-    }
-    if !tasks.is_empty() {
-        // Later, the indices in the errors would not match those of the original.
-        let values = tasks.iter().map(|task| match task.kind {
-            // These are replaced below.
-            TaskType::StartUp | TaskType::CloseDown => object!("type" => "Award"),
-            _ => task.to_value(),
-        });
-        TaskFile::deserialize(&object!(
-            "version" => 2,
-            "tasks" => values.collect::<Vec<_>>(),
-        ))?;
+    let converted = convert_tasks(client, notes)?;
+    note_reports(&converted, client, notes);
+    let mut tasks = Vec::new();
+    for (i, mut task) in converted.into_iter().enumerate() {
+        let context = || format!("`tasks[{i}]`");
+        task.take_profile_params().with_context(context)?;
+        if matches!(task.kind, TaskType::StartUp | TaskType::CloseDown) {
+            tasks.push(task);
+            continue;
+        }
+        let group = task.split_questions().with_context(context)?;
+        TaskFile::deserialize(&object!("version" => 2, "tasks" => to_values(&group)))
+            .with_context(|| format!("invalid v2 task generated from `tasks[{i}]`"))?;
+        tasks.extend(group);
     }
 
     apply_option(TaskType::StartUp, file.startup, &mut tasks)?;
@@ -432,10 +430,89 @@ impl Task {
         Ok(task)
     }
 
+    fn variant_inputs(&self) -> impl Iterator<Item = &String> {
+        self.overrides.iter().flat_map(|(_, params)| {
+            params
+                .iter()
+                .filter_map(|(name, param)| matches!(param, Param::Input(_)).then_some(name))
+        })
+    }
+
+    /// A different question requires a separate task. Only the first matching branch runs.
+    fn split_questions(mut self) -> Result<Vec<Self>> {
+        let names: BTreeSet<_> = self.variant_inputs().cloned().collect();
+        if names.is_empty() {
+            return Ok(vec![self]);
+        }
+        let branches = if self.merges_overrides {
+            // Questions that change together can share a branch. Independent changes
+            // would require a task for every combination of matching conditions.
+            let mut branches: Vec<(Value, Params)> = Vec::new();
+            for (condition, params) in &mut self.overrides {
+                for name in &names {
+                    let Some(value) = params.shift_remove(name) else {
+                        continue;
+                    };
+                    if let Some((last, changes)) = branches.last_mut()
+                        && last == condition
+                    {
+                        changes.insert(name.clone(), value);
+                    } else {
+                        branches.push((condition.clone(), [(name.clone(), value)].into()));
+                    }
+                }
+            }
+            ensure!(
+                branches
+                    .iter()
+                    .all(|(_, changes)| changes.len() == names.len()),
+                "several questions depend on independent merged variants. Split the task or move \
+                 the questions to the task's `params` before migrating"
+            );
+            // The last active assignment wins. Other fixed parameters still merge.
+            branches.reverse();
+            self.trim_overrides();
+            branches
+        } else {
+            std::mem::take(&mut self.overrides)
+        };
+
+        let mut tasks = Vec::new();
+        let mut earlier = Vec::new();
+        for (condition, params) in branches {
+            let mut task = self.clone();
+            task.params.extend(params);
+            task.condition = Some(if earlier.is_empty() {
+                condition.clone()
+            } else {
+                let other = object!("not" => combine("any", earlier.clone()));
+                if condition == other {
+                    other
+                } else {
+                    combine("all", vec![other, condition.clone()])
+                }
+            });
+            earlier.push(condition);
+            tasks.push(task);
+        }
+        if self.merges_overrides {
+            let other = object!("not" => combine("any", earlier));
+            self.condition = Some(match self.condition {
+                Some(condition) => combine("all", vec![other, condition]),
+                None => other,
+            });
+            tasks.push(self);
+        }
+        Ok(tasks)
+    }
+
     /// Removes overrides that have no effect.
     fn trim_overrides(&mut self) {
         if self.merges_overrides {
             self.overrides.retain(|(_, params)| !params.is_empty());
+        } else if self.variant_inputs().next().is_some() {
+            // An empty branch still needs its own task after splitting.
+            return;
         }
         // Before others, an empty one still prevents them from being applied.
         while let Some((_, params)) = self.overrides.last()
@@ -625,6 +702,13 @@ fn convert_first(
         [.., (None, _)] => results[results.len() - 1].clone(),
         _ => convert_params(&[base], 0).unwrap_or_default(),
     };
+    // Questions can only appear on the task. Keep one if each variant asks the same
+    // question or supplies a fixed answer.
+    for (name, input) in results.iter().flatten() {
+        if matches!(input, Param::Input(_)) {
+            params.insert(name.clone(), input.clone());
+        }
+    }
     params.retain(|name, param| {
         let mut results = results.iter().map(|result| result.get(name));
         results.all(|result| result.is_some_and(|result| param.can_change_to(result)))
@@ -676,63 +760,8 @@ fn convert_merge(
     let mut layers = (0..layers.len())
         .map(|i| convert_params(&layers, i))
         .collect::<Result<Vec<_>>>()?;
-    replace_inputs(&mut layers)?;
     let params = layers.remove(0);
     Ok((params, conditions.into_iter().zip(layers).collect()))
-}
-
-/// Makes each input replace the ones for the same parameter in the layers before it.
-///
-/// Config v2 would only change the fields that the input contains.
-fn replace_inputs(layers: &mut [Params]) -> Result<()> {
-    let is_selection =
-        |param: &Param| matches!(param, Param::Input(input) if input.get("options").is_some());
-    let selections: BTreeSet<String> = layers
-        .iter()
-        .flatten()
-        .filter(|(_, param)| is_selection(param))
-        .map(|(name, _)| name.clone())
-        .collect();
-    for (name, param) in layers.iter_mut().flatten() {
-        // A number would be read as the position of an option.
-        if selections.contains(name)
-            && let Param::Input(input) = param
-            && let Some(Value::String(default)) = input.get("default").cloned()
-        {
-            *input = object!(
-                "description" => @if_some input.get("description").cloned(),
-                "options" => vec![default],
-                "default_index" => 1,
-                "allow_custom" => true,
-            );
-        }
-    }
-
-    for i in 1..layers.len() {
-        let (before, after) = layers.split_at_mut(i);
-        for (name, param) in &mut after[0] {
-            for current in before.iter().filter_map(|params| params.get(name)) {
-                let (Param::Input(fields), Param::Input(input)) = (current, &mut *param) else {
-                    continue;
-                };
-                let defaults = [
-                    ("allow_custom", Value::from(false)),
-                    ("description", name.as_str().into()),
-                ];
-                for (field, default) in defaults {
-                    if fields.get(field).is_some() && input.get(field).is_none() {
-                        MapOps::insert(input, field, default);
-                    }
-                }
-                ensure!(
-                    current.can_change_to(param),
-                    "`{name}`: a variant replaces the question by one of another type or without a \
-                     default, which config v2 cannot do"
-                );
-            }
-        }
-    }
-    Ok(())
 }
 
 impl Param {
@@ -742,30 +771,10 @@ impl Param {
             (Self::Fixed(current @ Value::Object(_)), Self::Fixed(new @ Value::Object(_))) => {
                 current.join(new) == *new
             }
-            (Self::Input(current), Self::Input(new)) => {
-                // Only the description may stay the same without harm.
-                let is_kept = |name| current.get(name).is_some() && new.get(name).is_none();
-                input_type(current) == input_type(new)
-                    && !is_kept("default")
-                    && !is_kept("allow_custom")
-            }
+            (_, Self::Input(_)) => self == new,
             _ => true,
         }
     }
-}
-
-/// Returns the type of the answer to an input, and whether it is a selection.
-fn input_type(input: &Value) -> (&'static str, bool) {
-    let options = input.get("options");
-    let option = options.and_then(|options| options.get(0));
-    let option = option.map(|option| option.get("value").unwrap_or(option));
-    let kind = match input.get("default").or(option) {
-        Some(Value::Bool(_)) => "bool",
-        Some(Value::Number(number)) if number.is_f64() => "float",
-        Some(Value::Number(_)) => "int",
-        _ => "string",
-    };
-    (kind, options.is_some())
 }
 
 /// Converts one of the layers that are merged to the parameters of a task.
@@ -1197,34 +1206,16 @@ tasks:
                     ],
                 }),
             ),
-            // Everything after `medicine` depends on the variant.
+            // The fixed stage wins when the question is skipped.
             (
-                "[{ condition: UNMET, params: { medicine: 1, stone: { deps: { medicine: 1 }, \
-                  default: 2 } } }, { params: { stone: { deps: { medicine: 1 }, default: 2 } } }]",
-                json!({
-                    "params": {"stage": "1-7", "series": 1},
-                    "overrides": [
-                        {"if": unmet, "params": {"medicine": 1}, "inputs": {"stone": {"default": 2}}},
-                    ],
-                }),
-            ),
-            // Config v2 can neither merge the questions nor the objects.
-            (
-                "[{ condition: UNMET, params: { stage: { alternatives: [CE-6] }, drops: { a: 1 } } }, \
-                  { params: { stage: { default: CE-5 }, drops: { b: 1 } } }]",
+                "[{ condition: UNMET, params: { stage: { default: CE-5 } } }, \
+                  { params: { stage: CE-6 } }]",
                 json!({
                     "params": {"series": 1},
+                    "inputs": {"stage": {"default": "CE-5"}},
                     "overrides": [
-                        {
-                            "if": unmet,
-                            "params": {"drops": {"a": 1}},
-                            "inputs": {"stage": {"options": ["CE-6"], "default_index": 1}},
-                        },
-                        {
-                            "if": {"not": unmet},
-                            "params": {"drops": {"b": 1}},
-                            "inputs": {"stage": {"default": "CE-5"}},
-                        },
+                        {"if": unmet, "params": {}},
+                        {"if": {"not": unmet}, "params": {"stage": "CE-6"}},
                     ],
                 }),
             ),
@@ -1248,6 +1239,36 @@ tasks:
     }
 
     #[test]
+    fn different_questions_become_mutually_exclusive_tasks() {
+        let yaml = "
+tasks:
+  - type: Fight
+    variants:
+      - condition: UNMET
+        params: { stage: { alternatives: [CE-6] }, drops: { a: 1 } }
+      - params: { stage: { default: CE-5 }, drops: { b: 1 } }
+"
+        .replace("UNMET", UNMET);
+        let unmet = json!({"date_until": "2020-01-01T04:00:00", "timezone": 8});
+        assert_migrates(
+            &yaml,
+            json!({
+                "version": 2, "start_game": false, "close_game": false,
+                "tasks": [
+                    {
+                        "type": "Fight", "if": unmet, "params": {"drops": {"a": 1}},
+                        "inputs": {"stage": {"options": ["CE-6"], "default_index": 1}},
+                    },
+                    {
+                        "type": "Fight", "if": {"not": unmet}, "params": {"drops": {"b": 1}},
+                        "inputs": {"stage": {"default": "CE-5"}},
+                    },
+                ],
+            }),
+        );
+    }
+
+    #[test]
     fn merged_variants() {
         let met = json!({"divisor": 1, "timezone": 8});
         let yaml = "
@@ -1260,45 +1281,34 @@ tasks:
       - { params: { series: 1, drops: { '30012': 2 } } }
       - condition: MET
         params: { stage: { alternatives: [CE-5, { value: CE-6, desc: LMB }] }, stone: 1 }
-      - { condition: MET, params: { medicine: 4 } }
+      - { condition: MET, params: { medicine: 4, times: { default: 2 } } }
 "
         .replace("MET", MET);
+        let task = json!({
+            "type": "Fight",
+            "params": {"drops": {"30011": 1, "30012": 2}, "series": 1},
+            "override_strategy": "merge",
+            "overrides": [
+                {"if": met, "params": {"medicine": 3}},
+                {"if": met, "params": {"stone": 1}},
+                {"if": met, "params": {"medicine": 4}},
+            ],
+        });
+        let mut event = task.clone();
+        event["if"] = met.clone();
+        event["inputs"] = json!({
+            "times": {"default": 2},
+            "stage": {
+                "options": ["CE-5", {"value": "CE-6", "description": "LMB"}],
+                "default_index": 1,
+            },
+        });
+        let mut normal = task;
+        normal["if"] = json!({"not": met});
+        normal["inputs"] = json!({"stage": {"default": "1-7", "description": "a stage"}});
         assert_migrates(
             &yaml,
-            json!({
-                "version": 2,
-                "start_game": false,
-                "close_game": false,
-                "tasks": [{
-                    "type": "Fight",
-                    "params": {"drops": {"30011": 1, "30012": 2}, "series": 1},
-                    "inputs": {
-                        "stage": {
-                            "description": "a stage",
-                            "options": ["1-7"],
-                            "default_index": 1,
-                            "allow_custom": true,
-                        },
-                    },
-                    "override_strategy": "merge",
-                    "overrides": [
-                        {"if": met, "params": {"medicine": 3}},
-                        {
-                            "if": met,
-                            "params": {"stone": 1},
-                            "inputs": {
-                                "stage": {
-                                    "options": ["CE-5", {"value": "CE-6", "description": "LMB"}],
-                                    "default_index": 1,
-                                    "allow_custom": false,
-                                    "description": "stage",
-                                },
-                            },
-                        },
-                        {"if": met, "params": {"medicine": 4}},
-                    ],
-                }],
-            }),
+            json!({"version": 2, "start_game": false, "close_game": false, "tasks": [event, normal]}),
         );
     }
 
@@ -1525,25 +1535,11 @@ tasks:
   - type: Fight
     strategy: merge
     variants:
-      - {{ condition: {MET}, params: {{ medicine: {{ default: 1 }} }} }}
-      - {{ condition: {MET}, params: {{ medicine: {{ alternatives: [2, 3] }} }} }}
+      - {{ condition: {UNMET}, params: {{ medicine: {{ default: 1 }} }} }}
+      - {{ condition: {MET}, params: {{ stage: {{ default: CE-6 }} }} }}
 "
                 ),
-                "`medicine`: a variant replaces the question",
-            ),
-            (
-                format!(
-                    "
-tasks:
-  - type: Fight
-    params: {{ stage: {{ default: 1-7 }} }}
-    strategy: merge
-    variants:
-      - {{ condition: {MET}, params: {{ stage: {{ description: a stage }} }} }}
-      - {{ condition: {MET} }}
-"
-                ),
-                "`stage`: a variant replaces the question",
+                "`tasks[0]`: several questions depend on independent merged variants",
             ),
             (
                 format!(
@@ -1561,7 +1557,7 @@ tasks:
             ),
             (
                 "tasks: [{ type: Award }, { type: Fight, params: { times: '1' } }]".to_owned(),
-                "tasks[1]: params.times: invalid type: string \"1\", expected i64",
+                "`tasks[1]`: tasks[0]: params.times: invalid type: string \"1\", expected i64",
             ),
             (
                 "tasks: [{ type: Fight, params: { drops: { '30012': { default: 1 } } } }]"

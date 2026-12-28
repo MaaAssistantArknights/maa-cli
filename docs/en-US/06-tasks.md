@@ -182,7 +182,7 @@ If `enable` needs an answer, maa-cli asks for it first. It then asks for known p
 
 - With `options`, choose the default using `default_index`. Without `options`, use `default`.
 - Omit `type` if maa-cli can infer it from the choices or default.
-- `params` and `inputs` can't define the same parameter at the same level. At different levels, you can [override inputs conditionally](#conditional-inputs).
+- A task can't list the same parameter in both `params` and `inputs`. You can [skip prompts conditionally](#skipping-prompts-conditionally).
 
 With `--batch` or without a terminal, maa-cli skips prompts. Unanswered inputs use their defaults. A missing default causes an error.
 
@@ -202,9 +202,9 @@ maa run fight -S stage=1-7 -S medicine=3
 
 An unknown `id` causes an error. If an answer goes unused (for example, because the task was skipped), maa-cli prints a warning.
 
-### Conditional inputs
+### Skipping prompts conditionally
 
-In `overrides`, set a fixed value in `params` to skip a prompt. To change a prompt, put just the fields you want to change in `inputs`. This example skips stage selection during events and sets the default potion limit to five on Sundays.
+Each entry in `overrides` accepts only `if` and `params`. When the condition matches, the fixed value skips the prompt and takes precedence over preset answers. This example skips stage selection during events and fixes the potion limit at five on Sundays.
 
 ```yaml
 version: 2
@@ -218,10 +218,12 @@ tasks:
       # Skip stage selection during events
       - if: { on_side_story: true }
         params: { stage: "" }
-      # Default to five potions on Sundays
+      # Skip the potion prompt on Sundays
       - if: { weekdays: [Sun] }
-        inputs: { medicine: { default: 5 } }
+        params: { medicine: 5 }
 ```
+
+If an older configuration uses `inputs` inside `overrides`, move the questions to the task’s `inputs`. To vary defaults or options by condition, split the task into separate tasks with mutually exclusive `if` conditions.
 
 ## Multiple accounts
 
