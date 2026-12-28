@@ -223,9 +223,9 @@ mod tests {
             ["ForceRefresh"]
         );
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Recruit",
                     "params": {
                         "times": 4,
@@ -235,8 +235,8 @@ mod tests {
                         "confirm": [5, 4, 3],
                         "recruitment_time": { "3": 540, "4": 540 },
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 
@@ -271,9 +271,9 @@ mod tests {
 
         assert!(summary.is_empty());
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Recruit",
                     "name": "公招",
                     "params": {
@@ -286,8 +286,8 @@ mod tests {
                         "first_tags": ["快速复活"],
                         "preserve_tags": ["支援机械"],
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 
@@ -320,9 +320,9 @@ mod tests {
         assert_eq!(summary.disabled_tasks.len(), 1);
         assert_eq!(summary.disabled_tasks[0].type_tag, "RecruitTask");
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Recruit",
                     "name": "公招",
                     "params": {
@@ -331,8 +331,8 @@ mod tests {
                         "refresh": false,
                         "enable": false,
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 }

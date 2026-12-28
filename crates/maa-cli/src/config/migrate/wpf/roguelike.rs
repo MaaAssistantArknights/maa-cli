@@ -544,9 +544,9 @@ mod tests {
         assert_eq!(summary.disabled_tasks.len(), 1);
         assert_eq!(summary.disabled_tasks[0].type_tag, "RoguelikeTask");
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Roguelike",
                     "name": "肉鸽",
                     "params": {
@@ -569,8 +569,8 @@ mod tests {
                         "only_start_with_elite_two": false,
                         "enable": false,
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 
@@ -612,22 +612,22 @@ mod tests {
 
         assert!(summary.skipped_fields.is_empty());
         assert_eq!(
-            config.tasks[0].pointer("/params/core_char_list"),
+            config["tasks"][0].pointer("/params/core_char_list"),
             Some(&json!([
                 { "name": "机械师", "use_support": true },
                 { "name": "额外干员", "use_support": false },
             ]))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/core_char"),
+            config["tasks"][0].pointer("/params/core_char"),
             Some(&json!("机械师"))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/use_support"),
+            config["tasks"][0].pointer("/params/use_support"),
             Some(&json!(true))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/theme"),
+            config["tasks"][0].pointer("/params/theme"),
             Some(&json!("BlackFlow"))
         );
     }
@@ -647,9 +647,9 @@ mod tests {
         )
         .unwrap();
         assert!(summary.is_empty());
-        assert!(config.tasks[0].pointer("/params/core_char").is_none());
+        assert!(config["tasks"][0].pointer("/params/core_char").is_none());
         assert_eq!(
-            config.tasks[0].pointer("/params/use_support"),
+            config["tasks"][0].pointer("/params/use_support"),
             Some(&json!(false))
         );
     }
@@ -676,12 +676,12 @@ mod tests {
             .unwrap();
             assert!(summary.is_empty(), "{mode}");
             assert_eq!(
-                config.tasks[0].pointer("/params/mode"),
+                config["tasks"][0].pointer("/params/mode"),
                 Some(&json!(expected)),
                 "{mode}"
             );
             assert_eq!(
-                config.tasks[0].pointer("/params/difficulty"),
+                config["tasks"][0].pointer("/params/difficulty"),
                 Some(&json!(3)),
                 "{mode}"
             );
@@ -719,38 +719,41 @@ mod tests {
         .unwrap();
 
         assert!(summary.skipped_fields.is_empty());
-        assert_eq!(config.tasks[0].pointer("/params/mode"), Some(&json!(30003)));
-        assert!(config.tasks[0].pointer("/params/difficulty").is_none());
         assert_eq!(
-            config.tasks[0].pointer("/params/blackflow_start_animals"),
+            config["tasks"][0].pointer("/params/mode"),
+            Some(&json!(30003))
+        );
+        assert!(config["tasks"][0].pointer("/params/difficulty").is_none());
+        assert_eq!(
+            config["tasks"][0].pointer("/params/blackflow_start_animals"),
             Some(&json!(["swaddled_cerberus"]))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/blackflow_cultivation_target"),
+            config["tasks"][0].pointer("/params/blackflow_cultivation_target"),
             Some(&json!("swaddled_cerberus"))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/blackflow_strategy"),
+            config["tasks"][0].pointer("/params/blackflow_strategy"),
             Some(&json!("ending1"))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/find_playTime_target"),
+            config["tasks"][0].pointer("/params/find_playTime_target"),
             Some(&json!(1))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/collectible_mode_squad"),
+            config["tasks"][0].pointer("/params/collectible_mode_squad"),
             Some(&json!("指挥分队"))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/collectible_mode_start_list/hot_water"),
+            config["tasks"][0].pointer("/params/collectible_mode_start_list/hot_water"),
             Some(&json!(true))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/monthly_squad_auto_iterate"),
+            config["tasks"][0].pointer("/params/monthly_squad_auto_iterate"),
             Some(&json!(true))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/core_char_list/0/name"),
+            config["tasks"][0].pointer("/params/core_char_list/0/name"),
             Some(&json!("机械师"))
         );
     }
@@ -778,15 +781,15 @@ mod tests {
 
         assert!(summary.skipped_fields.is_empty());
         assert_eq!(
-            config.tasks[0].pointer("/params/difficulty"),
+            config["tasks"][0].pointer("/params/difficulty"),
             Some(&json!(-1))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/blackflow_start_utopia"),
+            config["tasks"][0].pointer("/params/blackflow_start_utopia"),
             Some(&json!(true))
         );
         assert_eq!(
-            config.tasks[0].pointer("/params/blackflow_start_reward_priority"),
+            config["tasks"][0].pointer("/params/blackflow_start_reward_priority"),
             Some(&json!(["pegasus", "space_lease", "golden_crow"]))
         );
     }
@@ -817,12 +820,12 @@ mod tests {
             ["BlackFlowStartRewardPriority"]
         );
         assert!(
-            config.tasks[0]
+            config["tasks"][0]
                 .pointer("/params/blackflow_start_reward_priority")
                 .is_none()
         );
         assert!(
-            config.tasks[0]
+            config["tasks"][0]
                 .pointer("/params/blackflow_start_utopia")
                 .is_none()
         );
@@ -848,6 +851,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Mode"]
         );
-        assert!(config.tasks[0].pointer("/params/mode").is_none());
+        assert!(config["tasks"][0].pointer("/params/mode").is_none());
     }
 }

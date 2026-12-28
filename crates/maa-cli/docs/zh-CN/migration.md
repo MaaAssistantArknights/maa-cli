@@ -92,7 +92,7 @@ maa migrate wpf gui.json daily.yaml --profile-name Default # 选择其中的某�
 
 - 默认使用 GUI 当前的配置。省略输出文件时，在 `gui.json` 旁边生成 `gui.toml`。已有同名文件时会报错。
 - 命令会提示 GUI 使用的客户端，需要在 profile 中设置相同的 `client_type`。
-- 关闭的任务会保留，并设置 `enable = false`。
+- 关闭的任务会保留，并设置 `enable = false`，但会省略关闭的“开始唤醒”。
 - 活动关卡的开放时间来自迁移时的活动信息，之后不会自动更新。
 - 基建计划文件的路径保持不变，需要确认在当前设备上能够访问。
 

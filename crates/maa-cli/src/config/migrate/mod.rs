@@ -17,7 +17,7 @@ pub struct MigrationSummary {
     pub warnings: Vec<String>,
     /// Unsupported task types that were not written.
     pub skipped_tasks: Vec<SkippedTask>,
-    /// Tasks with `IsEnable = false`, written with `params.enable = false`.
+    /// Tasks with `IsEnable = false`. Disabled `StartUp` tasks are omitted.
     pub disabled_tasks: Vec<SkippedTask>,
     /// Fields present on a supported task that were not mapped.
     pub skipped_fields: Vec<SkippedField>,
@@ -94,7 +94,7 @@ impl fmt::Display for MigrationSummary {
         if !self.disabled_tasks.is_empty() {
             writeln!(
                 f,
-                "  Disabled tasks (kept with params.enable=false; will not run):"
+                "  Disabled tasks (StartUp omitted, others kept with params.enable=false):"
             )?;
             for task in &self.disabled_tasks {
                 writeln!(f, "    - {}", format_task_ref(task))?;

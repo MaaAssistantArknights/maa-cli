@@ -12,7 +12,6 @@ use std::path::Path;
 use anyhow::{Context, Result, bail, ensure};
 use maa_dirs::Ensure;
 use serde_json::Value;
-pub(super) use task::convert as convert_task;
 
 use crate::config::{Filetype, FromFile, find_config_file};
 
@@ -65,7 +64,7 @@ fn migrate(
 }
 
 /// Prints what the user has to check.
-pub(super) fn print_notes(notes: &[String]) {
+fn print_notes(notes: &[String]) {
     if !notes.is_empty() {
         eprintln!("Please check:");
     }

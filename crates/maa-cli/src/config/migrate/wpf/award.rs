@@ -138,9 +138,9 @@ mod tests {
 
         assert!(summary.is_empty());
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Award",
                     "name": "领奖",
                     "params": {
@@ -151,8 +151,8 @@ mod tests {
                         "mining": true,
                         "specialaccess": true,
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 
@@ -182,9 +182,9 @@ mod tests {
         assert_eq!(summary.disabled_tasks[0].type_tag, "AwardTask");
         assert_eq!(summary.disabled_tasks[0].name.as_deref(), Some("领奖"));
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Award",
                     "name": "领奖",
                     "params": {
@@ -196,8 +196,8 @@ mod tests {
                         "specialaccess": true,
                         "enable": false,
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 
@@ -233,9 +233,9 @@ mod tests {
             ["SomeFutureFlag"]
         );
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Award",
                     "name": "领奖",
                     "params": {
@@ -246,8 +246,8 @@ mod tests {
                         "mining": true,
                         "specialaccess": true,
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 }

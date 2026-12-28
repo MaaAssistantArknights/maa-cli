@@ -148,9 +148,9 @@ mod tests {
             ["ClearStore"]
         );
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Reclamation",
                     "params": {
                         "theme": "Tales",
@@ -159,8 +159,8 @@ mod tests {
                         "num_craft_batches": 16,
                         "enable": false,
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 
@@ -187,9 +187,9 @@ mod tests {
 
         assert!(summary.is_empty());
         assert_eq!(
-            serde_json::to_value(config).unwrap(),
-            json!({
-                "tasks": [{
+            config["tasks"],
+            json!([
+                {
                     "type": "Reclamation",
                     "name": "生息",
                     "params": {
@@ -199,8 +199,8 @@ mod tests {
                         "increment_mode": 1,
                         "num_craft_batches": 8,
                     }
-                }]
-            })
+                }
+            ])
         );
     }
 
@@ -233,6 +233,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Mode"]
         );
-        assert!(config.tasks[0].pointer("/params/mode").is_none());
+        assert!(config["tasks"][0].pointer("/params/mode").is_none());
     }
 }
