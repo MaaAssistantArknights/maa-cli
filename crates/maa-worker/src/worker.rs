@@ -680,12 +680,6 @@ mod tests {
         }
     }
 
-    async fn assert_quiet(events: &mut Events) {
-        // Until the last message of a straggler must have arrived.
-        let event = timeout(Duration::from_secs(1), events.recv()).await;
-        assert!(event.is_err(), "{event:?}");
-    }
-
     #[track_caller]
     fn assert_rejected<T: std::fmt::Debug>(result: Result<T>, expected: &Rejected) {
         match result {
@@ -809,7 +803,8 @@ mod tests {
             ];
             assert_eq!(messages(&mut events).await, expected);
         }
-        assert_quiet(&mut events).await;
+        worker.shutdown().await.unwrap();
+        assert!(events.recv().await.is_none());
     }
 
     #[tokio::test]
@@ -826,8 +821,10 @@ mod tests {
             worker.start(&task(name)).await.unwrap();
             worker.stop().await.unwrap();
             assert_eq!(messages(&mut events).await, [], "{name}");
-            assert_quiet(&mut events).await;
         }
+        // Until the last message of the straggler must have arrived.
+        let event = timeout(Duration::from_secs(1), events.recv()).await;
+        assert!(event.is_err(), "{event:?}");
     }
 
     #[tokio::test]
@@ -864,7 +861,8 @@ mod tests {
                         assert_eq!(task_id, Some(AsstTaskId::try_from(i + 1).unwrap()));
                     }
                 }
-                assert_quiet(&mut events).await;
+                worker.shutdown().await.unwrap();
+                assert!(events.recv().await.is_none());
             });
         }
         while let Some(result) = workers.join_next().await {
@@ -1060,13 +1058,15 @@ mod tests {
             .spawn()
             .unwrap();
         let mut stdout = child.stdout.take().unwrap();
+        let (closed, eof) = oneshot::channel();
         let read = async move {
-            let _ = stdout.read_to_end(&mut Vec::new()).await;
+            stdout.read_to_end(&mut Vec::new()).await.unwrap();
+            closed.send(()).unwrap();
             Ok(())
         };
         let (alive, given_up) = oneshot::channel();
         let supervisor = tokio::spawn(supervise(child, read, given_up));
-        sleep(SHORT).await;
+        timeout(Duration::from_secs(5), eof).await.unwrap().unwrap();
         assert!(!supervisor.is_finished());
 
         drop(alive);

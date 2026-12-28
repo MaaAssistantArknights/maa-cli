@@ -427,7 +427,12 @@ mod tests {
 
         impl Write for SlowOutput {
             fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                thread::sleep(SETTLE);
+                if matches!(
+                    protocol::read(&mut &*bytes)?.0,
+                    Response::Event(Event::Message(_))
+                ) {
+                    thread::sleep(SETTLE);
+                }
                 self.0.write(bytes)
             }
 
