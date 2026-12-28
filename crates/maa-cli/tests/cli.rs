@@ -242,13 +242,12 @@ fn remainder() {
     assert!(is_current(&[], "Local"));
 
     sandbox.write("profiles/default.toml", PROFILE_V2);
-    let global = "version = 2\nclient_type = 'YoStarEN'\ndevice.type = 'Generic'";
-    sandbox.write("profiles/global.toml", global);
-    assert!(is_current(&[], "4"));
-    assert!(is_current(&["-p", "global"], "-11"));
+    assert!(is_current(&[], "Local"));
+    assert!(is_current(&["--timezone", "Official"], "4"));
+    assert!(is_current(&["--timezone", "YoStarEN"], "-11"));
 
-    let stderr = sandbox.fail(&["remainder", "3", "-p", "missing"]);
-    assert!(stderr.contains("There is no profile `missing`"), "{stderr}");
+    let stderr = sandbox.fail(&["remainder", "3", "--timezone", "Game"]);
+    assert!(stderr.contains("such as `Official`"), "{stderr}");
     let stderr = sandbox.fail(&["remainder", "0"]);
     assert!(stderr.contains("invalid value '0'"), "{stderr}");
     let stderr = sandbox.fail(&["remainder", "3", "--timezone=100"]);

@@ -204,7 +204,7 @@ source <(MAA_COMPLETE=bash maa)
 | `maa daemon`, `maa ps`, `maa watch`, `maa cancel` | [백그라운드 서비스](07-background.md#백그라운드-서비스) 및 작업 관리 |
 | `maa install`, `maa update`, `maa hot-update`, `maa self update` | [설치](01-install.md) 및 [업데이트](08-update.md) |
 | `maa activity [클라이언트]` | 현재 열린 이벤트와 스테이지 확인. 기본값은 중국 공식 서버이며 한국 서버는 `maa activity YoStarKR` 사용 |
-| `maa remainder <주기>` | [사용자 지정 주기](06-tasks.md#사용자-지정-주기)에서 오늘의 나머지 계산 |
+| `maa remainder <주기>` | [사용자 지정 주기](06-tasks.md#사용자-지정-주기)에서 오늘의 나머지를 계산하고 `--timezone`으로 시간대나 클라이언트를 지정 |
 | `maa dir <디렉터리>` | 디렉터리 경로 출력. 예: `maa dir config`로 설정 디렉터리 확인 |
 | `maa version` | maa-cli와 MaaCore 버전 확인 |
 | `maa convert <입력> [출력]` | TOML, YAML, JSON 간 형식 변환 |

@@ -232,9 +232,14 @@ impl WpfFightTask {
             }
         };
         let zone = ClientType::Official.server_time_zone();
+        let timezone: Value = if zone == client.server_time_zone() {
+            "Game".into()
+        } else {
+            zone.into()
+        };
         Some(object!(
             "weekdays" => weekdays.to_vec(),
-            "timezone" => @if_some (zone != client.server_time_zone()).then_some(zone),
+            "timezone" => timezone,
         ))
     }
 
@@ -557,7 +562,7 @@ mod tests {
         assert_eq!(
             task["overrides"],
             serde_json::json!([{
-                "if":{"weekdays":["Tue","Thu","Sat","Sun"]}, "params":{"stage":"CE-6"}
+                "if":{"weekdays":["Tue","Thu","Sat","Sun"],"timezone":"Game"}, "params":{"stage":"CE-6"}
             }])
         );
     }

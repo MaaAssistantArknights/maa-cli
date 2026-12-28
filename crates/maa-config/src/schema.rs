@@ -54,7 +54,10 @@ pub fn weekdays(_: &mut SchemaGenerator) -> Schema {
 
 pub fn timezone(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
-        "anyOf": [{ "const": "Local" }, { "type": "integer", "minimum": -12, "maximum": 14 }],
+        "anyOf": [
+            { "enum": ["Local", "Game"] },
+            { "type": "integer", "minimum": -12, "maximum": 14 },
+        ],
     })
 }
 
@@ -336,6 +339,7 @@ sessions: [{ account: '1234', tasks: [{ type: Mall }] }]",
 version: 2
 tasks:
   - { type: Mall, if: { divisor: 2, remainder: 1, timezone: Local } }
+  - { type: Mall, if: { weekdays: [Tue, Thu], timezone: Game } }
   - { type: Mall, if: { time_from: '4:00', timezone: -12 } }
   - { type: Mall, if: { time_from: '16:00:00', time_until: '04:00' } }
   - { type: Mall, if: { date_until: '2026-12-24T16:00:00', timezone: 14 } }
@@ -434,6 +438,7 @@ fn invalid_task_files() {
         "if: { on_side_story: true, timezone: 8 }",
         "if: { divisor: 2, timezone: 15 }",
         "if: { divisor: 2, timezone: UTC }",
+        "if: { divisor: 2, timezone: Official }",
         "if: { all: [] }",
         "if: { any: [{}] }",
         // Inputs

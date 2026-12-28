@@ -35,12 +35,12 @@ pub(super) fn convert(
         } => return Ok(None),
         Condition::Weekday { timezone, .. } => object!(
             "weekdays" => @if_some field("weekdays"),
-            "timezone" => @if_some timezone_of_day(*timezone, client),
+            "timezone" => timezone_of_day(*timezone, client),
         ),
         Condition::DayMod { timezone, .. } => object!(
             "divisor" => @if_some field("divisor"),
             "remainder" => @if_some field("remainder"),
-            "timezone" => @if_some timezone_of_day(*timezone, client),
+            "timezone" => timezone_of_day(*timezone, client),
         ),
         Condition::Time { timezone, .. } => object!(
             "time_from" => @if_some field("start"),
@@ -87,11 +87,13 @@ pub(super) fn combine(name: &str, mut conditions: Vec<Value>) -> Value {
     }
 }
 
-/// Returns the `timezone` of a condition on the day, or `None` for game time.
-fn timezone_of_day(timezone: TimeOffset, client: ClientType) -> Option<Value> {
+/// Returns the `timezone` of a condition on the day, `Game` for game time of the profile's client.
+fn timezone_of_day(timezone: TimeOffset, client: ClientType) -> Value {
     match timezone {
-        TimeOffset::Client(other) if other.server_time_zone() == client.server_time_zone() => None,
-        timezone => Some(timezone_of_clock(timezone)),
+        TimeOffset::Client(other) if other.server_time_zone() == client.server_time_zone() => {
+            "Game".into()
+        }
+        timezone => timezone_of_clock(timezone),
     }
 }
 
@@ -201,7 +203,10 @@ mod tests {
         for (condition, expected) in [
             (always.clone(), None),
             (json!({"type": "Time"}), None),
-            (weekday.clone(), Some(json!({"weekdays": ["Mon"]}))),
+            (
+                weekday.clone(),
+                Some(json!({"weekdays": ["Mon"], "timezone": "Game"})),
+            ),
             (
                 json!({"type": "Weekday", "weekdays": ["Mon"], "timezone": "YoStarEN"}),
                 Some(json!({"weekdays": ["Mon"], "timezone": -11})),
@@ -217,11 +222,15 @@ mod tests {
             ),
             (
                 json!({"type": "Combined", "conditions": [weekday, always, side_story]}),
-                Some(json!({"all": [{"weekdays": ["Mon"]}, {"on_side_story": true}]})),
+                Some(
+                    json!({"all": [{"weekdays": ["Mon"], "timezone": "Game"}, {"on_side_story": true}]}),
+                ),
             ),
             (
                 json!({"type": "Or", "conditions": [weekday, side_story]}),
-                Some(json!({"any": [{"weekdays": ["Mon"]}, {"on_side_story": true}]})),
+                Some(
+                    json!({"any": [{"weekdays": ["Mon"], "timezone": "Game"}, {"on_side_story": true}]}),
+                ),
             ),
             (json!({"type": "Or", "conditions": [weekday, always]}), None),
             (json!({"type": "And", "conditions": [always]}), None),

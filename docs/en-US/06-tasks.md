@@ -59,7 +59,7 @@ To start or close the game separately, use `maa startup` or `maa closedown`.
 
 ## Conditions
 
-Add `if` to skip a task unless its condition matches. maa-cli checks all conditions just once, at the start of the run. This task shops in the Credit Store only between 16:00 and midnight:
+Add `if` to skip a task unless its condition matches. maa-cli checks all conditions just once, at the start of the run. This task shops in the Credit Store only between 16:00 and midnight in local time:
 
 ```yaml
 version: 2
@@ -88,31 +88,39 @@ Time windows and date ranges include the start but exclude the end. You can omit
 
 ### Time zones
 
-By default, conditions use server time based on the [client](03-profile.md#game-clients) in your profile. Each game day starts at 04:00. On the official mainland China server, for example, Tuesday at 03:00 still counts as Monday.
+By default, conditions use your computer's time zone, where days start at 00:00. Set `timezone` to choose another time:
 
-With an explicit `timezone`, days start at midnight. Use an offset from UTC in hours or `Local` for your local time zone. For example, to check for Tuesday in UTC+8:
+| `timezone` | Time used | Day starts at |
+| --- | --- | --- |
+| Omitted or `Local` | Your computer's time zone | 00:00 |
+| `Game` | Game server time of the profile's [client](03-profile.md#game-clients) | 04:00 |
+| Integer (-12 to 14) | UTC offset in hours, such as `8` for UTC+8 | 00:00 |
+
+For example, to check for Tuesday in game time (Tuesday at 03:00 on the official mainland China server still counts as Monday):
 
 ```yaml
-if: { weekdays: [Tue], timezone: 8 }
+if: { weekdays: [Tue], timezone: Game }
 ```
+
+Task files do not accept client names such as `Official` for `timezone`. When combining conditions with `all`, `any`, or `not`, set `timezone` on each subcondition separately.
 
 ### Custom cycles
 
 To run every few days, set `divisor` to the cycle length in days and `remainder` to the day within the cycle, counting from zero. For example, `{ divisor: 3, remainder: 1 }` matches the second day of each three-day cycle.
 
-Find today's `remainder` for a three-day cycle:
+Find today's `remainder` for a three-day cycle in local time:
 
 ```bash
 maa remainder 3
 ```
 
-If you have a v2 `default` profile, `maa remainder` uses the game date for that client. Otherwise, it uses your computer's date. For another profile, add `-p <name>`. If the condition specifies `timezone`, pass the same value with `--timezone` instead.
+When a condition sets `timezone`, pass the same time with `--timezone` when querying: `Local` or an integer directly, and a client name instead of `Game`. For example, on the official mainland China server, run `maa remainder 3 --timezone Official`.
 
 ## Conditional overrides
 
 Use `overrides` to change parameters when a condition matches. Each entry has an `if` condition and `params` to change. By default, only the first match applies. With no matches, the original parameters stand.
 
-During an event, this example uses the current or last selected stage. Otherwise, it farms CE-6 on Tuesdays, Thursdays, and Saturdays and 1-7 on other days.
+During an event, this example uses the current or last selected stage. Otherwise, it farms CE-6 on Tuesdays, Thursdays, and Saturdays and 1-7 on other days. Stages open by game date, so `weekdays` conditions that select a stage need `timezone: Game`.
 
 ```yaml
 version: 2
@@ -122,13 +130,13 @@ tasks:
     overrides:
       - if: { on_side_story: true }
         params: { stage: "" }
-      - if: { weekdays: [Tue, Thu, Sat] }
+      - if: { weekdays: [Tue, Thu, Sat], timezone: Game }
         params: { stage: CE-6 }
 ```
 
 ### Apply multiple matches
 
-Set `override_strategy` to `merge` to apply every match in order. This example farms CE-6 on Tuesdays, Thursdays, and Saturdays and uses Sanity potions expiring within a day on weekends. Both apply on Saturdays.
+Set `override_strategy` to `merge` to apply every match in order. This example farms CE-6 on Tuesdays, Thursdays, and Saturdays in game dates and uses Sanity potions expiring within a day on weekends in local dates. Both apply on Saturdays.
 
 ```yaml
 version: 2
@@ -137,7 +145,7 @@ tasks:
     params: { stage: "1-7" }
     override_strategy: merge
     overrides:
-      - if: { weekdays: [Tue, Thu, Sat] }
+      - if: { weekdays: [Tue, Thu, Sat], timezone: Game }
         params: { stage: CE-6 }
       - if: { weekdays: [Sat, Sun] }
         params: { medicine_expire_days: 1 }
@@ -253,7 +261,7 @@ sessions:
 
 This routine builds on the [quick start](02-quickstart.md#custom-tasks). The repository's [daily task example](../../examples/tasks/daily.yaml) also shows how to use expiring Sanity potions on Sundays.
 
-This routine rotates base staff, farms, recruits, shops in the Credit Store, then claims rewards. Outside events, you pick a stage at run time. During events, it uses the current or last selected stage, so select it in the game beforehand. Shopping runs only between 16:00 and midnight.
+This routine rotates base staff, farms, recruits, shops in the Credit Store, then claims rewards. Outside events, you pick a stage at run time. During events, it uses the current or last selected stage, so select it in the game beforehand. Shopping runs only between 16:00 and midnight in local time.
 
 ```yaml
 version: 2
@@ -281,13 +289,19 @@ tasks:
 
 Rotate staff three times a day through six plans over two days. Put all six plans in `$MAA_CONFIG_DIR/infrast/normal.json` and select one with `plan_index`, counting from zero.
 
-Run `maa remainder 2` to find today's column. The table uses game time. Each day starts at 04:00, so the night shift keeps the same plan past midnight.
+The table uses game time. Each day starts at 04:00, so the night shift keeps the same plan past midnight, and both the cycle and time conditions below set `timezone: Game`.
 
 | Shift | Day 1 (remainder 0) | Day 2 (remainder 1) |
 | --- | --- | --- |
 | 04:00–12:00 | Plan 0 | Plan 3 |
 | 12:00–20:00 | Plan 1 | Plan 4 |
 | 20:00–04:00 next day | Plan 2 | Plan 5 |
+
+Run `maa remainder 2 --timezone` with the client name, which is the `client_type` of your profile, to find today's column. For the official mainland China server:
+
+```bash
+maa remainder 2 --timezone Official
+```
 
 maa-cli ignores time windows in the plan file. The `if` conditions below only select a plan when the task runs. To rotate automatically, [add schedules in local time](07-background.md#schedules) too.
 
@@ -301,18 +315,18 @@ tasks:
       filename: normal.json # In $MAA_CONFIG_DIR/infrast
     overrides:
       # Day 1
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "04:00", time_until: "12:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "04:00", time_until: "12:00", timezone: Game }] }
         params: { plan_index: 0 }
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "12:00", time_until: "20:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "12:00", time_until: "20:00", timezone: Game }] }
         params: { plan_index: 1 }
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "20:00", time_until: "04:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "20:00", time_until: "04:00", timezone: Game }] }
         params: { plan_index: 2 }
       # Day 2
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "04:00", time_until: "12:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "04:00", time_until: "12:00", timezone: Game }] }
         params: { plan_index: 3 }
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "12:00", time_until: "20:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "12:00", time_until: "20:00", timezone: Game }] }
         params: { plan_index: 4 }
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "20:00", time_until: "04:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "20:00", time_until: "04:00", timezone: Game }] }
         params: { plan_index: 5 }
 ```
 

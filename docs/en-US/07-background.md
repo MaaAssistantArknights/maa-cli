@@ -17,7 +17,7 @@ If the preview looks right, schedule `daily` for 04:30 and 16:30 every day in lo
 maa schedule add daily --at 04:30 --at 16:30
 ```
 
-To run only on certain days, add [conditions](06-tasks.md#conditions) to the task file. Schedules use your computer's clock, but task conditions default to [game time](06-tasks.md#time-zones).
+To run only on certain days, add [conditions](06-tasks.md#conditions) to the task file. Schedules and conditions both use local time by default, while conditions with `timezone: Game` use [game time](06-tasks.md#time-zones).
 
 ### Manage schedules
 

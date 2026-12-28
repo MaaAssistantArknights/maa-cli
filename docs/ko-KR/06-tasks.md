@@ -59,7 +59,7 @@ tasks:
 
 ## 조건
 
-작업에 `if`를 지정하면 조건을 충족하지 않을 때 해당 작업을 건너뜁니다. 모든 조건은 실행을 시작할 때 한 번만 판단합니다. 다음 예시는 매일 16:00부터 자정 사이에만 크레딧 상점에서 상품을 구매합니다.
+작업에 `if`를 지정하면 조건을 충족하지 않을 때 해당 작업을 건너뜁니다. 모든 조건은 실행을 시작할 때 한 번만 판단합니다. 다음 예시는 현지 시각으로 매일 16:00부터 자정 사이에만 크레딧 상점에서 상품을 구매합니다.
 
 ```yaml
 version: 2
@@ -88,31 +88,39 @@ tasks:
 
 ### 시간대
 
-조건은 기본적으로 게임 서버 시각을 사용합니다. 시간대는 프로필의 [클라이언트](03-profile.md#클라이언트)에 따라 결정됩니다. 하루는 04:00에 시작하므로 예를 들어 중국 공식 서버의 화요일 03:00은 아직 월요일로 계산합니다.
+조건은 기본적으로 PC의 시간대를 사용하며 하루는 00:00에 시작합니다. `timezone`으로 다음 값을 지정할 수 있습니다.
 
-`timezone`을 지정하면 하루가 00:00에 시작합니다. UTC와의 시차를 시간 단위로 입력하거나 현지 시간대를 뜻하는 `Local`을 사용하세요. 다음 예시는 UTC+8 기준으로 화요일인지 판단합니다.
+| `timezone` | 사용하는 시각 | 하루의 시작 |
+| --- | --- | --- |
+| 생략 또는 `Local` | PC의 시간대 | 00:00 |
+| `Game` | 프로필 [클라이언트](03-profile.md#클라이언트) 서버의 게임 시각 | 04:00 |
+| 정수(-12~14) | UTC 시차(시간), 예: `8`은 UTC+8 | 00:00 |
+
+게임 시각으로 화요일인지 판단하는 예입니다(중국 공식 서버에서는 화요일 03:00도 아직 월요일로 계산합니다).
 
 ```yaml
-if: { weekdays: [Tue], timezone: 8 }
+if: { weekdays: [Tue], timezone: Game }
 ```
+
+작업 파일의 `timezone`에는 `Official` 같은 클라이언트 이름을 지정할 수 없습니다. `all`, `any`, `not`으로 조건을 조합할 때는 각 하위 조건에 `timezone`을 따로 설정하세요.
 
 ### 사용자 지정 주기
 
 며칠마다 반복하는 작업은 `divisor`로 주기 일수를, `remainder`로 주기 내 날짜를 지정합니다(0부터 시작). 예를 들어 `{ divisor: 3, remainder: 1 }`은 3일 주기의 두 번째 날마다 참입니다.
 
-3일 주기에서 오늘의 `remainder`를 확인하려면 다음 명령을 실행하세요.
+현지 시각 기준으로 3일 주기에서 오늘의 `remainder`를 확인합니다.
 
 ```bash
 maa remainder 3
 ```
 
-v2 형식의 `default` 프로필이 있으면 `maa remainder`는 해당 클라이언트의 게임 날짜를 기준으로 계산하고, 없으면 컴퓨터의 날짜를 사용합니다. 다른 프로필을 사용하려면 `-p <이름>`을 추가하세요. 조건에 `timezone`을 지정했다면 조회할 때도 `--timezone`으로 같은 값을 지정하세요.
+조건에 `timezone`을 설정했다면 조회할 때도 `--timezone`으로 같은 시각을 지정하세요. `Local`이나 정수는 그대로 쓰고 `Game`은 클라이언트 이름으로 바꿉니다. 예를 들어 중국 공식 서버는 `maa remainder 3 --timezone Official`을 실행합니다.
 
 ## 조건에 따라 매개변수 변경하기
 
 `overrides`로 특정 조건에서 작업 매개변수를 변경할 수 있습니다. 각 항목의 `if`에 조건을, `params`에 변경할 매개변수를 지정하세요. 기본적으로 조건에 맞는 첫 항목만 적용하며 일치하는 항목이 없으면 원래 매개변수로 실행합니다.
 
-다음은 이벤트 기간에는 게임에서 현재 또는 마지막으로 선택한 스테이지를 사용하고, 이벤트가 없을 때는 화·목·토요일에 CE-6, 나머지 요일에 1-7을 선택하는 예입니다.
+이벤트 기간에는 게임에서 현재 또는 마지막으로 선택한 스테이지를 사용하고, 이벤트가 없을 때는 화·목·토요일에 CE-6, 나머지 요일에 1-7을 선택하는 예입니다. 스테이지는 게임 날짜로 열리므로 요일로 스테이지를 고르는 `weekdays` 조건에는 `timezone: Game`을 추가하세요.
 
 ```yaml
 version: 2
@@ -122,13 +130,13 @@ tasks:
     overrides:
       - if: { on_side_story: true }
         params: { stage: "" }
-      - if: { weekdays: [Tue, Thu, Sat] }
+      - if: { weekdays: [Tue, Thu, Sat], timezone: Game }
         params: { stage: CE-6 }
 ```
 
 ### 여러 조건을 동시에 적용하기
 
-`override_strategy`를 `merge`로 설정하면 조건에 맞는 모든 설정을 순서대로 적용합니다. 다음 예시에서는 화·목·토요일에 CE-6을 선택하고 주말에는 하루 안에 만료되는 이성 회복제를 사용합니다. 토요일에는 두 설정이 모두 적용됩니다.
+`override_strategy`를 `merge`로 설정하면 조건에 맞는 모든 설정을 순서대로 적용합니다. 다음 예시에서는 게임 날짜 기준 화·목·토요일에 CE-6을 선택하고 현지 날짜 기준 주말에는 하루 안에 만료되는 이성 회복제를 사용합니다. 토요일에는 두 설정이 모두 적용됩니다.
 
 ```yaml
 version: 2
@@ -137,7 +145,7 @@ tasks:
     params: { stage: "1-7" }
     override_strategy: merge
     overrides:
-      - if: { weekdays: [Tue, Thu, Sat] }
+      - if: { weekdays: [Tue, Thu, Sat], timezone: Game }
         params: { stage: CE-6 }
       - if: { weekdays: [Sat, Sun] }
         params: { medicine_expire_days: 1 }
@@ -253,7 +261,7 @@ sessions:
 
 [빠른 시작](02-quickstart.md#사용자-지정-작업)보다 다양한 작업을 구성한 예입니다. 저장소의 [일일 작업 예제](../../examples/tasks/daily.yaml)에서는 일요일에 만료가 임박한 이성 회복제를 사용하는 방법도 확인할 수 있습니다.
 
-기반시설 교대, 이성 소모 작전, 공개모집, 크레딧 상점 구매, 보상 수령을 차례로 수행합니다. 이벤트가 없으면 실행 시 스테이지를 선택합니다. 이벤트 기간에는 게임에서 현재 또는 마지막으로 선택한 스테이지를 사용하므로 미리 게임에서 선택해 두세요. 크레딧 상점 구매는 16:00부터 자정 사이에만 진행합니다.
+기반시설 교대, 이성 소모 작전, 공개모집, 크레딧 상점 구매, 보상 수령을 차례로 수행합니다. 이벤트가 없으면 실행 시 스테이지를 선택합니다. 이벤트 기간에는 게임에서 현재 또는 마지막으로 선택한 스테이지를 사용하므로 미리 게임에서 선택해 두세요. 크레딧 상점 구매는 현지 시각 16:00부터 자정 사이에만 진행합니다.
 
 ```yaml
 version: 2
@@ -281,13 +289,19 @@ tasks:
 
 하루 세 번씩 이틀 동안 여섯 가지 배치 계획을 순환합니다. `$MAA_CONFIG_DIR/infrast/normal.json`에 여섯 가지 계획을 작성하고 `plan_index`로 사용할 계획을 선택합니다. 번호는 0부터 시작합니다.
 
-`maa remainder 2`로 오늘이 어느 열에 해당하는지 확인하세요. 아래 표는 게임 시각 기준입니다. 하루는 04:00에 시작하며 야간 근무는 자정이 지나도 같은 계획을 사용합니다.
+아래 표는 게임 시각 기준이며 하루는 04:00에 시작하므로 야간 근무는 자정이 지나도 같은 계획을 사용합니다. 따라서 아래 주기 조건과 시간 조건 모두에 `timezone: Game`을 지정했습니다.
 
 | 근무 시간 | 첫째 날(나머지 0) | 둘째 날(나머지 1) |
 | --- | --- | --- |
 | 04:00–12:00 | 계획 0 | 계획 3 |
 | 12:00–20:00 | 계획 1 | 계획 4 |
 | 20:00–다음 날 04:00 | 계획 2 | 계획 5 |
+
+`maa remainder 2 --timezone`에 클라이언트 이름(프로필의 `client_type`)을 붙여 실행하면 오늘이 어느 열에 해당하는지 확인할 수 있습니다. 중국 공식 서버의 경우:
+
+```bash
+maa remainder 2 --timezone Official
+```
 
 maa-cli는 배치 계획 파일의 시간 구간을 읽지 않습니다. 아래 `if`는 실행 시 어떤 계획을 선택할지만 결정합니다. 자동으로 교대하려면 [컴퓨터의 현지 시각에 맞춰 예약 일정도 추가](07-background.md#예약-실행)하세요.
 
@@ -301,18 +315,18 @@ tasks:
       filename: normal.json # $MAA_CONFIG_DIR/infrast에 있는 파일
     overrides:
       # 첫째 날
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "04:00", time_until: "12:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "04:00", time_until: "12:00", timezone: Game }] }
         params: { plan_index: 0 }
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "12:00", time_until: "20:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "12:00", time_until: "20:00", timezone: Game }] }
         params: { plan_index: 1 }
-      - if: { all: [{ divisor: 2, remainder: 0 }, { time_from: "20:00", time_until: "04:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 0, timezone: Game }, { time_from: "20:00", time_until: "04:00", timezone: Game }] }
         params: { plan_index: 2 }
       # 둘째 날
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "04:00", time_until: "12:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "04:00", time_until: "12:00", timezone: Game }] }
         params: { plan_index: 3 }
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "12:00", time_until: "20:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "12:00", time_until: "20:00", timezone: Game }] }
         params: { plan_index: 4 }
-      - if: { all: [{ divisor: 2, remainder: 1 }, { time_from: "20:00", time_until: "04:00" }] }
+      - if: { all: [{ divisor: 2, remainder: 1, timezone: Game }, { time_from: "20:00", time_until: "04:00", timezone: Game }] }
         params: { plan_index: 5 }
 ```
 

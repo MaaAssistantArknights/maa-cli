@@ -35,7 +35,7 @@ tasks:
       confirm: [3, 4, 5]
       times: 4
 
-  # Only from 16:00 to 24:00 in the time of the game server
+  # Only from 16:00 to 24:00 in local time
   - type: Mall
     if: { time_from: "16:00" }
     params:

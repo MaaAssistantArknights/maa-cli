@@ -204,7 +204,7 @@ source <(MAA_COMPLETE=bash maa)
 | `maa daemon`, `maa ps`, `maa watch`, `maa cancel` | Manage the [background service](07-background.md#background-service) and its tasks |
 | `maa install`, `maa update`, `maa hot-update`, `maa self update` | [Install](01-install.md) and [update](08-update.md) components |
 | `maa activity [client]` | List open events and stages (default: official mainland China server) |
-| `maa remainder <period>` | Find today's remainder in a [custom cycle](06-tasks.md#custom-cycles) |
+| `maa remainder <period>` | Find today's remainder in a [custom cycle](06-tasks.md#custom-cycles), and use `--timezone` to choose a time zone or client |
 | `maa dir <directory>` | Print a path, e.g., `maa dir config` for the configuration directory |
 | `maa version` | Show maa-cli and MaaCore versions |
 | `maa convert <input> [output]` | Convert between TOML, YAML, and JSON |

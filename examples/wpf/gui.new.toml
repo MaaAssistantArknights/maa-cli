@@ -38,6 +38,7 @@ weekdays = [
     "Sat",
     "Sun",
 ]
+timezone = "Game"
 
 [tasks.overrides.params]
 stage = "CE-6"

@@ -18,7 +18,6 @@ v2 支援依序登入多個帳號，並在執行任務前檢查設定。0.9 將�
 | `overlays/` 中的參數檔案 | 把仍需使用的參數寫進指令列或[自訂任務](06-tasks.md)，再移走原檔案。執行對應的內建任務時，如果舊檔案仍在，指令會顯示錯誤 |
 | `maa init` | 現在用 `maa init <裝置類型>` 產生 TOML 格式的 v2 profile。要保留原來的 v1 設定，用 `--name` 指定新名稱 |
 | `maa migrate wpf` | 產生的任務檔案是 v2 格式，需搭配 v2 profile |
-| `maa remainder` | 有 v2 profile 時預設按遊戲時間計算。要沿用本機時間，加上 `--timezone=Local` |
 
 ### 安裝和更新
 
@@ -81,7 +80,7 @@ maa run daily-v2 -p main
 | v1 | v2 |
 | --- | --- |
 | `variants` 決定任務參數，沒有符合的項目時跳過任務 | 用 [`if`](06-tasks.md#條件) 決定是否執行，用 [`overrides`](06-tasks.md#依條件修改參數) 修改參數 |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }`，預設按遊戲時間判斷 |
+| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }`，不接受用戶端名稱 |
 | `StartUp` 和 `CloseDown` 任務，或 `startup` 和 `closedown` | [`start_game` 和 `close_game`](06-tasks.md#啟動與關閉遊戲)，預設在任務開始前啟動遊戲、結束後關閉遊戲 |
 | 需要互動輸入的參數寫在 `params` 中 | 改寫在 [`inputs`](06-tasks.md#執行時輸入參數) 中 |
 | `StartUp` 的 `account_name` | profile 的 [`account`](03-profile.md#帳號) 或任務檔案的 [`sessions`](06-tasks.md#多個帳號) |

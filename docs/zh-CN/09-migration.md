@@ -18,7 +18,6 @@ v2 支持依次登录多个账号，并在执行任务前检查配置。0.9 将�
 | `overlays/` 中的参数文件 | 把仍需使用的参数写进命令行或[自定义任务](06-tasks.md)，再移走原文件。运行对应的预定义任务时，如果旧文件仍在，命令会报错 |
 | `maa init` | 现在用 `maa init <设备类型>` 生成 TOML 格式的 v2 profile。要保留原来的 v1 配置，用 `--name` 指定新名称 |
 | `maa migrate wpf` | 生成的任务文件是 v2 格式，需搭配 v2 profile |
-| `maa remainder` | 有 v2 profile 时默认按游戏时间计算。要沿用本地时间，加上 `--timezone=Local` |
 
 ### 安装和更新
 
@@ -79,7 +78,7 @@ maa run daily-v2 -p main
 | v1 | v2 |
 | --- | --- |
 | `variants` 决定任务参数，没有匹配项时跳过任务 | 用 [`if`](06-tasks.md#条件) 决定是否执行，用 [`overrides`](06-tasks.md#根据条件修改参数) 修改参数 |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"] }`，默认按游戏时间判断 |
+| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }`，不接受客户端名称 |
 | `StartUp` 和 `CloseDown` 任务，或 `startup` 和 `closedown` | [`start_game` 和 `close_game`](06-tasks.md#启动和关闭游戏)，默认在任务开始前启动游戏、结束后关闭游戏 |
 | 需要交互输入的参数写在 `params` 中 | 改写在 [`inputs`](06-tasks.md#运行时输入参数) 中 |
 | `StartUp` 的 `account_name` | profile 的 [`account`](03-profile.md#账号) 或任务文件的 [`sessions`](06-tasks.md#多个账号) |

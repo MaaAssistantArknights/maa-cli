@@ -1,4 +1,4 @@
-use std::{fmt, num::NonZeroU32, str::FromStr};
+use std::{fmt, num::NonZeroU32};
 
 use jiff::{
     Timestamp,
@@ -57,15 +57,15 @@ enum Kind {
 
 /// The time zone of a condition.
 ///
-/// It is parsed from `Local` or a UTC offset in hours, like `timezone` in a task file.
+/// In a task file, it is `Local`, `Game` or a UTC offset in hours, and defaults to `Local`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TimeZone {
-    /// The time of the game server, where weekdays and cycles change at 04:00.
+    /// The time zone of the system, where days change at midnight.
     #[default]
-    Game,
-    /// The time zone of the system.
     Local,
-    /// Hours ahead of UTC.
+    /// The time of the game server of the client, where days change at 04:00.
+    Game,
+    /// Hours ahead of UTC, where days change at midnight.
     Utc(i8),
 }
 
@@ -108,7 +108,8 @@ struct RawCondition {
     any: Option<Vec<Condition>>,
     /// Met if this is not met.
     not: Option<Box<Condition>>,
-    /// `Local` or the hours ahead of UTC, the time of the game server if omitted.
+    /// `Local`, `Game` or the hours ahead of UTC, `Local` if omitted. Only `Game` starts days at
+    /// 04:00.
     #[cfg_attr(
         any(test, feature = "schema"),
         schemars(default, schema_with = "crate::schema::timezone")
@@ -123,7 +124,7 @@ impl TryFrom<RawCondition> for Condition {
         let has_timezone = raw.timezone.is_some();
         let timezone = match raw.timezone {
             Some(value) => parse_timezone(&value)?,
-            None => TimeZone::Game,
+            None => TimeZone::default(),
         };
 
         let mut timed = Vec::new();
@@ -231,35 +232,27 @@ fn parse_date(text: &str) -> Result<DateTime, String> {
 }
 
 fn parse_timezone(value: &Value) -> Result<TimeZone, String> {
-    if value.as_str() == Some("Local") {
-        return Ok(TimeZone::Local);
+    match value.as_str() {
+        Some("Local") => return Ok(TimeZone::Local),
+        Some("Game") => return Ok(TimeZone::Game),
+        _ => {}
     }
     value
         .as_i64()
         .and_then(|hours| i8::try_from(hours).ok())
         .filter(|hours| (-12..=14).contains(hours))
         .map(TimeZone::Utc)
-        .ok_or_else(|| "`timezone` must be `Local` or a UTC offset from -12 to 14".to_owned())
-}
-
-impl FromStr for TimeZone {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, String> {
-        parse_timezone(
-            &text
-                .parse::<i64>()
-                .map_or_else(|_| text.into(), Value::from),
-        )
-    }
+        .ok_or_else(|| {
+            "`timezone` must be `Local`, `Game` or a UTC offset from -12 to 14".to_owned()
+        })
 }
 
 impl TimeZone {
-    /// The last field of a displayed condition, omitted for game time.
+    /// The last field of a displayed condition, omitted for local time.
     fn suffix(self) -> String {
         match self {
-            Self::Game => String::new(),
-            Self::Local => ", timezone: Local".to_owned(),
+            Self::Local => String::new(),
+            Self::Game => ", timezone: Game".to_owned(),
             Self::Utc(hours) => format!(", timezone: {hours}"),
         }
     }
@@ -303,6 +296,8 @@ impl Clock {
 }
 
 /// Returns the `remainder` that a condition with this `divisor` needs to be met now.
+///
+/// `client_type` is only used when `timezone` is [`TimeZone::Game`].
 pub fn current_remainder(divisor: NonZeroU32, timezone: TimeZone, client_type: ClientType) -> u32 {
     let clock = Clock {
         now: Timestamp::now(),
@@ -473,9 +468,11 @@ mod tests {
         }
     }
 
-    /// Whether a condition is met at the given time of the official server.
+    /// Whether a condition is met at the given UTC+8 time, with local time at UTC+8.
     fn is_met(yaml: &str, datetime: &str) -> bool {
-        is_met_at(yaml, &clock(ClientType::Official, 8, datetime))
+        let mut clock = clock(ClientType::Official, 8, datetime);
+        clock.local = tz::TimeZone::posix("UTC-8").unwrap();
+        is_met_at(yaml, &clock)
     }
 
     fn is_met_at(yaml: &str, clock: &Clock) -> bool {
@@ -490,7 +487,7 @@ mod tests {
     fn displayed_conditions_can_be_parsed_again() {
         for text in [
             "weekdays: [Mon, Tue, Wed, Thu, Fri, Sat, Sun]",
-            "weekdays: [Mon], timezone: Local",
+            "weekdays: [Mon], timezone: Game",
             "divisor: 2, remainder: 1, timezone: -7",
             "time_from: \"16:00:00\", time_until: \"04:00:00\"",
             "time_from: \"16:00:00\"",
@@ -548,11 +545,11 @@ mod tests {
             ),
             (
                 "{ weekdays: [Mon], timezone: Official }",
-                "`timezone` must be `Local` or a UTC offset from -12 to 14",
+                "`timezone` must be `Local`, `Game` or a UTC offset from -12 to 14",
             ),
             (
                 "{ weekdays: [Mon], timezone: 15 }",
-                "`timezone` must be `Local` or a UTC offset from -12 to 14",
+                "`timezone` must be `Local`, `Game` or a UTC offset from -12 to 14",
             ),
         ] {
             let error = yaml_serde::from_str::<Condition>(yaml)
@@ -563,8 +560,14 @@ mod tests {
     }
 
     #[test]
-    fn weekdays_change_at_four_in_game_time_only() {
-        // 2026-12-22 is a Tuesday.
+    fn omitted_timezone_is_local_and_game_time_changes_at_four() {
+        assert_eq!(TimeZone::default(), TimeZone::Local);
+        assert_eq!(
+            parse("{ weekdays: [Tue] }"),
+            parse("{ weekdays: [Tue], timezone: Local }")
+        );
+
+        // 2026-12-22 is a Tuesday, and local time is UTC+8 like the official server.
         for (datetime, game_day, day) in [
             ("2026-12-22T00:00:00", "Mon", "Tue"),
             ("2026-12-22T03:59:59", "Mon", "Tue"),
@@ -573,10 +576,10 @@ mod tests {
             ("2026-12-23T00:00:00", "Tue", "Wed"),
         ] {
             for weekday in ["Mon", "Tue", "Wed"] {
-                let game = format!("{{ weekdays: [{weekday}] }}");
+                let game = format!("{{ weekdays: [{weekday}], timezone: Game }}");
                 assert_eq!(is_met(&game, datetime), weekday == game_day, "{datetime}");
-                let ordinary = format!("{{ weekdays: [{weekday}], timezone: 8 }}");
-                assert_eq!(is_met(&ordinary, datetime), weekday == day, "{datetime}");
+                let omitted = format!("{{ weekdays: [{weekday}] }}");
+                assert_eq!(is_met(&omitted, datetime), weekday == day, "{datetime}");
             }
         }
     }
@@ -596,9 +599,15 @@ mod tests {
             for date in ["2026-01-06", "2026-07-07"] {
                 let before = clock(client_type, offset, &format!("{date}T03:59:59"));
                 let after = clock(client_type, offset, &format!("{date}T04:00:00"));
-                assert!(is_met_at("{ weekdays: [Mon] }", &before), "{client_type}");
-                assert!(is_met_at("{ weekdays: [Tue] }", &after), "{client_type}");
-                let time = "{ time_from: \"04:00\", time_until: \"04:01\" }";
+                assert!(
+                    is_met_at("{ weekdays: [Mon], timezone: Game }", &before),
+                    "{client_type}"
+                );
+                assert!(
+                    is_met_at("{ weekdays: [Tue], timezone: Game }", &after),
+                    "{client_type}"
+                );
+                let time = "{ time_from: \"04:00\", time_until: \"04:01\", timezone: Game }";
                 assert!(!is_met_at(time, &before), "{client_type}");
                 assert!(is_met_at(time, &after), "{client_type}");
             }
@@ -610,14 +619,16 @@ mod tests {
         let divisor = NonZeroU32::new(7).unwrap();
         // The server, UTC and the local time zone are on different days.
         let clock = clock(ClientType::Official, 8, "2026-12-22T09:00:00");
-        for (timezone, name) in [("Local", "Local"), ("0", "0"), ("14", "14")] {
-            let remainder = clock.remainder(divisor, timezone.parse().unwrap());
+        for (timezone, name) in [
+            (TimeZone::Local, "Local"),
+            (TimeZone::Utc(0), "0"),
+            (TimeZone::Utc(14), "14"),
+            (TimeZone::Game, "Game"),
+        ] {
+            let remainder = clock.remainder(divisor, timezone);
             let condition = format!("{{ divisor: 7, remainder: {remainder}, timezone: {name} }}");
             assert!(is_met_at(&condition, &clock), "{condition}");
         }
-        let remainder = clock.remainder(divisor, TimeZone::Game);
-        let condition = format!("{{ divisor: 7, remainder: {remainder} }}");
-        assert!(is_met_at(&condition, &clock), "{condition}");
     }
 
     #[test]
@@ -656,7 +667,7 @@ mod tests {
             for remainder in [0, 1] {
                 let condition = format!("divisor: 2, remainder: {remainder}");
                 assert_eq!(
-                    is_met(&format!("{{ {condition} }}"), datetime),
+                    is_met(&format!("{{ {condition}, timezone: Game }}"), datetime),
                     remainder == game,
                     "{datetime}"
                 );
@@ -667,7 +678,10 @@ mod tests {
                 );
             }
         }
-        assert!(is_met("{ divisor: 2 }", "2024-01-27T04:00:00"));
+        assert!(is_met(
+            "{ divisor: 2, timezone: Game }",
+            "2024-01-27T04:00:00"
+        ));
     }
 
     #[test]
@@ -780,13 +794,13 @@ mod tests {
             ("{ on_side_story: false }", false, true, 1),
             ("{ not: { on_side_story: true } }", true, false, 1),
             (
-                "{ all: [{ weekdays: [Mon] }, { on_side_story: true }] }",
+                "{ all: [{ weekdays: [Mon], timezone: Game }, { on_side_story: true }] }",
                 true,
                 false,
                 0,
             ),
             (
-                "{ any: [{ weekdays: [Tue] }, { on_side_story: true }] }",
+                "{ any: [{ weekdays: [Tue], timezone: Game }, { on_side_story: true }] }",
                 false,
                 true,
                 0,

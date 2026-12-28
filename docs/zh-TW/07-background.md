@@ -17,7 +17,7 @@ maa run daily --batch --dry-run
 maa schedule add daily --at 04:30 --at 16:30
 ```
 
-要限定執行日期，在任務檔案中設定[條件](06-tasks.md#條件)。注意，排程按本機時間觸發，任務條件預設按[遊戲時間](06-tasks.md#時區)判斷。
+要限定執行日期，在任務檔案中設定[條件](06-tasks.md#條件)。排程和條件預設都按本機時間，設定了 `timezone: Game` 的條件按[遊戲時間](06-tasks.md#時區)判斷。
 
 ### 管理排程
 
