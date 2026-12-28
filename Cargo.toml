@@ -109,6 +109,12 @@ extend-exclude = ["CHANGELOG.md"]
 [workspace.metadata.typos.type.md.extend-words]
 zink = "zink" # Mesa's OpenGL driver for Vulkan
 
+# Without optimization, these take most of the time of `maa install` in tests.
+[profile.dev.package.gix-pack]
+opt-level = 3
+[profile.dev.package.zlib-rs]
+opt-level = 3
+
 [profile.release-lto]
 inherits = "release"
 strip = "symbols"
