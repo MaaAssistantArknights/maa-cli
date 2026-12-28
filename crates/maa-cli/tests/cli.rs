@@ -243,7 +243,7 @@ fn remainder() {
     assert!(is_current(&[], "Local"));
 
     sandbox.write("profiles/default.toml", PROFILE_V2);
-    let global = "version = 2\nclient_type = 'YoStarEN'\ndevice.type = 'ADB'";
+    let global = "version = 2\nclient_type = 'YoStarEN'\ndevice.type = 'Generic'";
     sandbox.write("profiles/global.toml", global);
     assert!(is_current(&[], "4"));
     assert!(is_current(&["-p", "global"], "-11"));
@@ -260,12 +260,12 @@ fn remainder() {
 fn closedown_succeeds_if_the_game_is_not_running() {
     let sandbox = Sandbox::new();
     // Nothing listens on this port.
-    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    let device = "device = { type = 'PlayCover', controller = { type = 'PlayTools', address = '127.0.0.1:1' } }";
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     assert_eq!(sandbox.run(&["closedown"]), "");
 
-    let device = "device = { type = 'ADB', adb_path = 'missing-adb', address = '127.0.0.1:1' }";
+    let device = "device = { type = 'Generic', controller = { type = 'ADB', adb_path = 'missing-adb', address = '127.0.0.1:1' } }";
     sandbox.write("profiles/adb.toml", &format!("version = 2\n{device}"));
     let stderr = sandbox.fail(&["closedown", "-p", "adb"]);
     assert!(stderr.contains("`missing-adb` was not found"), "{stderr}");
@@ -290,7 +290,7 @@ fn automatic_avd_library() -> std::io::Result<()> {
 
     sandbox.write(
         "profiles/default.toml",
-        &format!("{profile}\nextras = false"),
+        &format!("{profile}\ncontroller = {{ type = 'ADB' }}"),
     );
     assert!(!run().contains("ModAVDExtras"));
     sandbox.write("profiles/default.toml", profile);
@@ -335,7 +335,7 @@ fn start_named_avd() -> std::io::Result<()> {
         .find(|&port| TcpListener::bind(("127.0.0.1", port)).is_ok())
         .ok_or(std::io::ErrorKind::AddrInUse)?;
     let profile = format!(
-        "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-{port}'\nlifecycle = 'manual'\nextras = false"
+        "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-{port}'\nlifecycle = 'manual'\ncontroller = {{ type = 'ADB' }}"
     );
     sandbox.write("profiles/default.toml", &profile);
     let run = |action| {
@@ -455,7 +455,7 @@ fn daemon_without_service() -> std::io::Result<()> {
 fn daemon_serve() {
     let sandbox = Sandbox::new();
     // Nothing listens on this port, so there is nothing to close.
-    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    let device = "device = { type = 'PlayCover', controller = { type = 'PlayTools', address = '127.0.0.1:1' } }";
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     for args in ["ps", "watch", "cancel"] {
@@ -496,7 +496,7 @@ fn daemon_serve() {
 #[test]
 fn operations_without_a_device() {
     let sandbox = Sandbox::new();
-    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    let device = "device = { type = 'PlayCover', controller = { type = 'PlayTools', address = '127.0.0.1:1' } }";
     sandbox.write("profiles/game.toml", &format!("version = 2\n{device}"));
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     let file = sandbox.dir("screen.png");
@@ -518,7 +518,7 @@ fn operations_without_a_device() {
 #[test]
 fn device_of_another_program() {
     let sandbox = Sandbox::new();
-    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    let device = "device = { type = 'PlayCover', controller = { type = 'PlayTools', address = '127.0.0.1:1' } }";
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
     let task = "version = 2\ntasks = [{ type = 'Mall' }]";
     sandbox.write("tasks/daily.toml", task);
@@ -613,7 +613,7 @@ fn daemon_of_another_version() {
     use serde_json::json;
 
     let sandbox = Sandbox::new();
-    let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
+    let device = "device = { type = 'PlayCover', controller = { type = 'PlayTools', address = '127.0.0.1:1' } }";
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
     fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
     fs::create_dir_all(sandbox.dir("state")).unwrap();
@@ -955,6 +955,9 @@ version = 2
 account = "1234"
 
 [device]
+type = "Generic"
+
+[device.controller]
 type = "ADB"
 address = "127.0.0.1:5555"
 
@@ -1312,7 +1315,7 @@ esac
     screen.resize(screen.len() + 1920 * 1080 * 4, 0xff);
     fs::write(sandbox.dir("screen"), screen).unwrap();
 
-    let connection = format!("adb_path = {adb:?}\ntouch_mode = 'Adb'\nconfig = 'General'\n[report");
+    let connection = format!("adb_path = {adb:?}\ntouch_mode = 'ADB'\nconfig = 'General'\n[report");
     let profile = PROFILE_V2.replace("[report", &connection);
     sandbox.write("profiles/default.toml", &profile);
     sandbox.write("tasks/daily.toml", TASKS_V2);

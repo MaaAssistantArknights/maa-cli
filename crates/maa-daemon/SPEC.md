@@ -67,7 +67,7 @@ enum WhenBusy {
 
 ### 路径
 
-`DeviceSpec` 和任务参数中的路径都是绝对路径，因为 Daemon 的当前目录和 `PATH` 可能与客户端不同。`adb_path` 同样如此，默认的 `adb` 由客户端按自身的 `PATH` 解析。PlayCover 不使用 ADB，`adb_path` 为空。`library` 可以只是文件名，此时由系统查找动态库。
+`DeviceSpec` 和任务参数中的路径都是绝对路径，因为 Daemon 的当前目录和 `PATH` 可能与客户端不同。`adb_path` 同样如此，默认的 `adb` 由客户端按自身的 `PATH` 解析。PlayTools 和 `Generic` 的 MaaFw 控制器不包含 `adb_path`。Waydroid 即使使用 Linux 控制单元也要通过 ADB 启停游戏。显示套接字按客户端的 `XDG_RUNTIME_DIR` 解析，Waydroid 在会话就绪后才能取得的相对名称也使用这个目录。`library` 可以只是文件名，此时由系统查找动态库。
 
 ### 设备
 

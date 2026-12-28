@@ -126,14 +126,14 @@ fn maafw_extras(unit: &MaaFw) -> Value {
             }
             // MaaLinuxScreencapMethod and MaaLinuxInputMethod in MaaFramework's MaaDef.h.
             match &control.screencap {
-                LinuxScreencap::Wlr => extras["screencap_method"] = 1.into(),
+                LinuxScreencap::Wlr {} => extras["screencap_method"] = 1.into(),
                 LinuxScreencap::PipeWire { node_id } => {
                     extras["screencap_method"] = 4.into();
                     extras["pw_node_id"] = json!(node_id);
                 }
             }
             match &control.input {
-                LinuxInput::Wlr => extras["input_method"] = 1.into(),
+                LinuxInput::Wlr {} => extras["input_method"] = 1.into(),
                 LinuxInput::UInput {
                     device_path,
                     width,

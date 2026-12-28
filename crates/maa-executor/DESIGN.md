@@ -28,7 +28,7 @@ flowchart LR
 
 ```text
 检查计划    由 login 生成 StartUp，MaaCore 检查 StartUp 和 Fight 的参数
-准备设备    启动环境或 PlayCover 的游戏 → 启动 Worker → 连接
+准备设备    启动环境 → 必要时启动游戏 → 连接 Worker
 StartUp     start → 消息 → Finished
 Fight       start → 消息 → Finished
 收尾        CloseDown
@@ -45,6 +45,12 @@ Fight       start → 消息 → Finished
 AVD 的地址由设置决定，因此启动之前就可以按地址排队和加锁。是否正在运行由控制台的端口判断，名称由 `adb emu avd name` 取得。两者都不经过 adb server，因为它刚启动时列出的设备不完整，据此判断会重复启动模拟器。
 
 只有端口拒绝连接才表示模拟器已经退出。收到停止命令后，模拟器先保存快照，这期间连接可能超时或被重置。
+
+### 运行时目标
+
+`DeviceSpec` 在一次打开期间不变。`Target` 只记录可能变化的实例信息。固定连接只要设备配置没变就可复用，Windows 模拟器还要比较地址和进程 ID，Waydroid 还要比较地址和显示套接字。`connect_to` 将设备设置和运行时目标合成 Worker 的 `Connection`。
+
+Waydroid 的 Linux 控制单元只能截图和输入。执行器按 ADB 地址启动游戏，等待 Android 报告 Activity 启动成功后再连接画面。登录预检、切号和掉线重登使用相同的 `StartUp` 参数。直接关闭游戏只需要就绪的 Android 实例。
 
 ### Windows 模拟器的连接
 

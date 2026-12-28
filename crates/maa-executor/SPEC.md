@@ -16,7 +16,7 @@ MaaCore 子进程
 | `maa-executor` 的职责 | 上层的职责 |
 | --- | --- |
 | 持有设备锁 | 设备被占用时等待或报错 |
-| 启动和停止 Waydroid 和 AVD，启动 PlayCover 的游戏 | 读取配置，询问用户，选择资源和 MaaCore 版本 |
+| 管理模拟器和 Waydroid，按设备选择游戏启停方式 | 读取配置，询问用户，选择资源和 MaaCore 版本 |
 | 启动、更换和关闭 Worker，重新连接设备 | 关闭空闲的设备 |
 | 登录和关闭游戏，安排任务的执行顺序，处理失败 | 决定登录的账号，生成任务参数 |
 | 收集任务的结果和详情 | 显示日志和汇总，决定退出码 |
@@ -32,20 +32,13 @@ MaaCore 子进程
 
 ## 3. 输入
 
-`DeviceSpec` 指定 MaaCore 和设备，`RunPlan` 指定要执行的任务。两者由 [maa-run-types](../maa-run-types/SPEC.md) 的 `plan` 功能提供，`maa-executor` 也导出这些类型。两者只包含最终值，执行层不读取配置。登录和关闭游戏使用的 `StartUp` 和 `CloseDown` 由执行层生成，客户端类型取自 `connection`。
+`DeviceSpec` 指定 MaaCore 和设备，`RunPlan` 指定要执行的任务。两者由 [maa-run-types](../maa-run-types/SPEC.md) 的 `plan` 功能提供，`maa-executor` 也导出这些类型。执行层不读取配置。客户端在提交前确定控制器及其参数，执行层在环境就绪后补齐运行时信息。
 
 ```rust
 struct DeviceSpec {
     core: CoreSpec,               // MaaCore 和资源
-    connection: Connection,       // 地址、客户端类型、触控方式等
-    environment: Option<Env>,     // 可以启动和停止的环境，None 表示没有
-}
-
-enum Env {
-    Waydroid,
-    Avd { name: String, emulator: String, args: Vec<String> },
-    MuMu { manager: String, index: u16 },
-    LdPlayer { manager: String, index: u16 },
+    client_type: ClientType,     // 登录、切号和关闭游戏使用的客户端
+    device: DeviceKind,          // 环境及该设备可用的控制器
 }
 
 struct RunPlan {
@@ -87,15 +80,15 @@ enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 
 `TaskParams` 的每个变体对应一种 MaaCore 任务。序列化后，`TaskPlan` 在同一层包含 `name`、`type` 和 `params`，例如 `{"name":"daily","type":"Fight","params":{"times":3}}`。未设置的参数省略，未知参数保留。
 
-`CoreSpec` 的定义见 `maa-worker` 的 [SPEC.md](../maa-worker/SPEC.md) 第 3 节，`Connection` 的定义见其 Rustdoc。
+`DeviceKind` 限定控制器的选择。`Generic` 使用 ADB 或 MaaFw，`PlayCover` 使用 PlayTools，AVD、MuMu 和雷电可选各自的增强控制器或普通 ADB，Waydroid 可选 ADB 或 MaaFw 的 Linux 控制单元。执行器将完整的 `Connection` 交给 Worker。具体类型见 [maa-run-types](../maa-run-types/SPEC.md#设备与连接)。
 
-使用 Waydroid、MuMu 和雷电时，`connection.address` 必须为空。其他情况下不能为空。`Env::Avd` 的 `name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。
+使用 Waydroid、MuMu 和雷电时，由环境确定 ADB 地址。AVD 有 `launch` 时，`name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。没有 `launch` 时只连接已有设备。
 
 Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指定实例。MuMu 的 ADB 地址由 MuMuManager 提供。雷电的地址为 `emulator-N`，其中 `N = 5554 + 2 × index`。启用雷电截图增强时，执行器将该实例的进程 ID 传给 MaaCore。
 
 若 `args` 中没有 `-gpu`，执行层在启动模拟器时默认使用 `-gpu host`，仅在 Linux 上 `DISPLAY` 未设置或为空时使用 `-gpu auto`。不显示窗口时，`auto` 使用软件渲染，而在没有 X 显示服务器的 Linux 上，`host` 会导致模拟器在启动时挂起。
 
-`connection.touch_mode` 为 `MacPlayTools` 时，设备是 PlayCover 中的游戏。它没有环境，见第 8 节。
+`Generic` 使用 Linux 控制单元时，由用户管理游戏。计划中不能有 `login` 或 `close_game = true`。AndroidNative 只支持 Android 上的本地控制库。
 
 ## 4. 操作
 
@@ -127,7 +120,7 @@ Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指�
 - PlayCover 的游戏未运行时，`screenshot` 和 `click` 同样报错。
 - 同一时间只能有一次运行。运行期间，除 `close` 以外的方法返回 `Busy`。
 - `screenshot` 和 `click` 优先使用已有的连接，失败时重新连接并重试一次，因此设备可能收到两次点击。首次连接后的失败不重试。
-- 运行、截图或点击复用连接前，执行器重新查询 MuMu 的地址或雷电的进程 ID。发生变化时重新连接。查询失败时本次操作报错，后续操作不再复用旧连接。
+- 运行、截图或点击复用连接前，执行器重新查询 MuMu 的地址、雷电的进程 ID 或 Waydroid 的地址和显示套接字。发生变化时重新连接。查询失败时本次操作报错，后续操作不再复用旧连接。
 - `close` 不返回错误。MaaCore 未能正常退出时记录警告，并照常释放设备。
 - 丢弃一个操作的 future 即取消该操作，之后仍可使用设备。`close` 除外，丢弃它的 future 等同于丢弃 `Device`。
 - 取消运行使用 `Run::cancel` 或 `close`。
@@ -149,7 +142,7 @@ Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指�
 
 ```mermaid
 flowchart TB
-    A["检查计划"] -->|有会话| B["准备设备<br/>环境 → PlayCover 的游戏 → 连接"]
+    A["检查计划"] -->|有会话| B["准备设备<br/>环境 → 必要时启动游戏 → 连接"]
     A -->|没有会话| F
     B --> C["登录"]
     C -->|成功| D["tasks"]
@@ -161,11 +154,11 @@ flowchart TB
 ```
 
 1. **检查计划。** MaaCore 检查所有任务的参数。存在错误时运行失败，不操作设备。设备没有环境，而计划要求启动或停止环境时，同样报错。
-2. **准备设备。** 启动环境，连接设备，设置 `deployment_with_pause`。使用 PlayCover 时，会话有 `login` 才启动游戏，否则游戏未运行时报错。已有的连接确认有效后继续使用。
+2. **准备设备。** 启动环境，连接设备，设置 `deployment_with_pause`。PlayCover 和使用 Linux 控制单元的 Waydroid 在会话有 `login` 时先启动游戏。已有的连接确认有效后继续使用。
 3. **执行会话。** 每个会话先按 `login` 启动游戏并登录，再依次执行 `tasks`。登录未成功时跳过该会话的 `tasks`。任务未成功时，在执行下一个任务前重新准备设备。
 4. **收尾。** 按 `environment.stop` 停止环境。没有停止环境，且 `close_game` 为 `true` 时，关闭游戏。
 
-没有会话的计划用于单独启动环境、停止环境或关闭游戏。只有实际关闭游戏时才加载 MaaCore 和连接设备。
+没有会话的计划用于单独启动环境、停止环境或关闭游戏。只有通过 `CloseDown` 关闭游戏时才加载 MaaCore 和连接设备。
 
 ### 错误处理
 
@@ -210,7 +203,7 @@ MaaCore 在部分界面不能识别掉线提示，例如肉鸽的多数界面。
 
 - 运行在准备设备之前失败时，不收尾。
 - 停止环境时，游戏随之关闭，不再单独关闭游戏。
-- 关闭游戏通过 `CloseDown` 任务完成。最近一次准备设备失败时，不关闭游戏。
+- Waydroid 使用 Linux 控制单元时通过 ADB 关闭游戏，其他情况通过 `CloseDown` 任务完成。最近一次准备设备失败时，不关闭游戏。
 - 环境或 PlayCover 的游戏未运行时，没有需要关闭或停止的内容，收尾成功。
 - 收尾失败时运行失败，已完成任务的结果不变。
 
@@ -284,13 +277,15 @@ Worker 单独交付 `ReportRequest`，由执行器在后台发送。发送失败
   waydroid/
 ```
 
-Waydroid 固定使用 `waydroid`，MuMu 使用 `mumu-<index>`。其他设备使用 ADB 序列号或连接地址，不能用于文件名的字符替换为 `_`。雷电使用实例编号对应的 ADB 序列号。`emulator-5554`、`localhost:5555` 和 `127.0.0.1:5555` 视为同一台设备。同一台手机的 USB 序列号和网络地址视为两台设备。
+Waydroid 固定使用 `waydroid`，MuMu 使用 `mumu-<index>`。`Generic` 的 Linux 控制单元使用 `linux-display`，AndroidNative 使用 `android-display-<display_id>`。其他设备使用 ADB 序列号或连接地址，不能用于文件名的字符替换为 `_`。雷电使用实例编号对应的 ADB 序列号。`emulator-5554`、`localhost:5555` 和 `127.0.0.1:5555` 视为同一台设备。同一台手机的 USB 序列号和网络地址视为两台设备。
 
 ### 设备锁
 
 设备锁是 `device.lock` 上的独占锁，从 `open` 持有到 `close`，程序退出时由系统释放。不经过 `Executor` 而控制设备或修改设备目录时，先通过 `DeviceLock::new(device_dir(..))` 获取同一个锁，例如执行 v1 配置和 `maa cleanup`。`device.lock` 不能删除，否则后来的程序会锁住另一个新建的文件，设备锁随之失效。
 
-MuMu 实例就绪后，执行器还会锁定其 ADB 地址，防止通过普通 ADB 同时操作同一实例。地址已被占用时，连接和停止操作都会失败。地址变化时释放旧地址的锁，关闭设备时释放所有锁。
+MuMu 和 Waydroid 就绪后，执行器还会锁定其 ADB 地址，防止通过普通 ADB 同时操作同一实例。地址变化时释放旧地址的锁，关闭设备时释放所有锁。
+
+Linux 控制单元可以通过 UInput 影响整个宿主机。Waydroid 使用它时还要持有 `linux-display` 的锁，和 `Generic` 互斥。
 
 ### 环境
 
@@ -304,6 +299,8 @@ MuMu 实例就绪后，执行器还会锁定其 ADB 地址，防止通过普通 
 | 雷电 | `ldconsole list2` 报告实例正在启动或运行 | `ldconsole launch --index <index>` | `ldconsole quit --index <index>` |
 
 其他设备由用户启动和停止，始终视为运行。
+
+Waydroid 使用 Linux 控制单元时，执行器按 `waydroid status` 报告的显示套接字连接，显式指定的套接字必须与之相符。登录前通过 `adb -s` 在当前实例上启动对应客户端，`StartUp` 的 `start_game_enabled` 为 `false`，由 MaaCore 完成登录和切号。单独关闭游戏使用 `am force-stop`，不依赖截图或输入。
 
 Waydroid 的容器处于冻结状态或仍在启动时，同样视为运行，执行层会等待到启动完成并取得地址。启动的时限为 60 秒，停止的时限为 30 秒。超时或取消不会撤回已经启动的环境，但一次运行中启动环境失败后，仍然收尾。
 

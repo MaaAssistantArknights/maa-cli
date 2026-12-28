@@ -92,9 +92,9 @@ fn device(resolver: &mut Resolver<'_>) -> Result<(Value, bool)> {
         &[
             ("MuMuPro", "macOS"),
             ("PlayCover", "macOS"),
-            ("Waydroid", "Linux, ADB, configure MaaFw manually"),
+            ("Waydroid", "Linux"),
             ("Androws", "Windows, Tencent Androws emulator"),
-            ("Generic", "ADB, configure MaaFw manually"),
+            ("Generic", "other devices"),
             ("AVD", "Android Emulator or ModAVD"),
             ("MuMu", "Windows"),
             ("LDPlayer", "Windows"),
@@ -139,14 +139,28 @@ fn device(resolver: &mut Resolver<'_>) -> Result<(Value, bool)> {
             &[(default, hint), ("ADB", "")],
             default,
         )?,
+        None if matches!(kind.as_str(), "Generic" | "Waydroid") => select(
+            resolver,
+            "controller",
+            &[
+                ("ADB", ""),
+                ("MaaFw", "Linux, dedicated Wayland display with Wlr"),
+            ],
+            default,
+        )?,
         None => default.to_owned(),
     };
     let mut controller = Map::new();
     insert!(controller, "type" => controller_type);
-    if kind == "Generic" {
-        insert!(controller, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
-    }
-    if !matches!(kind.as_str(), "Waydroid" | "MuMu" | "LDPlayer") {
+    if controller["type"] == "MaaFw" {
+        insert!(controller,
+            "control_unit" => "Linux",
+            "wayland_display" => @if_some override_value(resolver, "Wayland display", "auto")?,
+        );
+    } else if !matches!(kind.as_str(), "Waydroid" | "MuMu" | "LDPlayer") {
+        if kind == "Generic" {
+            insert!(controller, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
+        }
         let default = if device.contains_key("avd_name") {
             "emulator-5554"
         } else {
@@ -162,6 +176,9 @@ fn device(resolver: &mut Resolver<'_>) -> Result<(Value, bool)> {
     }
     let advanced = confirm(resolver, "setup advanced options", false)?;
     if advanced {
+        if kind == "Waydroid" {
+            insert!(device, "adb_path" => @if_some override_value(resolver, "adb path", "adb")?);
+        }
         controller_options(resolver, &kind, &mut controller)?;
     }
     if controller["type"] != default || controller.len() > 1 {
@@ -175,6 +192,18 @@ fn controller_options(
     kind: &str,
     controller: &mut Map<String, Value>,
 ) -> Result<()> {
+    if controller["type"] == "MaaFw" {
+        if kind == "Generic"
+            && confirm(
+                resolver,
+                "move the mouse away before taking screenshots",
+                false,
+            )?
+        {
+            insert!(*controller, "target_is_pc" => true);
+        }
+        return Ok(());
+    }
     if controller["type"] == "PlayTools" {
         let mode = select(
             resolver,
@@ -366,9 +395,9 @@ mod test {
             "device": {"type": "Generic"},
         });
         assert_eq!(profile(&mut Resolver::batch())?, expected);
-        assert_profile(&"\n".repeat(5), expected);
+        assert_profile(&"\n".repeat(6), expected);
         assert_profile(
-            &("\n".repeat(4) + "y\n" + &"\n".repeat(6)),
+            &("\n".repeat(5) + "y\n" + &"\n".repeat(6)),
             json!({
                 "version": 2,
                 "client_type": "Official",
@@ -382,6 +411,15 @@ mod test {
 
     #[test]
     fn answers() {
+        assert_profile(
+            "1\n3\nMaaFw\nwayland-1\nn\n",
+            json!({
+                "version": 2, "client_type": "Official",
+                "device": {"type": "Waydroid", "controller": {
+                    "type": "MaaFw", "control_unit": "Linux", "wayland_display": "wayland-1",
+                }},
+            }),
+        );
         for (choice, kind, touch) in [(7, "MuMu", "MaaTouch"), (8, "LDPlayer", "MiniTouch")] {
             assert_profile(
                 &format!("1\n{choice}\n~/Emulator\n2\n\nn\n"),
@@ -423,7 +461,7 @@ mod test {
             }),
         );
         assert_profile(
-            "4\n5\n/local/adb\n127.0.0.1:5555\ny\n1\ny\nCustom\ny\nwebgpu:0\ny\n",
+            "4\n5\nADB\n/local/adb\n127.0.0.1:5555\ny\n1\ny\nCustom\ny\nwebgpu:0\ny\n",
             json!({
                 "version": 2,
                 "client_type": "YoStarEN",
@@ -460,7 +498,7 @@ mod test {
             }),
         );
         assert_profile(
-            "2\n3\nn\n",
+            "2\n3\n\nn\n",
             json!({
                 "version": 2,
                 "client_type": "Bilibili",

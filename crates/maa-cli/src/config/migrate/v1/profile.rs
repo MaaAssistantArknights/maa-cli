@@ -35,7 +35,10 @@ pub(super) fn convert(value: Value, notes: &mut Vec<String>) -> Result<Value> {
         }
     };
 
-    let preset = connection.preset;
+    let preset = match (connection.preset, instance_options.touch_mode) {
+        (Preset::Adb, Some(TouchMode::MacPlayTools)) => Preset::PlayCover,
+        (preset, _) => preset,
+    };
     let kind = match preset {
         Preset::Adb => "Generic",
         _ => preset.to_str(),
@@ -82,7 +85,17 @@ pub(super) fn convert(value: Value, notes: &mut Vec<String>) -> Result<Value> {
                 );
                 Some("MaaTouch")
             }
-            Some(mode) => Some(mode.to_str()),
+            Some(TouchMode::ModAvdExtras) => {
+                notes.push(
+                    "`device.controller.touch_mode`: using `MaaTouch` for ADB. Select the `AVD` \
+                     device with its default `ModAVD` controller to use `ModAvdExtras`"
+                        .to_owned(),
+                );
+                Some("MaaTouch")
+            }
+            Some(TouchMode::MacPlayTools) => anyhow::bail!(
+                "`MacPlayTools` requires a PlayCover profile, it cannot control `{kind}`"
+            ),
             None => {
                 notes.push(
                     "`device.controller.touch_mode`: it was not set, which meant `MiniTouch`. The \
@@ -238,6 +251,11 @@ mod tests {
                         "screencap_mode": "SCK",
                     },
                 }),
+                vec!["client_type"],
+            ),
+            (
+                "instance_options.touch_mode = 'MacPlayTools'",
+                json!({"type": "PlayCover"}),
                 vec!["client_type"],
             ),
             (

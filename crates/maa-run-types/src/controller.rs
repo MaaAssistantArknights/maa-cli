@@ -79,7 +79,7 @@ pub enum MuMuTouchMode {
     MiniTouch,
     #[default]
     MaaTouch,
-    /// Use MuMu for touch input as well as screenshots.
+    /// Use `MuMu` for touch input as well as screenshots.
     MuMu,
 }
 
@@ -122,32 +122,51 @@ pub struct LinuxControl {
     pub input: LinuxInput,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl LinuxControl {
+    /// Whether capture or input needs a Wayland compositor socket.
+    pub fn uses_wlr(&self) -> bool {
+        matches!(self.screencap, LinuxScreencap::Wlr {}) || matches!(self.input, LinuxInput::Wlr {})
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum LinuxScreencap {
-    #[default]
-    Wlr,
-    PipeWire {
-        node_id: NonZeroU32,
-    },
+    Wlr {},
+    PipeWire { node_id: NonZeroU32 },
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl Default for LinuxScreencap {
+    fn default() -> Self {
+        Self::Wlr {}
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum LinuxInput {
-    #[default]
-    Wlr,
+    Wlr {},
     UInput {
         #[serde(default = "default_uinput_path")]
         device_path: String,
+        #[serde(deserialize_with = "screen_value")]
+        #[cfg_attr(feature = "schema", schemars(range(max = 2147483647)))]
         width: NonZeroU32,
+        #[serde(deserialize_with = "screen_value")]
+        #[cfg_attr(feature = "schema", schemars(range(max = 2147483647)))]
         height: NonZeroU32,
     },
     Libei {
         socket_path: String,
     },
+}
+
+impl Default for LinuxInput {
+    fn default() -> Self {
+        Self::Wlr {}
+    }
 }
 
 fn default_uinput_path() -> String {
@@ -161,7 +180,8 @@ fn default_uinput_path() -> String {
 pub struct AndroidNative {
     pub library_path: String,
     pub screen_resolution: ScreenResolution,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "screen_value")]
+    #[cfg_attr(feature = "schema", schemars(range(max = 2147483647)))]
     pub display_id: u32,
     #[serde(default)]
     pub force_stop: bool,
@@ -171,6 +191,21 @@ pub struct AndroidNative {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ScreenResolution {
+    #[serde(deserialize_with = "screen_value")]
+    #[cfg_attr(feature = "schema", schemars(range(max = 2147483647)))]
     pub width: NonZeroU32,
+    #[serde(deserialize_with = "screen_value")]
+    #[cfg_attr(feature = "schema", schemars(range(max = 2147483647)))]
     pub height: NonZeroU32,
+}
+
+// The control units read dimensions and display IDs into signed C integers.
+fn screen_value<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Copy + Into<u32>,
+{
+    let value = T::deserialize(deserializer)?;
+    i32::try_from(value.into()).map_err(serde::de::Error::custom)?;
+    Ok(value)
 }

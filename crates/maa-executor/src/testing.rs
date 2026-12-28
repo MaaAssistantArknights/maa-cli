@@ -6,15 +6,19 @@ use std::{
     time::{Duration, Instant},
 };
 
-use maa_types::{ClientType, TaskType, TouchMode};
+use maa_run_types::{
+    Adb, AdbConnection, DeviceKind, GenericController, LdPlayerController, MuMuController,
+    WaydroidController, WindowsInstance,
+};
+use maa_types::{ClientType, TaskType};
 use maa_worker::fake;
 use serde_json::{Map, Value};
 use tempfile::TempDir;
 use tokio::time::sleep;
 
 use crate::{
-    AutoReconnect, Behavior, Connection, CoreSpec, Device, DeviceSpec, EnvPlan, Event, Events,
-    Executor, Login, Outcome, Phase, Run, RunPlan, RunStatus, SessionPlan, TaskPlan, TaskState,
+    AutoReconnect, Behavior, CoreSpec, Device, DeviceSpec, EnvPlan, Event, Events, Executor, Login,
+    Outcome, Phase, Run, RunPlan, RunStatus, SessionPlan, TaskPlan, TaskState,
 };
 
 const LONG: Duration = Duration::from_secs(20);
@@ -71,16 +75,57 @@ pub(crate) fn spec(address: &str) -> DeviceSpec {
             resources: vec![],
             locks: vec![],
         },
-        connection: Connection {
-            adb_path: "adb".to_owned(),
-            address: address.to_owned(),
-            config: "General".to_owned(),
-            extras: None,
-            client_type: ClientType::YoStarEN,
-            touch_mode: TouchMode::MaaTouch,
-            adb_lite: false,
+        client_type: ClientType::YoStarEN,
+        device: DeviceKind::Generic {
+            controller: GenericController::Adb(Adb {
+                adb: AdbConnection {
+                    adb_path: "adb".to_owned(),
+                    address: address.to_owned(),
+                    adb_lite: false,
+                },
+                config: "General".to_owned(),
+                touch_mode: Default::default(),
+            }),
         },
-        environment: None,
+    }
+}
+
+pub(crate) fn waydroid_spec() -> DeviceSpec {
+    DeviceSpec {
+        device: DeviceKind::Waydroid {
+            adb_path: "adb".to_owned(),
+            controller: WaydroidController::Adb {
+                config: "Waydroid".to_owned(),
+                touch_mode: Default::default(),
+                adb_lite: false,
+            },
+        },
+        ..spec("")
+    }
+}
+
+pub(crate) fn windows_device(mumu: bool, index: u16) -> DeviceKind {
+    let instance = WindowsInstance {
+        manager: "manager".into(),
+        path: "emulator".into(),
+        index,
+        adb_path: "adb".into(),
+        adb_lite: false,
+    };
+    if mumu {
+        DeviceKind::MuMu {
+            instance,
+            controller: MuMuController::MuMu {
+                touch_mode: Default::default(),
+            },
+        }
+    } else {
+        DeviceKind::LdPlayer {
+            instance,
+            controller: LdPlayerController::LdPlayer {
+                touch_mode: Default::default(),
+            },
+        }
     }
 }
 

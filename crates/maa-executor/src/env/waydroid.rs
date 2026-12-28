@@ -1,4 +1,4 @@
-use std::{net::Ipv4Addr, time::Duration};
+use std::{net::Ipv4Addr, path::Path, time::Duration};
 
 use log::info;
 use tokio::{
@@ -23,6 +23,8 @@ pub(crate) struct Waydroid {
     pub(super) programs: Programs,
     /// The path of the adb executable.
     pub(super) adb: String,
+    /// The socket selected explicitly for this session, if any.
+    pub(super) display: Option<String>,
 }
 
 impl Waydroid {
@@ -31,16 +33,16 @@ impl Waydroid {
         start: bool,
         started: &mut bool,
         limit: Duration,
-    ) -> Result<String> {
+    ) -> Result<(String, Option<String>)> {
         let mut waiting_for = "`waydroid status`";
         let result = timeout(limit, async {
-            let ip = self
+            let (ip, display) = self
                 .wait_until_ready(start, started, &mut waiting_for)
                 .await?;
             let address = format!("{ip}:5555");
             waiting_for = "adb";
             self.prepare_adb(&address).await?;
-            Ok(address)
+            Ok((address, display))
         })
         .await;
         result.unwrap_or_else(|_| {
@@ -49,6 +51,85 @@ impl Waydroid {
                 limit,
             })
         })
+    }
+
+    /// Resolve the socket reported by the session, including sessions started outside maa.
+    pub fn display_socket(
+        &self,
+        reported: Option<&str>,
+        runtime_dir: Option<&Path>,
+    ) -> Result<String> {
+        let display = reported
+            .filter(|name| !matches!(*name, "" | "UNKNOWN"))
+            .ok_or_else(|| {
+                EnvError::Unsupported("Waydroid did not report a Wayland display".to_owned())
+            })?;
+        let path = Path::new(display);
+        let socket = if path.is_absolute() {
+            path.to_owned()
+        } else {
+            runtime_dir
+                .ok_or_else(|| {
+                    EnvError::Unsupported(
+                        "XDG_RUNTIME_DIR is needed to locate the Waydroid display".to_owned(),
+                    )
+                })?
+                .join(path)
+        };
+        if let Some(expected) = &self.display
+            && socket != Path::new(expected)
+        {
+            return Err(EnvError::Unsupported(format!(
+                "Waydroid is using {}, expected {expected}",
+                socket.display()
+            )));
+        }
+        socket
+            .into_os_string()
+            .into_string()
+            .map_err(|_| EnvError::Unsupported("the Waydroid display path is not UTF-8".to_owned()))
+    }
+
+    /// Change the foreground game without using the Linux capture and input unit.
+    pub async fn game(&self, address: &str, package: &str, start: bool) -> Result<()> {
+        let (action, limit) = if start {
+            ("start", super::START_LIMIT)
+        } else {
+            ("stop", super::STOP_LIMIT)
+        };
+        super::limited(limit, &format!("the game to {action}"), async {
+            run(self.adb(&["connect", address])).await?;
+            let shell = |args: &[&str]| {
+                let mut command = self.adb(&["-s", address, "shell", "am"]);
+                command.args(args);
+                run(command)
+            };
+            if start {
+                // Wait for Android to bring the launcher activity to the foreground. Android's
+                // shell can report an activity resolution error with a successful exit status.
+                let output = shell(&[
+                    "start",
+                    "-W",
+                    "-a",
+                    "android.intent.action.MAIN",
+                    "-c",
+                    "android.intent.category.LAUNCHER",
+                    "-p",
+                    package,
+                ])
+                .await?;
+                if !output.lines().any(|line| line.trim() == "Status: ok") {
+                    return Err(EnvError::Adb {
+                        address: address.to_owned(),
+                        reason: "Android did not start the game",
+                    });
+                }
+            } else {
+                shell(&["force-stop", package]).await?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     /// Prepares adb for connecting to the session.
@@ -95,7 +176,7 @@ impl Waydroid {
         start: bool,
         started: &mut bool,
         waiting_for: &mut &str,
-    ) -> Result<Ipv4Addr> {
+    ) -> Result<(Ipv4Addr, Option<String>)> {
         // `waydroid session start` runs as long as its session.
         let mut session: Option<Process> = None;
         let mut stopped_since = None;
@@ -126,7 +207,11 @@ impl Waydroid {
                     }
                     if session.is_none() {
                         info!("Starting Waydroid session");
-                        session = Some(Process::spawn(self.waydroid(&["session", "start"]))?);
+                        let mut command = self.waydroid(&["session", "start"]);
+                        if let Some(display) = &self.display {
+                            command.env("WAYLAND_DISPLAY", display);
+                        }
+                        session = Some(Process::spawn(command)?);
                         *started = true;
                     }
                     *waiting_for = "the Waydroid session to start";
@@ -146,21 +231,29 @@ impl Waydroid {
                 Some(Status::Starting) => {
                     *waiting_for = "the Waydroid container to get an IP address";
                 }
-                Some(Status::Running(_)) => {
+                Some(Status::Running(..)) => {
                     let boot = self.waydroid(&["prop", "get", "sys.boot_completed"]);
                     // The container can freeze again, and before the boot completes, the status may
                     // still show the previous DHCP lease.
                     if soon(run(boot))
                         .await?
                         .is_some_and(|boot| boot.trim() == "1")
-                        && let Some(Status::Running(ip)) = self.status_soon().await?
+                        && let Some(Status::Running(ip, display)) = self.status_soon().await?
                     {
-                        return Ok(ip);
+                        return Ok((ip, display));
                     }
                     *waiting_for = "Waydroid to finish booting";
                 }
             }
             sleep(POLL_INTERVAL).await;
+        }
+    }
+
+    /// An active session can be stopped without unfreezing it or waiting for Android to boot.
+    pub async fn active_address(&self) -> Result<Option<String>> {
+        match super::limited(QUERY_LIMIT, "the Waydroid session", self.status()).await? {
+            Status::Running(ip, _) => Ok(Some(format!("{ip}:5555"))),
+            _ => Ok(None),
         }
     }
 
@@ -213,7 +306,7 @@ enum Status {
     Frozen,
     /// There is a session, but its container does not run or has no address yet.
     Starting,
-    Running(Ipv4Addr),
+    Running(Ipv4Addr, Option<String>),
 }
 
 fn parse_status(output: &str) -> Result<Status> {
@@ -241,7 +334,10 @@ fn parse_status(output: &str) -> Result<Status> {
     if ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() || ip.is_loopback() {
         return Err(unexpected());
     }
-    Ok(Status::Running(ip))
+    Ok(Status::Running(
+        ip,
+        field("Wayland display:").map(str::to_owned),
+    ))
 }
 
 #[cfg(test)]
@@ -264,7 +360,7 @@ pub(super) mod tests {
         }
         assert_eq!(
             parse_status(&format!("{running}192.168.240.112")).unwrap(),
-            Status::Running(Ipv4Addr::new(192, 168, 240, 112))
+            Status::Running(Ipv4Addr::new(192, 168, 240, 112), None)
         );
         let frozen = "Session: RUNNING\nContainer: FROZEN\nIP address: 192.168.240.112";
         assert_eq!(parse_status(frozen).unwrap(), Status::Frozen);
@@ -304,6 +400,7 @@ case "$0 $*" in
         if test -f session; then
             printf 'Session:\tRUNNING\nContainer:\t%s\n' "$(cat container)"
             printf 'IP address:\t%s\n' "$(cat ip)"
+            printf 'Wayland display:\twayland-test\n'
         else
             printf 'Session:\tSTOPPED\n'
         fi ;;
@@ -317,6 +414,9 @@ case "$0 $*" in
         echo List of devices attached
         if test -f adb; then cat adb; fi ;;
     "/custom path/adb disconnect "*) . ./disconnect ;;
+    "/custom path/adb connect 192.168.240.112:5555") ;;
+    "/custom path/adb -s 192.168.240.112:5555 shell am start -W "*) echo "Status: ok" ;;
+    "/custom path/adb -s 192.168.240.112:5555 shell am force-stop "*) ;;
     *) exit 2 ;;
 esac"#;
 
@@ -337,6 +437,7 @@ esac"#;
                     waydroid: Waydroid {
                         programs,
                         adb: "/custom path/adb".to_owned(),
+                        display: None,
                     },
                 };
                 fake.write("start", start);
@@ -369,7 +470,7 @@ esac"#;
             async fn ensure_running(&self, start: bool, limit: Duration) -> Result<(String, bool)> {
                 let mut started = false;
                 let result = self.waydroid.ensure_running(start, &mut started, limit);
-                Ok((result.await?, started))
+                Ok((result.await?.0, started))
             }
 
             async fn is_running(&self) -> bool {
@@ -455,10 +556,11 @@ case "$0 $*" in
 esac"#,
                 ),
                 adb: "adb".to_owned(),
+                display: None,
             };
             let mut started = false;
             let address = waydroid.ensure_running(true, &mut started, LONG).await;
-            assert_eq!((address.unwrap(), started), ready(false));
+            assert_eq!((address.unwrap().0, started), ready(false));
         }
 
         #[tokio::test]
@@ -509,6 +611,7 @@ esac"#,
             let waydroid = Waydroid {
                 programs: script(dir.path(), "exec sleep 10"),
                 adb: "adb".to_owned(),
+                display: None,
             };
             let limit = Duration::from_millis(300);
             let result = waydroid.ensure_running(true, &mut false, limit).await;

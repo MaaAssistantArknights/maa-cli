@@ -3,11 +3,17 @@ use std::time::Duration;
 use tokio::time::sleep;
 
 use super::{
-    EnvError, QUERY_LIMIT, Result, Target, limited,
+    EnvError, QUERY_LIMIT, Result, limited,
     process::{Programs, run},
 };
 
 const POLL: Duration = Duration::from_millis(500);
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct Target {
+    pub address: String,
+    pub pid: Option<u32>,
+}
 
 pub(crate) struct Emulator {
     pub manager: String,
@@ -230,7 +236,7 @@ mod tests {
         use std::fs;
 
         use crate::{
-            Env, Error, StopEnv,
+            Error, StopEnv,
             env::{Environment, process::tests::script},
             testing::{Program, execute, plan, spec},
         };
@@ -260,18 +266,7 @@ mod tests {
                 ),
             };
             let mut spec = spec("");
-            spec.environment = Some(if mumu {
-                Env::MuMu {
-                    manager: "manager".into(),
-                    index: 1,
-                }
-            } else {
-                Env::LdPlayer {
-                    manager: "manager".into(),
-                    index: 1,
-                }
-            });
-            spec.connection.extras = Some(Default::default());
+            spec.device = crate::testing::windows_device(mumu, 1);
             program.executor.lock(spec, Environment::Windows(emulator))
         };
 

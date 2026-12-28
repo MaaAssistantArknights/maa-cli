@@ -18,7 +18,7 @@ pub struct DeviceSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum DeviceKind {
-    /// An unmanaged target, including the resolved MuMuPro and Androws presets.
+    /// An unmanaged target, including the resolved `MuMuPro` and Androws presets.
     Generic {
         controller: GenericController,
     },
@@ -116,7 +116,11 @@ pub enum WaydroidController {
         adb_lite: bool,
     },
     /// Waydroid renders an Android display and never uses the PC cursor workaround.
-    MaaFw(LinuxControl),
+    MaaFw {
+        control: LinuxControl,
+        /// Resolves a relative display reported by the running Waydroid session.
+        runtime_dir: Option<PathBuf>,
+    },
 }
 
 /// The MaaCore library and resources that a worker loads.

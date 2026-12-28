@@ -9,10 +9,10 @@ use std::{
 
 use maa_executor::Executor;
 use maa_run_types::{
-    AutoReconnect, Behavior, Connection, CoreSpec, DeviceSpec, EnvPlan, Outcome, Phase, RunPlan,
-    SessionPlan, TaskPlan, TaskState,
+    Adb, AdbConnection, AutoReconnect, Behavior, CoreSpec, DeviceKind, DeviceSpec, EnvPlan,
+    GenericController, Outcome, Phase, RunPlan, SessionPlan, TaskPlan, TaskState,
 };
-use maa_types::{ClientType, TaskType, TouchMode};
+use maa_types::{ClientType, TaskType};
 use maa_worker::fake;
 use serde_json::{Map, Value};
 use tempfile::TempDir;
@@ -56,16 +56,18 @@ impl Program {
                 resources: vec![self.dir.path().join("core")],
                 locks: vec![],
             },
-            connection: Connection {
-                adb_path: self.dir.path().join("adb").to_str().unwrap().to_owned(),
-                address: address.to_owned(),
-                config: "General".to_owned(),
-                extras: None,
-                client_type: ClientType::YoStarEN,
-                touch_mode: TouchMode::MaaTouch,
-                adb_lite: false,
+            client_type: ClientType::YoStarEN,
+            device: DeviceKind::Generic {
+                controller: GenericController::Adb(Adb {
+                    adb: AdbConnection {
+                        adb_path: self.dir.path().join("adb").to_str().unwrap().to_owned(),
+                        address: address.to_owned(),
+                        adb_lite: false,
+                    },
+                    config: "General".to_owned(),
+                    touch_mode: Default::default(),
+                }),
             },
-            environment: None,
         }
     }
 

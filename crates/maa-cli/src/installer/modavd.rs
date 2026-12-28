@@ -1,24 +1,23 @@
-//! The ModAVDExtras library for the official Android Emulator.
+//! The `ModAVDExtras` library for the official Android Emulator.
 
 use std::{borrow::Cow, env::consts, fs, iter};
 
 use anyhow::Result;
 use log::warn;
-use maa_config::profile::avd_extras;
 use maa_installer::{
     download::{DownloadOptions, download},
     installer::{InstallerStyle, rewrite_github_url},
     verify::digest::DigestVerifier,
 };
-use serde_json::{Map, Value};
+use maa_str_ext::ToUtf8String;
 use sha2::Sha256;
 
 use crate::context::AppContext;
 
 const VERSION: &str = "v1.0.2";
 
-/// Returns the connection options if a build is available for this host.
-pub async fn extras(cx: &AppContext) -> Option<Map<String, Value>> {
+/// Returns the library root if a build is available for this host.
+pub async fn extras(cx: &AppContext) -> Option<String> {
     let sha256 = match (consts::OS, consts::ARCH) {
         ("linux", "x86_64") => "a13cc23d95316cbfcbcaf491addbfe51cf610eafce1b5822725538ba61ea57fa",
         ("macos", "aarch64") => "2837442bf8c101bf788ab1851f4da129832199c5e0026b9aaa0b3dccd2fc693c",
@@ -26,7 +25,7 @@ pub async fn extras(cx: &AppContext) -> Option<Map<String, Value>> {
         _ => return None,
     };
     match install(cx, sha256).await {
-        Ok(options) => Some(options),
+        Ok(root) => Some(root),
         Err(error) => {
             let reason = error.root_cause();
             warn!(
@@ -37,7 +36,7 @@ pub async fn extras(cx: &AppContext) -> Option<Map<String, Value>> {
     }
 }
 
-async fn install(cx: &AppContext, sha256: &str) -> Result<Map<String, Value>> {
+async fn install(cx: &AppContext, sha256: &str) -> Result<String> {
     let root = cx.dirs().data().join("modavd").join(VERSION);
     let dir = root.join("extras");
     let name = format!("{}modavd_extras{}", consts::DLL_PREFIX, consts::DLL_SUFFIX);
@@ -66,7 +65,7 @@ async fn install(cx: &AppContext, sha256: &str) -> Result<Map<String, Value>> {
         .await?;
         maa_atomic_fs::copy(file, library)?;
     }
-    Ok(avd_extras(&root)?)
+    Ok(std::path::absolute(root)?.to_utf8_string()?)
 }
 
 #[cfg(test)]
@@ -104,14 +103,14 @@ mod tests {
         let error = install(&cx, SHA256).await.unwrap_err();
         assert!(error.to_string().contains("digest mismatch"), "{error}");
         assert!(!library.exists());
-        let options = install(&cx, SHA256).await?;
-        assert_eq!(options["root"], serde_json::json!(root));
+        let installed = install(&cx, SHA256).await?;
+        assert_eq!(std::path::Path::new(&installed), root);
         assert_eq!(fs::read(library)?, b"abc");
         // With the server gone, another request would fail.
         worker
             .join()
             .expect("the local server must serve both requests")?;
-        assert_eq!(install(&cx, SHA256).await?, options);
+        assert_eq!(install(&cx, SHA256).await?, installed);
         Ok(())
     }
 }

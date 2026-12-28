@@ -24,10 +24,11 @@ use maa_config::{
 use maa_daemon::{Daemon, Submission, WhenBusy};
 use maa_question::Resolver;
 use maa_run_types::{
-    AutoReconnect, DeviceSpec, Env, EnvPlan, Login, RunInfo, RunPlan, SessionPlan, StopEnv,
-    TaskPlan,
+    AutoReconnect, AvdController, DeviceKind, DeviceSpec, EnvPlan, GenericController, LinuxControl,
+    LinuxInput, Login, MaaFw, RunInfo, RunPlan, SessionPlan, StopEnv, TaskPlan, WaydroidController,
 };
 use maa_snapshot::Snapshot;
+use maa_str_ext::ToUtf8String;
 use maa_task_params::Task;
 use maa_types::{ClientType, TaskType};
 use tokio::select;
@@ -109,6 +110,9 @@ impl<'a> Runner<'a> {
     pub async fn run_file(&self, path: &Path, answers: &[(String, String)]) -> Result<()> {
         let context = || format!("Failed to load task file {}", path.display());
         let file = TaskFile::from_file(path).with_context(context)?;
+        if file.start_game() || file.close_game() {
+            self.require_game_control()?;
+        }
         // The conditions may depend on the current activities.
         self.update_resources().await?;
 
@@ -146,6 +150,7 @@ impl<'a> Runner<'a> {
 
     /// Starts the game and logs in, after starting the environment if necessary.
     pub async fn start_game(&self) -> Result<()> {
+        self.require_game_control()?;
         self.check_overlay(TaskType::StartUp)?;
         self.update_resources().await?;
         let account = self.profile.task_context().account.clone();
@@ -160,6 +165,7 @@ impl<'a> Runner<'a> {
 
     /// Closes the game, which is not running if the environment is not running either.
     pub async fn close_game(&self) -> Result<()> {
+        self.require_game_control()?;
         self.check_overlay(TaskType::CloseDown)?;
         let plan = self.profile.run_plan(Vec::new(), false, true);
         // This does not depend on the latest resources, so it also works offline.
@@ -186,6 +192,15 @@ impl<'a> Runner<'a> {
         let plan = self.profile.run_plan(vec![session], false, false);
         self.run(kind.to_str().to_lowercase(), &files, None, plan)
             .await
+    }
+
+    fn require_game_control(&self) -> Result<()> {
+        if !self.profile.can_manage_game() {
+            bail!(
+                "Generic with the Linux control unit requires manual game control. Set `start_game` and `close_game` to false in the task file"
+            );
+        }
+        Ok(())
     }
 
     /// Returns an error if there are parameters for the command that would be ignored, because they
@@ -316,23 +331,59 @@ impl<'a> Runner<'a> {
             let hot_update = self.app.dirs().hot_update_resource();
             migrate_legacy_tasks_json(&dir.join("resource"), hot_update)?;
         }
-        // The daemon can have another `PATH`. PlayCover does not use adb.
-        let adb = &mut spec.connection.adb_path;
-        if !adb.is_empty() {
-            *adb = find_program(adb).with_context(|| {
-                format!(
-                    "`{adb}` was not found, install it or set `device.adb_path` in the profile, \
-                     which is `device.sdk_path` for an AVD"
-                )
-            })?;
-        }
-        if let Some(Env::Avd { emulator, .. }) = &mut spec.environment {
-            *emulator = find_program(emulator).with_context(|| {
-                format!("`{emulator}` was not found, install the Android Emulator or set `device.sdk_path`")
-            })?;
-        }
-        if self.profile.auto_avd_extras() && spec.connection.extras.is_none() {
-            spec.connection.extras = installer::modavd::extras(self.app).await;
+        // Resolve paths in the submitting process, which can have a different environment
+        // from the daemon.
+        match &mut spec.device {
+            DeviceKind::Generic { controller } => match controller {
+                GenericController::Adb(adb) => {
+                    resolve_adb(&mut adb.adb.adb_path, "device.controller.adb_path")?;
+                }
+                GenericController::MaaFw(MaaFw::Linux { control, .. }) => {
+                    if control.uses_wlr() && control.wayland_display.is_none() {
+                        control.wayland_display = Some(std::env::var("WAYLAND_DISPLAY").context(
+                            "set device.controller.wayland_display or WAYLAND_DISPLAY to use Wlr",
+                        )?);
+                    }
+                    resolve_linux(control)?;
+                }
+                GenericController::MaaFw(MaaFw::AndroidNative(native)) => {
+                    resolve_path(&mut native.library_path)?;
+                }
+            },
+            DeviceKind::Avd {
+                adb,
+                launch,
+                controller,
+            } => {
+                resolve_adb(&mut adb.adb_path, "device.sdk_path")?;
+                if let Some(launch) = launch {
+                    launch.emulator = find_program(&launch.emulator).with_context(|| {
+                        format!("`{}` was not found, install the Android Emulator or set `device.sdk_path`", launch.emulator)
+                    })?;
+                }
+                if let AvdController::ModAvd { root } = controller
+                    && root.is_none()
+                {
+                    *root = installer::modavd::extras(self.app).await;
+                }
+            }
+            DeviceKind::MuMu { instance, .. } | DeviceKind::LdPlayer { instance, .. } => {
+                resolve_adb(&mut instance.adb_path, "device.path")?;
+            }
+            DeviceKind::Waydroid {
+                adb_path,
+                controller,
+            } => {
+                resolve_adb(adb_path, "device.adb_path")?;
+                if let WaydroidController::MaaFw {
+                    control,
+                    runtime_dir,
+                } = controller
+                {
+                    *runtime_dir = resolve_linux(control)?;
+                }
+            }
+            DeviceKind::PlayCover(_) => {}
         }
         Ok(spec)
     }
@@ -405,6 +456,52 @@ pub fn click(app: &AppContext, profile: Option<String>, x: i32, y: i32) -> Resul
         local.shutdown().await;
         Ok(result?)
     })?
+}
+
+fn resolve_adb(adb: &mut String, setting: &str) -> Result<()> {
+    *adb = find_program(adb).with_context(|| {
+        format!("`{adb}` was not found, install it or set `{setting}` in the profile")
+    })?;
+    Ok(())
+}
+
+fn resolve_path(path: &mut String) -> Result<()> {
+    if path.is_empty() {
+        bail!("the controller path cannot be empty");
+    }
+    *path = std::path::absolute(maa_dirs::expand_tilde(Path::new(path)))?.to_utf8_string()?;
+    Ok(())
+}
+
+/// Only Waydroid can report its display after submission, so return the caller's runtime directory.
+fn resolve_linux(control: &mut LinuxControl) -> Result<Option<PathBuf>> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+    let socket = |name: &mut String| -> Result<()> {
+        if name.is_empty() {
+            bail!("the controller socket name cannot be empty");
+        }
+        let path = maa_dirs::expand_tilde(Path::new(name));
+        if path.is_absolute() {
+            *name = path.to_utf8_string()?;
+        } else {
+            let dir = dir
+                .as_ref()
+                .context("set XDG_RUNTIME_DIR or use an absolute controller socket path")?;
+            *name = dir.join(path).to_utf8_string()?;
+        }
+        Ok(())
+    };
+    if let Some(display) = &mut control.wayland_display {
+        socket(display)?;
+    }
+    match &mut control.input {
+        LinuxInput::Wlr {} => {}
+        LinuxInput::UInput { device_path, .. } => resolve_path(device_path)?,
+        LinuxInput::Libei { socket_path } => socket(socket_path)?,
+    }
+    Ok(dir)
 }
 
 /// Returns the absolute path of a program, which is searched for in `PATH` if it is only a name.
