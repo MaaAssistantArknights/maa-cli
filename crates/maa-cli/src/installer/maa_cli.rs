@@ -82,7 +82,7 @@ impl Asset for AssetWithBaseUrl<'_> {
 }
 
 pub async fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
-    let config = cx.config()?.cli_config().with_args(args);
+    let config = args.apply(cx.config()?.cli_config());
 
     // Check if binary component should be installed
     if !config.components().binary {

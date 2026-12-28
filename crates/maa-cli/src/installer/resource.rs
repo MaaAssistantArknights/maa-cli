@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use log::warn;
+use maa_config::cli::resource::ResourceSource;
 use maa_dirs::Dirs;
 use maa_snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
-use crate::{config::cli::resource::ResourceSource, context::AppContext};
+use crate::context::AppContext;
 
 mod git;
 mod mirrorchyan;

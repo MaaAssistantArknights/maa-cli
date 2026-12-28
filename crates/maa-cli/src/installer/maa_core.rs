@@ -6,6 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
+use maa_config::cli::maa_core::Components;
 use maa_dirs::{Dirs, Ensure};
 use maa_installer::{
     installer::Installer,
@@ -17,10 +18,7 @@ use maa_version::{VersionManifest, core};
 use semver::Version;
 
 use super::core_files::{self, CoreFiles, LIBRARY, RESOURCE};
-use crate::{
-    config::cli::maa_core::{CommonArgs, Components},
-    context::AppContext,
-};
+use crate::{config::cli::maa_core::CommonArgs, context::AppContext};
 
 struct CoreManifest(VersionManifest<core::Details>);
 
@@ -168,7 +166,7 @@ fn extract_mapper(
 
 /// Installs the latest version next to the current one, which is not changed.
 async fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Result<()> {
-    let config = cx.config()?.core_config().apply_args(args);
+    let config = args.apply(cx.config()?.core_config());
     let components = config.components();
     if !(components.library || components.resource) {
         bail!("No component specified, aborting");
@@ -252,7 +250,7 @@ pub async fn install(cx: &AppContext, force: bool, args: &CommonArgs) -> Result<
 }
 
 pub async fn update(cx: &AppContext, args: &CommonArgs) -> Result<()> {
-    let config = cx.config()?.core_config().apply_args(args);
+    let config = args.apply(cx.config()?.core_config());
     let components = config.components();
     // Check if MaaCore is installed and installed by maa
     let core = CoreFiles::find(cx.dirs())?;

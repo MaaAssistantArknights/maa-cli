@@ -1,4 +1,4 @@
-//! Editor schemas for version 2 profiles and task files.
+//! Editor schemas for `cli.toml`, version 2 profiles and task files.
 //!
 //! They are generated from the types that parse the files. Rules that depend on several settings,
 //! such as which clients support reports, are only checked by the parser.
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 #[cfg(test)]
 use crate::PROFILE_PARAMS;
-use crate::{profile::Profile, task::TaskFile};
+use crate::{cli::CLIConfig, profile::Profile, task::TaskFile};
 
 pub const TIME: &str = r"^\d{1,2}:\d{1,2}(:\d{1,2})?$";
 pub const DATE: &str = r"^\d{4}-\d{1,2}-\d{1,2}T\d{1,2}:\d{1,2}(:\d{1,2})?$";
@@ -103,6 +103,14 @@ pub fn require_changes(schema: &mut Schema) {
     schema.insert("anyOf".to_owned(), required(&["params", "inputs"]).into());
 }
 
+/// `resource.source` cannot be combined with the legacy `backend` or `remote` settings.
+pub fn single_resource_source(schema: &mut Schema) {
+    let conflicts = json!({
+        "anyOf": [{ "required": ["source", "backend"] }, { "required": ["source", "remote"] }],
+    });
+    schema.insert("not".to_owned(), conflicts);
+}
+
 /// An optional setting should be left out instead of being `null`.
 fn forbid_null(schema: &mut Schema) {
     let Some(schema) = schema.as_object_mut() else {
@@ -130,8 +138,9 @@ fn generate<T: JsonSchema>() -> Value {
 }
 
 /// Generates the JSON Schemas and their paths relative to the schema directory.
-pub fn schemas() -> [(&'static str, Value); 2] {
+pub fn schemas() -> [(&'static str, Value); 3] {
     [
+        ("cli.schema.json", generate::<CLIConfig>()),
         ("v2/profile.schema.json", generate::<Profile>()),
         ("v2/task.schema.json", generate::<TaskFile>()),
     ]
@@ -346,6 +355,53 @@ tasks:
     if: { any: [{ all: [{ on_side_story: false }, { divisor: 3 }] }, { not: { weekdays: [Sun] } }] }",
     ];
     assert_accepted::<TaskFile>(files, true, true);
+}
+
+#[test]
+fn cli_config_files() {
+    let example: Value =
+        toml::from_str(include_str!("../../maa-cli/config_examples/cli.toml")).unwrap();
+    let valid = [
+        &example.to_string(),
+        "{}",
+        "$schema: ./cli.schema.json\ngithub_proxy: https://proxy.example.com/\nextra_top: 1",
+        "core: { channel: Stable }\ncli: { channel: Nightly }",
+        "core: { channel: stable, test_time: 0 }\ncli: { channel: alpha }",
+        "core: { channel: Alpha, api_url: 'https://api.example.com' }\ncli: { channel: Beta }",
+        "resource: { source: { type: mirrorchyan, cdk: true } }",
+        "resource: { source: { type: mirrorchyan, cdk: false } }",
+        "resource: { source: { type: mirrorchyan, cdk: 'my-token' } }",
+        "resource: { source: { type: mirrorchyan, cdk: { env: MAA_TOKEN } } }",
+        "resource: { source: { type: mirrorchyan, cdk: { cmd: [pass, show] } } }",
+        "resource: { backend: libgit2, remote: { branch: main, passphrase: { env: SSH_PASS } } }",
+        "resource: { backend: git }",
+        "resource: { source: { type: git, backend: libgit2, branch: main, use_ssh_agent: true } }",
+        "hot_update: { api_url: 'https://api.example.com', check_interval: 0 }",
+    ];
+    assert_accepted::<CLIConfig>(valid, true, true);
+
+    let secret = |cdk: &str| format!("resource: {{ source: {{ type: mirrorchyan, cdk: {cdk} }} }}");
+    let invalid = [
+        secret("{}"),
+        secret("{ cmd: [pass], env: TOKEN }"),
+        secret("{ foo: bar }"),
+        secret("{ env: TOKEN, extra: 1 }"),
+        secret("{ env: 1 }"),
+    ]
+    .into_iter()
+    .chain(
+        [
+            "resource: { backend: git, source: { type: git } }",
+            "resource:\n  remote: { branch: main }\n  source: { type: git }",
+            "resource: { unknown: 1 }",
+            "core: { channel: nightly }",
+            "cli: { channel: unknown }",
+            "resource: { source: { type: mirrorchyan } }",
+            "github_proxy: 1",
+        ]
+        .map(str::to_owned),
+    );
+    assert_accepted::<CLIConfig>(invalid, false, false);
 }
 
 #[test]

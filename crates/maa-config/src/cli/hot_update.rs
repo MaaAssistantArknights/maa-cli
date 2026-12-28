@@ -2,9 +2,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::config::cli::normalize_url;
+use super::normalize_url;
 
+/// Hot update section of `cli.toml`.
 #[cfg_attr(test, derive(Debug, PartialEq))]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[derive(Deserialize, Clone)]
 pub struct Config {
     #[serde(default = "default_api_url")]

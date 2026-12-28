@@ -1,122 +1,359 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://github.com/MaaAssistantArknights/maa-cli/raw/v0.5.3/crates/maa-cli/schemas/cli.schema.json",
   "type": "object",
   "properties": {
+    "github_proxy": {
+      "type": "string",
+      "description": "GitHub proxy prefix for accelerating downloads.\n\nWhen set, GitHub release download URLs (`github.com/*/releases/download/*`)\nwill be transparently rewritten through this proxy."
+    },
     "core": {
-      "type": "object",
-      "properties": {
-        "channel": { "$ref": "#/definitions/channel" },
-        "test_time": { "type": "integer" },
-        "api_url": { "type": "string", "format": "uri" },
-        "components": {
-          "type": "object",
-          "properties": {
-            "library": { "type": "boolean", "default": true },
-            "resource": { "type": "boolean", "default": true }
-          }
+      "description": "MaaCore configuration",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Config"
         }
-      }
+      ]
     },
     "cli": {
-      "type": "object",
-      "properties": {
-        "channel": { "$ref": "#/definitions/cli_channel" },
-        "api_url": { "type": "string", "format": "uri" },
-        "download_url": { "type": "string", "format": "uri" },
-        "components": {
-          "type": "object",
-          "properties": {
-            "binary": { "type": "boolean", "default": true }
-          }
+      "description": "maa-cli self-update configuration",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Config2"
         }
-      }
+      ]
     },
     "resource": {
+      "$ref": "#/definitions/Config3"
+    },
+    "hot_update": {
+      "$ref": "#/definitions/Config4"
+    }
+  },
+  "description": "Configuration for the CLI (`cli.toml`).",
+  "title": "CLIConfig",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Config": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "$ref": "#/definitions/Channel"
+        },
+        "test_time": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 3
+        },
+        "api_url": {
+          "type": "string",
+          "default": "https://api.maa.plus/MaaAssistantArknights/api/version/"
+        },
+        "components": {
+          "$ref": "#/definitions/Components"
+        }
+      },
+      "description": "MaaCore section of `cli.toml`."
+    },
+    "Channel": {
+      "type": "string",
+      "enum": [
+        "Stable",
+        "stable",
+        "Beta",
+        "beta",
+        "Alpha",
+        "alpha"
+      ],
+      "description": "Release channel of MaaCore.\n\nmaa-cli has its own channels in the `cli` section."
+    },
+    "Components": {
+      "type": "object",
+      "properties": {
+        "library": {
+          "type": "boolean",
+          "default": true
+        },
+        "resource": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "description": "Components of MaaCore to install."
+    },
+    "Config2": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "default": "stable",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Channel2"
+            }
+          ]
+        },
+        "api_url": {
+          "type": "string",
+          "default": "https://github.com/MaaAssistantArknights/maa-cli/raw/version/"
+        },
+        "download_url": {
+          "type": "string",
+          "default": "https://github.com/MaaAssistantArknights/maa-cli/releases/download/"
+        },
+        "components": {
+          "$ref": "#/definitions/CLIComponents"
+        }
+      },
+      "description": "`cli` section of `cli.toml`."
+    },
+    "Channel2": {
+      "type": "string",
+      "enum": [
+        "stable",
+        "Stable",
+        "beta",
+        "Beta",
+        "nightly",
+        "Nightly",
+        "alpha",
+        "Alpha"
+      ],
+      "description": "Release channel of maa-cli itself, independent of MaaCore's channels.\n\nOrdered from the most to the least stable."
+    },
+    "CLIComponents": {
+      "type": "object",
+      "properties": {
+        "binary": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "description": "Components of maa-cli to install."
+    },
+    "Config3": {
       "type": "object",
       "additionalProperties": false,
-      "not": {
-        "anyOf": [
-          { "required": ["source", "backend"] },
-          { "required": ["source", "remote"] }
-        ]
-      },
       "properties": {
-        "auto_update": { "type": "boolean" },
-        "warn_on_update_failure": { "type": "boolean" },
-        "backend": { "type": "string", "enum": ["git", "gix", "libgit2"], "description": "Legacy Git implementation; cannot be combined with source" },
-        "source": {
-          "oneOf": [
+        "auto_update": {
+          "type": "boolean",
+          "default": false
+        },
+        "warn_on_update_failure": {
+          "type": "boolean",
+          "default": false
+        },
+        "backend": {
+          "anyOf": [
             {
-              "type": "object",
-              "required": ["type"],
-              "properties": {
-                "type": { "const": "git" },
-                "backend": { "type": "string", "enum": ["git", "gix", "libgit2"], "default": "git" },
-                "branch": { "type": "string" },
-                "url": { "type": "string" },
-                "use_ssh_agent": { "type": "boolean" },
-                "ssh_key": { "type": "string" },
-                "passphrase": { "$ref": "#/definitions/passphrase" }
-              }
-            },
-            {
-              "type": "object",
-              "required": ["type", "cdk"],
-              "properties": {
-                "type": { "const": "mirrorchyan" },
-                "cdk": { "$ref": "#/definitions/passphrase" },
-                "check_interval": { "type": "integer", "minimum": 0, "default": 600 }
-              }
+              "$ref": "#/definitions/GitBackend"
             }
           ]
         },
         "remote": {
-          "type": "object",
-          "properties": {
-            "branch": { "type": "string" },
-            "url": { "type": "string" },
-            "use_ssh_agent": { "type": "boolean" },
-            "ssh_key": { "type": "string" },
-            "passphrase": { "$ref": "#/definitions/passphrase" }
-          }
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Remote"
+            }
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ResourceSource"
+            }
+          ]
         }
-      }
-    }
-  },
-  "definitions": {
-    "channel": {
-      "type": "string",
-      "enum": ["Stable", "Beta", "Alpha"]
-    },
-    "cli_channel": {
-      "type": "string",
-      "enum": ["Stable", "Beta", "Nightly"]
-    },
-    "passphrase": {
-      "oneOf": [
-        { "type": "string" },
-        { "type": "boolean" },
-        {
-          "type": "object",
-          "required": ["env"],
-          "additionalProperties": false,
-          "properties": {
-            "env": { "type": "string" }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "source",
+              "backend"
+            ]
+          },
+          {
+            "required": [
+              "source",
+              "remote"
+            ]
           }
+        ]
+      },
+      "description": "Resource section of `cli.toml`."
+    },
+    "GitBackend": {
+      "type": "string",
+      "enum": [
+        "git",
+        "gix",
+        "libgit2"
+      ],
+      "description": "Git implementation used to fetch resources."
+    },
+    "Remote": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "default": "https://github.com/MaaAssistantArknights/MaaResource.git"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "use_ssh_agent": {
+          "type": "boolean",
+          "default": false
+        },
+        "ssh_key": {
+          "type": "string"
+        },
+        "passphrase": {
+          "$ref": "#/definitions/Secret"
+        }
+      },
+      "description": "Remote Git repository of the resources."
+    },
+    "Secret": {
+      "anyOf": [
+        {
+          "type": "boolean",
+          "description": "Ask the user for the secret (`true`), or leave it unset (`false`)."
+        },
+        {
+          "type": "string",
+          "description": "The secret itself."
         },
         {
           "type": "object",
-          "required": ["cmd"],
+          "additionalProperties": false,
+          "properties": {
+            "env": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "env"
+          ],
+          "description": "Read the secret from an environment variable."
+        },
+        {
+          "type": "object",
           "additionalProperties": false,
           "properties": {
             "cmd": {
               "type": "array",
-              "items": { "type": "string" }
+              "items": {
+                "type": "string"
+              }
             }
-          }
+          },
+          "required": [
+            "cmd"
+          ],
+          "description": "Run a command and read the secret from its standard output."
         }
-      ]
+      ],
+      "description": "A secret value or the source from which to obtain it, used only when needed."
+    },
+    "ResourceSource": {
+      "oneOf": [
+        {
+          "required": [
+            "type"
+          ],
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "git"
+            }
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/GitConfig"
+            }
+          ]
+        },
+        {
+          "required": [
+            "type"
+          ],
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "mirrorchyan"
+            }
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/MirrorChyanConfig"
+            }
+          ]
+        }
+      ],
+      "description": "Source of the game resources."
+    },
+    "GitConfig": {
+      "type": "object",
+      "properties": {
+        "backend": {
+          "$ref": "#/definitions/GitBackend"
+        },
+        "url": {
+          "type": "string",
+          "default": "https://github.com/MaaAssistantArknights/MaaResource.git"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "use_ssh_agent": {
+          "type": "boolean",
+          "default": false
+        },
+        "ssh_key": {
+          "type": "string"
+        },
+        "passphrase": {
+          "$ref": "#/definitions/Secret"
+        }
+      },
+      "description": "Git source of the resources."
+    },
+    "MirrorChyanConfig": {
+      "type": "object",
+      "properties": {
+        "cdk": {
+          "$ref": "#/definitions/Secret"
+        },
+        "check_interval": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 600
+        }
+      },
+      "required": [
+        "cdk"
+      ],
+      "description": "Source of resources from `MirrorChyan`."
+    },
+    "Config4": {
+      "type": "object",
+      "properties": {
+        "api_url": {
+          "type": "string",
+          "default": "https://api.maa.plus/MaaAssistantArknights/api"
+        },
+        "check_interval": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Check interval in seconds (0 to disable caching)",
+          "default": 600
+        }
+      },
+      "description": "Hot update section of `cli.toml`."
     }
   }
 }

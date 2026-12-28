@@ -1,13 +1,11 @@
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
+use maa_config::cli::CLIConfig;
 use maa_dirs::Dirs;
 use maa_question::Resolver;
 
-use crate::{
-    config::{FindFileOrDefault, cli::CLIConfig},
-    state::http_client,
-};
+use crate::{config::FindFileOrDefault, state::http_client};
 
 /// The directories, the CLI config, the HTTP client and the way to answer questions of one
 /// invocation of `maa`.

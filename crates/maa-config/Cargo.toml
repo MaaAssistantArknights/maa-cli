@@ -3,11 +3,12 @@ name = "maa-config"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "Profiles and task files of maa-cli config v2"
+description = "Profiles and task files of maa-cli config v2, and the cli.toml configuration"
 repository.workspace = true
 license.workspace = true
 
 [dependencies]
+clap = { workspace = true, features = ["derive"], optional = true }
 jiff = { workspace = true }
 log = { workspace = true }
 maa-dirs = { workspace = true }
@@ -16,6 +17,8 @@ maa-run-types = { workspace = true, features = ["plan"] }
 maa-str-ext = { workspace = true }
 maa-task-params = { workspace = true, features = ["template"] }
 maa-types = { workspace = true, features = ["serde"] }
+maa-version = { workspace = true }
+rpassword = { workspace = true }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
@@ -27,6 +30,7 @@ winreg = { workspace = true }
 
 [dev-dependencies]
 maa-run-types = { workspace = true, features = ["schema"] }
+maa-version = { workspace = true, features = ["schema"] }
 boon = { workspace = true }
 maa-task-params = { workspace = true, features = ["schema"] }
 schemars = { workspace = true }
@@ -35,7 +39,13 @@ toml = { workspace = true }
 yaml_serde = { workspace = true }
 
 [features]
-schema = ["dep:schemars", "maa-task-params/schema", "maa-run-types/schema"]
+clap = ["dep:clap"]
+schema = [
+    "dep:schemars",
+    "maa-task-params/schema",
+    "maa-run-types/schema",
+    "maa-version/schema",
+]
 
 [lints]
 workspace = true

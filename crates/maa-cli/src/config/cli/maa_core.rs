@@ -1,136 +1,5 @@
-use clap::{Args, ValueEnum};
-use serde::Deserialize;
-
-use super::{normalize_url, return_true};
-
-/// Release channel of MaaCore.
-///
-/// maa-cli has its own channels, see `maa_cli::Channel`.
-#[cfg_attr(test, derive(Debug, PartialEq))]
-#[derive(ValueEnum, Clone, Copy, Default, Deserialize)]
-pub enum Channel {
-    #[default]
-    #[serde(alias = "stable")]
-    Stable,
-    #[serde(alias = "beta")]
-    Beta,
-    #[serde(alias = "alpha")]
-    Alpha,
-}
-
-impl std::fmt::Display for Channel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Channel::Stable => write!(f, "stable"),
-            Channel::Beta => write!(f, "beta"),
-            Channel::Alpha => write!(f, "alpha"),
-        }
-    }
-}
-
-#[cfg_attr(test, derive(Debug, PartialEq))]
-#[derive(Deserialize, Clone)]
-pub struct Config {
-    #[serde(default)]
-    channel: Channel,
-    #[serde(default = "default_test_time")]
-    test_time: u64,
-    #[serde(default = "default_api_url")]
-    api_url: String,
-    #[serde(default)]
-    components: Components,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Config {
-            channel: Default::default(),
-            test_time: default_test_time(),
-            api_url: default_api_url(),
-            components: Default::default(),
-        }
-    }
-}
-
-impl Config {
-    pub fn channel(&self) -> Channel {
-        self.channel
-    }
-
-    pub fn set_channel(&mut self, channel: Channel) -> &Self {
-        self.channel = channel;
-        self
-    }
-
-    pub fn test_time(&self) -> u64 {
-        self.test_time
-    }
-
-    pub fn set_test_time(&mut self, test_time: u64) -> &Self {
-        self.test_time = test_time;
-        self
-    }
-
-    pub fn api_url(&self) -> String {
-        format!("{}/{}.json", normalize_url(&self.api_url), self.channel())
-    }
-
-    pub fn set_api_url(&mut self, api_url: impl ToString) -> &Self {
-        self.api_url = api_url.to_string();
-        self
-    }
-
-    pub fn components(&self) -> &Components {
-        &self.components
-    }
-
-    pub fn set_components(&mut self, f: impl FnOnce(&mut Components)) -> &Self {
-        f(&mut self.components);
-        self
-    }
-
-    pub fn apply_args(mut self, args: &CommonArgs) -> Self {
-        if let Some(channel) = args.channel {
-            self.set_channel(channel);
-        }
-        if let Some(test_time) = args.test_time {
-            self.set_test_time(test_time);
-        }
-        if let Some(api_url) = &args.api_url {
-            self.set_api_url(api_url);
-        }
-        if args.no_resource {
-            self.set_components(|components| components.resource = false);
-        }
-        self
-    }
-}
-
-fn default_test_time() -> u64 {
-    3
-}
-
-fn default_api_url() -> String {
-    String::from("https://api.maa.plus/MaaAssistantArknights/api/version/")
-}
-
-#[cfg_attr(test, derive(Debug, PartialEq))]
-#[derive(Deserialize, Clone)]
-pub struct Components {
-    #[serde(default = "return_true")]
-    pub library: bool,
-    #[serde(default = "return_true")]
-    pub resource: bool,
-}
-
-impl Default for Components {
-    fn default() -> Self {
-        Components {
-            library: true,
-            resource: true,
-        }
-    }
-}
+use clap::Args;
+use maa_config::cli::maa_core::{Channel, Config};
 
 #[derive(Args, Default)]
 pub struct CommonArgs {
@@ -180,60 +49,72 @@ pub struct CommonArgs {
     pub api_url: Option<String>,
 }
 
+impl CommonArgs {
+    /// Returns the config with the settings given on the command line.
+    pub fn apply(&self, mut config: Config) -> Config {
+        if let Some(channel) = self.channel {
+            config.set_channel(channel);
+        }
+        if let Some(test_time) = self.test_time {
+            config.set_test_time(test_time);
+        }
+        if let Some(api_url) = &self.api_url {
+            config.set_api_url(api_url);
+        }
+        if self.no_resource {
+            config.set_components(|components| components.resource = false);
+        }
+        config
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-pub mod tests {
+mod tests {
     use super::*;
 
-    pub fn example_config() -> Config {
-        Config {
-            channel: Channel::Beta,
-            test_time: 0,
-            api_url: "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api/version/".to_string(),
-            components: Components {
-                library: true,
-                resource: true,
-            },
-        }
+    fn settings(config: &Config) -> (Channel, u64, String, bool, bool) {
+        (
+            config.channel(),
+            config.test_time(),
+            config.api_url(),
+            config.components().library,
+            config.components().resource,
+        )
     }
 
     #[test]
-    fn channel_spellings_and_api_urls() {
-        for (input, channel, file) in [
-            ("stable", Channel::Stable, "stable.json"),
-            ("Stable", Channel::Stable, "stable.json"),
-            ("beta", Channel::Beta, "beta.json"),
-            ("Beta", Channel::Beta, "beta.json"),
-            ("alpha", Channel::Alpha, "alpha.json"),
-            ("Alpha", Channel::Alpha, "alpha.json"),
-        ] {
-            let config: Config = toml::from_str(&format!("channel = '{input}'")).unwrap();
-            assert_eq!(config.channel(), channel, "input: {input}");
-            assert_eq!(
-                config.api_url(),
-                format!("https://api.maa.plus/MaaAssistantArknights/api/version/{file}"),
-                "input: {input}"
-            );
-        }
-
-        let custom: Config =
-            toml::from_str("channel = 'alpha'\napi_url = 'https://foo.bar/api/'").unwrap();
-        assert_eq!(custom.api_url(), "https://foo.bar/api/alpha.json");
-
-        for invalid in ["nightly", "unknown"] {
-            assert!(
-                toml::from_str::<Config>(&format!("channel = '{invalid}'")).is_err(),
-                "input: {invalid}"
-            );
-        }
-    }
-
-    #[test]
-    fn apply_args_overrides_only_requested_fields() {
+    fn arguments_override_only_requested_fields() {
         let base: Config = toml::from_str(
             "channel = 'beta'\ntest_time = 2\napi_url = 'https://base.example/core'\n[components]\nlibrary = false\nresource = true",
         )
         .unwrap();
+
+        let with_channel = |channel| {
+            let mut config = base.clone();
+            config.set_channel(channel);
+            config
+        };
+        let with_test_time = |test_time| {
+            let mut config = base.clone();
+            config.set_test_time(test_time);
+            config
+        };
+        let with_api_url = |api_url: &str| {
+            let mut config = base.clone();
+            config.set_api_url(api_url);
+            config
+        };
+        let without_resource = || {
+            let mut config = base.clone();
+            config.set_components(|components| components.resource = false);
+            config
+        };
+        let mut all = base.clone();
+        all.set_channel(Channel::Stable);
+        all.set_test_time(5);
+        all.set_api_url("https://all.example/");
+        all.set_components(|components| components.resource = false);
 
         let cases = [
             (CommonArgs::default(), base.clone()),
@@ -242,43 +123,28 @@ pub mod tests {
                     channel: Some(Channel::Alpha),
                     ..Default::default()
                 },
-                Config {
-                    channel: Channel::Alpha,
-                    ..base.clone()
-                },
+                with_channel(Channel::Alpha),
             ),
             (
                 CommonArgs {
                     test_time: Some(0),
                     ..Default::default()
                 },
-                Config {
-                    test_time: 0,
-                    ..base.clone()
-                },
+                with_test_time(0),
             ),
             (
                 CommonArgs {
                     api_url: Some("https://override.example/core/".to_string()),
                     ..Default::default()
                 },
-                Config {
-                    api_url: "https://override.example/core/".to_string(),
-                    ..base.clone()
-                },
+                with_api_url("https://override.example/core/"),
             ),
             (
                 CommonArgs {
                     no_resource: true,
                     ..Default::default()
                 },
-                Config {
-                    components: Components {
-                        library: false,
-                        resource: false,
-                    },
-                    ..base.clone()
-                },
+                without_resource(),
             ),
             (
                 CommonArgs {
@@ -287,20 +153,12 @@ pub mod tests {
                     api_url: Some("https://all.example/".to_string()),
                     no_resource: true,
                 },
-                Config {
-                    channel: Channel::Stable,
-                    test_time: 5,
-                    api_url: "https://all.example/".to_string(),
-                    components: Components {
-                        library: false,
-                        resource: false,
-                    },
-                },
+                all,
             ),
         ];
 
         for (args, expected) in cases {
-            assert_eq!(base.clone().apply_args(&args), expected);
+            assert_eq!(settings(&args.apply(base.clone())), settings(&expected));
         }
     }
 }

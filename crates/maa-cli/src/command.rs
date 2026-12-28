@@ -545,7 +545,7 @@ mod test {
             parse_from(["maa", "install", "beta"]).command,
             Command::Install {
                 common: config::cli::maa_core::CommonArgs {
-                    channel: Some(config::cli::maa_core::Channel::Beta),
+                    channel: Some(maa_config::cli::maa_core::Channel::Beta),
                     ..
                 },
                 ..
@@ -622,7 +622,7 @@ mod test {
             parse_from(["maa", "self", "update", "beta"]).command,
             Command::SelfC(SelfCommand::Update {
                 common: config::cli::maa_cli::CommonArgs {
-                    channel: Some(config::cli::maa_cli::Channel::Beta),
+                    channel: Some(maa_config::cli::maa_cli::Channel::Beta),
                     ..
                 },
                 ..
@@ -633,7 +633,7 @@ mod test {
             parse_from(["maa", "self", "update", "alpha"]).command,
             Command::SelfC(SelfCommand::Update {
                 common: config::cli::maa_cli::CommonArgs {
-                    channel: Some(config::cli::maa_cli::Channel::Nightly),
+                    channel: Some(maa_config::cli::maa_cli::Channel::Nightly),
                     ..
                 },
                 ..
@@ -649,7 +649,7 @@ mod test {
             parse_from(["maa", "self", "update", "stable", "--force"]).command,
             Command::SelfC(SelfCommand::Update {
                 common: config::cli::maa_cli::CommonArgs {
-                    channel: Some(config::cli::maa_cli::Channel::Stable),
+                    channel: Some(maa_config::cli::maa_cli::Channel::Stable),
                     ..
                 },
                 force: true,
