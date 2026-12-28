@@ -1,15 +1,10 @@
-use std::{
-    borrow::Cow,
-    path::{Path, PathBuf},
-};
+use std::{borrow::Cow, path::PathBuf};
 
 use anyhow::{Context, Result};
 use log::{debug, info, warn};
 use maa_core::Assistant;
 use maa_types::{InstanceOptionKey, StaticOptionKey, TouchMode};
 use serde::Deserialize;
-
-use crate::run::migrate_legacy_tasks_json;
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Default, Clone, Deserialize)]
@@ -388,14 +383,13 @@ impl Resources {
         resource_dirs
     }
 
-    pub fn load(&self, hot_update_root: &Path) -> Result<()> {
+    pub fn load(&self) -> Result<()> {
         let resource_dirs = self.resource_dirs();
         if resource_dirs.is_empty() {
             anyhow::bail!("No valid resource directory found");
         }
 
         for resource_dir in resource_dirs {
-            migrate_legacy_tasks_json(&resource_dir, hot_update_root)?;
             debug!("Loading resource from {}", resource_dir.display());
             Assistant::load_resource(resource_dir.parent().unwrap())?;
         }
@@ -531,6 +525,8 @@ impl Default for BehaviorConfig {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::assert_matches;
 

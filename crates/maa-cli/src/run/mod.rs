@@ -1,5 +1,5 @@
 mod files;
-pub(crate) use files::{Files, migrate_legacy_tasks_json};
+pub(crate) use files::Files;
 
 pub mod preset;
 
