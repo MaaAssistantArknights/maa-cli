@@ -4,9 +4,9 @@ use maa_types::TaskType;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::{Map, Number, Value};
 
-use crate::{InputType, PROFILE_PARAMS, ParamsTemplate, fields};
+use crate::{InputType, PROFILE_PARAMS, fields};
 
-/// The value types checked before a task's inputs have been answered.
+/// The type of a parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Bool,
@@ -122,53 +122,7 @@ pub fn known(kind: TaskType) -> impl Iterator<Item = (&'static str, Kind)> {
     fields(kind).iter().map(|field| (field.name, field.kind))
 }
 
-/// Checks the literals and the answer types before asking questions.
-///
-/// Returns unknown names so the caller can warn about them and forward their values.
-///
-/// # Errors
-///
-/// Returns an error for a reserved field, a wrong value type or an unsupported input.
-pub fn check(kind: TaskType, template: &ParamsTemplate) -> Result<Vec<String>, String> {
-    let mut unknown = Vec::new();
-    let mut check_field = |name: &str, valid: &dyn Fn(&Field) -> bool| {
-        if PROFILE_PARAMS.contains(&name) {
-            return Err(format!("`{name}` is set by the profile"));
-        }
-        match fields(kind).iter().find(|field| field.name == name) {
-            Some(field) if valid(field) => {}
-            Some(field) => return Err(format!("`{name}` must be {}", field.kind.describe())),
-            None => unknown.push(name.to_owned()),
-        }
-        Ok(())
-    };
-    for (name, value) in template.params() {
-        check_field(name, &|field| field.kind.accepts(value))?;
-    }
-    for (name, input) in template.inputs() {
-        check_field(name, &|field| {
-            field.input && field.kind.answers().contains(&input.answer_type())
-        })?;
-    }
-    Ok(unknown)
-}
-
 impl Kind {
-    pub(crate) fn accepts(self, value: &Value) -> bool {
-        match (self, value) {
-            (Self::Bool, Value::Bool(_))
-            | (Self::Number, Value::Number(_))
-            | (Self::String, Value::String(_))
-            | (Self::Array, Value::Array(_))
-            | (Self::Object, Value::Object(_)) => true,
-            (Self::Int, Value::Number(number)) => number.is_i64(),
-            (Self::Ints, Value::Array(items)) => items.iter().all(Value::is_i64),
-            (Self::Strings, Value::Array(items)) => items.iter().all(Value::is_string),
-            (Self::IntMap, Value::Object(map)) => map.values().all(Value::is_i64),
-            _ => false,
-        }
-    }
-
     /// Returns the kinds of answers that can supply this type.
     pub const fn answers(self) -> &'static [InputType] {
         match self {
@@ -177,20 +131,6 @@ impl Kind {
             Self::Number => &[InputType::Int, InputType::Float],
             Self::String => &[InputType::String],
             Self::Ints | Self::Strings | Self::IntMap | Self::Array | Self::Object => &[],
-        }
-    }
-
-    pub(crate) fn describe(self) -> &'static str {
-        match self {
-            Self::Bool => "a bool",
-            Self::Int => "an integer",
-            Self::Number => "a number",
-            Self::String => "a string",
-            Self::Ints => "an array of integers",
-            Self::Strings => "an array of strings",
-            Self::IntMap => "an object with integers",
-            Self::Array => "an array",
-            Self::Object => "an object",
         }
     }
 }
