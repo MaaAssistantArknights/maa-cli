@@ -82,7 +82,7 @@ enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 
 `DeviceKind` 限定控制器的选择。`Generic` 和 Waydroid 使用普通 ADB，PlayCover 使用 PlayTools，AVD、MuMu 和雷电可选各自的增强控制器或普通 ADB。执行器将完整的 `Connection` 交给 Worker。具体类型见 [maa-run-types](../maa-run-types/SPEC.md#设备与连接)。
 
-使用 Waydroid、MuMu 和雷电时，由环境确定 ADB 地址。AVD 有 `launch` 时，`name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。没有 `launch` 时只连接已有设备。
+Waydroid 的 ADB 地址由环境提供。AVD 有 `launch` 时，`name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。没有 `launch` 时只连接已有设备。
 
 Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指定实例。MuMu 的 ADB 地址由 MuMuManager 提供。雷电的地址为 `emulator-N`，其中 `N = 5554 + 2 × index`。启用雷电截图增强时，执行器将该实例的进程 ID 传给 MaaCore。
 
@@ -111,13 +111,14 @@ Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指�
 | `run(plan) -> (Run, Events)` | 执行计划 | 由 `environment.start` 决定 |
 | `screenshot()` | 获取新的截图 | 报错 |
 | `click(x, y)` | 点击截图上的坐标 | 报错 |
-| `is_connected()` | 是否有可以继续使用的连接。没有加载 MaaCore，或者最近一次任务或操作失败时没有 | |
+| `is_connected()` | 是否有可以继续使用的连接。运行期间返回 `false` | |
 | `close()` | 取消运行并等待其结束，发送剩余的上报，关闭 MaaCore，释放设备锁 | 正常关闭 |
 
 - `run` 立即返回。参数错误、环境未运行和连接失败等错误记录在运行状态中。
 - PlayCover 的游戏未运行时，`screenshot` 和 `click` 同样报错。
-- 同一时间只能有一次运行。运行期间，除 `close` 以外的方法返回 `Busy`。
-- `screenshot` 和 `click` 优先使用已有的连接，失败时重新连接并重试一次，因此设备可能收到两次点击。首次连接后的失败不重试。
+- 同一时间只能有一次运行。运行期间，`run`、`screenshot` 和 `click` 返回 `Busy`。
+- 任务未成功或 Worker 报告连接断开时，后续操作需要重新连接。计划检查不通过不会主动断开连接。
+- `screenshot` 和 `click` 优先使用已有的连接。点击坐标越界时保留连接，直接报错。其他截图或点击错误会使连接失效，仅在复用旧连接时重新连接并重试一次，因此设备可能收到两次点击。
 - 运行、截图或点击复用连接前，执行器重新查询 MuMu 的地址或雷电的进程 ID。发生变化时重新连接。查询失败时本次操作报错，后续操作不再复用旧连接。
 - `close` 不返回错误。MaaCore 未能正常退出时记录警告，并照常释放设备。
 - 丢弃一个操作的 future 即取消该操作，之后仍可使用设备。`close` 除外，丢弃它的 future 等同于丢弃 `Device`。

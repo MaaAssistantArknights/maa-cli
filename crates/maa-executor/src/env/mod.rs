@@ -10,7 +10,7 @@ mod process;
 mod waydroid;
 mod windows;
 
-use std::{io, process::ExitStatus, time::Duration};
+use std::{io, num::NonZeroU32, process::ExitStatus, time::Duration};
 
 use maa_run_types::DeviceKind;
 use tokio::time::timeout;
@@ -40,7 +40,8 @@ pub(crate) struct MayStart {
 #[derive(Debug, PartialEq)]
 pub(crate) enum Target {
     Fixed,
-    Windows(windows::Target),
+    MuMu { address: String },
+    LdPlayer { pid: NonZeroU32 },
     Waydroid { address: String },
 }
 
@@ -146,13 +147,12 @@ impl Environment {
         *started = false;
         match self {
             Self::Windows(device) => {
-                let target = limited(
+                return limited(
                     EMULATOR_START_LIMIT,
                     "the emulator to boot",
                     device.ensure_running(may_start.env, started),
                 )
-                .await?;
-                return Ok(Target::Windows(target));
+                .await;
             }
             Self::Manual => {}
             Self::Avd(avd) => {

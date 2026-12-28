@@ -93,7 +93,8 @@ fn checked_environment(spec: &DeviceSpec) -> Result<Environment> {
 
 /// A device that no other program can control.
 ///
-/// During a run, all methods except [`close`](Self::close) return [`Error::Busy`].
+/// During a run, [`run`](Self::run), [`screenshot`](Self::screenshot) and [`click`](Self::click)
+/// return [`Error::Busy`]. [`is_connected`](Self::is_connected) returns `false`.
 /// [`screenshot`](Self::screenshot) and [`click`](Self::click) never start the environment, but
 /// fail if it is not running.
 ///
@@ -142,7 +143,7 @@ impl Device {
 
     /// Returns whether there is a connection that the next operation can use.
     ///
-    /// There is none if MaaCore was not needed yet, or if the last task or operation has failed.
+    /// Returns `false` during a run and until a connection has been established or restored.
     /// The connection may have been lost since it was last used, which only the next operation
     /// notices.
     pub fn is_connected(&mut self) -> bool {

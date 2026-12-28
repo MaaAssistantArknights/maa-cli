@@ -10,7 +10,7 @@ use maa_worker::{Error as WorkerError, Event, Events, Launcher, Rejected, Task, 
 use tokio::time::timeout;
 
 use crate::{
-    DeviceKind, DeviceSpec,
+    DeviceSpec,
     connection::connect_to,
     device::dir_name,
     env::{Environment, MayStart, Target, WindowsStatus},
@@ -145,10 +145,8 @@ impl Control {
         {
             loaded.state = State::Broken;
         }
-        if let Target::Windows(target) = target
-            && matches!(self.spec.device, DeviceKind::MuMu { .. })
-        {
-            let name = dir_name(&target.address);
+        if let Target::MuMu { address } = target {
+            let name = dir_name(address);
             if let Some((previous, _)) = &self.adb_lock {
                 if *previous == name {
                     return Ok(());
@@ -173,7 +171,7 @@ impl Control {
         };
         match emulator.query().await {
             Ok(WindowsStatus::Ready(target)) => {
-                self.update_target(&Target::Windows(target)).await?;
+                self.update_target(&target).await?;
                 Ok(true)
             }
             status => {

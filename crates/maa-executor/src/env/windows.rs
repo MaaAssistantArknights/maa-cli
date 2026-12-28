@@ -1,19 +1,13 @@
-use std::time::Duration;
+use std::{num::NonZeroU32, time::Duration};
 
 use tokio::time::sleep;
 
 use super::{
-    EnvError, QUERY_LIMIT, Result, limited,
+    EnvError, QUERY_LIMIT, Result, Target, limited,
     process::{Programs, run},
 };
 
 const POLL: Duration = Duration::from_millis(500);
-
-#[derive(Debug, PartialEq)]
-pub(crate) struct Target {
-    pub address: String,
-    pub pid: Option<u32>,
-}
 
 pub(crate) struct Emulator {
     pub manager: String,
@@ -67,12 +61,18 @@ impl Emulator {
         Ok(())
     }
 
-    async fn has_booted(&self, address: &str) -> Result<bool> {
+    async fn has_booted(&self) -> Result<bool> {
         if self.mumu {
             return Ok(true);
         }
         let mut cmd = (self.programs)(&self.adb);
-        cmd.args(["-s", address, "shell", "getprop", "sys.boot_completed"]);
+        cmd.args([
+            "-s",
+            &ldplayer_address(self.index),
+            "shell",
+            "getprop",
+            "sys.boot_completed",
+        ]);
         match run(cmd).await {
             Ok(boot) => Ok(boot.trim() == "1"),
             Err(EnvError::Failed { .. }) => Ok(false),
@@ -94,7 +94,7 @@ impl Emulator {
         }
         loop {
             if let Status::Ready(target) = status
-                && self.has_booted(&target.address).await?
+                && self.has_booted().await?
             {
                 return Ok(target);
             }
@@ -134,9 +134,8 @@ fn mumu_status(output: &str) -> Result<Status> {
                 .filter(|p| (1..=65535).contains(p))
                 .ok_or_else(|| EnvError::Manager("MuMu did not report an ADB port".to_owned()))?;
             let host = info["adb_host_ip"].as_str().unwrap_or("127.0.0.1");
-            Ok(Status::Ready(Target {
+            Ok(Status::Ready(Target::MuMu {
                 address: format!("{host}:{port}"),
-                pid: None,
             }))
         }
         _ => Err(EnvError::Manager(output.to_owned())),
@@ -161,10 +160,9 @@ fn ld_status(output: &str, index: u16) -> Result<Status> {
             break;
         };
         return match *booted {
-            "1" if pid > 0 => Ok(Status::Ready(Target {
-                address: ldplayer_address(index),
-                pid: Some(pid as u32),
-            })),
+            "1" if let Some(pid) = u32::try_from(pid).ok().and_then(NonZeroU32::new) => {
+                Ok(Status::Ready(Target::LdPlayer { pid }))
+            }
             "0" if pid <= 0 && vm <= 0 => Ok(Status::Stopped),
             // LDPlayer 14 reports 2 while Android boots.
             "0" | "1" | "2" => Ok(Status::Starting),
@@ -196,9 +194,8 @@ mod tests {
         let info = r#"{"error_code":0,"is_process_started":true,"is_android_started":true,"adb_port":16416}"#;
         assert_eq!(
             mumu_status(info)?,
-            Status::Ready(Target {
+            Status::Ready(Target::MuMu {
                 address: "127.0.0.1:16416".to_owned(),
-                pid: None
             })
         );
         assert!(mumu_status(r#"{"error_code":1}"#).is_err());
@@ -220,11 +217,11 @@ mod tests {
         assert_eq!(ld_status(list, 1)?, Status::Starting);
         assert_eq!(
             ld_status(list, 2)?,
-            Status::Ready(Target {
-                address: "emulator-5558".to_owned(),
-                pid: Some(87)
+            Status::Ready(Target::LdPlayer {
+                pid: NonZeroU32::new(87).unwrap()
             })
         );
+        assert_eq!(ld_status("2,player,3,4,1,0,99", 2)?, Status::Starting);
         assert!(ld_status(list, 3).is_err());
         assert!(ld_status("0,truncated", 0).is_err());
         Ok(())
@@ -235,21 +232,23 @@ mod tests {
     async fn instance_restarts() -> Result<(), Box<dyn std::error::Error>> {
         use std::fs;
 
+        use maa_run_types::{AdbTouchMode, LdPlayerController};
+
         use crate::{
-            Error, StopEnv,
+            DeviceKind, Error, StopEnv,
             env::{Environment, process::tests::script},
-            testing::{Program, execute, plan, spec},
+            testing::{Program, execute, plan, spec, windows_device},
         };
 
         let dir = tempfile::tempdir()?;
         let info = dir.path().join("info");
         let program = Program::new();
-        let open = |mumu| {
+        let open = |device| {
             let emulator = Emulator {
                 manager: "manager".into(),
                 adb: "adb".into(),
                 index: 1,
-                mumu,
+                mumu: matches!(device, DeviceKind::MuMu { .. }),
                 programs: script(
                     dir.path(),
                     r#"
@@ -266,7 +265,7 @@ mod tests {
                 ),
             };
             let mut spec = spec("");
-            spec.device = crate::testing::windows_device(mumu, 1);
+            spec.device = device;
             program.executor.lock(spec, Environment::Windows(emulator))
         };
 
@@ -276,7 +275,7 @@ mod tests {
             )
         };
         fs::write(&info, mumu(16416))?;
-        let mut device = open(true)?;
+        let mut device = open(windows_device(true, 1))?;
         let adb = || program.executor.open(spec("localhost:16416"));
         let other = adb()?;
         assert!(matches!(device.screenshot().await, Err(Error::InUse)));
@@ -305,7 +304,7 @@ mod tests {
         moved()?.close().await;
 
         fs::write(&info, "1,player,3,4,1,87,99")?;
-        let mut device = open(false)?;
+        let mut device = open(windows_device(false, 1))?;
         device.screenshot().await?;
         fs::write(&info, "1,player,3,4,1,88,99")?;
         device.screenshot().await?;
@@ -313,6 +312,23 @@ mod tests {
         fs::write(&info, "manager unavailable")?;
         assert!(matches!(device.click(640, 360).await, Err(Error::Env(_))));
         assert!(!device.is_connected());
+        device.close().await;
+
+        let mut plain = windows_device(false, 1);
+        let DeviceKind::LdPlayer { controller, .. } = &mut plain else {
+            unreachable!()
+        };
+        *controller = LdPlayerController::Adb {
+            touch_mode: AdbTouchMode::default(),
+        };
+        let mut device = open(plain)?;
+        program.take_calls("127.0.0.1_5557");
+        for (pid, expected) in [(87, 1), (87, 1), (88, 2)] {
+            fs::write(&info, format!("1,player,3,4,1,{pid},99"))?;
+            device.screenshot().await?;
+            let calls = program.calls("127.0.0.1_5557");
+            assert_eq!(calls.matches("connect emulator-5556").count(), expected);
+        }
         device.close().await;
         Ok(())
     }

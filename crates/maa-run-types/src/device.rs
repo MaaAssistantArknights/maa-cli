@@ -93,7 +93,9 @@ pub enum AvdController {
     ModAvd { root: Option<String> },
 }
 
-/// A local emulator instance. Its address and process ID are discovered after boot.
+/// A local emulator instance.
+///
+/// After boot the executor queries the ADB address for `MuMu` or the player PID for `LDPlayer`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowsInstance {
