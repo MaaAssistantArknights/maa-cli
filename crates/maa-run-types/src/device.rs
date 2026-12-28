@@ -1,50 +1,122 @@
 use std::path::PathBuf;
 
-use maa_types::{ClientType, TouchMode};
+use maa_types::ClientType;
 use serde::{Deserialize, Serialize};
 
-/// The device to control, and the MaaCore to control it with.
-///
-/// All values are final. Changing any of them requires opening the device again, unlike the
-/// settings in a `RunPlan`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeviceSpec {
-    /// The MaaCore library and resources to load.
-    pub core: CoreSpec,
-    /// The settings for connecting to the device.
-    ///
-    /// The address must be empty for Waydroid, MuMu and LDPlayer. The environment determines
-    /// the address. [`Env::Avd`] needs `emulator-N`, where `N` is the even port of its console.
-    ///
-    /// With [`TouchMode::MacPlayTools`](maa_types::TouchMode::MacPlayTools), the device is a game
-    /// of PlayCover, which is started as an app before the login.
-    pub connection: Connection,
-    /// The environment that a run can start and stop, or `None` if there is none.
-    pub environment: Option<Env>,
-}
+use crate::{Adb, AdbConnection, AdbTouchMode, LinuxControl, MaaFw, MuMuTouchMode, PlayTools};
 
-/// An environment that the game runs in.
+/// A device and all settings known when its run is submitted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub enum Env {
-    /// A Windows MuMu instance controlled by MuMuManager.exe.
-    MuMu { manager: String, index: u16 },
-    /// An LDPlayer instance controlled by ldconsole.exe.
-    #[serde(rename = "LDPlayer")]
-    LdPlayer { manager: String, index: u16 },
-    /// A Waydroid session, which only exists on Linux.
-    Waydroid,
-    /// An Android Virtual Device at a fixed emulator console port.
+pub struct DeviceSpec {
+    pub core: CoreSpec,
+    pub client_type: ClientType,
+    pub device: DeviceKind,
+}
+
+/// A device determines which environment to manage and how to find its running instance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", deny_unknown_fields)]
+pub enum DeviceKind {
+    /// An unmanaged target, including the resolved MuMuPro and Androws presets.
+    Generic {
+        controller: GenericController,
+    },
     #[serde(rename = "AVD")]
     Avd {
-        /// The name reported by `emulator -list-avds`.
-        name: String,
-        /// The path of the emulator executable.
-        emulator: String,
-        /// Additional arguments to start it with.
-        args: Vec<String>,
+        adb: AdbConnection,
+        /// Absent when only connecting to an already running emulator.
+        launch: Option<AvdLaunch>,
+        controller: AvdController,
     },
+    MuMu {
+        instance: WindowsInstance,
+        controller: MuMuController,
+    },
+    #[serde(rename = "LDPlayer")]
+    LdPlayer {
+        instance: WindowsInstance,
+        controller: LdPlayerController,
+    },
+    Waydroid {
+        /// Also used to start and stop the game with the Linux control unit.
+        adb_path: String,
+        controller: WaydroidController,
+    },
+    PlayCover(PlayTools),
+}
+
+/// How to connect to a device managed outside maa-cli.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GenericController {
+    #[serde(rename = "ADB")]
+    Adb(Adb),
+    MaaFw(MaaFw),
+}
+
+/// The settings for starting a named Android virtual device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AvdLaunch {
+    pub name: String,
+    pub emulator: String,
+    pub args: Vec<String>,
+}
+
+/// The library is optional so that an unsuccessful download can fall back to ADB.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum AvdController {
+    #[serde(rename = "ADB")]
+    Adb { touch_mode: AdbTouchMode },
+    #[serde(rename = "ModAVD")]
+    ModAvd { root: Option<String> },
+}
+
+/// A local emulator instance. Its address and process ID are discovered after boot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowsInstance {
+    /// The emulator installation directory.
+    pub path: String,
+    pub index: u16,
+    pub manager: String,
+    pub adb_path: String,
+    pub adb_lite: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum MuMuController {
+    #[serde(rename = "ADB")]
+    Adb {
+        touch_mode: AdbTouchMode,
+    },
+    MuMu {
+        touch_mode: MuMuTouchMode,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum LdPlayerController {
+    #[serde(rename = "ADB")]
+    Adb { touch_mode: AdbTouchMode },
+    #[serde(rename = "LDPlayer")]
+    LdPlayer { touch_mode: AdbTouchMode },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum WaydroidController {
+    #[serde(rename = "ADB")]
+    Adb {
+        config: String,
+        touch_mode: AdbTouchMode,
+        adb_lite: bool,
+    },
+    /// Waydroid renders an Android display and never uses the PC cursor workaround.
+    MaaFw(LinuxControl),
 }
 
 /// The MaaCore library and resources that a worker loads.
@@ -78,29 +150,4 @@ pub enum OcrDevice {
     Cpu,
     /// The GPU with this selector, for example `0`. It is passed to MaaCore unchanged.
     Gpu(String),
-}
-
-/// The settings for connecting to a device.
-///
-/// A change takes effect with the next connection attempt.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Connection {
-    /// The path or name of the adb executable.
-    pub adb_path: String,
-    /// The address of the device, for example `127.0.0.1:5555`.
-    pub address: String,
-    /// The name of the connection configuration in the resources of MaaCore, for example
-    /// `General`.
-    pub config: String,
-    /// Additional settings of MaaCore for `config`, which it keeps until the worker ends.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extras: Option<serde_json::Map<String, serde_json::Value>>,
-    /// The client of the game that runs on the device.
-    pub client_type: ClientType,
-    /// The method that MaaCore uses to send touch input.
-    pub touch_mode: TouchMode,
-    /// Whether MaaCore uses its built-in adb client, which avoids starting the adb executable for
-    /// every command.
-    pub adb_lite: bool,
 }
