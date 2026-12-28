@@ -198,9 +198,7 @@ fn profiles() {
             .map(|settings| format!("version: 2\n{settings}"))
             .collect()
     };
-    let example = include_str!("../../maa-cli/config_examples/profiles/default.toml");
-    let example: Value = toml::from_str(example).unwrap();
-    let mut valid = profiles(&[
+    let valid = profiles(&[
         "device: { type: Generic }",
         "device: { type: MuMu }",
         "device: { type: MuMu, path: ~/MuMu, index: 2, lifecycle: keep }",
@@ -231,7 +229,6 @@ report: { penguin: { enable: true, id: '1' }, yituliu: { enable: false } }",
         "device: { type: Androws, controller: { type: ADB, touch_mode: MaaTouch } }",
         "device: { type: MuMu, path: ~/MuMu, controller: { type: MuMu, touch_mode: MuMu } }",
     ]);
-    valid.push(example.to_string());
     assert_accepted::<Profile>(valid, true, true);
 
     let adb = "device: { type: Generic }";

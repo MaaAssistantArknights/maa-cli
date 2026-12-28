@@ -1,0 +1,25 @@
+[device]
+type = "AVD"
+# Name of the AVD to start and stop. Without it, only connect to a running emulator.
+# avd_name = "demo"
+# Serial number, by default "emulator-5554" with `avd_name` or else the only device that is online
+# address = "emulator-5554"
+# Android SDK, by default `ANDROID_HOME` or the directory that Android Studio uses
+# sdk_path = "~/Android/Sdk"
+
+# These settings require `avd_name`.
+# Start the emulator, and stop it if this run has started it ("auto") or keep it running ("keep").
+# With "manual", you start and stop it yourself.
+# lifecycle = "auto"
+# Show a window when starting the emulator
+# window = false
+# Option -gpu when starting the emulator, for example "auto" or "software"
+# gpu = "host"
+
+[device.controller]
+# "ModAVD" is faster than "ADB" and downloads a library if necessary. Use "ADB" if `GuestAngle` is
+# enabled in the emulator. Only "ADB" accepts `touch_mode`: "MaaTouch" (default), "MiniTouch" or
+# "ADB".
+type = "ModAVD"
+# Use the ADB client of MaaCore instead of the one of the SDK where possible
+# adb_lite = false

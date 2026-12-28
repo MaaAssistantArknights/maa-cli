@@ -51,25 +51,13 @@ use crate::{
 fn find_profile(app: &AppContext, args: &CommonArgs) -> Result<PathBuf> {
     let name = args.profile.as_deref().unwrap_or("default");
     let dir = app.dirs().config().join("profiles");
-    let path = dir.join(name);
-    find_config_file(&path).with_context(|| {
+    find_config_file(dir.join(name)).with_context(|| {
         format!(
-            "There is no profile `{name}`, create {} with the game client and the device, for \
-             example:\n\n{EXAMPLE}",
-            path.with_extension("toml").display()
+            "There is no profile `{name}` in {}, create one with `maa init`",
+            dir.display()
         )
     })
 }
-
-const EXAMPLE: &str = r#"version = 2
-# Or "Bilibili", "txwy", "YoStarEN", "YoStarJP" or "YoStarKR"
-client_type = "Official"
-
-[device]
-# Or "MuMu", "LDPlayer", "Androws" (Windows), "MuMuPro", "PlayCover" (macOS), "Waydroid" (Linux)
-# or "AVD". "Generic" uses the only device that is connected through ADB.
-type = "Generic"
-"#;
 
 /// Everything that a command with a profile of config v2 depends on.
 pub struct Runner<'a> {

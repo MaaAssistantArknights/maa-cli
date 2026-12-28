@@ -1,0 +1,16 @@
+[device]
+type = "Waydroid"
+# By default the one in `PATH`
+# adb_path = "adb"
+# Start Waydroid, and stop it if this run has started it ("auto") or keep it running ("keep").
+# With "manual", you start and stop it yourself.
+# lifecycle = "auto"
+
+[device.controller]
+type = "ADB"
+# "MaaTouch", "MiniTouch" or "ADB"
+# touch_mode = "MaaTouch"
+# Use the ADB client of MaaCore instead of `adb_path` where possible
+# adb_lite = false
+# Connection config of MaaCore
+# config = "Waydroid"

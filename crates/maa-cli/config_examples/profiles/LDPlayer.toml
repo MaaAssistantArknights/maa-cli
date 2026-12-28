@@ -1,0 +1,17 @@
+[device]
+type = "LDPlayer"
+# Installation directory, by default read from the registry
+# path = 'C:\leidian\LDPlayer9'
+# Number of the instance in the emulator manager
+# index = 0
+# Start the emulator, and stop it if this run has started it ("auto") or keep it running ("keep").
+# With "manual", you start and stop it yourself.
+# lifecycle = "auto"
+
+[device.controller]
+# "LDPlayer" takes screenshots faster than "ADB"
+type = "LDPlayer"
+# "MiniTouch", "ADB" or "MaaTouch", which can cause slow swipes
+# touch_mode = "MiniTouch"
+# Use the ADB client of MaaCore instead of the one of the emulator where possible
+# adb_lite = false

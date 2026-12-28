@@ -1,0 +1,30 @@
+version = 2
+
+# "Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP" or "YoStarKR"
+client_type = "Official"
+# Part of the login name of the account to switch to, by default the current account of the game
+# account = "1234"
+
+# {device}
+
+[behavior]
+# Log in again after the game went offline: "never", "once" for each account or "always"
+# auto_reconnect = "once"
+# Pause the game while deploying operators
+# deployment_with_pause = false
+
+[advanced]
+# What recognizes text: "cpu", or a GPU such as "webgpu:0". By default, MaaCore chooses.
+# inference_engine = "cpu"
+# Load the `resource` directory of the configuration directory
+# user_resource = false
+
+# Report drops and recruitments to Penguin Statistics, anonymously without an ID
+[report.penguin]
+enable = false
+# id = "12345678"
+
+# Report drops and recruitments to Yituliu, anonymously without an ID
+[report.yituliu]
+enable = false
+# id = "12345678"
