@@ -1,5 +1,6 @@
 /target
 /version
+/schemas
 /cobertura.xml
 /.scratch
 /tarpaulin-report.html

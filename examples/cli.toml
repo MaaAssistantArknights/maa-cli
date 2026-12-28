@@ -1,4 +1,4 @@
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/cli.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/cli.schema.json"
 
 # GitHub proxy prefix for accelerating downloads
 # When set, all GitHub releases download URLs (github.com/*/releases/download/*)

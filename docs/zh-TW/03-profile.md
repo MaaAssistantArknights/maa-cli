@@ -172,19 +172,19 @@ user_resource = false
 其他 profile 在檔案開頭新增 `"$schema"` 欄位：
 
 ```toml
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/profile.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/profile.schema.json"
 ```
 
 任務檔案在 YAML 第一行用註解指定 Schema：
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/task.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/task.schema.json
 ```
 
 `cli.toml` 在最外層（第一個表頭之前）新增 `"$schema"` 欄位：
 
 ```toml
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/cli.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/cli.schema.json"
 ```
 
 [example-config]: ../../examples

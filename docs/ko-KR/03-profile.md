@@ -170,19 +170,19 @@ Windows에서는 `inference_engine`을 `"0"`으로 설정해 DirectML을 통해 
 다른 프로필에는 파일 맨 앞에 `"$schema"` 필드를 추가하세요.
 
 ```toml
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/profile.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/profile.schema.json"
 ```
 
 작업 파일은 YAML 첫 줄에 주석으로 스키마를 지정하세요.
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/task.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/task.schema.json
 ```
 
 `cli.toml`은 최상위(첫 번째 테이블 헤더 앞)에 `"$schema"` 필드를 추가하세요.
 
 ```toml
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/cli.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/cli.schema.json"
 ```
 
 [example-config]: ../../examples

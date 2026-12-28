@@ -170,19 +170,19 @@ Editors with [JSON Schema](https://json-schema.org/) support can suggest setting
 For other profiles, add `"$schema"` at the top of the file:
 
 ```toml
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/profile.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/profile.schema.json"
 ```
 
 In a YAML task file, set the schema in a first-line comment:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/v2/task.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/task.schema.json
 ```
 
 In `cli.toml`, add `"$schema"` at the top level (before the first table header):
 
 ```toml
-"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/stable/schemas/cli.schema.json"
+"$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/cli.schema.json"
 ```
 
 [example-config]: ../../examples

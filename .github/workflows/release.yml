@@ -306,6 +306,8 @@ jobs:
     name: Update Version Index
     needs: [meta, release]
     if: ${{ fromJson(needs.meta.outputs.publish) }}
+    outputs:
+      channels: ${{ steps.channels.outputs.channels }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -366,6 +368,41 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore: bump version to v$VERSION"
             git push --verbose origin HEAD:refs/heads/version
+          fi
+
+  update-schemas:
+    name: Publish JSON Schemas
+    needs: [meta, update-index]
+    # Config v2 first ships in 0.8.0. Later betas must not change completion for stable users.
+    if: >-
+      contains(needs.update-index.outputs.channels, 'stable') ||
+      (needs.update-index.outputs.channels == 'beta' && startsWith(needs.meta.outputs.version, '0.8.0-beta.'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Release
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+      - name: Checkout schemas branch
+        uses: actions/checkout@v7
+        with:
+          ref: schemas
+          path: schemas
+      - name: Generate JSON Schemas
+        run: cargo x schema
+      - name: Publish changed schemas
+        working-directory: schemas
+        env:
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- '*.schema.json'
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update schemas for $TAG"
+            git push --verbose origin HEAD:refs/heads/schemas
           fi
 
   update-stable:
