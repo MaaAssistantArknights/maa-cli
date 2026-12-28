@@ -1359,6 +1359,57 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn close_after_a_change_of_address() {
+            let program = Program::new();
+            let (mut device, fake) = open(&program, START_WAYDROID);
+            let mut run = plan(&[("first", &[])]);
+            run.environment.start = true;
+            assert_eq!(
+                outcome(&execute(&mut device, run).await),
+                Outcome::Succeeded
+            );
+            assert!(device.is_connected());
+            program.take_calls("waydroid");
+
+            fake.write("ip", "192.168.240.113");
+            let mut close = plan(&[]);
+            close.close_game = true;
+            assert_eq!(
+                outcome(&execute(&mut device, close).await),
+                Outcome::Succeeded
+            );
+            let calls = program.calls("waydroid");
+            assert!(calls.contains("connect 192.168.240.113:5555"), "{calls}");
+            assert!(calls.contains("append CloseDown"));
+            device.close().await;
+            fake.waydroid.stop().await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn occupied_address_prevents_disconnect_and_stop() {
+            let program = Program::new();
+            let other = program.open("192.168.240.112:5555");
+            let (mut device, fake) = open(&program, START_WAYDROID);
+            fake.write("adb", "192.168.240.112:5555 offline");
+            let mut start = plan(&[]);
+            start.environment.start = true;
+            let mut stop = plan(&[]);
+            stop.environment.stop = StopEnv::Always;
+            let busy = Error::InUse.to_string();
+            assert_eq!(execute(&mut device, start).await.errors, [busy.as_str()]);
+            fake.write("container", "FROZEN");
+            assert_eq!(execute(&mut device, stop.clone()).await.errors, [busy]);
+            assert_eq!(fake.calls(), START);
+            other.close().await;
+            assert_eq!(
+                outcome(&execute(&mut device, stop).await),
+                Outcome::Succeeded
+            );
+            assert_eq!(fake.calls(), format!("{START}{STOP}"));
+            device.close().await;
+        }
+
+        #[tokio::test]
         async fn linux_control_leaves_game_management_to_adb() {
             use maa_run_types::{DeviceKind, LinuxControl, WaydroidController};
 
@@ -1432,6 +1483,7 @@ mod tests {
                 (&start, START),
                 (&start, ""),
                 (&stop, STOP),
+                (&stop, ""),
             ] {
                 let before = fake.calls();
                 let status = execute(&mut device, plan.clone()).await;

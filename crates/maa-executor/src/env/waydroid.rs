@@ -35,22 +35,14 @@ impl Waydroid {
         limit: Duration,
     ) -> Result<(String, Option<String>)> {
         let mut waiting_for = "`waydroid status`";
-        let result = timeout(limit, async {
-            let (ip, display) = self
-                .wait_until_ready(start, started, &mut waiting_for)
-                .await?;
-            let address = format!("{ip}:5555");
-            waiting_for = "adb";
-            self.prepare_adb(&address).await?;
-            Ok((address, display))
-        })
-        .await;
-        result.unwrap_or_else(|_| {
-            Err(EnvError::TimedOut {
+        let ready = self.wait_until_ready(start, started, &mut waiting_for);
+        let (ip, display) = timeout(limit, ready)
+            .await
+            .map_err(|_| EnvError::TimedOut {
                 what: waiting_for.to_owned(),
                 limit,
-            })
-        })
+            })??;
+        Ok((format!("{ip}:5555"), display))
     }
 
     /// Resolve the socket reported by the session, including sessions started outside maa.
@@ -132,11 +124,15 @@ impl Waydroid {
         .await
     }
 
-    /// Prepares adb for connecting to the session.
+    /// Prepares adb once the caller holds the lock for this address.
     ///
     /// adb remembers a device after its session has ended, and does not connect to it again as long
     /// as it lists it as offline.
-    async fn prepare_adb(&self, address: &str) -> Result<()> {
+    pub async fn prepare_adb(&self, address: &str, limit: Duration) -> Result<()> {
+        super::limited(limit, "adb", self.clear_offline(address)).await
+    }
+
+    async fn clear_offline(&self, address: &str) -> Result<()> {
         if !self.is_adb_offline(address).await? {
             return Ok(());
         }
@@ -216,7 +212,7 @@ impl Waydroid {
                     }
                     *waiting_for = "the Waydroid session to start";
                 }
-                Some(Status::Frozen) => {
+                Some(Status::Frozen(_)) => {
                     let mut unfreeze = (self.programs)("dbus-send");
                     unfreeze.args([
                         "--system",
@@ -249,14 +245,12 @@ impl Waydroid {
         }
     }
 
-    pub async fn is_running(&self) -> Result<bool> {
+    async fn is_running(&self) -> Result<bool> {
         Ok(self.status().await? != Status::Stopped)
     }
 
+    /// Stops an active session after its address has been locked.
     pub async fn stop(&self) -> Result<()> {
-        if !self.is_running().await? {
-            return Ok(());
-        }
         info!("Stopping Waydroid session");
         run(self.waydroid(&["session", "stop"])).await?;
         // Waydroid reports success even if it could not stop the container.
@@ -268,6 +262,11 @@ impl Waydroid {
 
     async fn status(&self) -> Result<Status> {
         parse_status(&run(self.waydroid(&["status"])).await?)
+    }
+
+    /// Query the session without unfreezing it or waiting for Android to boot.
+    pub async fn query(&self) -> Result<Status> {
+        super::limited(super::QUERY_LIMIT, "`waydroid status`", self.status()).await
     }
 
     async fn status_soon(&self) -> Result<Option<Status>> {
@@ -293,9 +292,9 @@ async fn soon<T>(query: impl Future<Output = Result<T>>) -> Result<Option<T>> {
 }
 
 #[derive(Debug, PartialEq)]
-enum Status {
+pub(crate) enum Status {
     Stopped,
-    Frozen,
+    Frozen(Option<Ipv4Addr>),
     /// There is a session, but its container does not run or has no address yet.
     Starting,
     Running(Ipv4Addr, Option<String>),
@@ -314,22 +313,28 @@ fn parse_status(output: &str) -> Result<Status> {
         Some("RUNNING") => {}
         _ => return Err(unexpected()),
     }
-    match field("Container:") {
-        Some("FROZEN") => return Ok(Status::Frozen),
-        Some("RUNNING") => {}
-        _ => return Ok(Status::Starting),
+    let container = field("Container:");
+    if !matches!(container, Some("FROZEN" | "RUNNING")) {
+        return Ok(Status::Starting);
     }
-    let ip: Ipv4Addr = match field("IP address:") {
-        None | Some("" | "UNKNOWN") => return Ok(Status::Starting),
-        Some(ip) => ip.parse().map_err(|_| unexpected())?,
+    let ip = match field("IP address:") {
+        None | Some("" | "UNKNOWN") => None,
+        Some(value) => {
+            let ip: Ipv4Addr = value.parse().map_err(|_| unexpected())?;
+            if ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() || ip.is_loopback() {
+                return Err(unexpected());
+            }
+            Some(ip)
+        }
     };
-    if ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() || ip.is_loopback() {
-        return Err(unexpected());
+    match (container, ip) {
+        (Some("FROZEN"), ip) => Ok(Status::Frozen(ip)),
+        (Some("RUNNING"), Some(ip)) => Ok(Status::Running(
+            ip,
+            field("Wayland display:").map(str::to_owned),
+        )),
+        _ => Ok(Status::Starting),
     }
-    Ok(Status::Running(
-        ip,
-        field("Wayland display:").map(str::to_owned),
-    ))
 }
 
 #[cfg(test)]
@@ -355,7 +360,10 @@ pub(super) mod tests {
             Status::Running(Ipv4Addr::new(192, 168, 240, 112), None)
         );
         let frozen = "Session: RUNNING\nContainer: FROZEN\nIP address: 192.168.240.112";
-        assert_eq!(parse_status(frozen).unwrap(), Status::Frozen);
+        assert_eq!(
+            parse_status(frozen).unwrap(),
+            Status::Frozen(Some(Ipv4Addr::new(192, 168, 240, 112)))
+        );
         let container_stopped = "Session: RUNNING\nContainer: STOPPED\nIP address: UNKNOWN";
         assert_eq!(parse_status(container_stopped).unwrap(), Status::Starting);
 
@@ -450,7 +458,7 @@ esac"#;
                 self.dir.path()
             }
 
-            fn write(&self, name: &str, content: &str) {
+            pub(crate) fn write(&self, name: &str, content: &str) {
                 fs::write(self.path().join(name), content).unwrap();
             }
 
@@ -655,9 +663,12 @@ esac"#,
                 let fake = Fake::running("RUNNING", "192.168.240.112");
                 fake.write("adb", state);
                 fake.write("disconnect", disconnect);
-                let result = fake.ensure_running(false, LONG).await;
+                let result = fake
+                    .waydroid
+                    .prepare_adb("192.168.240.112:5555", LONG)
+                    .await;
                 match (result, error) {
-                    (Ok(result), None) => assert_eq!(result, ready(false)),
+                    (Ok(()), None) => {}
                     (Err(error), Some(expected)) => {
                         let error = error.to_string();
                         assert!(error.contains(expected), "{error}");
@@ -673,7 +684,10 @@ esac"#,
             let fake = Fake::running("RUNNING", "192.168.240.112");
             fake.write("adb", "192.168.240.112:5555\toffline");
             fake.write("disconnect", "exec sleep 10");
-            let result = fake.ensure_running(false, Duration::from_secs(2)).await;
+            let result = fake
+                .waydroid
+                .prepare_adb("192.168.240.112:5555", Duration::from_secs(2))
+                .await;
             assert!(
                 matches!(&result, Err(EnvError::TimedOut { what, .. }) if what == "adb"),
                 "{result:?}"
@@ -705,8 +719,6 @@ esac"#,
             let fake = Fake::running("FROZEN", "192.168.240.112");
             fake.waydroid.stop().await.unwrap();
             assert!(!fake.is_running().await);
-            // Nothing to do the second time.
-            fake.waydroid.stop().await.unwrap();
             assert_eq!(fake.calls(), "waydroid session stop\n");
         }
 

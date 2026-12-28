@@ -17,8 +17,11 @@ use tokio::time::timeout;
 
 #[cfg(all(test, unix))]
 pub(crate) use self::waydroid::tests::fake::{Fake as FakeWaydroid, START as START_WAYDROID};
-pub(crate) use self::windows::{Status as WindowsStatus, ldplayer_address};
 use self::{avd::Avd, playcover::PlayCover, waydroid::Waydroid};
+pub(crate) use self::{
+    waydroid::Status as WaydroidStatus,
+    windows::{Status as WindowsStatus, ldplayer_address},
+};
 use crate::DeviceSpec;
 
 pub(crate) const START_LIMIT: Duration = Duration::from_secs(60);
@@ -207,9 +210,7 @@ impl Environment {
             Self::Windows(device) => Ok(device.query().await? != WindowsStatus::Stopped),
             Self::Manual => Ok(true),
             Self::Avd(avd) => limited(QUERY_LIMIT, "the AVD status", avd.is_running()).await,
-            Self::Waydroid(waydroid) => {
-                limited(QUERY_LIMIT, "`waydroid status`", waydroid.is_running()).await
-            }
+            Self::Waydroid(waydroid) => Ok(waydroid.query().await? != WaydroidStatus::Stopped),
             Self::PlayCover(game) => Ok(game.is_running().await),
         }
     }
@@ -219,7 +220,7 @@ impl Environment {
         matches!(self, Self::Waydroid(_) | Self::Avd(_) | Self::Windows(_))
     }
 
-    /// Stops the environment. For a Windows emulator the caller checks its status first.
+    /// For Waydroid and Windows emulators the caller checks the current instance first.
     pub async fn stop(&self) -> Result<()> {
         match self {
             Self::Windows(device) => {
