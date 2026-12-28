@@ -50,7 +50,6 @@ jobs:
               - "crates/*/tests/**"
               - "crates/*/fixtures/**"
               - "examples/**"
-              - "schemas/**"
               - "crates/*/Cargo.toml"
               - "crates/*/build.rs"
               - "xtask/**"
