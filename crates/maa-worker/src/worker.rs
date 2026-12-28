@@ -378,13 +378,13 @@ impl Worker {
 
     /// Clicks the pixel at this position of a [`Frame`].
     ///
+    /// The caller must supply coordinates within the frame.
     /// If adb fails, MaaCore first tries to reconnect, which takes about a minute. If adb hangs,
     /// this can time out, and the worker is lost.
     ///
     /// # Errors
     ///
-    /// Returns [`Rejected::OutsideFrame`] if the position is not part of the frame, and
-    /// [`Rejected::ClickFailed`] if MaaCore could not click.
+    /// Returns [`Rejected::ClickFailed`] if MaaCore could not click.
     pub async fn click(&mut self, x: i32, y: i32) -> Result<()> {
         self.call(&Request::Click { x, y }, self.timeouts.connect)
             .await?;
@@ -754,9 +754,6 @@ mod tests {
         assert_eq!(frame.png(), crate::fake::IMAGE);
         worker.click(640, 360).await.unwrap();
         assert_rejected(worker.click(0, 0).await, &Rejected::ClickFailed);
-        for (x, y) in [(1280, 0), (0, 720), (-1, 0), (0, -1)] {
-            assert_rejected(worker.click(x, y).await, &Rejected::OutsideFrame);
-        }
 
         for address in ["blind", "resized"] {
             worker.connect(&connection(address)).await.unwrap();

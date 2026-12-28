@@ -10,7 +10,7 @@ use maa_types::{MessageKind, TaskType, primitive::AsstTaskId};
 
 use super::{Core, kill_this_process};
 use crate::{
-    Event, Frame, Rejected, Task,
+    Event, Rejected, Task,
     protocol::{Request, Response, Value, encode},
 };
 
@@ -131,10 +131,6 @@ impl<C: Core, W: Write> Server<C, W> {
             }
             Request::Click { x, y } => {
                 self.ensure_connected()?;
-                // MaaCore would click there and report a success.
-                if !(0..Frame::WIDTH).contains(&x) || !(0..Frame::HEIGHT).contains(&y) {
-                    return Err(Rejected::OutsideFrame);
-                }
                 self.core.click(x, y)?;
                 self.call = Some(Call::Click);
                 return Ok(None);

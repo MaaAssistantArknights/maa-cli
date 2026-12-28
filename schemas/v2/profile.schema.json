@@ -64,7 +64,8 @@
             },
             "address": {
               "type": "string",
-              "description": "The serial number or network address. `Generic` detects a single online device."
+              "description": "The serial number or network address. `Generic` detects a single online device.",
+              "minLength": 1
             },
             "adb_path": {
               "type": "string",
@@ -89,7 +90,8 @@
             },
             "address": {
               "type": "string",
-              "description": "The serial number or network address of the emulator."
+              "description": "The serial number or network address of the emulator.",
+              "minLength": 1
             },
             "sdk_path": {
               "type": "string",
@@ -198,7 +200,8 @@
             },
             "address": {
               "type": "string",
-              "description": "The serial number or network address. `Generic` detects a single online device."
+              "description": "The serial number or network address. `Generic` detects a single online device.",
+              "minLength": 1
             },
             "adb_path": {
               "type": "string",
@@ -223,7 +226,8 @@
             },
             "address": {
               "type": "string",
-              "description": "The serial number or network address. `Generic` detects a single online device."
+              "description": "The serial number or network address. `Generic` detects a single online device.",
+              "minLength": 1
             },
             "adb_path": {
               "type": "string",
@@ -271,7 +275,8 @@
             },
             "address": {
               "type": "string",
-              "description": "The address of `PlayTools` in the game."
+              "description": "The address of `PlayTools` in the game.",
+              "minLength": 1
             },
             "controller": {
               "$ref": "#/definitions/PlayCoverConfig"

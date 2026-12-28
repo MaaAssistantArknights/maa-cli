@@ -101,7 +101,7 @@ where
         }
     }
 
-    /// Sets the proxy prefix for GitHub release downloads.
+    /// Sets the proxy prefix without trailing slashes for GitHub release downloads.
     pub fn with_github_proxy(mut self, proxy: Option<&'a str>) -> Self {
         self.github_proxy = proxy;
         self
@@ -215,11 +215,10 @@ where
 }
 
 /// Prefixes a GitHub release download URL with the proxy, returning `None` for other URLs or an
-/// invalid proxy.
+/// invalid proxy. The proxy prefix must omit trailing slashes.
 pub fn rewrite_github_url(url: &str, proxy: &str) -> Option<String> {
-    let proxy = proxy.trim().trim_end_matches('/');
     let rest = url.strip_prefix("https://github.com/")?;
-    if proxy.is_empty() || !rest.contains("/releases/download/") {
+    if !rest.contains("/releases/download/") {
         return None;
     }
     let url = format!("{proxy}/{url}");
@@ -274,16 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn rewrite_with_trailing_slash_proxy() {
-        let url = "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz";
-        let result = rewrite_github_url(url, "https://hk.gh-proxy.org/");
-        assert_eq!(
-            result,
-            Some("https://hk.gh-proxy.org/https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz".to_string())
-        );
-    }
-
-    #[test]
     fn non_github_url_unchanged() {
         let url = "https://example.com/file.tar.gz";
         assert_eq!(rewrite_github_url(url, "https://hk.gh-proxy.org"), None);
@@ -293,12 +282,6 @@ mod tests {
     fn github_raw_url_unchanged() {
         let url = "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/version.json";
         assert_eq!(rewrite_github_url(url, "https://hk.gh-proxy.org"), None);
-    }
-
-    #[test]
-    fn empty_proxy_is_noop() {
-        let url = "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz";
-        assert_eq!(rewrite_github_url(url, ""), None);
     }
 
     #[test]

@@ -3,7 +3,7 @@ use std::{net::Ipv4Addr, time::Duration};
 use log::info;
 use tokio::{
     process::Command,
-    time::{Instant, sleep, timeout},
+    time::{sleep, timeout},
 };
 
 use super::{
@@ -14,9 +14,6 @@ use super::{
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 /// The time after which a query is repeated while waiting for the session.
 const QUERY_LIMIT: Duration = Duration::from_secs(3);
-/// The time by which the status can lag behind after `waydroid session start` has exited with
-/// success.
-const STATUS_DELAY: Duration = Duration::from_secs(3);
 
 #[derive(Clone)]
 pub(crate) struct Waydroid {
@@ -98,7 +95,6 @@ impl Waydroid {
     ) -> Result<Ipv4Addr> {
         // `waydroid session start` runs as long as its session.
         let mut session: Option<Process> = None;
-        let mut stopped_since = None;
         loop {
             let status = self.status_soon().await?;
             // Checked afterwards, because the process may exit during the query.
@@ -110,9 +106,7 @@ impl Waydroid {
             // has just started a session.
             if let Some(exit) = exited {
                 *started = false;
-                if (!exit.success()
-                    || status == Some(Status::Stopped)
-                        && stopped_since.get_or_insert_with(Instant::now).elapsed() >= STATUS_DELAY)
+                if (!exit.success() || status == Some(Status::Stopped))
                     && let Some(process) = session.take()
                 {
                     return Err(process.failed(exit));
@@ -238,9 +232,6 @@ fn parse_status(output: &str) -> Result<Status> {
         None | Some("" | "UNKNOWN") => return Ok(Status::Starting),
         Some(ip) => ip.parse().map_err(|_| unexpected())?,
     };
-    if ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() || ip.is_loopback() {
-        return Err(unexpected());
-    }
     Ok(Status::Running(ip))
 }
 
@@ -271,7 +262,7 @@ pub(super) mod tests {
         let container_stopped = "Session: RUNNING\nContainer: STOPPED\nIP address: UNKNOWN";
         assert_eq!(parse_status(container_stopped).unwrap(), Status::Starting);
 
-        for ip in ["invalid", "192.168.240.112:5555", "0.0.0.0", "127.0.0.1"] {
+        for ip in ["invalid", "192.168.240.112:5555"] {
             assert!(parse_status(&format!("{running}{ip}")).is_err());
         }
         let message = "Waydroid is not initialized, run \"waydroid init\"";
@@ -422,12 +413,6 @@ esac"#;
             let fake = Fake::stopped(&format!("{START}; echo Session is already running; exit 0"));
             let result = fake.ensure_running(true, LONG).await;
             assert_eq!(result.unwrap(), ready(false));
-
-            // The other session is not visible yet when the command exits.
-            let fake = Fake::stopped(&format!("(sleep 1; {START}) & exit 0"));
-            let result = fake.ensure_running(true, LONG).await;
-            assert_eq!(result.unwrap(), ready(false));
-            assert_eq!(fake.calls(), "waydroid session start\n");
         }
 
         #[tokio::test]

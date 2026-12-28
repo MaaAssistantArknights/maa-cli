@@ -30,8 +30,6 @@ pub enum Rejected {
     ConnectFailed(String),
     #[error("Failed to take a screenshot")]
     ScreenshotFailed,
-    #[error("The position is outside of the screenshot, which has 1280 × 720 pixels")]
-    OutsideFrame,
     #[error("Failed to click")]
     ClickFailed,
     #[error("Failed to lock {}: {message}", .path.display())]

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use maa_types::ClientType;
 use serde::{Deserialize, Serialize};
@@ -45,35 +45,6 @@ pub enum DeviceKind {
     PlayCover(PlayTools),
 }
 
-impl DeviceKind {
-    /// Returns the program and directory paths used by the device.
-    pub fn paths(&self) -> impl Iterator<Item = &Path> {
-        let paths = match self {
-            Self::Generic(adb) => [Some(&adb.adb.adb_path), None, None],
-            Self::Avd {
-                adb,
-                launch,
-                controller,
-            } => [
-                Some(&adb.adb_path),
-                launch.as_ref().map(|launch| &launch.emulator),
-                match controller {
-                    AvdController::ModAvd { root } => root.as_ref(),
-                    AvdController::Adb { .. } => None,
-                },
-            ],
-            Self::MuMu { instance, .. } | Self::LdPlayer { instance, .. } => [
-                Some(&instance.adb_path),
-                Some(&instance.manager),
-                Some(&instance.path),
-            ],
-            Self::Waydroid { adb_path, .. } => [Some(adb_path), None, None],
-            Self::PlayCover(_) => [None; 3],
-        };
-        paths.into_iter().flatten().map(Path::new)
-    }
-}
-
 /// The settings for starting a named Android virtual device.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -81,6 +52,21 @@ pub struct AvdLaunch {
     pub name: String,
     pub emulator: String,
     pub args: Vec<String>,
+}
+
+impl AvdLaunch {
+    /// Parses the even console port of a named AVD.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error unless the address is `emulator-N` with an even 16-bit port.
+    pub fn port(address: &str) -> Result<u16, &'static str> {
+        address
+            .strip_prefix("emulator-")
+            .and_then(|port| port.parse::<u16>().ok())
+            .filter(|port| port.is_multiple_of(2))
+            .ok_or("`device.address` must be `emulator-<even port>` when `avd_name` is set")
+    }
 }
 
 /// The library is optional so that an unsuccessful download can fall back to ADB.

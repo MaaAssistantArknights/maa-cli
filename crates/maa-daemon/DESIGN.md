@@ -22,7 +22,7 @@ flowchart LR
 | `Client` | 其他进程使用的客户端，连接 Daemon 并收发消息 |
 | `Listener` | 本机的入口，保证每个 `state_dir` 只有一个 Daemon |
 | `serve` | 接受连接，将 JSON-RPC 的请求转换为 `Daemon` 的调用 |
-| `Daemon` | 检查提交的内容，为 `CoreSpec::locks` 加锁，将运行交给所属设备的 `Queue` |
+| `Daemon` | 为 `CoreSpec::locks` 加锁，将运行交给所属设备的 `Queue` |
 | `Queue` | 每台设备一个 Tokio 任务，依次执行收到的 `Job`，并持有保留的设备 |
 | `Runs` | 所有运行的状态，由一个互斥锁保护 |
 

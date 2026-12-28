@@ -153,7 +153,6 @@ impl From<Error> for RpcError {
             code: DAEMON_ERROR,
             message: error.to_string(),
             data: Some(match error {
-                Error::InvalidSpec(_) => "invalid_spec",
                 Error::VersionRemoved => "version_removed",
                 Error::Busy => "busy",
                 Error::Device(_) => "device_failed",

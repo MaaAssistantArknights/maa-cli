@@ -36,7 +36,7 @@ impl CLIConfig {
     pub fn github_proxy(&self) -> Option<&str> {
         self.github_proxy
             .as_deref()
-            .map(normalize_url)
+            .map(|proxy| normalize_url(proxy.trim()))
             .filter(|s| !s.is_empty())
     }
 
@@ -102,7 +102,7 @@ mod tests {
                 Some("https://config.example"),
             ),
             (
-                "github_proxy = 'https://config.example///'",
+                "github_proxy = ' https://config.example/// '",
                 Some("https://config.example"),
             ),
         ] {

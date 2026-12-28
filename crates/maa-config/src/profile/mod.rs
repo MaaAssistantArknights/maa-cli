@@ -626,6 +626,14 @@ mod tests {
             ),
             ("version = 2", "missing field `device`"),
             (
+                "version = 2\ndevice.type = 'Generic'\ndevice.address = ''",
+                "`device.address` cannot be empty",
+            ),
+            (
+                "version = 2\n[device]\ntype = 'AVD'\navd_name = 'demo'\naddress = 'emulator-5555'",
+                "`device.address` must be `emulator-<even port>` when `avd_name` is set",
+            ),
+            (
                 "version = 2\ninherits = 'default'\ndevice.type = 'Generic'",
                 "unknown field `inherits`, expected one of `version`, `client_type`, `account`, \
                  `device`, `behavior`, `advanced`, `report`, `$schema`",

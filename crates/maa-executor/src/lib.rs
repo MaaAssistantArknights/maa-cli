@@ -25,7 +25,7 @@ mod run;
 mod testing;
 
 pub use control::DeviceLock;
-pub use device::{Device, Executor, address_dir, check_device, device_dir};
+pub use device::{Device, Executor, address_dir, device_dir};
 pub use env::EnvError;
 pub use error::{Error, Result};
 pub use maa_run_types::{

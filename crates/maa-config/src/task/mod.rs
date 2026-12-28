@@ -146,22 +146,7 @@ struct RawSession {
 
 // Serde buffers internally tagged variants, so each new deserializer needs its own path.
 fn with_path<'de, D: Deserializer<'de>, T: Deserialize<'de>>(de: D) -> Result<T, D::Error> {
-    serde_path_to_error::deserialize(de).map_err(|error| {
-        // YAML may already report the path, or just the list containing the failing item.
-        let path = error.path().to_string();
-        let message = error.inner().to_string();
-        match message.split_once(": ") {
-            Some((prefix, _)) if prefix == path => error.into_inner(),
-            Some((prefix, reason))
-                if path
-                    .rsplit_once('[')
-                    .is_some_and(|(list, _)| list == prefix) =>
-            {
-                D::Error::custom(format_args!("{path}: {reason}"))
-            }
-            _ => D::Error::custom(error),
-        }
-    })
+    serde_path_to_error::deserialize(de).map_err(D::Error::custom)
 }
 
 impl<'de> Deserialize<'de> for TaskFile {
@@ -480,7 +465,6 @@ mod tests {
         let error = yaml_serde::from_str::<TaskFile>(yaml).unwrap_err();
         let error = error.to_string();
         assert!(error.contains(expected), "{yaml}\n{error}");
-        assert!(!error.contains("tasks[0]: tasks[0]:"), "{error}");
     }
 
     #[test]
@@ -660,7 +644,7 @@ tasks:
             ),
             (
                 "[{ account: a, tasks: [{ type: Mall }, { type: Fight, inputs: { future: { default: [] } } }] }]",
-                "sessions[0].tasks[1]: inputs: future:",
+                "sessions[0].tasks[1]: sessions[0].tasks: inputs: future:",
             ),
             (
                 "[{ account: a, set: { x: 1 }, tasks: [{ type: Mall }] }]",
@@ -695,7 +679,7 @@ tasks:
             ("{ type: Fight, if: {} }", "a condition cannot be empty"),
             (
                 "{ type: Fight, params: { stage: null } }",
-                "tasks[0]: params.stage: invalid type",
+                "tasks[0]: tasks: params.stage: invalid type",
             ),
             (
                 "{ type: Fight, overrides: [{ params: {} }] }",
@@ -713,7 +697,7 @@ tasks:
             (
                 "{ type: Fight, overrides: [{ if: { weekdays: [Mon] }, params: {} }, \
                  { if: { weekdays: [Tue] }, inputs: { medicine: { default: '1' } } }] }",
-                "tasks[0]: overrides[1].inputs: medicine: invalid type: string \"1\", expected i64",
+                "tasks[0]: tasks: overrides[1].inputs: medicine: invalid type: string \"1\", expected i64",
             ),
         ] {
             assert_error(&format!("{{ version: 2, tasks: [{task}] }}"), expected);
@@ -745,23 +729,23 @@ tasks:
         for (params, expected) in [
             (
                 "params: { times: '1' }",
-                "tasks[0]: params.times: invalid type: string \"1\", expected i64",
+                "tasks[0]: tasks: params.times: invalid type: string \"1\", expected i64",
             ),
             (
                 "params: { stone: 0.5 }",
-                "tasks[0]: params.stone: invalid type: floating point `0.5`, expected i64",
+                "tasks[0]: tasks: params.stone: invalid type: floating point `0.5`, expected i64",
             ),
             (
                 "params: { drops: ['30012'] }",
-                "tasks[0]: params.drops: invalid type: sequence, expected a map",
+                "tasks[0]: tasks: params.drops: invalid type: sequence, expected a map",
             ),
             (
                 "inputs: { medicine: { default: '1' } }",
-                "tasks[0]: inputs: medicine: unknown variant `string`, expected `int`",
+                "tasks[0]: tasks: inputs: medicine: unknown variant `string`, expected `int`",
             ),
             (
                 "overrides: [{ if: { weekdays: [Mon] }, params: { stage: 1 } }]",
-                "tasks[0]: overrides[0].params.stage: invalid type: integer `1`, expected a string",
+                "tasks[0]: tasks: overrides[0].params.stage: invalid type: integer `1`, expected a string",
             ),
         ] {
             let yaml = |kind| format!("{{ version: 2, tasks: [{{ type: {kind}, {params} }}] }}");

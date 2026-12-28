@@ -141,7 +141,9 @@ pub(crate) enum Command {
     },
     /// Click a pixel of the 1280 × 720 screenshot
     Click {
+        #[arg(value_parser = clap::value_parser!(i32).range(0..i64::from(maa_worker::Frame::WIDTH)))]
         x: i32,
+        #[arg(value_parser = clap::value_parser!(i32).range(0..i64::from(maa_worker::Frame::HEIGHT)))]
         y: i32,
         /// Name of the v2 profile, defaults to `default`
         #[arg(short, long)]
@@ -734,6 +736,14 @@ mod test {
                 component: Component::MaaCore
             }
         );
+    }
+
+    #[test]
+    fn click() {
+        parse_from(["maa", "click", "1279", "719"]);
+        for (x, y) in [("1280", "0"), ("0", "720"), ("-1", "0"), ("0", "-1")] {
+            assert!(Cli::try_parse_from(["maa", "click", x, y]).is_err());
+        }
     }
 
     #[test]
