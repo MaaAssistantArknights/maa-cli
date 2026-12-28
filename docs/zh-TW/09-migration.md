@@ -30,50 +30,139 @@ v2 支援依序登入多個帳號，並在執行任務前檢查設定。0.9 將�
 
 ## 移轉 v1 設定
 
-以下把 `profiles/default.toml` 和 `tasks/daily.toml` 分別轉換為 `profiles/main.toml` 和 `tasks/daily-v2.toml`。先用新名稱測試，原來的 `maa run daily` 仍可使用舊設定。不要只改副檔名，否則 maa-cli [只會讀取其中一份](03-profile.md#檔案格式)。
+從 0.8.0-beta.2 起，已移除逐一轉換檔案的 `maa migrate v1` 指令。先用 `maa dir config` 找到設定目錄，再檢查指令稿、排程和常用指令，確認每個任務搭配哪一份 profile。保留原始檔案，另取新檔名存放 v2 設定。若只改副檔名，maa-cli [只會讀取其中一份](03-profile.md#檔案格式)。
 
-### 轉換檔案
+### 兩個任務共用一份 v1 profile
 
-進入 `maa dir config` 顯示的設定目錄，執行：
+以下範例中，`maa run daily` 和 `maa run jp` 使用同一台 ADB 裝置。前者使用陸服官方版，匿名向企鵝物流回報。後者使用日服，不回報。兩個任務都在已開啟的遊戲中執行，結束後保持遊戲開啟。
+
+`profiles/default.yaml`
+
+```yaml
+connection:
+  preset: ADB
+  address: "127.0.0.1:5555"
+```
+
+`tasks/daily.yaml`
+
+```yaml
+client_type: Official
+tasks:
+  - type: Fight
+    params:
+      times: { default: 2 }
+      report_to_penguin: true
+    variants:
+      - condition: { type: Weekday, weekdays: [Mon, Wed], timezone: Official }
+        params: { stage: "1-7" }
+      - condition: { type: Weekday, weekdays: [Tue, Thu], timezone: Official }
+        params: { stage: CE-6 }
+```
+
+`tasks/jp.yaml`
+
+```yaml
+client_type: YoStarJP
+tasks:
+  - type: Fight
+    params:
+      stage: { alternatives: ["1-7", "1-8"], default_index: 1 }
+      times: 1
+```
+
+### 依用戶端和回報設定拆分 profile
+
+v2 把用戶端和回報設定移到 profile 中。為這兩組設定各建立一份 profile，執行時用 `-p` 選擇。即使用戶端相同，只要回報開關或 ID 不同，也要分開設定。若原本指定了帳號，請核對 [`account`](03-profile.md#帳號) 或 [`sessions`](06-tasks.md#多個帳號)，並設定 `start_game: true` 以啟用登入。
+
+繁中服請設定 `client_type: txwy`。繁中服不支援回報，請略過 `report` 設定。
+
+`profiles/cn.yaml`
+
+```yaml
+version: 2
+client_type: Official
+device:
+  type: Generic
+  address: "127.0.0.1:5555"
+  controller: { type: ADB, touch_mode: MiniTouch }
+behavior: { auto_reconnect: always }
+report:
+  penguin: { enable: true }
+```
+
+`profiles/jp.yaml`
+
+```yaml
+version: 2
+client_type: YoStarJP
+device:
+  type: Generic
+  address: "127.0.0.1:5555"
+  controller: { type: ADB, touch_mode: MiniTouch }
+behavior: { auto_reconnect: always }
+```
+
+### 改寫條件和提問
+
+`daily` 只在遊戲日期的週一到週四執行。v1 沒有符合條件的 `variants` 時會跳過任務，v2 沒有符合條件的 `overrides` 時仍會按基本參數執行。因此先用 `if` 限定執行日期，再用 `overrides` 把週二、週四的關卡改成 CE-6。把次數從 `params` 移到 `inputs`，直接按 Enter 鍵仍為 2 次。
+
+`tasks/daily-v2.yaml`
+
+```yaml
+version: 2
+start_game: false
+close_game: false
+tasks:
+  - type: Fight
+    if: { weekdays: [Mon, Tue, Wed, Thu], timezone: Game }
+    params: { stage: "1-7" }
+    inputs:
+      times: { default: 2 }
+    overrides:
+      - if: { weekdays: [Tue, Thu], timezone: Game }
+        params: { stage: CE-6 }
+```
+
+如果原本用 `strategy: merge` 合併多個符合條件的項目，改用 `override_strategy: merge`，並保持原有順序。若不同條件下要問不同的問題，請拆成多個 `if` 條件互斥的任務。
+
+`jp` 的關卡選項從 `alternatives` 改寫到 `options`。`default_index` 仍從 1 開始，固定次數留在 `params`。
+
+`tasks/jp-v2.yaml`
+
+```yaml
+version: 2
+start_game: false
+close_game: false
+tasks:
+  - type: Fight
+    params: { times: 1 }
+    inputs:
+      stage: { options: ["1-7", "1-8"], default_index: 1 }
+```
+
+### 比對試執行結果
+
+在 0.8 中分別預覽新舊組合。以下指令用 `--batch` 選擇預設答案。沒有預設值或需要核對其他選項時，請移除 `--batch`，在終端機中輸入相同的答案。透過管線傳入答案時，v2 會自動進入批次模式，忽略管線輸入。
 
 ```bash
-maa migrate v1 profile profiles/default.toml profiles/main.toml
-maa migrate v1 task tasks/daily.toml tasks/daily-v2.toml
+maa run daily --dry-run --batch -vv
+maa run daily-v2 -p cn --dry-run --batch
+maa run jp --dry-run --batch -vv
+maa run jp-v2 -p jp --dry-run --batch
 ```
 
-移轉指令不會修改原檔案，新檔案不保留原有註解。如果遇到無法自動轉換的設定，例如執行時選擇用戶端，指令會指出具體位置，不產生對應的檔案。按提示調整後再轉換。
+v1 需要先安裝 MaaCore 和資源。摘要中的 `Unstarted` 表示任務並未實際執行，參數請查看 `-vv` 輸出到標準錯誤的 `Adding task` 記錄。v2 會直接印出計畫。請依序核對任務、關卡、次數、用戶端和回報設定，無需逐行比對文字。預覽只反映當下的條件，記得分別檢查按基本參數執行、套用覆寫和跳過任務的情況。
 
-### 核對用戶端和回報設定
+`--dry-run` 不會連線到裝置，請另外核對觸控模式和斷線後重新登入的設定。上面的兩份新 profile 都明確指定了 `MiniTouch` 和 `auto_reconnect: always`。只有在 maa-cli 啟動遊戲時，斷線後才會自動重新登入，因此範例中設定了 `start_game: false` 的任務不會自動重新登入。確認無誤後，再更新指令稿和排程中的任務名稱與 `-p` 參數。
 
-v1 允許在任務檔案中指定用戶端和回報選項，v2 把它們集中在 profile 中。按移轉指令的提示檢查 `profiles/main.toml`，補上缺少的設定。
+### 請 AI Agent 協助移轉
 
-繁中服請確認 `client_type = "txwy"`。繁中服不支援回報，可略過以下回報設定。
-
-例如，使用陸服官方版並向企鵝物流回報時，確認第一個表頭之前有 `client_type = "Official"`，再檢查回報設定：
-
-```toml
-[report.penguin]
-enable = true
-id = "12345678"
+```text
+請閱讀 https://github.com/MaaAssistantArknights/maa-cli/blob/v0.8.0-beta.2/docs/zh-TW/09-migration.md 協助我把 maa-cli 的 v1 設定移轉到 v2。先用 maa dir config 找到並閱讀整個設定目錄，檢查相關的指令稿和排程，列出實際使用的任務和 profile 組合。
+保留所有原始檔案，另取新檔名儲存 v2 設定。遇到帳號、登入、回報或消耗理智藥、源石等資源的設定，先問我再決定。請勿在回覆中貼出完整帳號或回報 ID。
+分別用 --dry-run -vv 預覽舊設定、用 --dry-run 預覽新設定，給出相同的答案，逐項比對任務和參數。列出差異、未檢查的條件和無法從預覽驗證的行為。不要實際執行任務，也不要修改指令稿或排程。
 ```
-
-將範例中的 `id` 換成自己的使用者 ID，或省略這一行以匿名回報。
-
-### 試執行並切換設定
-
-先預覽新任務，確認關卡、次數和執行順序：
-
-```bash
-maa run daily-v2 -p main --dry-run
-```
-
-確認無誤後，實際執行一次：
-
-```bash
-maa run daily-v2 -p main
-```
-
-同一份 profile 如果還供其他 v1 任務使用，先移轉這些任務。全部驗證通過後，把舊檔案移出設定目錄，再把 `main.toml` 改名為 `default.toml`，把 `daily-v2.toml` 改名為 `daily.toml`。這樣原來的 `maa run daily` 就會使用新設定。
 
 ### v1 和 v2 的區別
 
@@ -88,7 +177,7 @@ maa run daily-v2 -p main
 | `[resource]` 中的 `global_resource` 和 `platform_diff_resource` | 由 [`client_type`](03-profile.md#用戶端) 和裝置類型決定 |
 | 每次斷線都重新登入 | [`behavior.auto_reconnect`](03-profile.md#斷線後重新登入) 預設為 `"once"`，每個帳號最多重新登入一次 |
 
-v2 不再支援 `MaaFwAdb` 觸控模式。移轉時會自動改為 `MaaTouch`。如果原來使用 `MaaFwAdb` 加速模擬器截圖，請在 profile 中選擇[對應的模擬器類型](04-devices.md)。
+v2 不再支援 `MaaFwAdb` 觸控模式。請改用 `MaaTouch`。如果原來使用 `MaaFwAdb` 加速模擬器截圖，請在 profile 中選擇[對應的模擬器類型](04-devices.md)。
 
 ## 移轉 `cli.toml` 中的資源設定
 

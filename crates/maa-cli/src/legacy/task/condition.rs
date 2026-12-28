@@ -5,11 +5,11 @@ use jiff::{
     tz::{self, TimeZone},
 };
 use maa_types::ClientType;
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
+use serde::{Deserialize, Deserializer, de};
 
 use crate::activity::has_side_story_open;
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(tag = "type")]
 pub enum Condition {
@@ -23,16 +23,9 @@ pub enum Condition {
     /// be 04:00:00 instead of 00:00:00 in server time zone, and the end of the day will be
     /// 03:59:59.
     Weekday {
-        #[serde(
-            deserialize_with = "deserialize_weekdays",
-            serialize_with = "serialize_weekdays"
-        )]
+        #[serde(deserialize_with = "deserialize_weekdays")]
         weekdays: Vec<Weekday>,
-        #[serde(
-            default,
-            alias = "client",
-            skip_serializing_if = "TimeOffset::is_local"
-        )]
+        #[serde(default, alias = "client")]
         timezone: TimeOffset,
     },
     /// Day modula
@@ -42,9 +35,9 @@ pub enum Condition {
     /// If `remainder` is not specified, it is 0.
     DayMod {
         divisor: u32,
-        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        #[serde(default)]
         remainder: u32,
-        #[serde(default, skip_serializing_if = "TimeOffset::is_local")]
+        #[serde(default)]
         timezone: TimeOffset,
     },
     /// The task is active on the specified time range
@@ -52,19 +45,11 @@ pub enum Condition {
     /// If `start` is `None`, the task is active before `end`.
     /// If `end` is `None`, the task is active after `start`.
     Time {
-        #[serde(
-            default,
-            deserialize_with = "deserialize_time",
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(default, deserialize_with = "deserialize_time")]
         start: Option<Time>,
-        #[serde(
-            default,
-            deserialize_with = "deserialize_time",
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(default, deserialize_with = "deserialize_time")]
         end: Option<Time>,
-        #[serde(default, skip_serializing_if = "TimeOffset::is_local")]
+        #[serde(default)]
         timezone: TimeOffset,
     },
     /// The task is active on the specified datetime range
@@ -72,23 +57,15 @@ pub enum Condition {
     /// If `start` is `None`, the task is active before `end`.
     /// If `end` is `None`, the task is active after `start`.
     DateTime {
-        #[serde(
-            default,
-            deserialize_with = "deserialize_datetime",
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(default, deserialize_with = "deserialize_datetime")]
         start: Option<DateTime>,
-        #[serde(
-            default,
-            deserialize_with = "deserialize_datetime",
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(default, deserialize_with = "deserialize_datetime")]
         end: Option<DateTime>,
-        #[serde(default, skip_serializing_if = "TimeOffset::is_local")]
+        #[serde(default)]
         timezone: TimeOffset,
     },
     OnSideStory {
-        #[serde(default, skip_serializing_if = "is_official")]
+        #[serde(default)]
         client: ClientType,
     },
     /// The task is active if all the sub-conditions are met
@@ -98,25 +75,6 @@ pub enum Condition {
     Or { conditions: Vec<Condition> },
     /// The task is active if the inner condition is not met
     Not { condition: Box<Condition> },
-}
-
-fn is_zero_u32(value: &u32) -> bool {
-    *value == 0
-}
-
-fn serialize_weekdays<S: Serializer>(
-    weekdays: &[Weekday],
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    let mut time = BrokenDownTime::default();
-    weekdays
-        .iter()
-        .map(|&weekday| {
-            time.set_weekday(Some(weekday));
-            time.to_string("%a").map_err(ser::Error::custom)
-        })
-        .collect::<Result<Vec<_>, S::Error>>()?
-        .serialize(serializer)
 }
 
 fn deserialize_weekdays<'de, D: Deserializer<'de>>(
@@ -154,7 +112,7 @@ fn deserialize_datetime<'de, D: Deserializer<'de>>(
         .map_err(de::Error::custom)
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(untagged)]
 pub enum TimeOffset {
@@ -164,15 +122,7 @@ pub enum TimeOffset {
     Local,
 }
 
-fn is_official(client: &ClientType) -> bool {
-    *client == ClientType::Official
-}
-
 impl TimeOffset {
-    const fn is_local(&self) -> bool {
-        matches!(self, Self::Local)
-    }
-
     /// Get the current date time in given time zone
     fn naive_now(self) -> DateTime {
         self.date_time(Timestamp::now())

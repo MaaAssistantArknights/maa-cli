@@ -30,48 +30,137 @@ v2 では複数アカウントへの順次ログイン（対応サーバーの�
 
 ## v1 設定の移行
 
-ここでは `profiles/default.toml` と `tasks/daily.toml` をそれぞれ `profiles/main.toml` と `tasks/daily-v2.toml` に変換します。別名で試せば従来の `maa run daily` は旧設定のまま使えます。拡張子だけを変更すると[片方しか読み込まれない](03-profile.md#ファイル形式)ので注意してください。
+0.8.0-beta.2 で、ファイルを 1 件ずつ変換する `maa migrate v1` は廃止されました。まず `maa dir config` で設定ディレクトリを確認し、スクリプトやスケジュール、普段使うコマンドで各タスクがどのプロファイルと組み合わされているかを調べます。元のファイルは残し、v2 のファイルには別の名前を付けてください。拡張子だけを変えると、maa-cli は[片方しか読み込みません](03-profile.md#ファイル形式)。
 
-### ファイルの変換
+### 一つの旧プロファイルを共有する二つのタスク
 
-`maa dir config` で表示される設定ディレクトリに移動し、次のコマンドを実行します。
+次の例では、`maa run daily` と `maa run jp` は同じ ADB 端末を使います。`daily` は中国大陸公式版でペンギン急便に匿名でデータを送信し、`jp` は日本版でデータを送信しません。どちらも起動済みのゲームで実行し、タスク終了後もゲームを開いたままにします。
+
+`profiles/default.yaml`
+
+```yaml
+connection:
+  preset: ADB
+  address: "127.0.0.1:5555"
+```
+
+`tasks/daily.yaml`
+
+```yaml
+client_type: Official
+tasks:
+  - type: Fight
+    params:
+      times: { default: 2 }
+      report_to_penguin: true
+    variants:
+      - condition: { type: Weekday, weekdays: [Mon, Wed], timezone: Official }
+        params: { stage: "1-7" }
+      - condition: { type: Weekday, weekdays: [Tue, Thu], timezone: Official }
+        params: { stage: CE-6 }
+```
+
+`tasks/jp.yaml`
+
+```yaml
+client_type: YoStarJP
+tasks:
+  - type: Fight
+    params:
+      stage: { alternatives: ["1-7", "1-8"], default_index: 1 }
+      times: 1
+```
+
+### クライアントとデータ送信設定に応じたプロファイルの分割
+
+v2 ではクライアントとデータ送信の設定をプロファイルに記述します。二つの組み合わせにそれぞれプロファイルを作成し、実行時に `-p` で選びます。同じクライアントでも、データ送信の有無やユーザー ID が異なる場合はプロファイルを分けてください。旧設定でアカウントを指定していた場合は、[`account`](03-profile.md#アカウント) または [`sessions`](06-tasks.md#複数アカウント) を確認し、ログインを有効にします。
+
+`profiles/cn.yaml`
+
+```yaml
+version: 2
+client_type: Official
+device:
+  type: Generic
+  address: "127.0.0.1:5555"
+  controller: { type: ADB, touch_mode: MiniTouch }
+behavior: { auto_reconnect: always }
+report:
+  penguin: { enable: true }
+```
+
+`profiles/jp.yaml`
+
+```yaml
+version: 2
+client_type: YoStarJP
+device:
+  type: Generic
+  address: "127.0.0.1:5555"
+  controller: { type: ADB, touch_mode: MiniTouch }
+behavior: { auto_reconnect: always }
+```
+
+### 条件と対話入力の書き換え
+
+`daily` はゲーム内の日付で月曜から木曜までの間だけ実行します。v1 では `variants` のどの条件にも一致しないとタスクをスキップしますが、v2 では `overrides` のどの条件にも一致しなくても基本のパラメーターで実行します。そこで、まず `if` で実行する曜日を限定し、`overrides` で火曜と木曜のステージを CE-6 に変更します。回数の入力は `params` から `inputs` に移し、何も入力せずに Enter を押すと従来どおり 2 回になります。
+
+`tasks/daily-v2.yaml`
+
+```yaml
+version: 2
+start_game: false
+close_game: false
+tasks:
+  - type: Fight
+    if: { weekdays: [Mon, Tue, Wed, Thu], timezone: Game }
+    params: { stage: "1-7" }
+    inputs:
+      times: { default: 2 }
+    overrides:
+      - if: { weekdays: [Tue, Thu], timezone: Game }
+        params: { stage: CE-6 }
+```
+
+`strategy: merge` で一致する複数の項目を順に適用していた場合は、並び順を保ったまま `override_strategy: merge` に変更します。条件によって質問を変える場合は、`if` の条件が重ならないようにタスクを分けてください。
+
+`jp` ではステージの選択肢を `alternatives` から `options` に移します。`default_index` は引き続き 1 から数えます。固定の回数は `params` に残します。
+
+`tasks/jp-v2.yaml`
+
+```yaml
+version: 2
+start_game: false
+close_game: false
+tasks:
+  - type: Fight
+    params: { times: 1 }
+    inputs:
+      stage: { options: ["1-7", "1-8"], default_index: 1 }
+```
+
+### プレビュー結果の比較
+
+0.8 で移行前と移行後の組み合わせをそれぞれプレビューします。次のコマンドでは `--batch` で既定の回答を使います。既定値がない場合やほかの選択肢を確認する場合は、`--batch` を外し、端末で同じ回答を入力してください。パイプで回答を渡すと、v2 は自動的にバッチモードになり、パイプからの入力を無視します。
 
 ```bash
-maa migrate v1 profile profiles/default.toml profiles/main.toml
-maa migrate v1 task tasks/daily.toml tasks/daily-v2.toml
+maa run daily --dry-run --batch -vv
+maa run daily-v2 -p cn --dry-run --batch
+maa run jp --dry-run --batch -vv
+maa run jp-v2 -p jp --dry-run --batch
 ```
 
-元のファイルは変更されません。コメントは引き継がれません。実行時のクライアント選択など自動変換できない設定がある場合は、該当箇所を表示し、そのファイルの出力を見送ります。指示に従って修正してから再度変換してください。
+v1 では MaaCore とリソースのインストールが必要です。サマリーの `Unstarted` はタスクが実行されていないことを示します。パラメーターは `-vv` で標準エラー出力に表示される `Adding task` のログで確認できます。v2 では実行計画がそのまま表示されます。出力を 1 行ずつ照合する必要はありません。タスクの順序、ステージ、回数、クライアント、データ送信設定を確認してください。プレビューに反映されるのは現在の条件だけなので、通常の実行、上書き、スキップの各ケースを確認します。
 
-### クライアントとデータ送信設定の確認
+`--dry-run` では端末に接続しません。タッチモードと切断時の再ログイン設定は別途確認してください。上の二つのプロファイルでは旧 ADB 設定の `MiniTouch` を引き継ぎ、`auto_reconnect: always` を明示しています。v2 で自動的に再ログインするのは、今回の実行で maa-cli がゲームを起動した場合だけです。この例では `start_game: false` なので、`always` を指定しても自動で再ログインしません。確認が済んだら、スクリプトとスケジュールのタスク名と `-p` の指定を更新します。
 
-v1 ではタスクファイルでも指定できたクライアントとデータ送信の設定が、v2 ではプロファイルに集約されます。移行コマンドの案内に従って `profiles/main.toml` を確認し、不足分を補ってください。
+### AI エージェントへの移行依頼
 
-例えば中国大陸公式版でペンギン急便に送信する場合は、最初のテーブル見出しより前に `client_type = "Official"` があることを確認し、次の設定を確認します。
-
-```toml
-[report.penguin]
-enable = true
-id = "12345678"
+```text
+maa-cli 0.8 の移行ガイド https://github.com/MaaAssistantArknights/maa-cli/blob/v0.8.0-beta.2/docs/ja-JP/09-migration.md に従って v1 設定の移行を手伝ってください。まず maa dir config で設定ディレクトリを特定し、その内容をすべて読んでください。関連するスクリプトやスケジュールも調べ、実際に使われているタスクとプロファイルの組み合わせを一覧にしてください。
+元のファイルをすべて残し、v2 設定は別名で保存してください。アカウント、ログイン、データ送信、理性回復剤や純正源石などの消費に関わる設定は、決める前に私に確認してください。回答にはアカウント情報やデータ送信用のユーザー ID をそのまま載せないでください。
+旧設定は --dry-run -vv、新設定は --dry-run でプレビューし、質問には同じ回答を使ってタスクとパラメーターを一つずつ比較してください。違い、確認できなかった条件、プレビューでは検証できない動作を一覧にしてください。タスクを実際に実行したり、スクリプトやスケジュールを変更したりしないでください。
 ```
-
-例の `id` を自分のユーザー ID に置き換えます。匿名で送信する場合はこの行を省略します。
-
-### 動作確認と設定の切り替え
-
-新しいタスクをプレビューし、ステージ、回数、実行順を確認します。
-
-```bash
-maa run daily-v2 -p main --dry-run
-```
-
-問題がなければ一度実行します。
-
-```bash
-maa run daily-v2 -p main
-```
-
-同じプロファイルを使うほかの v1 タスクも先に移行します。すべて確認できたら旧ファイルを設定ディレクトリの外に移し、`main.toml` を `default.toml` に、`daily-v2.toml` を `daily.toml` に変更します。これで従来の `maa run daily` が新設定で動きます。
 
 ### v1 と v2 の違い
 
@@ -86,7 +175,7 @@ maa run daily-v2 -p main
 | `[resource]` の `global_resource` と `platform_diff_resource` | [`client_type`](03-profile.md#クライアント) と端末の種類で決定 |
 | 切断のたびに再ログイン | [`behavior.auto_reconnect`](03-profile.md#切断後の再ログイン) の既定値は `"once"`。アカウントごとに最大 1 回 |
 
-v2 では `MaaFwAdb` タッチモードが廃止され、移行時に `MaaTouch` に自動変換されます。`MaaFwAdb` で画面取得を高速化していた場合はプロファイルで[対応するエミュレーターの種類](04-devices.md)を選んでください。
+v2 では `MaaFwAdb` タッチモードが廃止されました。`MaaTouch` に変更してください。`MaaFwAdb` で画面取得を高速化していた場合はプロファイルで[対応するエミュレーターの種類](04-devices.md)を選んでください。
 
 ## `cli.toml` のリソース設定の移行
 

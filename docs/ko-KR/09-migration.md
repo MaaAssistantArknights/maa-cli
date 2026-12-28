@@ -30,48 +30,137 @@ v2는 여러 계정에 순서대로 로그인할 수 있으며 작업 실행 전
 
 ## v1 설정 변환
 
-아래에서는 `profiles/default.toml`과 `tasks/daily.toml`을 각각 `profiles/main.toml`과 `tasks/daily-v2.toml`로 변환합니다. 새 이름으로 먼저 테스트하면 기존 `maa run daily`에서는 계속 이전 설정을 사용할 수 있습니다. 확장자만 바꾸면 maa-cli가 [한 파일만 읽으므로](03-profile.md#파일-형식) 이름도 바꾸세요.
+0.8.0-beta.2부터 파일을 하나씩 변환하던 `maa migrate v1` 명령이 삭제되었습니다. 먼저 `maa dir config`로 설정 디렉터리를 찾고, 스크립트와 예약 작업, 평소에 사용하는 명령에서 각 작업에 어떤 프로필을 쓰는지 확인하세요. 원본 파일은 보존하고 v2 파일에는 새 이름을 붙이세요. 확장자만 바꾸면 maa-cli가 [두 파일 중 하나만 읽습니다](03-profile.md#파일-형식).
 
-### 파일 변환
+### 기존 프로필 하나를 공유하는 두 작업
 
-`maa dir config`로 확인한 설정 디렉터리로 이동해 다음 명령을 실행하세요.
+아래 예시의 `maa run daily`와 `maa run jp`는 같은 ADB 기기를 사용합니다. `daily`는 중국 공식 서버에서 펭귄 물류로 데이터를 익명 전송하고, `jp`는 일본 서버에서 데이터를 전송하지 않습니다. 두 작업 모두 이미 실행 중인 게임에서 진행하며, 작업이 끝나도 게임을 종료하지 않습니다.
+
+`profiles/default.yaml`
+
+```yaml
+connection:
+  preset: ADB
+  address: "127.0.0.1:5555"
+```
+
+`tasks/daily.yaml`
+
+```yaml
+client_type: Official
+tasks:
+  - type: Fight
+    params:
+      times: { default: 2 }
+      report_to_penguin: true
+    variants:
+      - condition: { type: Weekday, weekdays: [Mon, Wed], timezone: Official }
+        params: { stage: "1-7" }
+      - condition: { type: Weekday, weekdays: [Tue, Thu], timezone: Official }
+        params: { stage: CE-6 }
+```
+
+`tasks/jp.yaml`
+
+```yaml
+client_type: YoStarJP
+tasks:
+  - type: Fight
+    params:
+      stage: { alternatives: ["1-7", "1-8"], default_index: 1 }
+      times: 1
+```
+
+### 클라이언트와 데이터 전송 설정에 따른 프로필 분리
+
+v2에서는 클라이언트와 데이터 전송 설정을 프로필에 지정합니다. 두 설정 조합에 맞춰 프로필을 각각 만들고 실행할 때 `-p`로 선택하세요. 같은 클라이언트라도 데이터 전송 여부나 사용자 ID가 다르면 프로필을 따로 만들어야 합니다. 기존 설정에서 계정을 지정했다면 [`account`](03-profile.md#계정) 또는 [`sessions`](06-tasks.md#여러-계정-사용하기)를 확인하고 로그인을 활성화하세요.
+
+`profiles/cn.yaml`
+
+```yaml
+version: 2
+client_type: Official
+device:
+  type: Generic
+  address: "127.0.0.1:5555"
+  controller: { type: ADB, touch_mode: MiniTouch }
+behavior: { auto_reconnect: always }
+report:
+  penguin: { enable: true }
+```
+
+`profiles/jp.yaml`
+
+```yaml
+version: 2
+client_type: YoStarJP
+device:
+  type: Generic
+  address: "127.0.0.1:5555"
+  controller: { type: ADB, touch_mode: MiniTouch }
+behavior: { auto_reconnect: always }
+```
+
+### 조건과 대화형 입력 변경
+
+`daily`는 게임 날짜 기준으로 월요일부터 목요일까지만 실행합니다. v1에서는 `variants`에 일치하는 조건이 없으면 작업을 건너뛰지만, v2에서는 `overrides`에 일치하는 조건이 없어도 기본 매개변수로 실행합니다. 따라서 먼저 `if`로 실행할 요일을 제한하고 `overrides`로 화요일과 목요일의 스테이지를 CE-6으로 바꿉니다. 횟수 입력은 `params`에서 `inputs`로 옮깁니다. 값을 입력하지 않고 Enter를 누르면 이전과 같이 2회로 설정됩니다.
+
+`tasks/daily-v2.yaml`
+
+```yaml
+version: 2
+start_game: false
+close_game: false
+tasks:
+  - type: Fight
+    if: { weekdays: [Mon, Tue, Wed, Thu], timezone: Game }
+    params: { stage: "1-7" }
+    inputs:
+      times: { default: 2 }
+    overrides:
+      - if: { weekdays: [Tue, Thu], timezone: Game }
+        params: { stage: CE-6 }
+```
+
+기존에 `strategy: merge`로 조건에 맞는 여러 항목을 순서대로 적용했다면 순서는 유지하고 `override_strategy: merge`로 바꾸세요. 조건에 따라 질문이 달라지면 `if` 조건이 서로 겹치지 않도록 작업을 나누세요.
+
+`jp`에서는 스테이지 선택지를 `alternatives`에서 `options`로 옮깁니다. `default_index`는 이전처럼 1부터 시작합니다. 고정된 횟수는 `params`에 그대로 둡니다.
+
+`tasks/jp-v2.yaml`
+
+```yaml
+version: 2
+start_game: false
+close_game: false
+tasks:
+  - type: Fight
+    params: { times: 1 }
+    inputs:
+      stage: { options: ["1-7", "1-8"], default_index: 1 }
+```
+
+### 미리 보기 결과 비교
+
+0.8에서 변환 전후의 작업과 프로필 조합을 각각 미리 보세요. 아래 명령은 `--batch`로 기본 답변을 선택합니다. 기본값이 없거나 다른 선택지를 확인하려면 `--batch`를 빼고 터미널에서 같은 답변을 입력하세요. 파이프로 답변을 전달하면 v2는 자동으로 배치 모드로 전환하고 파이프 입력을 무시합니다.
 
 ```bash
-maa migrate v1 profile profiles/default.toml profiles/main.toml
-maa migrate v1 task tasks/daily.toml tasks/daily-v2.toml
+maa run daily --dry-run --batch -vv
+maa run daily-v2 -p cn --dry-run --batch
+maa run jp --dry-run --batch -vv
+maa run jp-v2 -p jp --dry-run --batch
 ```
 
-변환 명령은 원본 파일을 수정하지 않으며 새 파일에는 기존 주석이 남지 않습니다. 실행 시 클라이언트를 선택하는 등 자동 변환할 수 없는 설정이 있으면 해당 위치를 표시하고 그 파일은 생성하지 않습니다. 안내에 따라 수정한 뒤 다시 변환하세요.
+v1에서는 MaaCore와 리소스가 설치되어 있어야 합니다. 요약의 `Unstarted`는 작업을 실제로 실행하지 않았다는 뜻입니다. 매개변수는 `-vv`를 지정하면 표준 오류로 출력되는 `Adding task` 로그에서 확인할 수 있습니다. v2에서는 실행 계획을 바로 출력합니다. 출력 내용을 한 줄씩 대조할 필요는 없습니다. 작업 순서와 스테이지, 횟수, 클라이언트, 데이터 전송 설정을 확인하세요. 미리 보기에는 현재 조건만 반영되므로 기본값으로 실행할 때, 값을 덮어쓸 때, 작업을 건너뛸 때를 각각 확인하세요.
 
-### 클라이언트와 데이터 전송 설정 확인
+`--dry-run`은 기기에 연결하지 않습니다. 터치 모드와 연결이 끊겼을 때의 재로그인 설정은 별도로 확인하세요. 위의 두 프로필은 기존 ADB 설정의 `MiniTouch`를 유지하고 `auto_reconnect: always`를 명시합니다. v2에서는 이번 실행에서 maa-cli가 게임을 시작한 경우에만 자동으로 다시 로그인합니다. 이 예시에서는 `start_game: false`이므로 `always`로 설정해도 자동으로 다시 로그인하지 않습니다. 확인이 끝나면 스크립트와 예약 작업의 작업 이름 및 `-p` 인수를 변경하세요.
 
-v1에서는 작업 파일에 클라이언트와 데이터 전송 옵션을 지정할 수 있었지만 v2에서는 프로필에 모아 설정합니다. 변환 명령의 안내에 따라 `profiles/main.toml`을 확인하고 빠진 설정을 추가하세요.
+### AI 에이전트에게 설정 변환 요청
 
-예를 들어 중국 공식 서버에서 펭귄 물류로 데이터를 전송한다면 첫 테이블 헤더 앞에 `client_type = "Official"`이 있는지 확인하고 다음 전송 설정을 확인하세요. 한국 서버라면 `client_type = "YoStarKR"`를 사용합니다.
-
-```toml
-[report.penguin]
-enable = true
-id = "12345678"
+```text
+maa-cli 0.8의 https://github.com/MaaAssistantArknights/maa-cli/blob/v0.8.0-beta.2/docs/ko-KR/09-migration.md 문서에 따라 v1 설정을 변환해 주세요. 먼저 maa dir config로 설정 디렉터리를 찾아 전체 내용을 읽고, 관련 스크립트와 예약 작업을 확인해 실제로 사용하는 작업과 프로필 조합을 나열해 주세요.
+원본 파일은 모두 보존하고 v2 설정은 새 이름으로 저장해 주세요. 계정, 로그인, 데이터 전송이나 이성 회복제, 오리지늄 등 자원 소모에 관련된 설정은 결정하기 전에 저에게 먼저 물어보세요. 답변에는 계정 정보나 데이터 전송용 사용자 ID 전체를 표시하지 마세요.
+기존 설정은 --dry-run -vv로, 새 설정은 --dry-run으로 미리 보고 같은 질문에는 같은 답변을 사용해 작업과 매개변수를 하나씩 비교해 주세요. 차이점, 확인하지 못한 조건, 미리 보기로 검증할 수 없는 동작을 나열해 주세요. 작업을 실제로 실행하거나 스크립트와 예약 작업을 수정하지 마세요.
 ```
-
-예시의 `id`를 본인의 사용자 ID로 바꾸거나 익명으로 전송하려면 해당 줄을 생략하세요.
-
-### 시험 실행 및 설정 전환
-
-먼저 새 작업을 미리 보고 스테이지, 횟수, 실행 순서를 확인하세요.
-
-```bash
-maa run daily-v2 -p main --dry-run
-```
-
-문제가 없으면 실제로 한 번 실행하세요.
-
-```bash
-maa run daily-v2 -p main
-```
-
-같은 프로필을 사용하는 다른 v1 작업이 있다면 먼저 해당 작업도 변환하세요. 모두 검증한 뒤 기존 파일을 설정 디렉터리 밖으로 옮기고 `main.toml`을 `default.toml`로, `daily-v2.toml`을 `daily.toml`로 바꾸세요. 이제 기존 명령인 `maa run daily`로 새 설정을 사용하게 됩니다.
 
 ### v1과 v2의 차이점
 
@@ -86,7 +175,7 @@ maa run daily-v2 -p main
 | `[resource]`의 `global_resource`와 `platform_diff_resource` | [`client_type`](03-profile.md#클라이언트)과 기기 유형에 따라 결정 |
 | 연결이 끊길 때마다 다시 로그인 | [`behavior.auto_reconnect`](03-profile.md#연결이-끊겼을-때-다시-로그인하기)의 기본값은 `"once"`로 계정당 최대 한 번 다시 로그인 |
 
-v2에서는 `MaaFwAdb` 터치 모드를 더 이상 지원하지 않습니다. 변환 시 자동으로 `MaaTouch`로 바뀝니다. 에뮬레이터 화면 캡처를 가속하려고 `MaaFwAdb`를 사용했다면 프로필에서 [해당 에뮬레이터 유형](04-devices.md)을 선택하세요.
+v2에서는 `MaaFwAdb` 터치 모드를 더 이상 지원하지 않습니다. `MaaTouch`로 바꾸세요. 에뮬레이터 화면 캡처를 가속하려고 `MaaFwAdb`를 사용했다면 프로필에서 [해당 에뮬레이터 유형](04-devices.md)을 선택하세요.
 
 ## `cli.toml` 리소스 설정 이전
 

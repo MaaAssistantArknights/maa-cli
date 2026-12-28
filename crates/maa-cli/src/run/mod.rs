@@ -53,12 +53,9 @@ pub struct CommonArgs {
     /// Use at your own risk!
     #[arg(long, verbatim_doc_comment)]
     pub user_resource: bool,
-    /// Parse the your config but do not connect to the game
+    /// Preview the tasks without connecting to the game
     ///
-    /// This option is useful when you want to check your config file.
-    /// It will parse your config file and print the tasks with their parameters.
-    /// If there are some errors in your config file,
-    /// it will print the error message and exit.
+    /// Config v2 prints the plan. With config v1, add -vv to see task parameters in the log.
     #[arg(long, verbatim_doc_comment)]
     pub dry_run: bool,
     /// Do not display task summary
@@ -181,6 +178,8 @@ pub(crate) fn task_file(app: &AppContext, path: &Path) -> PathBuf {
     find_config_file(&path).unwrap_or(path)
 }
 
+const MIGRATION_GUIDE: &str = "https://github.com/MaaAssistantArknights/maa-cli/blob/v0.8.0-beta.2/docs/en-US/09-migration.md#migrate-v1-files";
+
 /// Runs a task file, which must have the same version as the profile.
 ///
 /// `answers` are the answers to questions by their ID, which require config v2.
@@ -200,8 +199,7 @@ pub fn run_custom(
     }
     if runner.is_some() {
         bail!(
-            "The profile uses config v2, but the task file {} does not. Convert it with `maa \
-             migrate v1 task`",
+            "The profile uses config v2, but the task file {} does not. See {MIGRATION_GUIDE}",
             file.display()
         );
     }
@@ -213,8 +211,8 @@ pub fn run_custom(
     }
     if version == Some(None) {
         warn!(
-            "{} uses config v1, which 0.9 will not support. Convert it with `maa migrate v1 task` \
-             and the profile with `maa migrate v1 profile`, or set `version` to 1 to hide this",
+            "{} uses config v1, which 0.9 will not support. See {MIGRATION_GUIDE} or set \
+             `version` to 1 to hide this warning",
             file.display()
         );
     }

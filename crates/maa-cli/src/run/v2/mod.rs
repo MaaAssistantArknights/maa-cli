@@ -74,9 +74,9 @@ impl<'a> Runner<'a> {
             return Ok(runner);
         }
         bail!(
-            "The profile {} uses config v1, but config v2 is required. Convert it with `maa \
-             migrate v1 profile`",
-            find_profile(app, args)?.display()
+            "The profile {} uses config v1, but config v2 is required. See {}",
+            find_profile(app, args)?.display(),
+            super::MIGRATION_GUIDE
         )
     }
 

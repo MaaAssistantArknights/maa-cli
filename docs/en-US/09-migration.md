@@ -30,48 +30,137 @@ On the first update, 0.8 installs MaaCore and resources in new directories and k
 
 ## Migrate v1 files
 
-This example converts `profiles/default.toml` to `profiles/main.toml` and `tasks/daily.toml` to `tasks/daily-v2.toml`. Test under new names so `maa run daily` can still use your old files. Don't just change the extension: maa-cli [reads only one file](03-profile.md#file-formats) per name.
+Version 0.8.0-beta.2 removed `maa migrate v1`, which converted one file at a time. Run `maa dir config` to find your configuration directory. Check your scripts, schedules, and usual commands to see which profile each task uses. Keep the originals and give the v2 files new names. Changing just the extension won't work because maa-cli [reads only one file](03-profile.md#file-formats) per name.
 
-### Convert the files
+### Two tasks sharing a v1 profile
 
-From the configuration directory shown by `maa dir config`, run:
+In this example, `maa run daily` and `maa run jp` use the same ADB device. The first runs on the official mainland China server and reports anonymously to Penguin Statistics. The second runs on the Japanese server with reporting disabled. Both expect the game to be running and leave it open when they finish.
+
+`profiles/default.yaml`
+
+```yaml
+connection:
+  preset: ADB
+  address: "127.0.0.1:5555"
+```
+
+`tasks/daily.yaml`
+
+```yaml
+client_type: Official
+tasks:
+  - type: Fight
+    params:
+      times: { default: 2 }
+      report_to_penguin: true
+    variants:
+      - condition: { type: Weekday, weekdays: [Mon, Wed], timezone: Official }
+        params: { stage: "1-7" }
+      - condition: { type: Weekday, weekdays: [Tue, Thu], timezone: Official }
+        params: { stage: CE-6 }
+```
+
+`tasks/jp.yaml`
+
+```yaml
+client_type: YoStarJP
+tasks:
+  - type: Fight
+    params:
+      stage: { alternatives: ["1-7", "1-8"], default_index: 1 }
+      times: 1
+```
+
+### Separate profiles for different clients and reporting settings
+
+In v2, the profile specifies the game client and reporting settings. Create a profile for each combination and select it with `-p`. Even if two tasks use the same client, they need separate profiles if only one reports results or they use different reporting IDs. If you specified an account in v1, check [`account`](03-profile.md#accounts) or [`sessions`](06-tasks.md#multiple-accounts) and enable login with `start_game: true`.
+
+`profiles/cn.yaml`
+
+```yaml
+version: 2
+client_type: Official
+device:
+  type: Generic
+  address: "127.0.0.1:5555"
+  controller: { type: ADB, touch_mode: MiniTouch }
+behavior: { auto_reconnect: always }
+report:
+  penguin: { enable: true }
+```
+
+`profiles/jp.yaml`
+
+```yaml
+version: 2
+client_type: YoStarJP
+device:
+  type: Generic
+  address: "127.0.0.1:5555"
+  controller: { type: ADB, touch_mode: MiniTouch }
+behavior: { auto_reconnect: always }
+```
+
+### Conditions and prompts
+
+`daily` runs Monday through Thursday by the in-game calendar. In v1, maa-cli skips the task if none of the `variants` match. In v2, it runs the task with the base parameters if none of the `overrides` match. Use `if` to limit the days the task runs, then use `overrides` to switch to CE-6 on Tuesdays and Thursdays. Move `times` from `params` to `inputs` so pressing Enter still selects two runs.
+
+`tasks/daily-v2.yaml`
+
+```yaml
+version: 2
+start_game: false
+close_game: false
+tasks:
+  - type: Fight
+    if: { weekdays: [Mon, Tue, Wed, Thu], timezone: Game }
+    params: { stage: "1-7" }
+    inputs:
+      times: { default: 2 }
+    overrides:
+      - if: { weekdays: [Tue, Thu], timezone: Game }
+        params: { stage: CE-6 }
+```
+
+If you used `strategy: merge` to combine multiple matches, use `override_strategy: merge` and keep the original order. If different conditions call for different prompts, split the task into separate tasks with mutually exclusive `if` conditions.
+
+For `jp`, move the stage choices from `alternatives` to `options`. The first choice still has `default_index: 1`. Keep the fixed run count in `params`.
+
+`tasks/jp-v2.yaml`
+
+```yaml
+version: 2
+start_game: false
+close_game: false
+tasks:
+  - type: Fight
+    params: { times: 1 }
+    inputs:
+      stage: { options: ["1-7", "1-8"], default_index: 1 }
+```
+
+### Comparing dry runs
+
+Use maa-cli 0.8 to preview each task with its old and new profiles. These commands use `--batch` to select the default answers. If a prompt has no default or you want to check other choices, omit `--batch` and enter the same answers in a terminal for both versions. Piping answers into v2 automatically enables batch mode and ignores the piped input.
 
 ```bash
-maa migrate v1 profile profiles/default.toml profiles/main.toml
-maa migrate v1 task tasks/daily.toml tasks/daily-v2.toml
+maa run daily --dry-run --batch -vv
+maa run daily-v2 -p cn --dry-run --batch
+maa run jp --dry-run --batch -vv
+maa run jp-v2 -p jp --dry-run --batch
 ```
 
-Migration leaves the originals untouched but doesn't copy comments. If a setting can't convert automatically, such as a client selected at run time, the command points to it and skips writing that output file. Adjust the setting as directed and try again.
+v1 requires MaaCore and its resources to be installed. `Unstarted` in the summary means the task didn't run. Look for the parameters in the `Adding task` messages that `-vv` writes to standard error. v2 prints the plan directly. Compare the task order, stages, run counts, clients, and reporting settings. The output formats differ, and each preview only covers the current conditions. Check cases where the task runs with its base parameters, uses an override, or gets skipped.
 
-### Check the client and reporting settings
+`--dry-run` doesn't connect to the device. Check the touch mode and reconnection policy separately. Both new profiles explicitly set `MiniTouch` and `auto_reconnect: always`. Automatic login after a disconnect only works when maa-cli starts the game, so it won't apply to these tasks with `start_game: false`. Once you've verified the new files, update the task names and `-p` arguments in your scripts and schedules.
 
-v1 allowed client and reporting options in task files. v2 keeps them in the profile. Follow the migration prompts to check `profiles/main.toml` and add any missing settings.
+### Migration with an AI agent
 
-For example, if you play on the official mainland China server and report to Penguin Statistics, make sure `client_type = "Official"` appears before the first table header, then check the reporting settings:
-
-```toml
-[report.penguin]
-enable = true
-id = "12345678"
+```text
+Read https://github.com/MaaAssistantArknights/maa-cli/blob/v0.8.0-beta.2/docs/en-US/09-migration.md and help me migrate my maa-cli configuration from v1 to v2. Run maa dir config, read the entire configuration directory, and check related scripts and scheduled tasks. List the actual task and profile combinations.
+Keep all original files and give the v2 files new names. Ask me before deciding how to handle accounts, login, reporting, or settings that spend resources such as Sanity potions or Originite Prime. Don't include full account or reporting IDs in your reply.
+Preview the old files with --dry-run -vv and the new files with --dry-run. Use the same answers and compare each task and its parameters. List differences, conditions you didn't cover, and behavior the previews can't verify. Don't run tasks for real or change any scripts or schedules.
 ```
-
-Replace `id` with your own user ID or omit the line to report anonymously.
-
-### Test and switch over
-
-Preview the new task and check the stage, run count, and task order:
-
-```bash
-maa run daily-v2 -p main --dry-run
-```
-
-If everything looks right, run it once:
-
-```bash
-maa run daily-v2 -p main
-```
-
-Migrate any other v1 tasks that share the profile first. Once you've verified everything, move the old files out of the configuration directory. Rename `main.toml` to `default.toml` and `daily-v2.toml` to `daily.toml`. Now `maa run daily` uses the new files.
 
 ### Differences between v1 and v2
 
@@ -86,7 +175,7 @@ Migrate any other v1 tasks that share the profile first. Once you've verified ev
 | `global_resource` and `platform_diff_resource` in `[resource]` | Determined by [`client_type`](03-profile.md#game-clients) and device type |
 | Log back in after every disconnect | [`behavior.auto_reconnect`](03-profile.md#reconnecting-after-a-disconnect) defaults to `"once"`, at most one retry per account. |
 
-v2 no longer supports `MaaFwAdb` touch mode. Migration replaces it with `MaaTouch`. If you used `MaaFwAdb` for faster screenshots, choose the [matching emulator type](04-devices.md) in your profile.
+v2 no longer supports `MaaFwAdb` touch mode. Use `MaaTouch` instead. If you used `MaaFwAdb` for faster screenshots, choose the [matching emulator type](04-devices.md) in your profile.
 
 ## Migrate resource settings in `cli.toml`
 
