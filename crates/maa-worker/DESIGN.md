@@ -55,9 +55,13 @@ flowchart LR
 
 加载分为两步：先加载动态库并取得版本，再设置用户目录和 OCR、加载资源并创建实例。查询版本只执行第一步。
 
+子进程在连接时将 `Controller` 转换为 MaaCore 的实例选项、连接名和额外参数。MaaCore 按连接名在进程内保存额外参数，因此执行器更换控制器时会更换 Worker。
+
+MaaFw 通过额外参数选择并配置控制单元。Linux 的截图和输入方式按 [MaaFramework v5.13.0 的定义](https://github.com/MaaXYZ/MaaFramework/blob/v5.13.0/include/MaaFramework/MaaDef.h#L469-L502) 编码。PipeWire 通过节点 ID 直连，进程间不传递 portal 的文件描述符。
+
 ## 5. 协议
 
-两个进程通过子进程的 stdin 和 stdout 通信。协议不对外公开，消息的格式见 `src/protocol.rs`。子进程先发送协议版本，父进程只接受相同版本。第 2 版将公开事件和私有上报请求分别编码为 `Event` 和 `Report`。
+两个进程通过子进程的 stdin 和 stdout 通信。协议不对外公开，消息的格式见 `src/protocol.rs`。子进程先发送协议版本，父进程只接受相同版本。第 3 版的 `Connect` 请求携带客户端类型和已解析的控制器，额外参数 JSON 只在子进程中生成。
 
 以执行 1-7 并在中途取消为例：
 
