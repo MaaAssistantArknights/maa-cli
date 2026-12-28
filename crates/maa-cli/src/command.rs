@@ -277,6 +277,18 @@ pub(crate) enum Command {
     /// config directory. It can be used to add new tasks, profiles, and other configurations.
     #[command(verbatim_doc_comment)]
     Import(crate::config::import::ImportOptions),
+    /// Create a profile from the template of a device
+    ///
+    /// The template lists all settings with their defaults.
+    #[command(arg_required_else_help = true)]
+    Init {
+        /// Type of the device
+        #[arg(ignore_case = true)]
+        device: config::init::Device,
+        /// Name of the profile
+        #[arg(short, long, default_value = "default")]
+        name: String,
+    },
     /// Generate completion script for given shell
     Complete { shell: Shell },
     /// Generate man page
@@ -982,6 +994,14 @@ mod test {
                 force: true,
                 config_type: config::import::ConfigType::Profile,
             }) if src == "path" && name == "custom"
+        );
+    }
+
+    #[test]
+    fn init() {
+        assert_matches!(
+            parse_from(["maa", "init", "avd"]).command,
+            Command::Init { device: config::init::Device::Avd, name } if name == "default"
         );
     }
 

@@ -742,16 +742,15 @@ fn wait_for_log(log: &Path, text: &str, process: &mut Child) {
 }
 
 #[test]
-fn create_and_convert_a_profile() {
+fn init_and_convert() {
     let sandbox = Sandbox::new();
 
-    // The profile that the error suggests works as it is.
-    let mut fight = sandbox.command(&["fight", "--dry-run"]);
-    let output = fight.env("RUST_BACKTRACE", "0").output().unwrap();
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    let (_, example) = stderr.split_once("example:\n\n").unwrap();
-    sandbox.write("profiles/default.toml", example);
+    sandbox.run(&["init", "Generic"]);
     sandbox.run(&["fight", "--dry-run"]);
+    let stderr = sandbox.fail(&["init", "AVD"]);
+    assert!(stderr.contains("default.toml already exists"), "{stderr}");
+    sandbox.run(&["init", "AVD", "--name", "avd"]);
+    sandbox.run(&["fight", "--dry-run", "-p", "avd"]);
 
     let profile = sandbox.dir("config").join("profiles").join("default.toml");
     let json = sandbox.dir("default.json");
@@ -1172,7 +1171,7 @@ fn commands_check_the_version_of_config() {
         assert!(stderr.contains(expected), "{stderr}");
     };
 
-    assert_error(&["run", "daily"], "There is no profile `default`, create ");
+    assert_error(&["run", "daily"], "There is no profile `default` in ");
     sandbox.write("profiles/old.toml", "version = 1\n[connection]");
     assert_error(&["run", "daily", "-p", "old"], "old.toml uses config v1");
     for command in [&["fight"][..], &["device", "stop"]] {

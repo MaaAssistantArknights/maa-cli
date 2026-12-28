@@ -1,0 +1,9 @@
+[device]
+type = "PlayCover"
+# Address of PlayTools in the settings of the game
+# address = "127.0.0.1:1717"
+
+[device.controller]
+type = "PlayTools"
+# "Default", "BGR", or "SCK" for ScreenCaptureKit
+# screencap_mode = "Default"

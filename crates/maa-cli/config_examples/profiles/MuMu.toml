@@ -1,0 +1,17 @@
+[device]
+type = "MuMu"
+# Installation directory, by default read from the registry
+# path = 'C:\Program Files\Netease\MuMu'
+# Number of the instance in the emulator manager
+# index = 0
+# Start the emulator, and stop it if this run has started it ("auto") or keep it running ("keep").
+# With "manual", you start and stop it yourself.
+# lifecycle = "auto"
+
+[device.controller]
+# "MuMu" takes screenshots faster than "ADB"
+type = "MuMu"
+# "MaaTouch", "MiniTouch", "ADB", or "MuMu" with the controller of the same name
+# touch_mode = "MaaTouch"
+# Use the ADB client of MaaCore instead of the one of the emulator where possible
+# adb_lite = false
