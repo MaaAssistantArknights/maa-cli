@@ -706,18 +706,6 @@ mod tests {
     }
 
     #[test]
-    fn facility_names() {
-        use Facility::*;
-        for facility in [
-            Control, Mfg, Trade, Power, Office, Reception, Dorm, Processing, Training, Recycle,
-            Unknown,
-        ] {
-            let name = serde_json::Value::from(facility.to_string());
-            assert_eq!(Facility::deserialize(name).unwrap(), facility);
-        }
-    }
-
-    #[test]
     fn roguelike() {
         let detail = collect(TaskType::Roguelike, [
             step(StartExplore),

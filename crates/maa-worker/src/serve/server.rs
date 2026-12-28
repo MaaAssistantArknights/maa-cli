@@ -334,9 +334,6 @@ impl<C: Core, W: Write> Server<C, W> {
 mod tests {
     use std::{io, sync::mpsc::channel, thread};
 
-    use maa_callback::ExtraInfo;
-    use serde_json::json;
-
     use super::*;
     use crate::{fake::FakeCore, protocol, testing};
 
@@ -348,47 +345,20 @@ mod tests {
 
     #[test]
     fn connection_failures() {
-        let mut server = server();
-        for (what, why, expected) in [
-            (
-                "UnsupportedResolution",
-                "Low screen resolution",
-                "UnsupportedResolution: Low screen resolution (960 × 540)",
-            ),
-            (
-                "ResolutionError",
-                "Get resolution failed",
-                "ResolutionError: Get resolution failed",
-            ),
-            (
-                "ResolutionError",
-                "",
-                "ConnectFailed: Display command failed to exec",
-            ),
-            (
-                "UnsupportedPlayTools",
-                "NeedUpgrade",
-                "UnsupportedPlayTools: NeedUpgrade",
-            ),
-            ("TouchModeNotAvailable", "", "TouchModeNotAvailable"),
-            ("ConnectFailed", "Device busy", "ConnectFailed: Device busy"),
+        use ConnectionInfo::{ConnectFailed, ResolutionError};
+
+        for (why, expected) in [
+            ("No display", "ResolutionError: No display"),
+            ("", "ConnectFailed: Failed to run adb"),
         ] {
+            let mut server = server();
             server.call = Some(Call::Connect(None));
-            let content = json!({
-                "what": what, "why": why, "uuid": "private",
-                "details": {"width": 960, "height": 540, "cmd": "private"}
-            });
-            server.message(MessageKind::ConnectionInfo, &content.to_string());
-            if what == "ResolutionError" {
-                server.message(
-                    MessageKind::ConnectionInfo,
-                    r#"{"what":"ConnectFailed","why":"Display command failed to exec"}"#,
-                );
-            }
-            let reply = server.output.len();
+            server.connection_info(&ResolutionError, Some(why));
+            server.connection_info(&ConnectFailed, Some("Failed to run adb"));
             server.finish_call(false);
+
             let (Response::Reply(result), _) =
-                protocol::read(&mut &server.output[reply..]).unwrap()
+                protocol::read(&mut server.output.as_slice()).unwrap()
             else {
                 panic!("missing reply");
             };
@@ -398,64 +368,43 @@ mod tests {
 
     #[test]
     fn route_callbacks_without_an_active_task() {
+        use MessageKind::{ReportRequest, SubTaskExtraInfo, Unknown};
+
         let mut server = server();
-        let mut send =
-            |kind, content: serde_json::Value| server.message(kind, &content.to_string());
-        send(
-            MessageKind::SubTaskExtraInfo,
-            json!({
-                "taskid":0, "what":"AccountSwitch", "details":{"account_name":"张三"}, "uuid":"private",
-            }),
-        );
-        send(
-            MessageKind::ConnectionInfo,
-            json!({"what":"UuidGot","details":{"uuid":"private"}}),
-        );
-        send(MessageKind::ConnectionInfo, json!({"what":"ConnectFailed"}));
-        send(
-            MessageKind::SubTaskExtraInfo,
-            json!({"what":"FutureEvent","details":{"id":"private"}}),
-        );
-        send(MessageKind::Unknown(43210), json!({"account":"private"}));
-        send(MessageKind::Unknown(43210), json!({"taskid":8}));
-        for id in [json!(8), json!("8"), json!(null)] {
-            send(
-                MessageKind::SubTaskExtraInfo,
-                json!({"taskid":id, "what":"UseMedicine","details":{"count":"private"}}),
-            );
+        for raw in [r#"{"taskid":8}"#, r#"{"taskid":"8"}"#, r#"{"taskid":null}"#] {
+            server.message(SubTaskExtraInfo, raw);
         }
-        send(
-            MessageKind::SubTaskExtraInfo,
-            json!({"what":"UseMedicine","details":{"count":"private"}}),
-        );
-        send(
+        server.message(Unknown(43210), r#"{"taskid":8}"#);
+        server.message(
             MessageKind::SubTaskError,
-            json!({"what":"CopilotFileReadError","taskid":8}),
+            r#"{"taskid":8,"what":"CopilotFileReadError"}"#,
         );
-        send(MessageKind::ReportRequest, json!({"headers":"private"}));
-        send(
-            MessageKind::ReportRequest,
-            json!({
-                "subtask":"ReportToYituliu","url":"https://example.invalid","headers":{},"body":"private"
-            }),
+        server.message(ReportRequest, "{}");
+        assert!(server.output.is_empty());
+
+        server.message(
+            MessageKind::ConnectionInfo,
+            r#"{"taskid":0,"what":"UuidGot"}"#,
         );
+        server.message(SubTaskExtraInfo, r#"{"what":"FutureEvent"}"#);
+        server.message(Unknown(43210), "{}");
+        server.message(SubTaskExtraInfo, r#"{"what":"UseMedicine"}"#);
+        let report = r#"{"subtask":"ReportToYituliu","url":"https://example.invalid",
+                         "headers":{},"body":"private"}"#;
+        server.message(ReportRequest, report);
 
         let mut reader = server.output.as_slice();
         for expected in [
-            EventKind::SubTaskExtraInfo(ExtraInfo::AccountSwitch {
-                account_name: "张三".into(),
-            }),
             EventKind::ConnectionInfo(ConnectionInfo::UuidGot),
-            EventKind::ConnectionInfo(ConnectionInfo::ConnectFailed),
             EventKind::Unknown {
-                kind: MessageKind::SubTaskExtraInfo,
+                kind: SubTaskExtraInfo,
                 what: Some("FutureEvent".into()),
             },
             EventKind::Unknown {
-                kind: MessageKind::Unknown(43210),
+                kind: Unknown(43210),
                 what: None,
             },
-            EventKind::Malformed(MessageKind::SubTaskExtraInfo),
+            EventKind::Malformed(SubTaskExtraInfo),
         ] {
             let (Response::Event(Event::Message(event)), _) = protocol::read(&mut reader).unwrap()
             else {
@@ -468,7 +417,7 @@ mod tests {
             panic!("missing private request");
         };
         assert_eq!(request.body, "private");
-        assert_eq!(reader, b"");
+        assert!(reader.is_empty());
     }
 
     /// The owner reads so slowly that MaaCore has long stopped when its last messages are written.

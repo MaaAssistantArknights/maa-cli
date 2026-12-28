@@ -339,74 +339,104 @@ mod tests {
 
     #[test]
     fn process_steps_keep_their_names_and_phase() {
+        use MessageKind::{SubTaskCompleted, SubTaskStart, SubTaskStopped};
+
+        let step = |name| {
+            format!(r#"{{"taskid":7,"subtask":"ProcessTask","details":{{"task":"{name}"}}}}"#)
+        };
+        let start = |name| event(SubTaskStart, &step(name));
+        assert!(start("StartButton2").is_battle_start());
+        assert!(start("AnnihilationConfirm").is_battle_start());
+        assert!(!start("UseMedicine").is_battle_start());
+        let other = start("NewStep");
+        assert_eq!(other.task_id, Some(7));
         assert_eq!(
-            event(
-                MessageKind::SubTaskStart,
-                r#"{"subtask":"ProcessTask","details":{}}"#
-            )
-            .kind,
-            EventKind::Malformed(MessageKind::SubTaskStart)
+            other.step_name(),
+            Some(&StepName::Unknown("NewStep".into()))
         );
-        for name in [
-            "StartButton2",
-            "AnnihilationConfirm",
-            "UseMedicine",
-            "NewStep",
-        ] {
-            let raw = format!(
-                r#"{{"taskid":7,"subtask":"ProcessTask","details":{{"task":"{name}","exec_times":1}}}}"#
-            );
-            let start = event(MessageKind::SubTaskStart, &raw);
-            assert_eq!(start.task_id, Some(7));
-            assert_eq!(
-                start.is_battle_start(),
-                matches!(name, "StartButton2" | "AnnihilationConfirm")
-            );
-            if name == "NewStep" {
-                assert_eq!(start.step_name(), Some(&StepName::Unknown(name.into())));
-            }
-            for kind in [MessageKind::SubTaskCompleted, MessageKind::SubTaskStopped] {
-                assert!(event(kind, &raw).process_step().is_none());
-            }
-        }
+
+        let raw = step("StartButton2");
+        let completed = event(SubTaskCompleted, &raw);
+        let stopped = event(SubTaskStopped, &raw);
+        assert!(matches!(completed.kind, EventKind::SubTaskCompleted(_)));
+        assert!(matches!(stopped.kind, EventKind::SubTaskStopped(_)));
+        assert!(completed.process_step().is_none());
+        assert!(stopped.process_step().is_none());
+        let missing = event(SubTaskStart, r#"{"subtask":"ProcessTask","details":{}}"#);
+        assert_eq!(missing.kind, EventKind::Malformed(SubTaskStart));
     }
 
     #[test]
     fn extra_info_survives_transport() {
+        use EventKind::SubTaskExtraInfo as Extra;
         use ExtraInfo::*;
+
         let info = |raw| event(MessageKind::SubTaskExtraInfo, raw).kind;
         for raw in [
             r#"{"what":"ProductChanged"}"#,
             r#"{"details":{"ignored":true},"what":"ProductChanged"}"#,
         ] {
-            assert_eq!(info(raw), EventKind::SubTaskExtraInfo(ProductChanged));
+            assert_eq!(info(raw), Extra(ProductChanged));
         }
+        let product = info(r#"{"what":"ProductOfFacility","details":{"product":"gold"}}"#);
         assert!(matches!(
-            info(r#"{"what":"ProductOfFacility","details":{"product":"gold"}}"#),
-            EventKind::SubTaskExtraInfo(ProductOfFacility { room: None, .. })
+            product,
+            Extra(ProductOfFacility { room: None, .. })
         ));
-        assert!(
-            matches!(info(r#"{"what":"DepotInfo","details":{"done":true,"data":"{\"4001\":123}"}}"#), EventKind::SubTaskExtraInfo(DepotInfo(depot)) if depot.data["4001"] == 123)
+        let depot = info(r#"{"what":"DepotInfo","details":{"done":true,"data":"{\"4001\":123}"}}"#);
+        assert!(matches!(depot, Extra(DepotInfo(items)) if items.data["4001"] == 123));
+        let roster = info(
+            r#"{"what":"OperBoxInfo","details":{"done":false,"all_opers":[],"own_opers":[]}}"#,
         );
-        assert!(matches!(
-            info(
-                r#"{"what":"OperBoxInfo","details":{"done":false,"all_opers":[],"own_opers":[]}}"#
+        assert!(matches!(roster, Extra(OperBoxInfo(_))));
+        let ocr = info(r#"{"what":"RoguelikeSettlement","details":{"exp":" 100 "}}"#);
+        assert_eq!(ocr, Extra(RoguelikeSettlement { exp: Some(100) }));
+        let missing = info(r#"{"what":"UseMedicine","details":{"count":2}}"#);
+        assert_eq!(missing, EventKind::Malformed(MessageKind::SubTaskExtraInfo));
+    }
+
+    #[test]
+    fn failure_details() {
+        use ConnectionInfo::*;
+
+        let screen = Resolution {
+            width: Some(960),
+            height: Some(540),
+        };
+        for (info, why, text) in [
+            (
+                UnsupportedResolution(Some(screen)),
+                "Too small",
+                "UnsupportedResolution: Too small (960 × 540)",
             ),
-            EventKind::SubTaskExtraInfo(OperBoxInfo(_))
-        ));
+            (
+                UnsupportedPlayTools,
+                "NeedUpgrade",
+                "UnsupportedPlayTools: NeedUpgrade",
+            ),
+            (TouchModeNotAvailable, "", "TouchModeNotAvailable"),
+            (ConnectFailed, "Device busy", "ConnectFailed: Device busy"),
+        ] {
+            assert_eq!(info.failure(Some(why)).as_deref(), Some(text));
+        }
+    }
+
+    #[test]
+    fn task_chain_details() {
+        use MessageKind::{TaskChainError, TaskChainExtraInfo};
+
+        let error = event(TaskChainError, r#"{"details":{"error":"OutOfMemory"}}"#);
+        assert_eq!(error.kind, EventKind::TaskChainError {
+            error: Some("OutOfMemory".into())
+        });
+        let chain = |raw| event(TaskChainExtraInfo, raw);
+        let plain = chain(r#"{"taskid":7,"taskchain":"Fight"}"#);
         assert!(matches!(
-            info(r#"{"what":"UseMedicine","details":{"count":2}}"#),
-            EventKind::Malformed(MessageKind::SubTaskExtraInfo)
-        ));
-        let chain = |raw| event(MessageKind::TaskChainExtraInfo, raw);
-        assert!(matches!(
-            chain(r#"{"taskid":7,"taskchain":"Fight"}"#).kind,
+            plain.kind,
             EventKind::TaskChainExtraInfo(TaskChainInfo { what: None, .. })
         ));
-        assert_eq!(
-            chain(r#"{"what":"RoutingRestart"}"#).kind,
-            EventKind::Malformed(MessageKind::TaskChainExtraInfo)
-        );
+        let missing = chain(r#"{"what":"RoutingRestart"}"#);
+        assert_eq!(missing.kind, EventKind::Malformed(TaskChainExtraInfo));
         let route =
             chain(r#"{"what":"RoutingRestart","why":"TooManyBattlesAhead","node_cost":30}"#);
         assert_eq!(route.why.as_deref(), Some("TooManyBattlesAhead"));

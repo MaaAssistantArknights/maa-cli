@@ -285,182 +285,162 @@ fn join(names: &[String]) -> String {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_run_types::callback::{
-        Callback, MessageKind,
-        MessageKind::{
-            ConnectionInfo, InternalError, SubTaskError, SubTaskExtraInfo, SubTaskStart,
-            TaskChainError, TaskChainExtraInfo, TaskChainStart, TaskChainStopped,
-        },
-    };
+    use log::Level::*;
+    use maa_run_types::callback::{DropItem, ErrorDetails, MessageKind, Step, SubTaskInfo};
 
     use super::*;
 
-    fn event(kind: MessageKind, text: &str) -> Event {
-        let Callback::Event(event) = Callback::decode(kind, text).unwrap() else {
-            panic!("expected event");
-        };
-        event
+    #[track_caller]
+    fn check(event: &Event, level: Level, text: &str) {
+        assert_eq!(describe(event), Some((level, text.to_owned())), "{event:?}");
+    }
+
+    fn with_reason(kind: EventKind, why: &str) -> Event {
+        Event {
+            why: Some(why.into()),
+            ..Event::new(kind)
+        }
     }
 
     #[test]
-    fn user_messages() {
-        use Level::*;
+    fn task_messages() {
+        use EventKind::{
+            InternalError, TaskChainError, TaskChainExtraInfo, TaskChainStart, TaskChainStopped,
+        };
 
-        for (kind, raw, level, text) in [
-            (
-                TaskChainStart,
-                r#"{"taskchain":"Fight"}"#,
-                Info,
-                "Fight Start",
-            ),
-            (
-                TaskChainStopped,
-                r#"{"taskchain":"Fight"}"#,
-                Warn,
-                "Fight Stopped",
-            ),
-            (
-                TaskChainError,
-                r#"{"taskchain":"Fight"}"#,
-                Error,
-                "Fight Error",
-            ),
-            (
-                TaskChainError,
-                r#"{"taskchain":"Fight","details":{"error":"OutOfMemory"}}"#,
-                Error,
-                "Fight Error: OutOfMemory",
-            ),
-            (InternalError, "{}", Error, "MaaCore internal error"),
-            (
-                TaskChainExtraInfo,
-                r#"{"what":"RoutingRestart","why":"TooManyBattlesAhead","node_cost":30}"#,
-                Info,
-                "Restarting exploration: too many battles ahead (node cost 30)",
-            ),
-            (
-                SubTaskStart,
-                r#"{"details":{"task":"OfflineConfirm"}}"#,
-                Warn,
-                "GameOffline",
-            ),
-            (
-                SubTaskStart,
-                r#"{"details":{"task":"OfflineConfirmAfterBattle"}}"#,
-                Warn,
-                "GameOffline after battle",
-            ),
-            (ConnectionInfo, r#"{"what":"UuidGot"}"#, Debug, "Got UUID"),
-            (
-                ConnectionInfo,
-                r#"{"what":"Disconnect"}"#,
-                Warn,
-                "Disconnected",
-            ),
-            (
-                ConnectionInfo,
-                r#"{"what":"ResolutionGot","details":{"width":1920,"height":1080}}"#,
-                Debug,
-                "Got Resolution: 1920 × 1080",
-            ),
-            (
-                ConnectionInfo,
-                r#"{"what":"UnsupportedResolution","why":"Not 16:9","details":{"width":1920,"height":1200}}"#,
-                Error,
-                "UnsupportedResolution: Not 16:9 (1920 × 1200)",
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"AccountSwitch","details":{"account_name":"1234"}}"#,
-                Info,
-                "Switched to account 1234",
-            ),
-            (
-                SubTaskStart,
-                r#"{"subtask":"ProcessTask","details":{"task":"StartButton2"}}"#,
-                Info,
-                "Mission started",
-            ),
-            (
-                SubTaskError,
-                r#"{"what":"UnknownTask","details":{"tasks":["Fight@Node"]}}"#,
-                Error,
-                "Unknown tasks in resources: Fight@Node",
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"UseMedicine","details":{"count":2,"is_expiring":true}}"#,
-                Info,
-                "Use 2 expiring medicine",
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"StageDrops","details":{"drops":[{"itemName":"LMD","quantity":240}]}}"#,
-                Info,
-                "Drops: LMD × 240",
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"StageDrops","details":{"drops":[]}}"#,
-                Info,
-                "Drops: none",
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"RecruitResult","details":{"level":4,"tags":["Healing","Support"]}}"#,
-                Info,
-                "RecruitResult: ★★★★ Healing, Support",
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"RoguelikeSettlement","details":{"exp":" 100 "}}"#,
-                Info,
-                "Gain 100 exp during this exploration",
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"BattleFormation","details":{"formation":["A","B"]}}"#,
-                Info,
-                "BattleFormation A, B",
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"SSSGamePass"}"#,
-                Info,
-                "SSSGamePass",
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"SSSSettlement","why":"done"}"#,
-                Info,
-                "SSSSettlement done",
-            ),
+        let fight = |kind| Event {
+            task_chain: Some("Fight".into()),
+            ..Event::new(kind)
+        };
+        check(&fight(TaskChainStart), Info, "Fight Start");
+        check(&fight(TaskChainStopped), Warn, "Fight Stopped");
+        check(&fight(TaskChainError { error: None }), Error, "Fight Error");
+        let error = Some("OutOfMemory".into());
+        check(
+            &fight(TaskChainError { error }),
+            Error,
+            "Fight Error: OutOfMemory",
+        );
+        check(&Event::new(InternalError), Error, "MaaCore internal error");
+
+        let route = TaskChainExtraInfo(TaskChainInfo {
+            what: Some(TaskChainAction::RoutingRestart),
+            node_cost: Some(30),
+        });
+        check(
+            &with_reason(route, "TooManyBattlesAhead"),
+            Info,
+            "Restarting exploration: too many battles ahead (node cost 30)",
+        );
+
+        let failure = EventKind::SubTaskError(SubTaskError {
+            what: Some(Failure::UnknownTask),
+            details: Some(ErrorDetails {
+                tasks: Some(vec!["Fight@Node".into()]),
+            }),
+            subtask: None,
+        });
+        check(
+            &Event::new(failure),
+            Error,
+            "Unknown tasks in resources: Fight@Node",
+        );
+    }
+
+    #[test]
+    fn step_messages() {
+        use StepName::*;
+
+        let step = |task| {
+            Event::new(EventKind::SubTaskStart(SubTaskInfo {
+                subtask: Some(SubTask::ProcessTask),
+                details: Some(Step {
+                    task: Some(task),
+                    exec_times: None,
+                    max_times: None,
+                }),
+            }))
+        };
+        check(&step(StartButton2), Info, "Mission started");
+        for (task, text) in [
+            (OfflineConfirm, "GameOffline"),
+            (OfflineConfirmAfterBattle, "GameOffline after battle"),
         ] {
-            let message = event(kind, raw);
-            assert_eq!(
-                describe(&message),
-                Some((level, text.to_owned())),
-                "{message:?}"
-            );
+            let mut event = step(task);
+            check(&event, Warn, text);
+            event.task_chain = Some("StartUp".into());
+            assert_eq!(describe(&event), None);
         }
+    }
 
-        for (kind, raw) in [
-            (
-                SubTaskStart,
-                r#"{"taskchain":"StartUp","details":{"task":"OfflineConfirm"}}"#,
-            ),
-            (
-                SubTaskStart,
-                r#"{"taskchain":"StartUp","details":{"task":"OfflineConfirmAfterBattle"}}"#,
-            ),
-            (
-                SubTaskExtraInfo,
-                r#"{"what":"FightTimes","details":{"series":2}}"#,
-            ),
-            (SubTaskExtraInfo, r#"{"what":"NewTag"}"#),
-            (SubTaskExtraInfo, r#"{"what":"UseMedicine"}"#),
+    #[test]
+    fn connection_messages() {
+        use ConnectionInfo::*;
+
+        let connection = |info| Event::new(EventKind::ConnectionInfo(info));
+        check(&connection(UuidGot), Debug, "Got UUID");
+        check(&connection(Disconnect), Warn, "Disconnected");
+        let screen = ResolutionGot {
+            width: 1920,
+            height: 1080,
+        };
+        check(&connection(screen), Debug, "Got Resolution: 1920 × 1080");
+
+        let error = EventKind::ConnectionInfo(ConnectFailed);
+        check(
+            &with_reason(error, "Device busy"),
+            Error,
+            "ConnectFailed: Device busy. Please check your connection settings",
+        );
+    }
+
+    #[test]
+    fn extra_messages() {
+        use ExtraInfo::*;
+
+        let show = |info, text| check(&Event::new(EventKind::SubTaskExtraInfo(info)), Info, text);
+        let account_name = "1234".into();
+        show(AccountSwitch { account_name }, "Switched to account 1234");
+        show(
+            UseMedicine {
+                count: 2,
+                is_expiring: true,
+            },
+            "Use 2 expiring medicine",
+        );
+        let item = DropItem {
+            item_id: None,
+            item_name: "LMD".into(),
+            quantity: 240,
+        };
+        let drops = |drops| StageDrops { stage: None, drops };
+        show(drops(vec![item]), "Drops: LMD × 240");
+        show(drops(vec![]), "Drops: none");
+        let tags = vec!["Healing".into(), "Support".into()];
+        show(
+            RecruitResult { level: 4, tags },
+            "RecruitResult: ★★★★ Healing, Support",
+        );
+        show(
+            RoguelikeSettlement { exp: Some(100) },
+            "Gain 100 exp during this exploration",
+        );
+        let formation = vec!["A".into(), "B".into()];
+        show(BattleFormation { formation }, "BattleFormation A, B");
+        show(SssGamePass, "SSSGamePass");
+        let settlement = EventKind::SubTaskExtraInfo(SssSettlement(None));
+        check(&with_reason(settlement, "done"), Info, "SSSSettlement done");
+
+        let kind = MessageKind::SubTaskExtraInfo;
+        for event in [
+            EventKind::SubTaskExtraInfo(FightTimes { series: 2 }),
+            EventKind::Unknown {
+                kind,
+                what: Some("NewTag".into()),
+            },
+            EventKind::Malformed(kind),
         ] {
-            assert_eq!(describe(&event(kind, raw)), None);
+            assert_eq!(describe(&Event::new(event)), None);
         }
     }
 }

@@ -188,6 +188,8 @@ impl TaskStatus {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use maa_callback::{Event, EventKind, ExtraInfo, MessageKind};
+
     use super::*;
 
     fn status() -> RunStatus {
@@ -248,52 +250,48 @@ mod tests {
     #[test]
     fn collect_details_per_task() {
         let mut status = status();
-        let drops = |at, stage: &str| RunEvent::Message {
-            at,
-            message: maa_callback::Event::new(maa_callback::EventKind::SubTaskExtraInfo(
-                maa_callback::ExtraInfo::StageDrops {
-                    stage: Some(maa_callback::Stage {
-                        code: Some(stage.to_owned()),
-                    }),
-                    drops: vec![],
-                },
-            )),
-        };
-        for event in [
-            drops(Some(at(0, 1)), "1-7"),
-            drops(Some(at(1, 0)), "CE-6"),
-            RunEvent::Message {
-                at: Some(at(0, 1)),
-                message: maa_callback::Event::new(maa_callback::EventKind::Unknown {
-                    kind: crate::MessageKind::Unknown(43210),
-                    what: None,
-                }),
-            },
-            drops(Some(at(0, 1)), "1-7"),
-            // Neither of them has a detail to update.
-            drops(Some(at(0, 2)), "SK-5"),
-            drops(None, "SK-5"),
+        let first = at(0, 1);
+        let second = at(1, 0);
+        let mall = at(0, 2);
+        for (at, count) in [
+            (Some(first), 1),
+            (Some(second), 3),
+            (Some(first), 1),
+            (Some(mall), 4),
+            (None, 5),
         ] {
-            let wire = serde_json::to_vec(&event).unwrap();
-            let decoded = serde_json::from_slice(&wire).unwrap();
-            assert_eq!(event, decoded);
-            status.apply(&decoded);
+            let info = ExtraInfo::UseMedicine {
+                count,
+                is_expiring: false,
+            };
+            status.apply(&RunEvent::Message {
+                at,
+                message: Event::new(EventKind::SubTaskExtraInfo(info)),
+            });
         }
 
-        let detail = |at: TaskPosition| {
-            let detail = &status.sessions[at.session].tasks[at.task].detail;
-            detail.as_ref().map(ToString::to_string)
+        let detail = |at: TaskPosition| &status.sessions[at.session].tasks[at.task].detail;
+        for (task, expected) in [(first, 2), (second, 3)] {
+            let Some(TaskDetail::Fight(fight)) = detail(task) else {
+                panic!("missing fight detail at {task:?}");
+            };
+            assert_eq!(fight.medicine, expected);
+        }
+        assert_eq!(detail(at(0, 0)), &None);
+        assert_eq!(detail(mall), &None);
+    }
+
+    #[test]
+    fn message_round_trip() {
+        let event = RunEvent::Message {
+            at: Some(at(0, 1)),
+            message: Event::new(EventKind::Unknown {
+                kind: MessageKind::Unknown(43210),
+                what: None,
+            }),
         };
-        assert_eq!(
-            detail(at(0, 1)).unwrap(),
-            "Fight 1-7, drops:\n1.\n2.\ntotal drops:\n"
-        );
-        assert_eq!(
-            detail(at(1, 0)).unwrap(),
-            "Fight CE-6, drops:\n1.\ntotal drops:\n"
-        );
-        assert_eq!(detail(at(0, 0)), None);
-        assert_eq!(detail(at(0, 2)), None);
+        let wire = serde_json::to_vec(&event).unwrap();
+        assert_eq!(event, serde_json::from_slice(&wire).unwrap());
     }
 
     #[test]
