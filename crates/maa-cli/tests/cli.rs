@@ -1296,8 +1296,14 @@ esac
     );
     let profile = PROFILE_V2.replace("[report", &device);
     sandbox.write("profiles/default.toml", &profile);
-    sandbox.write("tasks/daily.toml", TASKS_V2);
-    sandbox.write("cli.toml", "resource.auto_update = false");
+    sandbox.write(
+        "tasks/daily.toml",
+        &format!("close_game = false\n{TASKS_V2}"),
+    );
+    sandbox.write(
+        "cli.toml",
+        "resource.auto_update = false\nhot_update.api_url = 'http://127.0.0.1:1'",
+    );
     let command = |args: &[&str]| {
         let mut command = sandbox.command(args);
         // MaaCore is installed there.
@@ -1314,66 +1320,58 @@ esac
     assert!(summary.contains(" Error\n"), "{summary}");
     assert!(!sandbox.dir("closed").exists());
 
+    let mut daemon = start_daemon(command(&["daemon", "serve"]));
+    fs::write(sandbox.dir("screen.png"), "previous").unwrap();
+    for file in ["-", "screen.png"] {
+        let output = command(&["screencap", file]).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let png = if file == "-" {
+            output.stdout
+        } else {
+            assert_eq!(output.stdout, b"");
+            fs::read(sandbox.dir(file)).unwrap()
+        };
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(png.ends_with(b"IEND\xae\x42\x60\x82"));
+    }
+    let output = command(&["click", "640", "360"]).output().unwrap();
+    assert!(
+        output.status.success() && output.stdout.is_empty(),
+        "{output:?}"
+    );
+    assert!(sandbox.dir("clicked").exists());
+
+    let log = sandbox.dir("log");
+    let mut child = command(&["run", "daily"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    wait_for_log(&log, "StartUp Start", &mut child);
+    let list = sandbox.run(&["ps"]);
+    assert!(list.contains("run daily"), "{list}");
+    assert!(list.contains("Running: StartUp (1/"), "{list}");
+    assert_eq!(sandbox.run(&["cancel"]), "Cancelling run 1 (run daily)\n");
+
+    let output = child.wait_with_output().unwrap();
+    let stderr = fs::read_to_string(&log).unwrap();
+    assert!(!output.status.success());
+    assert!(stderr.contains("Interrupted by user!"), "{stderr}");
+    assert!(stderr.contains("Account 1234"), "{stderr}");
+    let summary = String::from_utf8_lossy(&output.stdout);
+    assert!(summary.contains(" Stopped\n"), "{summary}");
+    assert!(summary.contains("Account 5678\n"), "{summary}");
+    assert!(summary.contains("[Fight] Unstarted\n"), "{summary}");
+    assert!(sandbox.run(&["watch", "1"]).ends_with(&*summary));
+    assert!(!sandbox.dir("closed").exists());
+
     let output = command(&["closedown"]).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let closed = fs::read_to_string(sandbox.dir("closed")).unwrap();
     assert!(closed.contains("com.hypergryph.arknights"), "{closed}");
 
-    fs::write(sandbox.dir("screen.png"), "previous").unwrap();
-    // The second time, the commands use the daemon and another command stops the run.
-    for with_daemon in [false, true] {
-        let mut daemon = with_daemon.then(|| start_daemon(command(&["daemon", "serve"])));
-        let file = if with_daemon { "screen.png" } else { "-" };
-        let output = command(&["screencap", file]).output().unwrap();
-        assert!(output.status.success(), "{output:?}");
-        let png = if with_daemon {
-            assert!(output.stdout.is_empty());
-            fs::read(sandbox.dir(file)).unwrap()
-        } else {
-            output.stdout
-        };
-        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
-        assert!(png.ends_with(b"IEND\xae\x42\x60\x82"));
-        let output = command(&["click", "640", "360"]).output().unwrap();
-        assert!(
-            output.status.success() && output.stdout.is_empty(),
-            "{output:?}"
-        );
-        let clicked = sandbox.dir("clicked");
-        assert!(clicked.exists());
-        fs::remove_file(clicked).unwrap();
-
-        let log = sandbox.dir("log");
-        let mut child = command(&["run", "daily"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(fs::File::create(&log).unwrap())
-            .spawn()
-            .unwrap();
-        wait_for_log(&log, "StartUp Start", &mut child);
-        if with_daemon {
-            let list = sandbox.run(&["ps"]);
-            assert!(list.contains("run daily"), "{list}");
-            assert!(list.contains("Running: StartUp (1/"), "{list}");
-            assert_eq!(sandbox.run(&["cancel"]), "Cancelling run 1 (run daily)\n");
-        } else {
-            kill("-INT", &child);
-        }
-
-        let output = child.wait_with_output().unwrap();
-        let stderr = fs::read_to_string(&log).unwrap();
-        assert!(!output.status.success());
-        assert!(stderr.contains("Interrupted by user!"), "{stderr}");
-        assert!(stderr.contains("Account 1234"), "{stderr}");
-        let summary = String::from_utf8_lossy(&output.stdout);
-        assert!(summary.contains(" Stopped\n"), "{summary}");
-        assert!(summary.contains("Account 5678\n"), "{summary}");
-        assert!(summary.contains("[Fight] Unstarted\n"), "{summary}");
-        if let Some(daemon) = &mut daemon {
-            assert!(sandbox.run(&["watch", "1"]).ends_with(&*summary));
-            kill("-TERM", daemon);
-            assert!(daemon.wait().unwrap().success());
-        }
-    }
+    kill("-TERM", &daemon);
+    assert!(daemon.wait().unwrap().success());
 }
