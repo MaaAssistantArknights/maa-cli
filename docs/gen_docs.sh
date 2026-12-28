@@ -9,10 +9,10 @@ for lang in en-US zh-CN zh-TW ja-JP ko-KR; do
   lang_lower=$(echo "$lang" | tr '[:upper:]' '[:lower:]')
   output_dir="$destination/$lang_lower/manual/cli"
   order=0
-  # The pages without a number belong to the languages that are not reorganized yet.
+
   while read -r filename icon; do
     file="$source_dir/$lang/$filename"
-    [[ -f "$file" ]] || continue
+
     mkdir -p "$output_dir"
     order=$((order + 1))
     {
@@ -22,7 +22,8 @@ for lang in en-US zh-CN zh-TW ja-JP ko-KR; do
       echo "---"
       echo
       sed -E \
-        -e 's|\.\./\.\./crates/|https://github.com/MaaAssistantArknights/maa-cli/blob/main/crates/|g' \
+        -e 's#(\]\(|\]: )\.\./\.\./(examples|schemas)/#\1https://github.com/MaaAssistantArknights/maa-cli/blob/main/\2/#g' \
+        -e 's|\]: \.\./\.\./examples$|]: https://github.com/MaaAssistantArknights/maa-cli/tree/main/examples|' \
         -e 's|\]\(\.\./agent\.md\)|](https://github.com/MaaAssistantArknights/maa-cli/blob/main/docs/agent.md)|g' \
         -e 's#\]\([0-9]{2}-#](#g' \
         -e 's|https://maa\.plus/docs/[^/]+/([^ )]+)\.html|../../\1.md|g' "$file"
@@ -39,12 +40,5 @@ README.md material-symbols:menu-book
 08-update.md material-symbols:system-update
 09-migration.md material-symbols:upgrade
 10-faq.md ph:question-fill
-install.md material-symbols:download
-usage.md material-symbols:summarize
-config.md material-symbols:settings
-tasks.md material-symbols:checklist
-cli-config.md material-symbols:tune
-migration.md material-symbols:upgrade
-faq.md ph:question-fill
 PAGES
 done

@@ -1,0 +1,141 @@
+# Installation
+
+Install the maa-cli command-line tool first, then [install MaaCore](#install-maacore) and the game resources. MaaCore runs your tasks.
+
+## Install maa-cli
+
+### Installer script
+
+We recommend the installer script. It downloads the latest stable release for your operating system and processor.
+
+#### Linux and macOS
+
+On Linux, check your glibc version with `ldd --version`. Prebuilt binaries require glibc 2.39 or later (as shipped with Ubuntu 24.04, for example). For older versions, use [Homebrew](#package-managers) or [build from source](#build-from-source).
+
+Run this in a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash
+```
+
+The default installation directory is `~/.local/bin`. If it isn't on your `PATH`, run the command the script prints to add it.
+
+#### Windows
+
+In PowerShell, run:
+
+```powershell
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.ps1" -OutFile install.ps1; .\install.ps1
+```
+
+The script installs maa-cli in `%LOCALAPPDATA%\Programs\maa-cli` and adds that directory to your `PATH`. Reopen your terminal afterward.
+
+#### Verify the installation
+
+Check the installed version:
+
+```bash
+maa --version
+```
+
+<details>
+<summary>Install a prerelease or choose a different directory</summary>
+
+On Linux and macOS, use `--channel` to choose a release channel and `--dir` to set the installation directory. For example, to install the beta in `~/bin`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --channel beta --dir ~/bin
+```
+
+On Windows, download `install.ps1`, then use `-Channel` and `-InstallDir`:
+
+```powershell
+.\install.ps1 -Channel beta -InstallDir "C:\Tools"
+```
+
+</details>
+
+<details>
+<summary>Platforms with prebuilt binaries</summary>
+
+| Platform | Target | Support level |
+| --- | --- | --- |
+| Linux x86_64 | `x86_64-unknown-linux-gnu` | Tier 1 |
+| Linux aarch64 | `aarch64-unknown-linux-gnu` | Tier 1 |
+| macOS Apple Silicon | `aarch64-apple-darwin` | Tier 1 |
+| Windows x86_64 | `x86_64-pc-windows-msvc` | Tier 1 |
+| Windows ARM64 | `aarch64-pc-windows-msvc` | Tier 2 |
+| macOS Intel | `x86_64-apple-darwin` | Tier 3 |
+
+- Tier 1: Every code change runs the full test suite, including tests that require MaaCore.
+- Tier 2: Every code change runs all tests except those that require MaaCore.
+- Tier 3: Builds run only at release time, without tests.
+
+</details>
+
+### Package managers
+
+Packages may lag behind GitHub Releases.
+
+| Package manager | OS | Command |
+| --- | --- | --- |
+| [Homebrew][homebrew] | macOS and Linux | `brew install MaaAssistantArknights/tap/maa-cli` |
+| [winget][winget] | Windows | `winget install maa-cli` |
+| [AUR][aur] | Arch Linux | `yay -S maa-cli` |
+| [Nix][nix] | Linux and macOS | `nix run nixpkgs#maa-cli -- --help` |
+
+- Homebrew: You can't install the prerelease `maa-cli-beta` alongside the stable version.
+- winget: Replace `maa` throughout this guide with `maa-cli`, as in `maa-cli install`.
+- Nix: `nix run` runs the program without installing it. Replace `maa` throughout this guide with `nix run nixpkgs#maa-cli --`.
+
+### Build from source
+
+Install [Rust](https://www.rust-lang.org/tools/install), a C compiler, and a linker. Then build and install the stable release:
+
+```bash
+cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git --bin maa --tag stable --locked
+```
+
+For the latest development version, omit `--tag stable`.
+
+<details>
+<summary>Build features</summary>
+
+Both features below are on by default. Use `--no-default-features` to turn both off, then `--features` to enable just the ones you want:
+
+- `cli_installer`: Adds `maa self update` to update maa-cli itself.
+- `core_installer`: Adds `maa install` and `maa update` to install and update MaaCore.
+
+</details>
+
+## Install MaaCore
+
+Skip `maa install` if you use AUR or Nix:
+
+- **Arch Linux (AUR)**: Install MaaCore with `yay -S maa-assistant-arknights`.
+- **Nix**: The maa-cli package includes MaaCore.
+
+For all other installation methods, follow these steps.
+
+**Windows** requires the Visual C++ Redistributable. If you don't have it, open PowerShell as administrator and run the following command. On ARM64 devices, replace `x64` with `arm64`:
+
+```powershell
+winget install --id Microsoft.VCRedist.2015+.x64 -e
+```
+
+Install MaaCore and its resources:
+
+```bash
+maa install
+```
+
+If the download stalls or fails, see [Slow downloads](08-update.md#slow-downloads).
+
+## Next steps
+
+[Create a profile](02-quickstart.md#create-a-profile) for your device and game server.
+
+[homebrew]: https://github.com/MaaAssistantArknights/homebrew-tap/
+[winget]: https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MaaAssistantArknights/maa-cli/
+[aur]: https://aur.archlinux.org/packages/maa-cli/
+[nix]: https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix

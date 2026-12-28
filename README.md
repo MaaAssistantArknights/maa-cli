@@ -16,10 +16,10 @@
 [![Ask DeepWiki](https://img.shields.io/badge/-Ask_DeepWiki-blue?logo=readthedocs&logoColor=white&labelColor=black)](https://deepwiki.com/MaaAssistantArknights/maa-cli)
 
 [简体中文](docs/zh-CN/README.md)
-| [繁體中文](docs/zh-TW/intro.md)
-| [English](docs/en-US/intro.md)
-| [日本語](docs/ja-JP/intro.md)
-| [한국어](docs/ko-KR/intro.md)
+| [繁體中文](docs/zh-TW/README.md)
+| [English](docs/en-US/README.md)
+| [日本語](docs/ja-JP/README.md)
+| [한국어](docs/ko-KR/README.md)
 
 [MAA][maa-home] 的命令行工具，自动完成明日方舟的日常任务。
 
