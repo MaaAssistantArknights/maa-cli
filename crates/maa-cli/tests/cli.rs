@@ -713,60 +713,6 @@ fn init_and_convert() {
 }
 
 #[test]
-fn migrate_v1() {
-    let sandbox = Sandbox::new();
-    let migrate = |kind: &str, input: &str, output: &str| {
-        let (input, output) = (format!("config/{input}"), format!("config/{output}"));
-        let output = sandbox.maa(&["migrate", "v1", kind, &input, &output]);
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        (output.status.success(), stderr)
-    };
-    let profile = "[connection]\ndevice = \"127.0.0.1:5555\"\n";
-    sandbox.write("profiles/default.toml", profile);
-    sandbox.write(
-        "tasks/daily.yaml",
-        "{ closedown: true, tasks: [{ type: Fight, params: { stage: CE-6 } }] }",
-    );
-
-    let (success, notes) = migrate("profile", "profiles/default.toml", "profiles/new.toml");
-    assert!(success, "{notes}");
-    assert!(notes.contains("- `client_type`: "), "{notes}");
-    let (success, notes) = migrate("task", "tasks/daily.yaml", "tasks/new.yaml");
-    assert!(success, "{notes}");
-    assert!(notes.contains("must be `Official`"), "{notes}");
-    assert_eq!(
-        sandbox.run(&["run", "new", "-p", "new", "--dry-run"]),
-        r#"Account (current)
-- Fight: {"stage":"CE-6","client_type":"Official","server":"CN"}
-Close the game
-"#
-    );
-    let original = fs::read_to_string(sandbox.dir("config/profiles/default.toml"));
-    assert_eq!(original.unwrap(), profile);
-
-    for (input, output, expected) in [
-        ("tasks/daily.yaml", "tasks/new.yaml", "new.yaml exists"),
-        // Only one of them would be used.
-        ("tasks/daily.yaml", "tasks/daily.json", "daily.yaml exists"),
-        (
-            "tasks/new.yaml",
-            "tasks/again.yaml",
-            "does not use config v1",
-        ),
-        (
-            "tasks/daily.yaml",
-            "tasks/again.txt",
-            "Unsupported output format",
-        ),
-        ("tasks/missing.yaml", "tasks/again.yaml", "File not found"),
-    ] {
-        let (success, stderr) = migrate("task", input, output);
-        assert!(!success && stderr.contains(expected), "{stderr}");
-    }
-    assert!(!sandbox.dir("config/tasks/again.yaml").exists());
-}
-
-#[test]
 fn migrate_wpf_preserves_existing_files() -> std::io::Result<()> {
     let sandbox = Sandbox::new();
     let profile = include_str!("../fixtures/gui.new.json");

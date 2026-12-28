@@ -22,7 +22,7 @@ v2 supports multiple accounts in sequence and checks your configuration before r
 ### Installation and updates
 
 - **Prebuilt Linux binaries** require glibc 2.39 or later. On older systems, use [Homebrew](01-install.md#package-managers) or [build from source](01-install.md#build-from-source).
-- **Building from source**: Remove `git2`, `vendored-openssl`, and `vendored-libgit2` from `--features`. Built-in Git support is always enabled.
+- **Building from source**: Remove `git2` from `--features`. Built-in Git support is always enabled.
 - **Resource updates over SSH**: Install `ssh`. Remove `passphrase` from your old settings and use `ssh-agent` or enter the passphrase in the terminal.
 - **Installation paths in scripts**: Get current paths with `maa dir library`, `maa dir resource`, and `maa dir hot-update`. Updates may change where MaaCore and resources live.
 
@@ -30,63 +30,81 @@ On the first update, 0.8 installs MaaCore and resources in new directories and k
 
 ## Migrate v1 files
 
-This example converts `profiles/default.toml` to `profiles/main.toml` and `tasks/daily.toml` to `tasks/daily-v2.toml`. Test under new names so `maa run daily` can still use your old files. Don't just change the extension: maa-cli [reads only one file](03-profile.md#file-formats) per name.
+Run `maa dir config` to locate your files. Keep the originals and use different names for the new files. Set `version: 2` at the top level of both the profile and the task file (`version = 2` in TOML).
 
-### Convert the files
+### [Profile](03-profile.md) settings (`profiles/`)
 
-From the configuration directory shown by `maa dir config`, run:
-
-```bash
-maa migrate v1 profile profiles/default.toml profiles/main.toml
-maa migrate v1 task tasks/daily.toml tasks/daily-v2.toml
-```
-
-Migration leaves the originals untouched but doesn't copy comments. If a setting can't convert automatically, such as a client selected at run time, the command points to it and skips writing that output file. Adjust the setting as directed and try again.
-
-### Check the client and reporting settings
-
-v1 allowed client and reporting options in task files. v2 keeps them in the profile. Follow the migration prompts to check `profiles/main.toml` and add any missing settings.
-
-For example, if you play on the official mainland China server and report to Penguin Statistics, make sure `client_type = "Official"` appears before the first table header, then check the reporting settings:
-
-```toml
-[report.penguin]
-enable = true
-id = "12345678"
-```
-
-Replace `id` with your own user ID or omit the line to report anonymously.
-
-### Test and switch over
-
-Preview the new task and check the stage, run count, and task order:
-
-```bash
-maa run daily-v2 -p main --dry-run
-```
-
-If everything looks right, run it once:
-
-```bash
-maa run daily-v2 -p main
-```
-
-Migrate any other v1 tasks that share the profile first. Once you've verified everything, move the old files out of the configuration directory. Rename `main.toml` to `default.toml` and `daily-v2.toml` to `daily.toml`. Now `maa run daily` uses the new files.
-
-### Differences between v1 and v2
-
-| v1 | v2 |
+| Where to find it in v1 | v2 profile |
 | --- | --- |
-| `variants` sets parameters and skips the task if nothing matches | [`if`](06-tasks.md#conditions) decides whether to run; [`overrides`](06-tasks.md#conditional-overrides) changes parameters. |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }` (client names are not accepted). |
-| `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | [`start_game` and `close_game`](06-tasks.md#starting-and-closing-the-game) launch the game before tasks and close it afterward by default. |
-| Interactive parameters in `params` | Move these to [`inputs`](06-tasks.md#runtime-inputs). |
-| `account_name` in `StartUp` | [`account`](03-profile.md#accounts) in the profile or [`sessions`](06-tasks.md#multiple-accounts) in the task file |
-| `[connection]` and `preset` | [`[device]`](04-devices.md) and `type`. Set touch mode in `[device.controller]`. Its default depends on device type. |
-| `global_resource` and `platform_diff_resource` in `[resource]` | Determined by [`client_type`](03-profile.md#game-clients) and device type |
-| Log back in after every disconnect | [`behavior.auto_reconnect`](03-profile.md#reconnecting-after-a-disconnect) defaults to `"once"`, at most one retry per account. |
+| `connection.preset` | `device.type`. Use `Generic` for standard ADB or the appropriate [device type](04-devices.md). |
+| `connection.address`, `connection.adb_path` | `device.address`, `device.adb_path`. Omit `address` for devices that detect it automatically. |
+| `connection.config` | `device.controller.config` |
+| `instance_options.touch_mode` | `device.controller.touch_mode`. For `MacPlayTools`, set `device.type = "PlayCover"` and omit `touch_mode`. |
+| `instance_options.adb_lite_enabled` | `device.controller.adb_lite` |
+| `instance_options.kill_adb_on_exit` | Remove this field. v2 has no equivalent. |
+| `instance_options.deployment_with_pause` | `behavior.deployment_with_pause` |
+| `resource.global_resource`, `resource.platform_diff_resource` | Remove both. `client_type` and `device.type` select the resources. |
+| `resource.user_resource` | `advanced.user_resource` |
+| `static_options.cpu_ocr`, `static_options.gpu_ocr` | `advanced.inference_engine`. Use `"cpu"` for CPU or a GPU selector string such as `"webgpu:0"`. |
+| `behavior.auto_reconnect` | Change `true` to `"always"` and `false` to `"never"`. The default changes from every disconnect to [once per account](03-profile.md#reconnecting-after-a-disconnect). |
+| `client_type` or `params.client_type` in a task file | `client_type`. Remove `params.server` from tasks. The client determines the reporting server. |
+| `params.account_name` in `StartUp` | [`account`](03-profile.md#accounts). For multiple accounts, set `account` in each entry of [`sessions`](06-tasks.md#multiple-accounts) in the task file. Enable `start_game` to log in. |
+| `params.report_to_penguin`, `params.penguin_id` | `report.penguin.enable`, `report.penguin.id` |
+| `params.report_to_yituliu`, `params.yituliu_id` | `report.yituliu.enable`, `report.yituliu.id` |
 
-v2 no longer supports `MaaFwAdb` touch mode. Migration replaces it with `MaaTouch`. If you used `MaaFwAdb` for faster screenshots, choose the [matching emulator type](04-devices.md) in your profile.
+For an ADB controller, set `device.controller.type` to `ADB`. If the client, [reporting](03-profile.md#reporting) settings or IDs differ, create separate profiles and select one with `-p`.
+
+v2 no longer supports `MaaFwAdb` touch mode. Use `MaaTouch` instead. If you used `MaaFwAdb` for faster screenshots, choose the [matching emulator type](04-devices.md) in your profile.
+
+### [Task file](06-tasks.md) settings (`tasks/`)
+
+| Where to find it in v1 | v2 task file |
+| --- | --- |
+| `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | Remove these tasks and set `start_game` and `close_game` at the top level. Both default to `true`. Set each action you previously skipped to `false`. |
+| `params` | Keep fixed values in `params`. Move prompts to [`inputs`](06-tasks.md#runtime-inputs) alongside `params`. Each parameter belongs in only one of the two. |
+| `alternatives` | Rename to `options`. `default_index` still starts at 1. Set `default_index: 1` to keep the implicit first choice from v1. |
+| `deps` | Remove `deps`. v2 cannot make a prompt depend on another answer. Configure the alternatives separately. |
+| `variants` | For one variant, put the condition in the task's [`if`](06-tasks.md#conditions) and merge its parameters into `params`. For multiple variants, use [`overrides`](06-tasks.md#conditional-overrides) with `if` and `params` in each entry. |
+| `strategy` | `override_strategy` (`first` / `merge`) |
+
+**Check when tasks should be skipped.** v1 skips a task when no variant matches. v2 runs it with the base parameters when no override matches. To preserve the skip, list all branch conditions under `any` in the task's `if`. Omit the task's `if` if a variant always matches.
+
+`overrides` only sets fixed values. For different prompts per branch, use separate tasks with mutually exclusive `if` conditions.
+
+| Condition `type` | Fields in `if` (remove `type`) |
+| --- | --- |
+| `Always` | Omit the task's `if`. For a final fallback under `first`, wrap the preceding conditions in `any` and negate it with `not`. |
+| `Weekday` | `weekdays` |
+| `DayMod` | `divisor`, `remainder` |
+| `Time` + `start`, `end` | `time_from`, `time_until` |
+| `DateTime` + `start`, `end` | `date_from`, `date_until` |
+| `OnSideStory` | `on_side_story: true`. Remove `client`. The profile's `client_type` determines which events to check. |
+| `And` / `Combined` + `conditions` | `all` |
+| `Or` + `conditions` | `any` |
+| `Not` + `condition` | `not` |
+
+Replace a client name in `timezone` with `Game` to use the profile's client. Keep integer offsets and omitted time zones unchanged.
+
+### Comparing dry runs
+
+Use maa-cli 0.8 to preview each task with its old and new profiles. These commands use `--batch` to select the default answers. If a prompt has no default or you want to check other choices, omit `--batch` and enter the same answers in a terminal for both versions. Piping answers into v2 automatically enables batch mode and ignores the piped input.
+
+```bash
+maa run daily -p default --dry-run --batch -vv
+maa run daily-v2 -p default-v2 --dry-run --batch
+```
+
+v1 requires MaaCore and its resources to be installed. `Unstarted` in the summary means the task didn't run. Look for the parameters in the `Adding task` messages that `-vv` writes to standard error. v2 prints the plan directly. Compare the task order, stages, run counts, clients, and reporting settings. The output formats differ, and each preview only covers the current conditions. Check cases where the task runs with its base parameters, uses an override, or gets skipped.
+
+`--dry-run` doesn't connect to the device. Check touch mode separately. v2 only logs in again if it started the game during this run. With `start_game: false`, even `"always"` has no effect. After verification, update task names and `-p` arguments in scripts and schedules.
+
+### Migration with an AI agent
+
+```text
+Run maa --version and replace <ref> with the matching tag (nightly for Nightly builds). Read https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/<ref>/docs/en-US/09-migration.md and help me migrate my maa-cli configuration from v1 to v2. Run maa dir config, read the entire configuration directory, and check related scripts and scheduled tasks. List the actual task and profile combinations.
+Keep all original files and give the v2 files new names. Ask me before deciding how to handle accounts, login, reporting, or settings that spend resources such as Sanity potions or Originite Prime. Don't include full account or reporting IDs in your reply.
+Preview the old files with --dry-run -vv and the new files with --dry-run. Use the same answers and compare each task and its parameters. List differences, conditions you didn't cover, and behavior the previews can't verify. Don't run tasks for real or change any scripts or schedules.
+```
 
 ## Migrate resource settings in `cli.toml`
 

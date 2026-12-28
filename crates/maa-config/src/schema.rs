@@ -5,6 +5,8 @@
 
 #[cfg(test)]
 use boon::{Compiler, SchemaIndex, Schemas};
+#[cfg(test)]
+use maa_task_params::PROFILE_PARAMS;
 use maa_types::ClientType;
 use schemars::{
     JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
@@ -14,8 +16,6 @@ use schemars::{
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-#[cfg(test)]
-use crate::PROFILE_PARAMS;
 use crate::{cli::CLIConfig, profile::Profile, task::TaskFile};
 
 pub const TIME: &str = r"^\d{1,2}:\d{1,2}(:\d{1,2})?$";

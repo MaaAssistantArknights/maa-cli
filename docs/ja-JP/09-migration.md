@@ -22,7 +22,7 @@ v2 では複数アカウントへの順次ログイン（対応サーバーの�
 ### インストールと更新
 
 - **Linux 向け配布バイナリ**には glibc 2.39 以上が必要です。古い環境では [Homebrew](01-install.md#パッケージマネージャー) を使うか、[ソースからビルド](01-install.md#ソースからのビルド)してください。
-- **ソースからのビルド**では `--features` から `git2`、`vendored-openssl`、`vendored-libgit2` を削除します。内蔵 Git は常に有効です。
+- **ソースからのビルド**では `--features` から `git2` を削除します。内蔵 Git は常に有効です。
 - **SSH 経由でのリソース更新**にはシステムに `ssh` が必要です。旧設定の `passphrase` を削除し、ssh-agent を使うかターミナルでパスフレーズを入力します。
 - **スクリプトでインストール先を参照する場合**は `maa dir library`、`maa dir resource`、`maa dir hot-update` で現在のパスを取得してください。更新で MaaCore やリソースの場所が変わる場合があります。
 
@@ -30,63 +30,81 @@ v2 では複数アカウントへの順次ログイン（対応サーバーの�
 
 ## v1 設定の移行
 
-ここでは `profiles/default.toml` と `tasks/daily.toml` をそれぞれ `profiles/main.toml` と `tasks/daily-v2.toml` に変換します。別名で試せば従来の `maa run daily` は旧設定のまま使えます。拡張子だけを変更すると[片方しか読み込まれない](03-profile.md#ファイル形式)ので注意してください。
+`maa dir config` で設定ディレクトリを確認し、元のファイルを残して新しいファイルに別の名前を付けます。プロファイルとタスクファイルの両方の最上位に `version: 2`（TOML では `version = 2`）を指定してください。
 
-### ファイルの変換
+### [プロファイル](03-profile.md) に移す設定（`profiles/`）
 
-`maa dir config` で表示される設定ディレクトリに移動し、次のコマンドを実行します。
-
-```bash
-maa migrate v1 profile profiles/default.toml profiles/main.toml
-maa migrate v1 task tasks/daily.toml tasks/daily-v2.toml
-```
-
-元のファイルは変更されません。コメントは引き継がれません。実行時のクライアント選択など自動変換できない設定がある場合は、該当箇所を表示し、そのファイルの出力を見送ります。指示に従って修正してから再度変換してください。
-
-### クライアントとデータ送信設定の確認
-
-v1 ではタスクファイルでも指定できたクライアントとデータ送信の設定が、v2 ではプロファイルに集約されます。移行コマンドの案内に従って `profiles/main.toml` を確認し、不足分を補ってください。
-
-例えば中国大陸公式版でペンギン急便に送信する場合は、最初のテーブル見出しより前に `client_type = "Official"` があることを確認し、次の設定を確認します。
-
-```toml
-[report.penguin]
-enable = true
-id = "12345678"
-```
-
-例の `id` を自分のユーザー ID に置き換えます。匿名で送信する場合はこの行を省略します。
-
-### 動作確認と設定の切り替え
-
-新しいタスクをプレビューし、ステージ、回数、実行順を確認します。
-
-```bash
-maa run daily-v2 -p main --dry-run
-```
-
-問題がなければ一度実行します。
-
-```bash
-maa run daily-v2 -p main
-```
-
-同じプロファイルを使うほかの v1 タスクも先に移行します。すべて確認できたら旧ファイルを設定ディレクトリの外に移し、`main.toml` を `default.toml` に、`daily-v2.toml` を `daily.toml` に変更します。これで従来の `maa run daily` が新設定で動きます。
-
-### v1 と v2 の違い
-
-| v1 | v2 |
+| v1 の設定 | v2 のプロファイル |
 | --- | --- |
-| `variants` でパラメーターを決め、一致しなければスキップ | [`if`](06-tasks.md#条件) で実行の可否を決め、[`overrides`](06-tasks.md#条件によるパラメーターの変更) でパラメーターを変更 |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }`（クライアント名は指定不可） |
-| `StartUp` と `CloseDown` タスク、または `startup` と `closedown` | [`start_game` と `close_game`](06-tasks.md#ゲームの起動と終了)。既定で実行前に起動し、終了後にゲームを閉じる |
-| 対話入力する項目は `params` に記述 | [`inputs`](06-tasks.md#実行時のパラメーター入力) に記述 |
-| `StartUp` の `account_name` | プロファイルの [`account`](03-profile.md#アカウント) またはタスクファイルの [`sessions`](06-tasks.md#複数アカウント) |
-| `[connection]` と `preset` | [`[device]`](04-devices.md) と `type`。タッチモードは `[device.controller]` で設定。既定値は端末の種類による |
-| `[resource]` の `global_resource` と `platform_diff_resource` | [`client_type`](03-profile.md#クライアント) と端末の種類で決定 |
-| 切断のたびに再ログイン | [`behavior.auto_reconnect`](03-profile.md#切断後の再ログイン) の既定値は `"once"`。アカウントごとに最大 1 回 |
+| `connection.preset` | `device.type`。通常の ADB 接続には `Generic`、それ以外には対応する[デバイスの種類](04-devices.md)を指定 |
+| `connection.address`、`connection.adb_path` | `device.address`、`device.adb_path`。アドレスを自動取得する機種では `address` を省略 |
+| `connection.config` | `device.controller.config` |
+| `instance_options.touch_mode` | `device.controller.touch_mode`。`MacPlayTools` は `device.type = "PlayCover"` に変更し、`touch_mode` は省略 |
+| `instance_options.adb_lite_enabled` | `device.controller.adb_lite` |
+| `instance_options.kill_adb_on_exit` | 対応する設定がないため削除 |
+| `instance_options.deployment_with_pause` | `behavior.deployment_with_pause` |
+| `resource.global_resource`、`resource.platform_diff_resource` | 両方とも削除。`client_type` と `device.type` から自動選択 |
+| `resource.user_resource` | `advanced.user_resource` |
+| `static_options.cpu_ocr`、`static_options.gpu_ocr` | `advanced.inference_engine`。CPU は `"cpu"`、GPU は `"webgpu:0"` などの文字列で指定 |
+| `behavior.auto_reconnect` | `true` は `"always"`、`false` は `"never"` に変更。既定値は切断のたびに再ログインから[アカウントごとに最大 1 回](03-profile.md#切断後の再ログイン)に変更 |
+| タスクファイルの `client_type` または `params.client_type` | `client_type`。送信先サーバーはクライアントで決まるため、タスクから `params.server` を削除 |
+| `StartUp` の `params.account_name` | [`account`](03-profile.md#アカウント)。複数の場合はタスクファイルの [`sessions`](06-tasks.md#複数アカウント) ごとに `account` を指定。ログインには `start_game` を有効化 |
+| `params.report_to_penguin`、`params.penguin_id` | `report.penguin.enable`、`report.penguin.id` |
+| `params.report_to_yituliu`、`params.yituliu_id` | `report.yituliu.enable`、`report.yituliu.id` |
 
-v2 では `MaaFwAdb` タッチモードが廃止され、移行時に `MaaTouch` に自動変換されます。`MaaFwAdb` で画面取得を高速化していた場合はプロファイルで[対応するエミュレーターの種類](04-devices.md)を選んでください。
+ADB コントローラーでは `device.controller.type` に `ADB` を指定します。クライアント、[データ送信](03-profile.md#データ送信)の有無、送信 ID が異なる場合は、プロファイルを分けて `-p` で選択してください。
+
+v2 では `MaaFwAdb` タッチモードが廃止されました。`MaaTouch` に変更してください。`MaaFwAdb` で画面取得を高速化していた場合はプロファイルで[対応するエミュレーターの種類](04-devices.md)を選んでください。
+
+### [タスクファイル](06-tasks.md) に書く設定（`tasks/`）
+
+| v1 の設定 | v2 のタスクファイル |
+| --- | --- |
+| `StartUp` と `CloseDown` タスク、または `startup` と `closedown` | 両タスクを削除し、最上位で `start_game` と `close_game` を指定。どちらも既定は `true`。起動や終了を行わない場合はそれぞれ `false` に変更 |
+| `params` | 固定値は `params` に残し、対話入力する項目は同じ階層の [`inputs`](06-tasks.md#実行時のパラメーター入力) に移動。両方に同じ項目を書かない |
+| `alternatives` | `options` に変更。`default_index` は引き続き 1 始まり。省略時に先頭を選ぶ動作を保つには `default_index: 1` を指定 |
+| `deps` | `deps` は削除します。v2 では別の回答に応じて質問を出し分けられないため、選択肢ごとに設定を分けてください。 |
+| `variants` | 1 件なら条件をタスクの [`if`](06-tasks.md#条件) に、パラメーターを `params` にまとめる。複数なら [`overrides`](06-tasks.md#条件によるパラメーターの変更) の各項目に `if` と `params` を指定 |
+| `strategy` | `override_strategy` (`first` / `merge`) |
+
+**スキップ条件に注意してください。** v1 はどの分岐にも一致しないとタスクをスキップします。v2 は `overrides` に一致しなくても基本のパラメーターで実行します。スキップするには、タスクの `if` に `any` ですべての分岐条件を列挙します。無条件の分岐があればタスクの `if` は省略します。
+
+分岐ごとに質問が異なる場合は `if` が重ならないタスクに分けます。
+
+| 条件の `type` | `if` の書き方（`type` は削除） |
+| --- | --- |
+| `Always` | タスクの `if` は省略。`first` の最後の既定分岐では、それまでの条件を `any` にまとめて `not` で反転 |
+| `Weekday` | `weekdays` |
+| `DayMod` | `divisor`、`remainder` |
+| `Time` + `start`、`end` | `time_from`、`time_until` |
+| `DateTime` + `start`、`end` | `date_from`、`date_until` |
+| `OnSideStory` | `on_side_story: true`。`client` を削除。プロファイルの `client_type` でイベントを判定 |
+| `And` / `Combined` + `conditions` | `all` |
+| `Or` + `conditions` | `any` |
+| `Not` + `condition` | `not` |
+
+`timezone` にクライアント名を指定していた場合は `Game` に変更します。プロファイルのクライアントが使われます。整数や省略時は変更不要です。
+
+### プレビュー結果の比較
+
+0.8 で移行前と移行後の組み合わせをそれぞれプレビューします。次のコマンドでは `--batch` で既定の回答を使います。既定値がない場合やほかの選択肢を確認する場合は、`--batch` を外し、端末で同じ回答を入力してください。パイプで回答を渡すと、v2 は自動的にバッチモードになり、パイプからの入力を無視します。
+
+```bash
+maa run daily -p default --dry-run --batch -vv
+maa run daily-v2 -p default-v2 --dry-run --batch
+```
+
+v1 では MaaCore とリソースのインストールが必要です。サマリーの `Unstarted` はタスクが実行されていないことを示します。パラメーターは `-vv` で標準エラー出力に表示される `Adding task` のログで確認できます。v2 では実行計画がそのまま表示されます。出力を 1 行ずつ照合する必要はありません。タスクの順序、ステージ、回数、クライアント、データ送信設定を確認してください。プレビューに反映されるのは現在の条件だけなので、通常の実行、上書き、スキップの各ケースを確認します。
+
+`--dry-run` では端末に接続しません。タッチモードは別途確認してください。v2 で自動的に再ログインするのは今回の実行でゲームを起動した場合だけです。`start_game: false` なら `"always"` でも再ログインしません。確認後にスクリプトやスケジュールのタスク名と `-p` を更新してください。
+
+### AI エージェントへの移行依頼
+
+```text
+maa --version を実行し、<ref> を対応するバージョンタグ（Nightly では nightly）に置き換えてください。移行ガイド https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/<ref>/docs/ja-JP/09-migration.md に従って v1 設定の移行を手伝ってください。まず maa dir config で設定ディレクトリを特定し、その内容をすべて読んでください。関連するスクリプトやスケジュールも調べ、実際に使われているタスクとプロファイルの組み合わせを一覧にしてください。
+元のファイルをすべて残し、v2 設定は別名で保存してください。アカウント、ログイン、データ送信、理性回復剤や純正源石などの消費に関わる設定は、決める前に私に確認してください。回答にはアカウント情報やデータ送信用のユーザー ID をそのまま載せないでください。
+旧設定は --dry-run -vv、新設定は --dry-run でプレビューし、質問には同じ回答を使ってタスクとパラメーターを一つずつ比較してください。違い、確認できなかった条件、プレビューでは検証できない動作を一覧にしてください。タスクを実際に実行したり、スクリプトやスケジュールを変更したりしないでください。
+```
 
 ## `cli.toml` のリソース設定の移行
 

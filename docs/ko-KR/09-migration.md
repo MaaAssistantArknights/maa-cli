@@ -22,7 +22,7 @@ v2는 여러 계정에 순서대로 로그인할 수 있으며 작업 실행 전
 ### 설치 및 업데이트
 
 - **Linux용 사전 빌드 바이너리**는 glibc 2.39 이상이 필요합니다. 이전 시스템에서는 [Homebrew](01-install.md#패키지-관리자)로 설치하거나 [소스에서 빌드](01-install.md#소스에서-빌드)하세요.
-- **소스에서 빌드**할 때는 `--features`에서 `git2`, `vendored-openssl`, `vendored-libgit2`를 빼세요. 이제 내장 Git은 항상 활성화됩니다.
+- **소스에서 빌드**할 때는 `--features`에서 `git2`를 빼세요. 이제 내장 Git은 항상 활성화됩니다.
 - **SSH로 리소스를 업데이트**하려면 시스템에 `ssh`가 설치되어 있어야 합니다. 기존 설정의 `passphrase`를 삭제하고 ssh-agent를 사용하거나 터미널에 암호를 입력하세요.
 - **스크립트에서 설치 경로를 참조**할 때는 `maa dir library`, `maa dir resource`, `maa dir hot-update`로 현재 경로를 가져오세요. 업데이트 후 MaaCore와 리소스의 디렉터리가 바뀔 수 있습니다.
 
@@ -30,63 +30,81 @@ v2는 여러 계정에 순서대로 로그인할 수 있으며 작업 실행 전
 
 ## v1 설정 변환
 
-아래에서는 `profiles/default.toml`과 `tasks/daily.toml`을 각각 `profiles/main.toml`과 `tasks/daily-v2.toml`로 변환합니다. 새 이름으로 먼저 테스트하면 기존 `maa run daily`에서는 계속 이전 설정을 사용할 수 있습니다. 확장자만 바꾸면 maa-cli가 [한 파일만 읽으므로](03-profile.md#파일-형식) 이름도 바꾸세요.
+`maa dir config`로 설정 디렉터리를 찾으세요. 원본은 보존하고 새 파일은 다른 이름으로 저장하세요. 프로필과 작업 파일 모두 최상위에 `version: 2`(TOML은 `version = 2`)를 지정하세요。
 
-### 파일 변환
+### [프로필](03-profile.md)로 옮길 설정(`profiles/`)
 
-`maa dir config`로 확인한 설정 디렉터리로 이동해 다음 명령을 실행하세요.
-
-```bash
-maa migrate v1 profile profiles/default.toml profiles/main.toml
-maa migrate v1 task tasks/daily.toml tasks/daily-v2.toml
-```
-
-변환 명령은 원본 파일을 수정하지 않으며 새 파일에는 기존 주석이 남지 않습니다. 실행 시 클라이언트를 선택하는 등 자동 변환할 수 없는 설정이 있으면 해당 위치를 표시하고 그 파일은 생성하지 않습니다. 안내에 따라 수정한 뒤 다시 변환하세요.
-
-### 클라이언트와 데이터 전송 설정 확인
-
-v1에서는 작업 파일에 클라이언트와 데이터 전송 옵션을 지정할 수 있었지만 v2에서는 프로필에 모아 설정합니다. 변환 명령의 안내에 따라 `profiles/main.toml`을 확인하고 빠진 설정을 추가하세요.
-
-예를 들어 중국 공식 서버에서 펭귄 물류로 데이터를 전송한다면 첫 테이블 헤더 앞에 `client_type = "Official"`이 있는지 확인하고 다음 전송 설정을 확인하세요. 한국 서버라면 `client_type = "YoStarKR"`를 사용합니다.
-
-```toml
-[report.penguin]
-enable = true
-id = "12345678"
-```
-
-예시의 `id`를 본인의 사용자 ID로 바꾸거나 익명으로 전송하려면 해당 줄을 생략하세요.
-
-### 시험 실행 및 설정 전환
-
-먼저 새 작업을 미리 보고 스테이지, 횟수, 실행 순서를 확인하세요.
-
-```bash
-maa run daily-v2 -p main --dry-run
-```
-
-문제가 없으면 실제로 한 번 실행하세요.
-
-```bash
-maa run daily-v2 -p main
-```
-
-같은 프로필을 사용하는 다른 v1 작업이 있다면 먼저 해당 작업도 변환하세요. 모두 검증한 뒤 기존 파일을 설정 디렉터리 밖으로 옮기고 `main.toml`을 `default.toml`로, `daily-v2.toml`을 `daily.toml`로 바꾸세요. 이제 기존 명령인 `maa run daily`로 새 설정을 사용하게 됩니다.
-
-### v1과 v2의 차이점
-
-| v1 | v2 |
+| v1 설정 | v2 프로필 |
 | --- | --- |
-| `variants`로 작업 매개변수를 결정하고 일치하는 항목이 없으면 작업 생략 | [`if`](06-tasks.md#조건)로 실행 여부를 결정하고 [`overrides`](06-tasks.md#조건에-따라-매개변수-변경하기)로 매개변수 변경 |
-| `condition = { type = "Weekday", weekdays = ["Mon"], timezone = "Official" }` | `if = { weekdays = ["Mon"], timezone = "Game" }`(클라이언트 이름 지정 불가) |
-| `StartUp`과 `CloseDown` 작업 또는 `startup`과 `closedown` | [`start_game`과 `close_game`](06-tasks.md#게임-시작과-종료). 기본적으로 작업 전 게임 실행, 작업 후 게임 종료 |
-| 대화형 입력 매개변수를 `params`에 작성 | [`inputs`](06-tasks.md#실행-시-매개변수-입력하기)에 작성 |
-| `StartUp`의 `account_name` | 프로필의 [`account`](03-profile.md#계정) 또는 작업 파일의 [`sessions`](06-tasks.md#여러-계정-사용하기) |
-| `[connection]`과 `preset` | [`[device]`](04-devices.md)와 `type`. 터치 모드는 `[device.controller]`에서 설정하며 기본값은 기기 유형에 따라 다름 |
-| `[resource]`의 `global_resource`와 `platform_diff_resource` | [`client_type`](03-profile.md#클라이언트)과 기기 유형에 따라 결정 |
-| 연결이 끊길 때마다 다시 로그인 | [`behavior.auto_reconnect`](03-profile.md#연결이-끊겼을-때-다시-로그인하기)의 기본값은 `"once"`로 계정당 최대 한 번 다시 로그인 |
+| `connection.preset` | `device.type`. 일반 ADB 연결은 `Generic`을 사용하고 나머지는 [기기 유형](04-devices.md)을 선택하세요. |
+| `connection.address`, `connection.adb_path` | `device.address`, `device.adb_path`. 주소를 자동으로 찾는 기기에서는 `address`를 생략하세요. |
+| `connection.config` | `device.controller.config` |
+| `instance_options.touch_mode` | `device.controller.touch_mode`. `MacPlayTools`는 `device.type = "PlayCover"`로 바꾸고 `touch_mode`를 생략하세요. |
+| `instance_options.adb_lite_enabled` | `device.controller.adb_lite` |
+| `instance_options.kill_adb_on_exit` | v2에 해당 설정이 없으므로 삭제하세요. |
+| `instance_options.deployment_with_pause` | `behavior.deployment_with_pause` |
+| `resource.global_resource`, `resource.platform_diff_resource` | 둘 다 삭제하세요. `client_type`과 `device.type`에 따라 리소스를 선택합니다. |
+| `resource.user_resource` | `advanced.user_resource` |
+| `static_options.cpu_ocr`, `static_options.gpu_ocr` | `advanced.inference_engine`. CPU는 `"cpu"`, GPU는 `"webgpu:0"` 같은 문자열로 지정하세요. |
+| `behavior.auto_reconnect` | `true`는 `"always"`로, `false`는 `"never"`로 바꾸세요. 기본 동작은 연결이 끊길 때마다 재로그인에서 [계정당 최대 한 번](03-profile.md#연결이-끊겼을-때-다시-로그인하기)으로 바뀝니다. |
+| 작업 파일의 `client_type` 또는 `params.client_type` | `client_type`. 클라이언트에 따라 보고 서버가 결정되므로 작업에서 `params.server`를 삭제하세요. |
+| `StartUp`의 `params.account_name` | [`account`](03-profile.md#계정). 계정이 여러 개면 작업 파일의 [`sessions`](06-tasks.md#여러-계정-사용하기) 항목마다 `account`를 지정하세요. 로그인하려면 `start_game`을 켜세요. |
+| `params.report_to_penguin`, `params.penguin_id` | `report.penguin.enable`, `report.penguin.id` |
+| `params.report_to_yituliu`, `params.yituliu_id` | `report.yituliu.enable`, `report.yituliu.id` |
 
-v2에서는 `MaaFwAdb` 터치 모드를 더 이상 지원하지 않습니다. 변환 시 자동으로 `MaaTouch`로 바뀝니다. 에뮬레이터 화면 캡처를 가속하려고 `MaaFwAdb`를 사용했다면 프로필에서 [해당 에뮬레이터 유형](04-devices.md)을 선택하세요.
+ADB 컨트롤러를 사용하면 `device.controller.type`을 `ADB`로 설정하세요. 클라이언트나 [데이터 전송](03-profile.md#데이터-전송) 여부, 전송 ID가 다르면 프로필을 따로 만들고 `-p`로 선택하세요.
+
+v2에서는 `MaaFwAdb` 터치 모드를 더 이상 지원하지 않습니다. `MaaTouch`로 바꾸세요. 에뮬레이터 화면 캡처를 가속하려고 `MaaFwAdb`를 사용했다면 프로필에서 [해당 에뮬레이터 유형](04-devices.md)을 선택하세요.
+
+### [작업 파일](06-tasks.md)에 쓸 설정(`tasks/`)
+
+| v1 설정 | v2 작업 파일 |
+| --- | --- |
+| `StartUp`과 `CloseDown` 작업 또는 `startup`과 `closedown` | 두 작업을 삭제하고 최상위에 `start_game`과 `close_game`을 지정하세요. 둘 다 기본값은 `true`입니다. 기존에 실행하지 않던 동작은 `false`로 설정하세요. |
+| `params` | 고정값은 `params`에 두고 질문할 항목은 같은 단계의 [`inputs`](06-tasks.md#실행-시-매개변수-입력하기)로 옮기세요. 한 항목은 한 곳에만 작성하세요. |
+| `alternatives` | `options`로 바꾸세요. `default_index`는 여전히 1부터 시작합니다. 첫 항목을 기본값으로 유지하려면 `default_index: 1`을 명시하세요. |
+| `deps` | `deps`는 삭제하세요. v2에서는 다른 답변에 따라 질문 여부를 결정할 수 없으므로 선택지를 따로 설정하세요. |
+| `variants` | 분기가 하나면 조건을 작업의 [`if`](06-tasks.md#조건)에 넣고 매개변수는 `params`에 합치세요. 여러 개면 [`overrides`](06-tasks.md#조건에-따라-매개변수-변경하기) 각 항목에 `if`와 `params`를 지정하세요. |
+| `strategy` | `override_strategy` (`first` / `merge`) |
+
+**작업을 건너뛰는 조건을 확인하세요.** v1에서는 일치하는 분기가 없으면 작업을 건너뜁니다. v2에서는 일치하는 `overrides`가 없어도 기본 매개변수로 실행합니다. 이전처럼 건너뛰려면 작업의 `if` 안에 `any`로 모든 분기 조건을 나열하세요. 항상 일치하는 분기가 있으면 작업의 `if`는 생략하세요.
+
+분기마다 질문이 다르면 `if` 조건이 서로 겹치지 않는 작업으로 나누세요.
+
+| 조건의 `type` | `if`에 쓸 항목(`type` 삭제) |
+| --- | --- |
+| `Always` | 작업의 `if`는 생략하세요. `first`에서 마지막 기본 분기는 앞선 조건들을 `any`로 묶고 `not`으로 반전하세요. |
+| `Weekday` | `weekdays` |
+| `DayMod` | `divisor`, `remainder` |
+| `Time` + `start`, `end` | `time_from`, `time_until` |
+| `DateTime` + `start`, `end` | `date_from`, `date_until` |
+| `OnSideStory` | `on_side_story: true`. `client`를 삭제하세요. 프로필의 `client_type`에 따라 이벤트를 확인합니다. |
+| `And` / `Combined` + `conditions` | `all` |
+| `Or` + `conditions` | `any` |
+| `Not` + `condition` | `not` |
+
+`timezone`에 클라이언트 이름을 썼다면 `Game`으로 바꾸세요. 프로필의 클라이언트를 따릅니다. 정수로 지정했거나 생략했다면 그대로 두세요.
+
+### 미리 보기 결과 비교
+
+0.8에서 변환 전후의 작업과 프로필 조합을 각각 미리 보세요. 아래 명령은 `--batch`로 기본 답변을 선택합니다. 기본값이 없거나 다른 선택지를 확인하려면 `--batch`를 빼고 터미널에서 같은 답변을 입력하세요. 파이프로 답변을 전달하면 v2는 자동으로 배치 모드로 전환하고 파이프 입력을 무시합니다.
+
+```bash
+maa run daily -p default --dry-run --batch -vv
+maa run daily-v2 -p default-v2 --dry-run --batch
+```
+
+v1에서는 MaaCore와 리소스가 설치되어 있어야 합니다. 요약의 `Unstarted`는 작업을 실제로 실행하지 않았다는 뜻입니다. 매개변수는 `-vv`를 지정하면 표준 오류로 출력되는 `Adding task` 로그에서 확인할 수 있습니다. v2에서는 실행 계획을 바로 출력합니다. 출력 내용을 한 줄씩 대조할 필요는 없습니다. 작업 순서와 스테이지, 횟수, 클라이언트, 데이터 전송 설정을 확인하세요. 미리 보기에는 현재 조건만 반영되므로 기본값으로 실행할 때, 값을 덮어쓸 때, 작업을 건너뛸 때를 각각 확인하세요.
+
+`--dry-run`은 기기에 연결하지 않습니다. 터치 모드는 별도로 확인하세요. v2에서는 이번 실행에서 게임을 시작한 경우에만 자동으로 다시 로그인합니다. `start_game: false`이면 `"always"`여도 다시 로그인하지 않습니다. 확인 후 스크립트와 예약 작업의 작업 이름 및 `-p` 인수를 변경하세요.
+
+### AI 에이전트에게 설정 변환 요청
+
+```text
+maa --version을 실행하고 <ref>를 해당 버전 태그(Nightly는 nightly)로 바꾸세요. 다음 https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/<ref>/docs/ko-KR/09-migration.md 문서에 따라 v1 설정을 변환해 주세요. 먼저 maa dir config로 설정 디렉터리를 찾아 전체 내용을 읽고, 관련 스크립트와 예약 작업을 확인해 실제로 사용하는 작업과 프로필 조합을 나열해 주세요.
+원본 파일은 모두 보존하고 v2 설정은 새 이름으로 저장해 주세요. 계정, 로그인, 데이터 전송이나 이성 회복제, 오리지늄 등 자원 소모에 관련된 설정은 결정하기 전에 저에게 먼저 물어보세요. 답변에는 계정 정보나 데이터 전송용 사용자 ID 전체를 표시하지 마세요.
+기존 설정은 --dry-run -vv로, 새 설정은 --dry-run으로 미리 보고 같은 질문에는 같은 답변을 사용해 작업과 매개변수를 하나씩 비교해 주세요. 차이점, 확인하지 못한 조건, 미리 보기로 검증할 수 없는 동작을 나열해 주세요. 작업을 실제로 실행하거나 스크립트와 예약 작업을 수정하지 마세요.
+```
 
 ## `cli.toml` 리소스 설정 이전
 

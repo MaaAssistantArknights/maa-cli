@@ -2,10 +2,10 @@
 //!
 //! It only gets fixes for severe problems. New code must not depend on it.
 
-pub mod asst;
+mod asst;
 mod callback;
 mod external;
-pub mod task;
+mod task;
 
 use std::{path::Path, sync::atomic};
 
