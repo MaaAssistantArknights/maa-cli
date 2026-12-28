@@ -7,7 +7,7 @@ use std::{
 
 use jiff::Timestamp;
 use maa_executor::{Executor, device_dir};
-use maa_run_types::{AvdController, DeviceKind, DeviceSpec, RunStatus, Submission, WhenBusy};
+use maa_run_types::{DeviceSpec, RunStatus, Submission, WhenBusy};
 use tokio::{
     sync::{Notify, mpsc, oneshot},
     task::JoinHandle,
@@ -346,34 +346,10 @@ fn check(spec: &DeviceSpec) -> Result<()> {
     for path in core.resources.iter().chain(&core.locks) {
         absolute(path)?;
     }
-    match &spec.device {
-        DeviceKind::Generic(adb) => absolute(&adb.adb.adb_path)?,
-        DeviceKind::Avd {
-            adb,
-            launch,
-            controller,
-        } => {
-            absolute(&adb.adb_path)?;
-            if let Some(launch) = launch {
-                absolute(&launch.emulator)?;
-            }
-            if let AvdController::ModAvd { root: Some(root) } = controller {
-                absolute(root)?;
-            }
-        }
-        DeviceKind::MuMu { instance, .. } | DeviceKind::LdPlayer { instance, .. } => {
-            absolute(&instance.adb_path)?;
-            absolute(&instance.manager)?;
-            absolute(&instance.path)?;
-        }
-        DeviceKind::Waydroid { adb_path, .. } => absolute(adb_path)?,
-        DeviceKind::PlayCover(_) => {}
-    }
-    Ok(())
+    spec.device.paths().try_for_each(absolute)
 }
 
-fn absolute(path: impl AsRef<Path>) -> Result<()> {
-    let path = path.as_ref();
+fn absolute(path: &Path) -> Result<()> {
     if !path.is_absolute() {
         return Err(Error::InvalidSpec(format!(
             "the path {} is not absolute",
@@ -389,7 +365,9 @@ mod tests {
     use std::fs;
 
     use maa_executor::Error as DeviceError;
-    use maa_run_types::{Adb, AdbTouchMode, AvdLaunch, Outcome, PlayTools, TaskState};
+    use maa_run_types::{
+        Adb, AdbTouchMode, AvdController, AvdLaunch, DeviceKind, Outcome, PlayTools, TaskState,
+    };
     use tokio::time::sleep;
 
     use super::*;

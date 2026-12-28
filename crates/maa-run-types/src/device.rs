@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use maa_types::ClientType;
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,35 @@ pub enum DeviceKind {
         touch_mode: AdbTouchMode,
     },
     PlayCover(PlayTools),
+}
+
+impl DeviceKind {
+    /// Returns the program and directory paths used by the device.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        let paths = match self {
+            Self::Generic(adb) => [Some(&adb.adb.adb_path), None, None],
+            Self::Avd {
+                adb,
+                launch,
+                controller,
+            } => [
+                Some(&adb.adb_path),
+                launch.as_ref().map(|launch| &launch.emulator),
+                match controller {
+                    AvdController::ModAvd { root } => root.as_ref(),
+                    AvdController::Adb { .. } => None,
+                },
+            ],
+            Self::MuMu { instance, .. } | Self::LdPlayer { instance, .. } => [
+                Some(&instance.adb_path),
+                Some(&instance.manager),
+                Some(&instance.path),
+            ],
+            Self::Waydroid { adb_path, .. } => [Some(adb_path), None, None],
+            Self::PlayCover(_) => [None; 3],
+        };
+        paths.into_iter().flatten().map(Path::new)
+    }
 }
 
 /// The settings for starting a named Android virtual device.
