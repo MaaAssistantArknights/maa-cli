@@ -2,7 +2,6 @@
 
 pub mod download;
 pub mod error;
-#[cfg(any(feature = "zip", feature = "tar"))]
 pub mod extract;
 pub mod index;
 pub mod installer;

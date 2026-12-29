@@ -7,7 +7,6 @@ use std::{
 };
 
 use indicatif::ProgressBar;
-#[cfg(feature = "zip")]
 use zip::result::ZipError;
 
 use crate::{
@@ -44,13 +43,10 @@ impl<'a, M: FnMut(&Path) -> Option<PathBuf>> Extractor<'a, M> {
         let file = File::open(path)
             .then_with_desc(|| format!("Failed to open archive: {}", path.display()))?;
         match path.file_name().and_then(|n| n.to_str()).unwrap_or("") {
-            #[cfg(feature = "zip")]
             name if name.ends_with(".zip") => self.extract_zip(file),
-            #[cfg(feature = "gz")]
             name if name.ends_with(".tar.gz") || name.ends_with(".tgz") => {
                 self.extract_tar(flate2::read::GzDecoder::new(file))
             }
-            #[cfg(feature = "tar")]
             name if name.ends_with(".tar") => self.extract_tar(file),
             _ => {
                 let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
@@ -96,7 +92,6 @@ impl<'a, M: FnMut(&Path) -> Option<PathBuf>> Extractor<'a, M> {
         .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))
     }
 
-    #[cfg(feature = "zip")]
     fn extract_zip(&mut self, file: File) -> Result<()> {
         let mut archive = zip::ZipArchive::new(file).with_desc("Failed to read zip archive")?;
         for i in 0..archive.len() {
@@ -131,7 +126,6 @@ impl<'a, M: FnMut(&Path) -> Option<PathBuf>> Extractor<'a, M> {
         Ok(())
     }
 
-    #[cfg(feature = "tar")]
     fn extract_tar(&mut self, reader: impl Read) -> Result<()> {
         let mut archive = tar::Archive::new(reader);
         for entry in archive
@@ -154,7 +148,6 @@ impl<'a, M: FnMut(&Path) -> Option<PathBuf>> Extractor<'a, M> {
     }
 }
 
-#[cfg(feature = "zip")]
 impl From<ZipError> for Error {
     fn from(err: ZipError) -> Self {
         match err {
@@ -174,7 +167,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(all(feature = "zip", feature = "tar", feature = "gz"))]
     fn normal_extraction_handles_formats_modes_and_symlinks() {
         use std::io::{Cursor, Write};
 
@@ -260,7 +252,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "zip")]
     #[test]
     fn unsafe_zip_paths_abort_extraction_without_saving_an_index() {
         use std::io::Write;
@@ -295,7 +286,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "zip")]
     #[test]
     fn mapper_filters_and_remaps_files() {
         use std::io::Write;
@@ -339,7 +329,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(feature = "zip", feature = "tar", feature = "gz"))]
     fn broken_unsupported_and_missing_archives_fail() {
         for (name, bytes, expected_kind) in [
             ("broken.zip", b"not a zip".as_slice(), None),
@@ -374,7 +363,7 @@ mod tests {
         assert_eq!(result.unwrap_err().kind(), ErrorKind::Io);
     }
 
-    #[cfg(all(unix, feature = "tar"))]
+    #[cfg(unix)]
     #[test]
     fn extracted_files_replace_existing_ones_and_share_unchanged_ones() {
         use std::os::unix::fs::MetadataExt;

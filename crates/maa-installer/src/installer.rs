@@ -13,11 +13,10 @@ use std::{
 use indicatif::{ProgressBar, ProgressStyle};
 use semver::Version;
 
-#[cfg(any(feature = "zip", feature = "tar"))]
-use crate::extract::Extractor;
 use crate::{
     download::{DownloadOptions, download, etag::download_with_etag},
     error::{Error, ErrorKind, Result, WithDesc},
+    extract::Extractor,
     manifest::{Asset, Manifest},
 };
 
@@ -183,7 +182,6 @@ impl<'a> Installer<'a> {
     }
 
     /// Creates an extractor with this installer's progress style.
-    #[cfg(any(feature = "zip", feature = "tar"))]
     pub fn extractor<'r, M: FnMut(&Path) -> Option<PathBuf>>(&self, mapper: M) -> Extractor<'r, M> {
         Extractor::new(self.progress_style.init_spinner(), mapper)
     }
