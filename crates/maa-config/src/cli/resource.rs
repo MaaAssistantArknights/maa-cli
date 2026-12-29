@@ -234,23 +234,8 @@ impl Remote {
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-pub mod tests {
+mod tests {
     use super::*;
-
-    pub fn example_config() -> Config {
-        Config {
-            auto_update: true,
-            warn_on_update_failure: true,
-            source: ResourceSource::Git(GitConfig {
-                backend: GitBackend::Git,
-                remote: Remote {
-                    url: String::from("https://github.com/MaaAssistantArknights/MaaResource.git"),
-                    branch: Some(String::from("main")),
-                    certificate: None,
-                },
-            }),
-        }
-    }
 
     fn git(config: &Config) -> &GitConfig {
         match config.source() {

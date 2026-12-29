@@ -202,7 +202,10 @@ source <(MAA_COMPLETE=bash maa)
 | `maa device start`、`maa device stop` | [啟動與停止模擬器](04-devices.md#啟動與停止模擬器) |
 | `maa schedule` | 管理[排程執行](07-background.md#排程執行) |
 | `maa daemon`、`maa ps`、`maa watch`、`maa cancel` | 管理[背景服務](07-background.md#背景服務)和任務 |
-| `maa install`、`maa update`、`maa hot-update`、`maa self update` | [安裝](01-install.md)和[更新](08-update.md) |
+| `maa install` | [安裝 MaaCore 和資源](01-install.md#安裝-maacore) |
+| `maa update` | [更新 MaaCore 和資源](08-update.md) |
+| `maa hot-update` | 更新資源和活動資訊，保留目前的 MaaCore 版本 |
+| `maa self update` | 更新指令列工具 maa-cli |
 | `maa activity [用戶端]` | 查看目前開放的活動和關卡，預設為陸服官方版；繁中服請用 `maa activity txwy` |
 | `maa remainder <週期>` | 計算當天在[自訂週期](06-tasks.md#自訂週期)裡的餘數，可用 `--timezone` 指定時區或用戶端 |
 | `maa dir <目錄>` | 印出目錄路徑，例如 `maa dir config` 看設定目錄 |

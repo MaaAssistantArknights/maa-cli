@@ -1,14 +1,14 @@
 # 更新
 
-maa-cli、MaaCore 和游戏资源分别发布。游戏更新后，如果 MAA 无法识别新关卡或新干员，通常只需更新游戏资源。新的自动化功能需要更新 MaaCore，新的命令和配置选项则需要更新 maa-cli。
+游戏更新后，如果 MAA 无法识别新关卡或新干员，通常只需运行 `maa hot-update` 更新资源。新的自动化功能需要更新 MaaCore，新的命令和配置选项则需要更新 maa-cli。
 
 | 命令 | 更新范围 |
 | --- | --- |
-| `maa hot-update` | 游戏资源、活动信息和紧急修复文件 |
+| `maa hot-update` | MaaResource、活动数据和紧急修复文件 |
 | `maa update` | MaaCore 及其配套资源，随后执行与 `maa hot-update` 相同的更新 |
 | `maa self update` | maa-cli 命令行工具 |
 
-用 `maa version` 可查看已安装的 maa-cli 和 MaaCore 版本。通过包管理器安装的组件请用原包管理器更新。游戏资源仍可单独通过 `maa hot-update` 更新。
+用 `maa version` 可查看已安装的 maa-cli 和 MaaCore 版本。通过包管理器安装的组件请用原包管理器更新。无论采用哪种安装方式，都可以用 `maa hot-update` 单独更新资源和活动数据。
 
 更新不会中断正在执行的任务。使用后台服务时，更新 maa-cli 后需等执行中和排队中的任务全部结束，再[手动重启后台服务](07-background.md#更新-maa-cli-之后)。
 
@@ -21,7 +21,7 @@ MaaCore 和 maa-cli 各自选择更新通道，默认都使用稳定版。
 | MaaCore | `Stable`、`Beta`、`Alpha`（仅 Windows） | `core.channel` |
 | maa-cli | `Stable`、`Beta`、`Nightly`（每日构建） | `cli.channel` |
 
-命令行指定的通道只对本次操作生效。例如，`maa update beta` 更新到 MaaCore 预发行版，`maa self update beta` 更新到 maa-cli 预发行版。两条命令互不影响。
+在命令行指定通道只对本次操作生效。例如，`maa self update beta` 从 Beta 通道更新 maa-cli，不影响 MaaCore，也不会修改 `cli.toml`。
 
 `maa self update` 默认只安装更高的版本。从预发行版回退到版本号较低的稳定版时，需指定 `--force`。
 
@@ -31,17 +31,14 @@ maa self update stable --force
 
 ## 更新设置
 
-更新设置保存在[配置目录](03-profile.md#配置目录)下的 `cli.toml` 中，对所有 profile 生效。未指定的选项沿用默认值。以下配置将 MaaCore 的默认通道设为 `Beta`，并在执行任务前自动更新游戏资源。
+更新设置保存在[配置目录](03-profile.md#配置目录)下的 `cli.toml` 中，对所有 profile 生效。未指定的选项沿用默认值。例如，要在执行任务前自动更新 MaaResource，只需添加以下设置：
 
 ```toml
-[core]
-channel = "Beta"
-
 [resource]
 auto_update = true
 ```
 
-`[core]` 和 `[cli]` 分别控制两个程序的版本和下载来源。`[resource]` 与 `[hot_update]` 分别控制游戏资源和活动信息等文件的更新，二者的检查时机和失败处理方式不同。各项设置的完整写法见[示例配置][example-config]。
+`[core]` 和 `[cli]` 分别控制两个程序的版本和下载来源。`[resource]` 控制 MaaResource 的更新，`[hot_update]` 控制活动数据和紧急修复文件的更新。二者的检查时机和失败处理方式不同。各项设置的完整写法见[示例配置][example-config]。
 
 ## MaaCore
 
@@ -123,13 +120,13 @@ check_interval = 600
 
 ## 活动信息
 
-`[hot_update]` 控制活动信息和少量紧急修复文件的更新。活动信息记录各区服的活动开放时间，供 [`on_side_story` 条件](06-tasks.md#条件)判断。
+`[hot_update]` 控制两类文件的更新。活动数据（`StageActivityV2.json`）记录各区服的活动开放时间，供 `maa activity` 查询和 [`on_side_story` 条件](06-tasks.md#条件)判断。紧急修复文件（`tasks.json`）用于修正 MaaCore 的任务定义。
 
 即使 `resource.auto_update` 关闭，maa-cli 仍会在执行任务前检查这些文件。`--dry-run` 和 `maa closedown` 不触发检查。自动下载失败时，maa-cli 会发出警告并继续使用本地文件。如果本地没有可用的活动信息，依赖活动条件的任务仍会[报错](10-faq.md#the-activities-of-the-game-are-unknown)。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api"` | 活动信息和紧急修复文件的下载地址 |
+| `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api"` | 活动数据和紧急修复文件的下载地址 |
 | `check_interval` | `600` | 检查更新的最短间隔（秒）。设为 `0` 时每次都检查 |
 
 此处的 `check_interval` 同样适用于手动执行的 `maa hot-update`。手动更新这些文件失败时，命令会报错退出。
@@ -138,7 +135,7 @@ check_interval = 600
 
 不同组件使用不同的下载地址。可根据日志中下载较慢或无法访问的地址调整配置。
 
-- MaaCore 或 maa-cli 的 GitHub Releases 安装包下载缓慢时，可在 `cli.toml` 顶层设置 `github_proxy`。该项必须写在所有表头之前。maa-cli 会在安装包地址前加上指定前缀，例如 `github_proxy = "https://gh-proxy.org/"`。代理可能篡改下载文件，请只使用可信的代理。
+- MaaCore 或 maa-cli 的 GitHub Releases 安装包下载缓慢时，可在 `cli.toml` 顶层设置 `github_proxy`。该项必须写在所有表头之前。maa-cli 会在安装包地址前加上指定前缀。代理可能篡改下载文件，请只使用可信的代理。
 - 无法查询版本时，修改相应组件的 `api_url`。更换安装包下载地址不会改变版本查询地址。
 - MaaResource 下载缓慢时，可将 [Git 仓库地址](#git)换成镜像地址，或改用 [Mirror酱](#mirror酱)。
 

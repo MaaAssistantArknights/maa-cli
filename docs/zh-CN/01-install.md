@@ -1,8 +1,8 @@
 # 安装
 
-运行任务需要两个组件。maa-cli 提供命令行工具 `maa`，负责读取配置和安排任务。MaaCore 负责识别游戏画面和操作设备，运行时需要配套的游戏资源。
+运行任务需要两个组件。maa-cli 提供命令行工具 `maa`，负责读取配置和安排任务。MaaCore 负责识别游戏画面和操作设备，运行时需要配套的资源。
 
-本指南适用于 maa-cli 0.8。如果稳定版仍为 0.7，请选择 `beta` 通道。已有 0.7 配置的用户可先查阅[升级指南](09-migration.md)。
+本指南适用于 maa-cli 0.8。已有 0.7 配置的用户请先查阅[升级指南](09-migration.md)。
 
 ## 安装 maa-cli
 
@@ -10,41 +10,30 @@
 
 ### 安装脚本
 
-脚本默认安装稳定版。如需安装预发行版，请直接使用对应平台的 `beta` 命令。
+安装脚本默认下载最新稳定版。
 
 #### Linux 和 macOS
 
 Linux 预编译包要求 glibc 2.39 或更高版本（如 Ubuntu 24.04）。可用 `ldd --version` 查看本机版本。glibc 版本较低时，建议使用 [Homebrew](#包管理器) 或[从源码编译](#从源码编译)。
 
-以下命令安装稳定版。
+在终端中执行：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash
 ```
 
-安装预发行版时，通过 `--channel` 选择 `beta` 通道。
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --channel beta
-```
-
-默认安装目录为 `~/.local/bin`。在脚本参数中加上 `--dir ~/bin` 可改为安装到 `~/bin`。如果安装目录不在 `PATH` 中，请按脚本提示将其加入 `PATH`。
+默认安装目录为 `~/.local/bin`。如果该目录不在 `PATH` 中，请按脚本提示将其加入 `PATH`。
 
 #### Windows
 
-在 PowerShell 中下载 `install.ps1`。
+在 PowerShell 中执行：
 
 ```powershell
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.ps1" -OutFile install.ps1
+.\install.ps1
 ```
 
-运行 `.\install.ps1` 安装稳定版。安装预发行版时，使用 `-Channel` 选项。
-
-```powershell
-.\install.ps1 -Channel beta
-```
-
-默认安装目录为 `%LOCALAPPDATA%\Programs\maa-cli`，可通过 `-InstallDir "C:\Tools"` 指定其他目录。脚本会将安装目录加入用户的 `PATH`，重新打开终端后生效。
+默认安装目录为 `%LOCALAPPDATA%\Programs\maa-cli`。脚本会将安装目录加入用户的 `PATH`，重新打开终端后生效。
 
 #### 验证安装
 
@@ -52,7 +41,26 @@ Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/
 maa --version
 ```
 
-此命令只检查命令行工具。确认版本号以 `0.8.` 开头后，继续[安装 MaaCore](#安装-maacore)。
+看到 maa-cli 的版本号后，继续[安装 MaaCore](#安装-maacore)。
+
+<details>
+<summary>指定安装目录或安装预发行版</summary>
+
+在 Linux 和 macOS 上，用 `--dir` 指定安装目录。例如，安装到 `~/bin`：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --dir ~/bin
+```
+
+在 Windows 上，下载 `install.ps1` 后，用 `-InstallDir` 指定安装目录：
+
+```powershell
+.\install.ps1 -InstallDir "C:\Tools"
+```
+
+如需试用预发行版，请先查看对应版本的[发布说明](https://github.com/MaaAssistantArknights/maa-cli/releases)。在上述命令末尾加上 `--channel beta`（Linux、macOS）或 `-Channel beta`（Windows）即可选择 Beta 通道。
+
+</details>
 
 <details>
 <summary>预编译包支持的平台和测试范围</summary>
@@ -72,16 +80,51 @@ maa --version
 
 ### 包管理器
 
-| 包管理器 | 平台 | 安装或运行命令 |
-| --- | --- | --- |
-| [Homebrew][homebrew] | macOS、Linux | `brew install MaaAssistantArknights/tap/maa-cli` |
-| [winget][winget] | Windows | `winget install maa-cli` |
-| [AUR][aur] | Arch Linux | `yay -S maa-cli` |
-| [Nix][nix] | Linux、macOS | `nix run nixpkgs#maa-cli -- --help` |
+包管理器提供的版本可能落后于 GitHub Releases。请使用原包管理器更新 maa-cli。MaaCore 的更新方式取决于其[安装来源](#安装-maacore)。
 
-包管理器中的版本可能落后于 GitHub Releases。通过 Homebrew 安装预发行版时，将包名换成 `MaaAssistantArknights/tap/maa-cli-beta`。预发行版和稳定版不能同时安装。
+#### Homebrew
 
-winget 安装的命令名为 `maa-cli`，下文的 `maa install` 应写成 `maa-cli install`。Nix 的 `nix run` 只临时运行程序，后续命令中的 `maa` 应替换为 `nix run nixpkgs#maa-cli --`。
+在 macOS 和 Linux 上，可通过 [MAA 的 Homebrew tap][homebrew] 安装稳定版：
+
+```bash
+brew install MaaAssistantArknights/tap/maa-cli
+```
+
+运行 `brew upgrade maa-cli` 更新。稳定版 `maa-cli` 和预发行版 `maa-cli-beta` 不能同时安装。
+
+#### WinGet
+
+在 Windows 上，可通过 [WinGet][winget] 安装：
+
+```powershell
+winget install maa-cli
+```
+
+安装后的命令名是 `maa-cli`。阅读后续章节时，请将命令中的 `maa` 替换为 `maa-cli`，例如 `maa-cli version`。
+
+使用 `winget upgrade maa-cli` 更新，使用 `winget uninstall maa-cli` 卸载。
+
+#### Arch Linux（AUR）
+
+在 Arch Linux 上，可从 [AUR][aur] 安装 maa-cli。以 `yay` 为例：
+
+```bash
+yay -S maa-cli
+```
+
+MaaCore 可以用 `maa install` 安装官方预编译版，也可以选择 AUR 中的 [maa-assistant-arknights][aur-core]。如果选择官方预编译版，maa-cli 随系统一起升级（`yay -Syu`），MaaCore 则用 `maa update` 单独更新。
+
+#### Nix
+
+在 Linux 和 macOS 上，[nixpkgs 中的 maa-cli][nix] 已包含 MaaCore 和资源。启用 `nix-command` 和 `flakes` 后，可将 maa-cli 安装到当前用户的 Nix profile：
+
+```bash
+nix profile install nixpkgs#maa-cli
+```
+
+使用 `nix profile upgrade maa-cli` 一并更新 maa-cli 和 MaaCore。
+
+如果只想临时运行，可以用 `nix run nixpkgs#maa-cli -- version` 查看版本。采用这种方式时，后续命令中的 `maa` 都要替换为 `nix run nixpkgs#maa-cli --`。
 
 ### 从源码编译
 
@@ -113,15 +156,16 @@ Windows 上的 MaaCore 依赖 Visual C++ 运行库。尚未安装时，请以管
 winget install --id Microsoft.VCRedist.2015+.x64 -e
 ```
 
-通过 AUR 安装 maa-cli 时，使用 `yay -S maa-assistant-arknights` 安装 MaaCore。Nix 的 maa-cli 包已包含 MaaCore。这两种方式均无需执行 `maa install`。
+安装和更新 MaaCore 时，按下表选择对应的命令。
 
-其他安装方式可直接由 maa-cli 下载并安装 MaaCore 和游戏资源。
+| MaaCore 来源 | 安装 | 更新 |
+| --- | --- | --- |
+| 官方预编译版 | `maa install` | `maa update` |
+| 官方预编译版（WinGet 用户） | `maa-cli install` | `maa-cli update` |
+| AUR | `yay -S maa-assistant-arknights` | 随系统更新（`yay -Syu`） |
+| Nix | 随 maa-cli 安装 | `nix profile upgrade maa-cli` |
 
-```bash
-maa install
-```
-
-安装后，`maa version` 应同时列出 maa-cli 和 MaaCore 的版本。下载异常时可查阅[下载与更新问题](10-faq.md#下载-maacore-或资源失败)。
+使用 `maa install` 安装时，maa-cli 还会执行与 [`maa hot-update`](08-update.md) 相同的更新。安装后运行 `maa version`，应同时看到 maa-cli 和 MaaCore 的版本。下载异常时可查阅[下载与更新问题](10-faq.md#下载-maacore-或资源失败)。
 
 ## 下一步
 
@@ -130,4 +174,5 @@ maa install
 [homebrew]: https://github.com/MaaAssistantArknights/homebrew-tap/
 [winget]: https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MaaAssistantArknights/maa-cli/
 [aur]: https://aur.archlinux.org/packages/maa-cli/
+[aur-core]: https://aur.archlinux.org/packages/maa-assistant-arknights/
 [nix]: https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix

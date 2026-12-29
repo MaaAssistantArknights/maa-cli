@@ -16,12 +16,7 @@ If you use the background service, wait for all tasks to finish after updating m
 
 ## Release channels
 
-MaaCore and maa-cli default to stable releases. A channel on the command line applies only to that update:
-
-```bash
-maa update beta
-maa self update nightly
-```
+MaaCore and maa-cli both default to stable releases. A channel specified on the command line applies only to that update. For example, `maa self update beta` updates maa-cli from the Beta channel without changing MaaCore or `cli.toml`.
 
 | Component | Available channels |
 | --- | --- |
@@ -40,12 +35,9 @@ maa self update stable --force
 
 Create `cli.toml` in your [configuration directory](03-profile.md#configuration-directory). Include only the settings you want to change. See the [annotated example][example-config] for the full configuration.
 
-For example, use the `Beta` channel for MaaCore by default and automatically refresh resources before running tasks:
+To update MaaResource automatically before running tasks, add the following setting:
 
 ```toml
-[core]
-channel = "Beta"
-
 [resource]
 auto_update = true
 ```
@@ -59,7 +51,7 @@ By default, maa-cli and resources download from GitHub. MaaCore also has several
 For slow MaaCore or maa-cli downloads, set `github_proxy` at the top of `cli.toml`, before any `[table]` headers. maa-cli prepends it to GitHub download URLs. Only use a proxy you trust: a proxy can tamper with downloaded files.
 
 ```toml
-github_proxy = "https://gh-proxy.org/"
+# github_proxy = "https://proxy.example.com/"
 ```
 
 - Slow resource downloads: Change the [Git](#git) `url` to a mirror repository or switch to [MirrorChyan](#mirrorchyan).
@@ -111,7 +103,7 @@ By default, maa-cli downloads resources using Git. To change the repository or b
 type = "git"
 backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
-branch = "main"
+# branch = "main"
 # ssh_key = "~/.ssh/id_ed25519"
 ```
 

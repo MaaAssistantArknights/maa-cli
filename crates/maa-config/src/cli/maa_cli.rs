@@ -89,19 +89,8 @@ impl Default for CLIComponents {
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-pub mod tests {
+mod tests {
     use super::*;
-
-    pub fn example_config() -> Config {
-        Config {
-            channel: Channel::Nightly,
-            api_url: "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/maa-cli@vversion/"
-                .to_string(),
-            download_url: "https://github.com/MaaAssistantArknights/maa-cli/releases/download/"
-                .to_string(),
-            components: CLIComponents { binary: false },
-        }
-    }
 
     #[test]
     fn urls_and_component_defaults_from_toml() {

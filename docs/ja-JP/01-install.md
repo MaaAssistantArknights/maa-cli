@@ -1,6 +1,6 @@
 # インストール
 
-まずコマンドラインツールの maa-cli を、次に[タスクを実行する MaaCore とゲームリソースをインストール](#maacore-のインストール)します。
+まずコマンドラインツールの maa-cli を、次に[タスクを実行する MaaCore とリソースをインストール](#maacore-のインストール)します。
 
 ## maa-cli のインストール
 
@@ -39,19 +39,21 @@ maa --version
 ```
 
 <details>
-<summary>プレリリース版の導入とインストール先の指定</summary>
+<summary>インストール先の指定とプレリリース版の導入</summary>
 
-Linux と macOS では `--channel` で更新チャネルを、`--dir` でインストール先を指定します。プレリリース版を `~/bin` に入れる例です。
+Linux と macOS では `--dir` でインストール先を指定します。たとえば、`~/bin` にインストールするには次のコマンドを実行します。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --channel beta --dir ~/bin
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --dir ~/bin
 ```
 
-Windows では `install.ps1` をダウンロードし、`-Channel` と `-InstallDir` で更新チャネルとインストール先を指定します。
+Windows では `install.ps1` をダウンロードし、`-InstallDir` でインストール先を指定します。
 
 ```powershell
-.\install.ps1 -Channel beta -InstallDir "C:\Tools"
+.\install.ps1 -InstallDir "C:\Tools"
 ```
+
+プレリリース版を試す場合は、先に該当バージョンの[リリースノート](https://github.com/MaaAssistantArknights/maa-cli/releases)を確認してください。上のコマンドの末尾に Linux と macOS では `--channel beta`、Windows では `-Channel beta` を追加します。
 
 </details>
 
@@ -75,18 +77,51 @@ Windows では `install.ps1` をダウンロードし、`-Channel` と `-Install
 
 ### パッケージマネージャー
 
-GitHub Releases での公開からパッケージの更新までに時間がかかることがあります。
+パッケージの公開は GitHub Releases より遅れることがあります。maa-cli の更新にはインストール時と同じパッケージマネージャーを使います。MaaCore については「[MaaCore のインストール](#maacore-のインストール)」を参照してください。
 
-| パッケージマネージャー | OS | コマンド |
-| --- | --- | --- |
-| [Homebrew][homebrew] | macOS と Linux | `brew install MaaAssistantArknights/tap/maa-cli` |
-| [winget][winget] | Windows | `winget install maa-cli` |
-| [AUR][aur] | Arch Linux | `yay -S maa-cli` |
-| [Nix][nix] | Linux と macOS | `nix run nixpkgs#maa-cli -- --help` |
+#### Homebrew
 
-- Homebrew：プレリリース版 `maa-cli-beta` と安定版は併用できません。
-- winget：本ガイドの `maa` は `maa-cli` に読み替えてください（例：`maa-cli install`）。
-- Nix：`nix run` は一時的に実行するだけでインストールはしません。本ガイドの `maa` は `nix run nixpkgs#maa-cli --` に読み替えてください。
+macOS と Linux では [MAA の Homebrew tap][homebrew] から安定版をインストールできます。
+
+```bash
+brew install MaaAssistantArknights/tap/maa-cli
+```
+
+更新には `brew upgrade maa-cli` を使います。安定版の `maa-cli` とプレリリース版の `maa-cli-beta` は同時にインストールできません。
+
+#### WinGet
+
+Windows では [WinGet][winget] でインストールできます。
+
+```powershell
+winget install maa-cli
+```
+
+コマンド名は `maa-cli` です。以降のコマンドでは `maa` を `maa-cli` に読み替えてください。たとえば、バージョンの確認には `maa-cli version` を使います。
+
+更新には `winget upgrade maa-cli`、アンインストールには `winget uninstall maa-cli` を使います。
+
+#### Arch Linux (AUR)
+
+Arch Linux では [AUR][aur] から maa-cli をインストールできます。ここでは `yay` を使います。
+
+```bash
+yay -S maa-cli
+```
+
+MaaCore は `maa install` で公式ビルドをダウンロードするか、AUR から [maa-assistant-arknights][aur-core] をインストールします。公式ビルドを選んだ場合、maa-cli は `yay -Syu` で、MaaCore は `maa update` で更新します。
+
+#### Nix
+
+Linux と macOS で使える [nixpkgs の maa-cli][nix] には MaaCore とリソースが含まれています。`nix-command` と `flakes` を有効にして、ユーザーの Nix プロファイルにインストールします。
+
+```bash
+nix profile install nixpkgs#maa-cli
+```
+
+`nix profile upgrade maa-cli` で maa-cli と MaaCore をまとめて更新できます。
+
+インストールせずに試す場合は `nix run nixpkgs#maa-cli -- version` でバージョンを確認できます。以降のコマンドでは `maa` を `nix run nixpkgs#maa-cli --` に読み替えてください。
 
 ### ソースからのビルド
 
@@ -110,26 +145,22 @@ cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git
 
 ## MaaCore のインストール
 
-AUR または Nix を使う場合、`maa install` は不要です。
-
-- **Arch Linux（AUR）**：`yay -S maa-assistant-arknights` で MaaCore をインストールします。
-- **Nix**：maa-cli パッケージに MaaCore が含まれています。
-
-それ以外の場合は次の手順に従ってください。
-
 **Windows** では Visual C++ ランタイムが必要です。未導入の場合は管理者として PowerShell を開き、次のコマンドを実行します。ARM64 端末では `x64` を `arm64` に変更してください。
 
 ```powershell
 winget install --id Microsoft.VCRedist.2015+.x64 -e
 ```
 
-次のコマンドで MaaCore とリソースをインストールします。
+MaaCore の入手元に応じてインストールと更新のコマンドを選びます。
 
-```bash
-maa install
-```
+| MaaCore の入手元 | インストール | 更新 |
+| --- | --- | --- |
+| 公式ビルド | `maa install` | `maa update` |
+| 公式ビルド（WinGet を使用する場合） | `maa-cli install` | `maa-cli update` |
+| AUR | `yay -S maa-assistant-arknights` | システムの更新時 (`yay -Syu`) |
+| Nix | maa-cli に同梱 | `nix profile upgrade maa-cli` |
 
-ダウンロードが遅い場合や失敗する場合は「[ダウンロードが遅いとき](08-update.md#ダウンロードが遅いとき)」を参照してください。
+`maa install` は [`maa hot-update`](08-update.md) と同じ更新も行います。インストール後、`maa version` で maa-cli と MaaCore の両方のバージョンを確認してください。ダウンロードが遅い場合や失敗する場合は「[ダウンロードが遅いとき](08-update.md#ダウンロードが遅いとき)」を参照してください。
 
 ## 次のステップ
 
@@ -138,4 +169,5 @@ maa install
 [homebrew]: https://github.com/MaaAssistantArknights/homebrew-tap/
 [winget]: https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MaaAssistantArknights/maa-cli/
 [aur]: https://aur.archlinux.org/packages/maa-cli/
+[aur-core]: https://aur.archlinux.org/packages/maa-assistant-arknights/
 [nix]: https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix

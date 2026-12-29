@@ -16,12 +16,7 @@ maa self update # maa-cli 자체 업데이트
 
 ## 업데이트 채널
 
-MaaCore와 maa-cli는 기본적으로 안정 버전을 사용합니다. 명령줄에서 지정한 채널은 이번 업데이트에만 적용됩니다.
-
-```bash
-maa update beta
-maa self update nightly
-```
+MaaCore와 maa-cli는 기본적으로 안정 버전을 사용합니다. 명령줄에서 지정한 채널은 이번 업데이트에만 적용됩니다. 예를 들어 `maa self update beta`는 Beta 채널에서 maa-cli만 업데이트하며 MaaCore나 `cli.toml`은 변경하지 않습니다.
 
 | 구성 요소 | 선택 가능한 채널 |
 | --- | --- |
@@ -40,12 +35,9 @@ maa self update stable --force
 
 [설정 디렉터리](03-profile.md#설정-디렉터리)에 `cli.toml`을 만들고 변경할 옵션만 작성하세요. 전체 설정과 주석은 [설정 예제][example-config]를 참고하세요.
 
-다음은 MaaCore의 기본 채널을 `Beta`로 지정하고 작업 실행 전에 리소스를 자동으로 업데이트하는 예입니다.
+작업 실행 전에 MaaResource를 자동으로 업데이트하려면 다음 설정을 추가하세요.
 
 ```toml
-[core]
-channel = "Beta"
-
 [resource]
 auto_update = true
 ```
@@ -59,7 +51,7 @@ maa-cli와 리소스는 기본적으로 GitHub에서 다운로드합니다. MaaC
 MaaCore나 maa-cli 다운로드가 느리면 `cli.toml` 최상위(모든 `[테이블 이름]` 앞)에 `github_proxy`를 설정하세요. maa-cli가 GitHub 다운로드 주소 앞에 이 값을 붙입니다. 프록시가 다운로드 파일을 변조할 수 있으므로 신뢰할 수 있는 프록시만 사용하세요.
 
 ```toml
-github_proxy = "https://gh-proxy.org/"
+# github_proxy = "https://proxy.example.com/"
 ```
 
 - 리소스 다운로드가 느리면 [Git](#git)의 `url`을 미러 저장소 주소로 변경하거나 [MirrorChyan](#mirrorchyan)을 사용하세요.
@@ -111,7 +103,7 @@ MaaCore 기본 리소스는 버전별로 함께 배포됩니다. 게임 업데�
 type = "git"
 backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
-branch = "main"
+# branch = "main"
 # ssh_key = "~/.ssh/id_ed25519"
 ```
 

@@ -29,6 +29,6 @@ maa-cli 是 [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights
 
 - [設定](03-profile.md)：尋找設定檔，選擇遊戲用戶端和帳號，設定資料回報。
 - [裝置](04-devices.md)：連接實機或模擬器，設定模擬器的啟動方式、螢幕擷取與觸控。
-- [更新](08-update.md)：分別更新 maa-cli、MaaCore 和遊戲資源，選擇更新通道和下載來源。
+- [更新](08-update.md)：分別更新 maa-cli、MaaCore 和資源，選擇更新通道和下載來源。
 - [從 0.7 升級](09-migration.md)：移轉舊版設定，匯入 WPF GUI 的任務。
 - [常見問題](10-faq.md)：排除連線、設定和下載問題，或向開發者回報。

@@ -26,56 +26,41 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
-    /// Install maa maa_core and resources
+    /// Install MaaCore and resources
     ///
-    /// This command will install maa-core and resources
-    /// by downloading prebuilt packages.
-    /// Note: If the maa-core and resource are already installed,
-    /// please update them by `maa-cli update`.
-    /// Note: If you want to install maa-run, please use `maa-cli self install`.
+    /// This also performs the same updates as `maa hot-update`.
+    /// To update an existing installation, use `maa update`.
     #[cfg(feature = "core_installer")]
     Install {
         #[command(flatten)]
         common: config::cli::maa_core::CommonArgs,
-        /// Force to install even if the maa and resource already exists
-        ///
-        /// If the maa-core and resource already exists,
-        /// we will not install them again by default.
-        /// If you want to install them again, please use this flag.
-        /// This flag is useful when the installation is failed,
-        /// and you want to install them again.
-        /// If you want to update the maa-core or resource,
-        /// please use `maa-cli update` instead.
+        /// Reinstall MaaCore even if it is already installed
         #[arg(short, long)]
         force: bool,
     },
-    /// Update maa maa_core and resources
+    /// Update MaaCore and resources
     ///
-    /// This command will update maa-core and resources
-    /// by downloading prebuilt packages.
-    /// If the version of maa-core is not newer,
-    /// we will not update it.
-    /// Note: If the maa-core and resource are not installed,
-    /// please install them by `maa-cli install`.
+    /// This also performs the same updates as `maa hot-update`, even if
+    /// MaaCore is already up to date.
+    /// If a package manager maintains MaaCore, use it to update MaaCore
+    /// and run `maa hot-update` separately.
     #[cfg(feature = "core_installer")]
     Update {
         #[command(flatten)]
         common: config::cli::maa_core::CommonArgs,
     },
-    /// Manage maa-cli self
+    /// Manage maa-cli itself
     ///
-    /// This command is used to manage maa-cli self and maa-run.
-    /// Note: If you want to install or update maa-core and resource,
-    /// please use `maa-cli install` or `maa-cli update` instead.
+    /// Use `maa self update` to update the command-line tool.
+    /// Use `maa update` to update MaaCore and resources.
     #[cfg(feature = "cli_installer")]
     #[command(subcommand, name = "self")]
     SelfC(SelfCommand),
-    /// Hot update for resource
+    /// Update resources and activity data
     ///
-    /// Update MaaResource using Git or MirrorChyan.
-    /// Note: the basic resource installed with maa-core will not be updated.
-    ///
-    /// Configure the resource source and credentials in cli.toml.
+    /// This checks for new activity data and urgent task fixes, then updates MaaResource.
+    /// MaaCore and its bundled resources remain unchanged.
+    /// Configure these downloads in the `[hot_update]` and `[resource]` sections of `cli.toml`.
     HotUpdate,
     /// Print path of maa directories
     ///
@@ -414,10 +399,9 @@ pub(crate) enum MigrateCommand {
 #[derive(Subcommand)]
 #[command(name = "self")]
 pub(crate) enum SelfCommand {
-    /// Update maa-cli self
+    /// Update the maa-cli executable in place
     ///
-    /// This command will download prebuilt binary of maa-cli,
-    /// and install them to it current directory.
+    /// If you installed maa-cli with a package manager, use it to update maa-cli.
     Update {
         #[command(flatten)]
         common: config::cli::maa_cli::CommonArgs,

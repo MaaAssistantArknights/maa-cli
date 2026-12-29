@@ -34,7 +34,7 @@ maa-cli 支持 Windows、macOS 和 Linux。除了在命令行执行理智作战�
 - [设备管理](docs/zh-CN/04-devices.md)支持安卓真机、模拟器和 PlayCover。Windows 版 MuMu、雷电模拟器及 Android Emulator 提供专用控制器，支持截图加速。
 - [定时计划](docs/zh-CN/07-background.md#定时运行)可在每天指定的时间执行任务，配合模拟器自动启停实现无人值守运行。
 - [后台服务](docs/zh-CN/07-background.md#后台服务)支持同一设备上的任务排队、多设备并行和设备连接复用。任务提交后可在其他终端查看进度或取消执行。
-- [安装和更新](docs/zh-CN/08-update.md)支持分别管理 maa-cli、MaaCore 和游戏资源。
+- [安装和更新](docs/zh-CN/08-update.md)支持分别更新 maa-cli 和 MaaCore，也可以单独更新资源和活动数据。
 
 ## 快速开始
 

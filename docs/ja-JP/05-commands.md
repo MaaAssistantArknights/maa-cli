@@ -202,7 +202,10 @@ source <(MAA_COMPLETE=bash maa)
 | `maa device start`、`maa device stop` | [エミュレーターの起動と停止](04-devices.md#エミュレーターの起動と停止) |
 | `maa schedule` | [定期実行](07-background.md#定期実行)の管理 |
 | `maa daemon`、`maa ps`、`maa watch`、`maa cancel` | [バックグラウンドサービス](07-background.md#バックグラウンドサービス)とタスクの管理 |
-| `maa install`、`maa update`、`maa hot-update`、`maa self update` | [インストール](01-install.md)と[更新](08-update.md) |
+| `maa install` | [MaaCore とリソースをインストール](01-install.md#maacore-のインストール) |
+| `maa update` | [MaaCore とリソースを更新](08-update.md) |
+| `maa hot-update` | MaaCore のバージョンを変えずにリソースとイベント情報を更新 |
+| `maa self update` | コマンドラインツール maa-cli を更新 |
 | `maa activity [クライアント]` | 開催中のイベントと開放中のステージを表示。既定は中国大陸公式版（日本版は `maa activity YoStarJP`） |
 | `maa remainder <周期>` | [独自の周期](06-tasks.md#独自の周期)で当日の余りを計算し、`--timezone` でタイムゾーンやクライアントを指定できる |
 | `maa dir <ディレクトリ>` | ディレクトリのパスを表示（例：`maa dir config` で設定ディレクトリ） |
