@@ -105,8 +105,6 @@ type = "Waydroid"
 
 기본적으로 maa-cli가 Waydroid를 자동으로 실행하고 연결 주소를 가져옵니다. 게임을 시작할 때는 연결 전에 `waydroid app launch`를 실행합니다. 로그인과 계정 전환은 MaaCore가 처리합니다. 게임만 종료할 때는 ADB를 사용합니다.
 
-Waydroid를 다시 시작한 뒤에도 `adb devices`에 해당 주소가 `offline`으로 표시되면 `adb disconnect <주소>`를 실행한 후 다시 시도하세요.
-
 예약 작업이나 백그라운드 서비스는 그래픽 데스크톱 환경에서 터미널을 열어 설정하세요. 자세한 내용은 [실행 환경](07-background.md#실행-환경)을 참고하세요.
 
 ## Android Emulator

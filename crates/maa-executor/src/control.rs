@@ -189,7 +189,8 @@ impl Control {
         started_env: &mut bool,
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
-        let target = if may_start.env || may_start.game {
+        let starting = may_start.env || may_start.game;
+        let target = if starting {
             self.ensure_running(may_start, started_env).await?
         } else {
             self.current_target().await?
@@ -209,6 +210,13 @@ impl Control {
             {
                 loaded.state = State::Broken;
             }
+        }
+        if starting
+            && self.connected().is_none()
+            && let (Environment::Waydroid(device), Target::Waydroid { address }) =
+                (&self.env, &target)
+        {
+            device.prepare_adb(address).await?;
         }
         self.connect(target, on_message).await
     }

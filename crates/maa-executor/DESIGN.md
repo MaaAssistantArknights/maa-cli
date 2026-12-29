@@ -44,7 +44,7 @@ Fight       start → 消息 → Finished
 
 设备决定如何打开和关闭游戏。默认由 MaaCore 的 `StartUp` 和 `CloseDown` 完成。PlayCover 的连接端口在游戏打开后才可用，因此由执行器先打开应用，关闭仍交给 PlayTools。
 
-Waydroid 在已有会话中用 `waydroid app launch` 打开游戏，让依赖游戏窗口的控制器可以连接。MaaCore 的 `StartUp` 仍可启动游戏，保留切号失败后重启的能力。切号和重登可以复用连接。执行器将 `adb_path` 和会话地址交给控制器，只在单独关闭游戏时直接调用 ADB 执行 `am force-stop`。
+Waydroid 在已有会话中用 `waydroid app launch` 打开游戏，让依赖游戏窗口的控制器可以连接。MaaCore 的 `StartUp` 仍可启动游戏，保留切号失败后重启的能力。切号和重登可以复用连接。单独关闭游戏用当前会话的 ADB 地址执行 `am force-stop`。
 
 ### AVD 的识别和停止
 
@@ -57,6 +57,8 @@ AVD 的地址由设置决定，因此启动之前就可以按地址排队和加�
 `DeviceSpec` 在一次打开期间不变。`Target` 只记录可能变化的实例信息。MuMu 和 Waydroid 记录 ADB 地址，雷电记录进程 ID，其他设备使用固定目标。`connect_to` 将设备设置和运行时目标合成 Worker 的 `Connection`。
 
 启动环境时，执行器从等待启动完成的结果中取得 `Target`。直接连接时，`Environment::target` 只读取当前实例信息。模拟器报告 Android 仍在启动时，地址或进程 ID 可能已经可用，因此查询结果分别保留启动状态和连接参数。
+
+Waydroid 重启后可能复用原来的 IP。若 ADB 仍保留同一地址的离线连接，`adb connect` 可能报告已连接，MaaCore 却无法读取 UUID。因此在启动后新建控制器连接前，执行器清理该地址的离线连接。单独启动环境和复用连接时都不需要这一步。
 
 ### Windows 模拟器的连接
 

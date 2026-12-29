@@ -105,8 +105,6 @@ type = "Waydroid"
 
 maa-cli 預設會自動啟動 Waydroid 並取得連線位址。需要啟動遊戲時，maa-cli 先用 `waydroid app launch` 開啟用戶端，再由 MaaCore 登入和切換帳號。單獨關閉遊戲時使用 ADB。
 
-若 Waydroid 重新啟動後，`adb devices` 仍將該位址列為 `offline`，可先執行 `adb disconnect <位址>` 再重試。
-
 設定排程任務或背景服務時，請在圖形桌面的終端機中操作，詳見[執行環境](07-background.md#執行環境)。
 
 ## Android Emulator

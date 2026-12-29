@@ -1524,11 +1524,18 @@ mod tests {
         async fn switching_accounts_reuses_the_game() {
             let program = Program::new();
             let (mut device, fake) = open(&program, START_WAYDROID);
+            fake.write("adb", "192.168.240.112:5555 offline");
+            fake.write("disconnect", ": > adb");
             let mut plan = plan(&[("first", &["a"]), ("second", &["a"])]);
             plan.environment = AUTO;
             let status = execute(&mut device, plan).await;
             assert_eq!(outcome(&status), Outcome::Succeeded, "{status:?}");
-            assert_eq!(fake.calls(), format!("{START}{LAUNCH}{STOP}"));
+            let disconnect = "/custom path/adb disconnect 192.168.240.112:5555\n";
+            assert_eq!(fake.calls(), format!("{START}{LAUNCH}{disconnect}{STOP}"));
+            assert_eq!(
+                fake.queries().matches("/custom path/adb devices").count(),
+                2
+            );
             device.close().await;
         }
 
@@ -1536,6 +1543,7 @@ mod tests {
         async fn uses_the_reported_address_without_preparing_android() {
             let program = Program::new();
             let fake = FakeWaydroid::running("FROZEN", "192.168.240.112");
+            fake.write("adb", "192.168.240.112:5555 offline");
             let env = Environment::Waydroid(fake.waydroid.clone());
             let mut device = program.executor.lock(waydroid_spec(), env).unwrap();
             let status = execute(&mut device, plan(&[("", &["a"])])).await;
@@ -1576,9 +1584,15 @@ mod tests {
             keep.close_game = false;
             keep.environment.stop = StopEnv::Never;
             execute(&mut device, keep).await;
+            let queries = fake.queries().matches("/custom path/adb devices").count();
+            assert_eq!(queries, 2);
             program.take_calls("waydroid");
             let status = execute(&mut device, plan.clone()).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
+            assert_eq!(
+                fake.queries().matches("/custom path/adb devices").count(),
+                queries
+            );
             assert_eq!(fake.calls(), format!("{START}{STOP}{START}{CLOSE}"));
             let calls = program.take_calls("waydroid");
             assert!(!calls.contains(&"append CloseDown".to_owned()));
@@ -1615,6 +1629,7 @@ mod tests {
             }
             // MaaCore was never needed.
             assert!(program.take_calls("waydroid").is_empty());
+            assert!(!fake.queries().contains("adb"));
 
             execute(&mut device, start).await;
             fake.write("ip", "192.168.240.120");

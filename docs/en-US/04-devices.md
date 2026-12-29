@@ -105,8 +105,6 @@ type = "Waydroid"
 
 By default, maa-cli starts Waydroid and finds its address automatically. When launching the game, maa-cli runs `waydroid app launch` before connecting. MaaCore handles login and account switching. To close the game without stopping Waydroid, maa-cli uses ADB.
 
-If `adb devices` still lists the address as `offline` after Waydroid restarts, run `adb disconnect <address>` and try again.
-
 Set up schedules and the background service from a terminal in your graphical desktop session. See [Runtime environment](07-background.md#runtime-environment).
 
 ## Android Emulator
