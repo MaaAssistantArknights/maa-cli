@@ -117,5 +117,5 @@ opt-level = 3
 [profile.release-lto]
 inherits = "release"
 strip = "symbols"
-lto = "fat"
+lto = "thin"
 codegen-units = 1
