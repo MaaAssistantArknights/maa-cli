@@ -107,7 +107,11 @@ fn install_archive(
 ) -> Result<()> {
     let staging = writer.stage()?;
     let previous = writer.current()?.map(|(_, path)| path);
-    let sources = super::reuse_sources(staging.path(), core, previous.as_deref());
+    let mut resources = super::Resources::new(
+        staging.path(),
+        previous.as_deref(),
+        core.map(Snapshot::path),
+    );
     let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index)?;
@@ -122,10 +126,11 @@ fn install_archive(
         let dest = staging.path().join(&path);
         dest.parent()
             .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| sources.write(&dest, &content, None))
+            .and_then(|()| resources.write(&dest, &content, None))
             .with_context(|| format!("Failed to write {}", dest.display()))?;
     }
     validate_snapshot(staging.path(), version)?;
+    resources.finish()?;
     Ok(writer.publish(staging, Version::MirrorChyan(version.to_owned()))?)
 }
 

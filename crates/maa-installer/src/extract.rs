@@ -10,8 +10,11 @@ use indicatif::ProgressBar;
 
 use crate::{
     error::{Error, ErrorKind, Result, WithDesc},
-    reuse::Sources,
+    reuse,
 };
+
+/// Writes a regular file after its archive path has been mapped.
+pub type WriteFile<'a> = dyn FnMut(&Path, &[u8], Option<u32>) -> io::Result<()> + 'a;
 
 fn ensure_dir_exists(path: &Path) -> Result<()> {
     if !path.exists() {
@@ -25,14 +28,14 @@ fn write_file(
     content: &mut impl Read,
     mode: Option<u32>,
     dst: &Path,
-    sources: &Sources,
+    write: &mut WriteFile<'_>,
 ) -> io::Result<()> {
     if dst.exists() {
         fs::remove_file(dst)?;
     }
     let mut data = Vec::new();
     content.read_to_end(&mut data)?;
-    sources.write(dst, &data, mode)
+    write(dst, &data, mode)
 }
 
 /// A trait for archive formats that can be extracted.
@@ -46,7 +49,7 @@ pub trait Archive {
     ///
     /// * `mapper` - A function that takes a path from the archive and returns either a destination
     ///   path to extract the file to, or `None` to skip extracting this file.
-    /// * `sources` - Immutable directories to reuse when writing files.
+    /// * `write` - Writes a mapped file with its archive permissions.
     ///
     /// # Returns
     ///
@@ -55,29 +58,19 @@ pub trait Archive {
         self,
         ui: ProgressBar,
         mapper: impl FnMut(&Path) -> Option<PathBuf>,
-        sources: &Sources,
+        write: &mut WriteFile<'_>,
     ) -> Result<()>;
 }
 
 /// A wrapper for archive files that can be extracted.
 pub struct ArchiveFile<'a> {
     path: &'a Path,
-    sources: Sources,
 }
 
 impl<'a> ArchiveFile<'a> {
     /// Create a new archive file wrapper.
     pub fn new(path: &'a Path) -> Self {
-        Self {
-            path,
-            sources: Sources::default(),
-        }
-    }
-
-    /// Sets the directories to reuse during extraction.
-    pub fn with_sources(mut self, sources: Sources) -> Self {
-        self.sources = sources;
-        self
+        Self { path }
     }
 
     /// Extract the archive using the provided mapper function.
@@ -85,6 +78,16 @@ impl<'a> ArchiveFile<'a> {
         self,
         ui: ProgressBar,
         mapper: impl FnMut(&Path) -> Option<PathBuf>,
+    ) -> Result<()> {
+        self.extract_with(ui, mapper, &mut reuse::write)
+    }
+
+    /// Extracts the archive with a custom writer for regular files.
+    pub fn extract_with(
+        self,
+        ui: ProgressBar,
+        mapper: impl FnMut(&Path) -> Option<PathBuf>,
+        write: &mut WriteFile<'_>,
     ) -> Result<()> {
         let file = File::open(self.path)
             .then_with_desc(|| format!("Failed to open archive: {}", self.path.display()))?;
@@ -96,18 +99,18 @@ impl<'a> ArchiveFile<'a> {
             _ if file_name.ends_with(".zip") => {
                 let archive =
                     ::zip::ZipArchive::new(file).with_desc("Failed to read zip archive")?;
-                archive.extract(ui, mapper, &self.sources)
+                archive.extract(ui, mapper, write)
             }
             #[cfg(feature = "gz")]
             _ if file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") => {
                 let decoder = flate2::read::GzDecoder::new(file);
                 let archive = ::tar::Archive::new(decoder);
-                archive.extract(ui, mapper, &self.sources)
+                archive.extract(ui, mapper, write)
             }
             #[cfg(feature = "tar")]
             _ if file_name.ends_with(".tar") => {
                 let archive = ::tar::Archive::new(file);
-                archive.extract(ui, mapper, &self.sources)
+                archive.extract(ui, mapper, write)
             }
             _ => {
                 let extension = self.path.extension().and_then(|e| e.to_str()).unwrap_or("");
@@ -131,7 +134,7 @@ mod zip {
             mut self,
             ui: ProgressBar,
             mut mapper: impl FnMut(&Path) -> Option<PathBuf>,
-            sources: &Sources,
+            write: &mut WriteFile<'_>,
         ) -> Result<()> {
             for i in 0..self.len() {
                 let mut file = self
@@ -187,7 +190,7 @@ mod zip {
                 }
 
                 let mode = file.unix_mode();
-                write_file(&mut file, mode, dst, sources)
+                write_file(&mut file, mode, dst, write)
                     .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))?;
             }
 
@@ -216,7 +219,7 @@ mod tar {
             mut self,
             ui: ProgressBar,
             mut mapper: impl FnMut(&Path) -> Option<PathBuf>,
-            sources: &Sources,
+            write: &mut WriteFile<'_>,
         ) -> Result<()> {
             for entry in self
                 .entries()
@@ -243,7 +246,7 @@ mod tar {
 
                 if entry.header().entry_type().is_file() {
                     let mode = entry.header().mode()?;
-                    write_file(&mut entry, Some(mode), &dst, sources)
+                    write_file(&mut entry, Some(mode), &dst, write)
                         .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))?;
                 } else {
                     entry.unpack(&dst)?;
@@ -489,11 +492,15 @@ mod tests {
         }
         tar.finish().unwrap();
 
-        let mut sources = Sources::default();
-        sources.add(&root, &previous);
         ArchiveFile::new(&path)
-            .with_sources(sources)
-            .extract(ProgressBar::hidden(), |path| Some(root.join(path)))
+            .extract_with(
+                ProgressBar::hidden(),
+                |path| Some(root.join(path)),
+                &mut |dest, data, mode| {
+                    let old = previous.join(dest.file_name().unwrap());
+                    reuse::write_matching(&old, dest, data, mode)
+                },
+            )
             .unwrap();
         for name in ["same", "changed", "mode"] {
             assert_eq!(fs::read_to_string(root.join(name)).unwrap(), name);

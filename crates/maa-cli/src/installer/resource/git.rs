@@ -9,10 +9,9 @@ use maa_config::cli::{
     resource::{Certificate, GitBackend, GitConfig, Remote},
     secret::Secret,
 };
-use maa_installer::reuse::Sources;
 use maa_str_ext::ToUtf8String;
 
-use super::{Store, Version};
+use super::{Resources, Store, Version};
 use crate::context::AppContext;
 
 mod builtin;
@@ -49,9 +48,10 @@ pub(super) fn update(cx: &AppContext, config: &GitConfig, store: &Store) -> Resu
     let staging = writer.stage()?;
     let core = super::core_snapshot(cx.dirs());
     let previous = current.as_ref().map(|(_, path)| path.as_path());
-    let sources = super::reuse_sources(staging.path(), core.as_ref(), previous);
-    export(&resource, &staging.path().join("resource"), &sources)
+    let mut resources = Resources::new(staging.path(), previous, core.as_ref().map(|s| s.path()));
+    export(&resource, &staging.path().join("resource"), &mut resources)
         .context("Failed to write the resources")?;
+    resources.finish()?;
     Ok(writer.publish(staging, Version::Git(version))?)
 }
 
@@ -113,7 +113,7 @@ fn ssh_command(remote: &Remote) -> Result<Option<String>> {
 }
 
 /// Creates the directory `dest` with the files of `tree`.
-fn export(tree: &Tree<'_>, dest: &Path, sources: &Sources) -> Result<()> {
+fn export(tree: &Tree<'_>, dest: &Path, resources: &mut Resources) -> Result<()> {
     fs::create_dir(dest)?;
     for entry in tree.iter() {
         let entry = entry?;
@@ -122,10 +122,12 @@ fn export(tree: &Tree<'_>, dest: &Path, sources: &Sources) -> Result<()> {
         let name = name.to_str()?;
         let path = dest.join(name);
         match entry.kind() {
-            EntryKind::Tree => export(&entry.object()?.into_tree(), &path, sources)?,
+            EntryKind::Tree => export(&entry.object()?.into_tree(), &path, resources)?,
             EntryKind::Blob | EntryKind::BlobExecutable => {
-                sources
-                    .write(&path, &entry.object()?.data, None)
+                resources
+                    .write_blob(&path, entry.object_id(), None, || {
+                        Ok(entry.object().map_err(std::io::Error::other)?.detach().data)
+                    })
                     .with_context(|| format!("Failed to write {}", path.display()))?;
             }
             EntryKind::Link | EntryKind::Commit => {

@@ -10,6 +10,7 @@ use maa_dirs::{Dirs, Ensure};
 use maa_installer::{
     installer::Installer,
     manifest::{Asset, Manifest},
+    reuse,
     verify::SizeVerifier,
 };
 use maa_version::{VersionManifest, core};
@@ -17,7 +18,8 @@ use semver::Version;
 
 use super::{
     core_files::{self, LIBRARY, RESOURCE},
-    resource, reuse_sources,
+    index::Resources,
+    resource,
 };
 use crate::{config::cli::maa_core::CommonArgs, context::AppContext};
 
@@ -189,6 +191,18 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     // Hold the read lock on the optional source through extraction.
     let resources = resource::installed(dirs).ok().flatten();
     let previous = current.as_ref().map(|(_, path)| path.as_path());
+    let mut index = Resources::new(root, resources.as_ref().map(|s| s.path()), previous);
+    let mut write = |dest: &Path, data: &[u8], mode| {
+        if let Ok(name) = dest.strip_prefix(&lib_dir) {
+            return match previous {
+                Some(root) => {
+                    reuse::write_matching(&root.join(LIBRARY).join(name), dest, data, mode)
+                }
+                None => reuse::write(dest, data, mode),
+            };
+        }
+        index.write(dest, data, mode)
+    };
     let mut installer = Installer::new(
         cx.http()?,
         config.api_url(),
@@ -197,7 +211,7 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     )
     .with_github_proxy(cx.config()?.github_proxy())
     .with_test_duration(config.test_time())
-    .with_sources(reuse_sources(root, resources.as_ref(), previous));
+    .with_writer(&mut write);
     if let Some((version, _)) = &current {
         installer = installer.with_current_version(version);
     }
@@ -214,6 +228,7 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     };
 
     core_files::check_package(root)?;
+    index.finish()?;
     writer.publish(staging, version.clone())?;
     println!("Installed MaaCore v{version}");
     Ok(())

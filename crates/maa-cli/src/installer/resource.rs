@@ -9,7 +9,7 @@ use maa_dirs::Dirs;
 use maa_snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
-use super::{core_files, reuse_sources};
+use super::{core_files, index::Resources};
 use crate::context::AppContext;
 
 mod git;

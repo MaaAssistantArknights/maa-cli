@@ -16,9 +16,9 @@ use semver::Version;
 use crate::{
     download::{DownloadOptions, download, etag::download_with_etag},
     error::{Error, ErrorKind, Result, WithDesc},
-    extract::ArchiveFile,
+    extract::{ArchiveFile, WriteFile},
     manifest::{Asset, Manifest},
-    reuse::Sources,
+    reuse,
 };
 
 pub struct Installer<'a, M, MP, E> {
@@ -31,7 +31,7 @@ pub struct Installer<'a, M, MP, E> {
     allow_downgrade: bool,
     extractor: E,
     progress_style: InstallerStyle,
-    sources: Sources,
+    write: Option<&'a mut WriteFile<'a>>,
     min_check_interval: Option<Duration>,
     _marker: std::marker::PhantomData<M>,
 }
@@ -96,7 +96,7 @@ where
             current_version: None,
             allow_downgrade: false,
             progress_style: InstallerStyle::default(),
-            sources: Sources::default(),
+            write: None,
             min_check_interval: None,
             _marker: std::marker::PhantomData,
         }
@@ -108,9 +108,9 @@ where
         self
     }
 
-    /// Sets the directories to reuse during extraction.
-    pub fn with_sources(mut self, sources: Sources) -> Self {
-        self.sources = sources;
+    /// Sets the writer for regular files during extraction.
+    pub fn with_writer(mut self, write: &'a mut WriteFile<'a>) -> Self {
+        self.write = Some(write);
         self
     }
 
@@ -202,9 +202,11 @@ where
 
         // Extract asset
         let extract_ui = self.progress_style.init_spinner();
-        ArchiveFile::new(&dest)
-            .with_sources(self.sources)
-            .extract(extract_ui.clone(), self.extractor)?;
+        ArchiveFile::new(&dest).extract_with(
+            extract_ui.clone(),
+            self.extractor,
+            self.write.unwrap_or(&mut reuse::write),
+        )?;
         extract_ui.finish_with_message("Extraction completed successfully!");
 
         Ok(Some(manifest.version().clone()))
