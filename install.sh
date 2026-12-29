@@ -126,7 +126,7 @@ extract_archive() {
 
 # Main installation function
 main() {
-    local target version archive_name download_url sha256sum
+    local target version tag archive_name download_url sha256sum
 
     # Detect platform
     target=$(detect_platform)
@@ -137,8 +137,9 @@ main() {
     version_info=$(fetch_version_info "$CHANNEL") || error "Failed to fetch version information"
 
     # Parse the version info (KEY=VALUE format)
-    # Extract VERSION
     version=$(echo "$version_info" | grep "^VERSION=" | cut -d'=' -f2)
+    tag=$(echo "$version_info" | sed -n 's/^TAG=//p')
+    [ -n "$tag" ] || error "Missing TAG in version information"
 
     # Get asset info for the detected platform
     local target_var="${target//-/_}"
@@ -156,7 +157,7 @@ main() {
     info "Archive: $archive_name"
 
     # Construct download URL
-    download_url="https://github.com/${REPO}/releases/download/v${version}/${archive_name}"
+    download_url="https://github.com/${REPO}/releases/download/${tag}/${archive_name}"
 
     # Create temporary directory
     tmp_dir=$(mktemp -d)
@@ -205,7 +206,7 @@ Install maa-cli from GitHub releases.
 
 OPTIONS:
     -h, --help              Show this help message
-    -c, --channel CHANNEL   Specify release channel (stable, beta, alpha) [default: stable]
+    -c, --channel CHANNEL   Specify release channel (stable, beta, nightly) [default: stable]
     -d, --dir DIRECTORY     Installation directory [default: \$HOME/.local/bin]
 
 ENVIRONMENT VARIABLES:
@@ -223,7 +224,7 @@ EXAMPLES:
     $0 --dir /usr/local/bin
 
     # Using environment variables
-    MAA_CHANNEL=alpha MAA_INSTALL_DIR=/opt/bin $0
+    MAA_CHANNEL=nightly MAA_INSTALL_DIR=/opt/bin $0
 
 EOF
 }
@@ -251,8 +252,9 @@ done
 
 # Validate channel
 case "$CHANNEL" in
-    stable|beta|alpha) ;;
-    *) error "Invalid channel: $CHANNEL (must be stable, beta, or alpha)" ;;
+    stable|beta|nightly) ;;
+    alpha) CHANNEL=nightly ;;
+    *) error "Invalid channel: $CHANNEL (must be stable, beta, or nightly)" ;;
 esac
 
 main

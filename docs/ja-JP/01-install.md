@@ -53,7 +53,7 @@ Windows では `install.ps1` をダウンロードし、`-InstallDir` でイン�
 .\install.ps1 -InstallDir "C:\Tools"
 ```
 
-プレリリース版を試す場合は、先に該当バージョンの[リリースノート](https://github.com/MaaAssistantArknights/maa-cli/releases)を確認してください。上のコマンドの末尾に Linux と macOS では `--channel beta`、Windows では `-Channel beta` を追加します。
+プレリリース版を試す場合は、先に該当バージョンの[リリースノート](https://github.com/MaaAssistantArknights/maa-cli/releases)を確認してください。上のコマンドの末尾に Linux と macOS では `--channel beta`、Windows では `-Channel beta` を追加します。Nightly 版をインストールするには、`beta` を `nightly` に置き換えてください。従来のチャンネル名 `alpha` も使用できます。
 
 </details>
 

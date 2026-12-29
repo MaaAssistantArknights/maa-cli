@@ -10,7 +10,7 @@
     appropriate release, verifies the checksum, and installs the binary.
 
 .PARAMETER Channel
-    The release channel to install from (stable, beta, or alpha).
+    The release channel to install from (stable, beta, or nightly).
     Default: stable
 
 .PARAMETER InstallDir
@@ -30,15 +30,15 @@
     Install to a custom directory.
 
 .EXAMPLE
-    $env:MAA_CHANNEL = "alpha"; .\install.ps1
+    $env:MAA_CHANNEL = "nightly"; .\install.ps1
     Install using environment variable.
 #>
 
 [CmdletBinding()]
 param(
     [Parameter()]
-    [ValidateSet("stable", "beta", "alpha")]
-    [string]$Channel = $(if ($env:MAA_CHANNEL) { $env:MAA_CHANNEL } else { "stable" }),
+    [ValidateSet("stable", "beta", "nightly", "alpha")]
+    [string]$Channel = "stable",
 
     [Parameter()]
     [string]$InstallDir = $(
@@ -194,8 +194,11 @@ function Install-Maa {
         }
     }
 
-    # Get version
     $version = $versionData['VERSION']
+    $tag = $versionData['TAG']
+    if (-not $tag) {
+        Write-Error-Msg "Missing TAG in version information"
+    }
 
     # Convert target to variable name format (e.g., x86_64-pc-windows-msvc -> X86_64_PC_WINDOWS_MSVC)
     $targetVar = $target.ToUpper().Replace('-', '_')
@@ -212,7 +215,7 @@ function Install-Maa {
     Write-Info "Archive: $archiveName"
 
     # Construct download URL
-    $downloadUrl = "https://github.com/$REPO/releases/download/v$version/$archiveName"
+    $downloadUrl = "https://github.com/$REPO/releases/download/$tag/$archiveName"
 
     # Create temporary directory
     $tempPath = if ($env:TEMP) { $env:TEMP } else { "/tmp" }
@@ -257,9 +260,13 @@ function Install-Maa {
     }
 }
 
-# Validate channel
-if ($Channel -notin @("stable", "beta", "alpha")) {
-    Write-Error-Msg "Invalid channel: $Channel (must be stable, beta, or alpha)"
+# Assign the environment override here so ValidateSet also checks it.
+if ($env:MAA_CHANNEL -and -not $PSBoundParameters.ContainsKey("Channel")) {
+    $Channel = $env:MAA_CHANNEL
+}
+$Channel = $Channel.ToLowerInvariant()
+if ($Channel -eq "alpha") {
+    $Channel = "nightly"
 }
 
 # Run installation

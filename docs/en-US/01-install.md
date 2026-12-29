@@ -53,7 +53,7 @@ On Windows, download `install.ps1`, then use `-InstallDir` to set the installati
 .\install.ps1 -InstallDir "C:\Tools"
 ```
 
-To try a prerelease, check the [release notes](https://github.com/MaaAssistantArknights/maa-cli/releases) first. Append `--channel beta` on Linux and macOS or `-Channel beta` on Windows to the command above.
+To try a prerelease, check the [release notes](https://github.com/MaaAssistantArknights/maa-cli/releases) first. Append `--channel beta` on Linux and macOS or `-Channel beta` on Windows to the command above. For a nightly build, replace `beta` with `nightly`. The old channel name `alpha` still works.
 
 </details>
 
