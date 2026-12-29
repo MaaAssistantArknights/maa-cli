@@ -27,7 +27,7 @@ pub struct SettlementReason {
 }
 
 /// Inventory quantities, including intermediate recognition results.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Depot {
     pub done: bool,
     #[serde(deserialize_with = "depot_data")]

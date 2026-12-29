@@ -51,16 +51,22 @@ impl<'a> Summary<'a> {
         if matches!(task.state, TaskState::Pending | TaskState::Skipped) {
             return Ok(());
         }
-        write!(f, "{}", task.detail)?;
+        let (done, count, what) = match &task.detail {
+            TaskDetail::Depot(scan) => (scan.done, scan.data.len(), "item types"),
+            TaskDetail::OperBox(scan) => (scan.done, scan.own_opers.len(), "operators"),
+            detail => return write!(f, "{detail}"),
+        };
+        if done || count != 0 {
+            let suffix = if done { "" } else { " (partial)" };
+            writeln!(f, "Recognized {count} {what}{suffix}")?;
+        }
         // The last recognition callback can precede a task failure.
-        if matches!(
-            task.state,
-            TaskState::Failed | TaskState::Unknown | TaskState::Stopped
-        ) && match &task.detail {
-            TaskDetail::Depot(depot) => depot.done,
-            TaskDetail::OperBox(operators) => operators.done,
-            _ => false,
-        } {
+        if done
+            && matches!(
+                task.state,
+                TaskState::Failed | TaskState::Unknown | TaskState::Stopped
+            )
+        {
             writeln!(f, "Recognition results may be incomplete.")?;
         }
         Ok(())

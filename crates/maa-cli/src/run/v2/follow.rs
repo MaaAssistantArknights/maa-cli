@@ -14,7 +14,7 @@ use jiff::tz::TimeZone;
 use log::{error, info, warn};
 use maa_daemon::{Daemon, Notification, RemoteRun, Submission, SubmittedRun};
 use maa_executor::Error;
-use maa_run_types::{Outcome, Phase, RunError, RunInfo, RunStatus, Waiting};
+use maa_run_types::{Outcome, Phase, RunError, RunInfo, RunStatus, TaskDetail, Waiting};
 use tokio::{select, time::sleep};
 
 use super::{super::interrupt_flag, messages};
@@ -99,6 +99,9 @@ impl ActiveRun {
                 None => return Err(Error::Interrupted.into()),
             }
         }
+        if log::log_enabled!(log::Level::Debug) {
+            progress.log_rosters(&run);
+        }
         Ok(run)
     }
 
@@ -150,6 +153,21 @@ impl Progress {
             && let Some(name) = &run.status.sessions[session].name
         {
             info!("Account {name}");
+        }
+    }
+
+    // Log the last scan once, even when subscribing after the run ended.
+    fn log_rosters(&mut self, run: &RunInfo) {
+        for (index, session) in run.status.sessions.iter().enumerate() {
+            for task in &session.tasks {
+                if let TaskDetail::OperBox(scan) = &task.detail
+                    && *scan != Default::default()
+                    && let Ok(json) = serde_json::to_string_pretty(scan)
+                {
+                    self.enter_session(run, index);
+                    log::debug!("{}: {json}", task.display_name());
+                }
+            }
         }
     }
 }

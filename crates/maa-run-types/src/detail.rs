@@ -1,17 +1,18 @@
-use std::{collections::BTreeMap, fmt};
+use std::fmt;
 
 use maa_callback::{Event, EventKind, ExtraInfo, StepName};
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
-use crate::{Facility, OwnedOperator, Room};
+use crate::{Depot, Facility, OperBox, Room};
 
 macro_rules! task_details {
-    ($($kind:ident($detail:ident)),+; $($plain:ident),+ $(,)?) => {
+    ($($kind:ident($detail:ident)),+; $($scan:ident => $event:ident),+; $($plain:ident),+ $(,)?) => {
         /// The kind of task and the results it has reported across all attempts.
         #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
         pub enum TaskDetail {
             $($kind($detail),)+
+            $($scan($scan),)+
             $($plain,)+
         }
 
@@ -20,6 +21,7 @@ macro_rules! task_details {
             pub fn new(kind: TaskType) -> Self {
                 match kind {
                     $(TaskType::$kind => Self::$kind($detail::default()),)+
+                    $(TaskType::$scan => Self::$scan($scan::default()),)+
                     $(TaskType::$plain => Self::$plain,)+
                 }
             }
@@ -28,14 +30,18 @@ macro_rules! task_details {
             pub fn kind(&self) -> TaskType {
                 match self {
                     $(Self::$kind(_) => TaskType::$kind,)+
+                    $(Self::$scan(_) => TaskType::$scan,)+
                     $(Self::$plain => TaskType::$plain,)+
                 }
             }
 
             /// Incorporates a message from the task.
             pub fn update(&mut self, message: &Event) {
-                match self {
-                    $(Self::$kind(detail) => detail.update(message),)+
+                match (self, &message.kind) {
+                    $((Self::$kind(detail), _) => detail.update(message),)+
+                    $((Self::$scan(detail), EventKind::SubTaskExtraInfo(ExtraInfo::$event(scan))) => {
+                        detail.clone_from(scan);
+                    },)+
                     _ => {}
                 }
             }
@@ -54,7 +60,8 @@ macro_rules! task_details {
 
 task_details! {
     Fight(FightDetail), Recruit(RecruitDetail), Infrast(InfrastDetail),
-    Roguelike(RoguelikeDetail), Depot(DepotDetail), OperBox(OperBoxDetail);
+    Roguelike(RoguelikeDetail);
+    Depot => DepotInfo, OperBox => OperBoxInfo;
     StartUp, CloseDown, Mall, Award, Copilot, SSSCopilot, ParadoxCopilot,
     Reclamation, Custom, SingleStep, VideoRecognition, SwitchTheme, OperProgress,
     StrongholdProtocol,
@@ -262,58 +269,6 @@ fn write_items(f: &mut fmt::Formatter<'_>, items: &[ItemDrop]) -> fmt::Result {
         write!(f, "{separator} {name} × {count}")?;
     }
     Ok(())
-}
-
-/// The most recent inventory scan. A final scan can still belong to a failed task.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DepotDetail {
-    pub done: bool,
-    pub data: BTreeMap<String, u64>,
-}
-
-impl DepotDetail {
-    fn update(&mut self, message: &Event) {
-        if let EventKind::SubTaskExtraInfo(ExtraInfo::DepotInfo(scan)) = &message.kind {
-            self.done = scan.done;
-            self.data.clone_from(&scan.data);
-        }
-    }
-}
-
-fn write_scan(f: &mut fmt::Formatter<'_>, done: bool, count: usize, what: &str) -> fmt::Result {
-    if done || count != 0 {
-        let suffix = if done { "" } else { " (partial)" };
-        writeln!(f, "Recognized {count} {what}{suffix}")?;
-    }
-    Ok(())
-}
-
-impl fmt::Display for DepotDetail {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_scan(f, self.done, self.data.len(), "item types")
-    }
-}
-
-/// The owned operators recognized so far, without the full operator catalog.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OperBoxDetail {
-    pub done: bool,
-    pub own_opers: Vec<OwnedOperator>,
-}
-
-impl OperBoxDetail {
-    fn update(&mut self, message: &Event) {
-        if let EventKind::SubTaskExtraInfo(ExtraInfo::OperBoxInfo(scan)) = &message.kind {
-            self.done = scan.done;
-            self.own_opers.clone_from(&scan.own_opers);
-        }
-    }
-}
-
-impl fmt::Display for OperBoxDetail {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_scan(f, self.done, self.own_opers.len(), "operators")
-    }
 }
 
 /// The results of a `Recruit` task.
@@ -777,39 +732,46 @@ mod tests {
     #[test]
     fn recognition_replaces_intermediate_snapshots() {
         let scan = |done, count| {
-            extra(ExtraInfo::DepotInfo(maa_callback::Depot {
+            extra(ExtraInfo::DepotInfo(Depot {
                 done,
-                data: BTreeMap::from([("30011".to_owned(), count)]),
+                data: [("30011".to_owned(), count)].into(),
             }))
         };
         let detail = collect(TaskType::Depot, [scan(false, 2), scan(true, 5)]);
-        let TaskDetail::Depot(depot) = detail else {
-            panic!("expected inventory");
-        };
-        assert!(depot.done);
-        assert_eq!(depot.data["30011"], 5);
+        let wire = serde_json::json!({"Depot": {"done": true, "data": {"30011": 5}}});
+        assert_eq!(serde_json::to_value(&detail).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<TaskDetail>(wire).unwrap(), detail);
+    }
 
-        let roster = |done, level| {
-            extra(ExtraInfo::OperBoxInfo(maa_callback::OperBox {
-                done,
-                all_opers: vec![],
-                own_opers: vec![OwnedOperator {
-                    id: "char_002_amiya".into(),
-                    name: "Amiya".into(),
-                    own: true,
-                    elite: 1,
-                    level,
-                    potential: 2,
-                    rarity: 5,
-                }],
-            }))
+    #[test]
+    fn operator_snapshots_include_the_catalog_and_recognized_progress() {
+        use serde_json::json;
+
+        let mut scan = json!({
+            "done": false,
+            "all_opers": [
+                {"id":"char_002_amiya","name":"阿米娅","name_en":"Amiya","name_jp":"アーミヤ",
+                 "name_kr":"아미야","name_tw":"阿米婭","rarity":5,"own":false},
+                {"id":"char_102_texas","name":"德克萨斯","name_en":"Texas","name_jp":"テキサス",
+                 "name_kr":"텍사스","name_tw":"德克薩斯","rarity":5,"own":false}
+            ],
+            "own_opers": []
+        });
+        let mut detail = TaskDetail::new(TaskType::OperBox);
+        let mut update = |scan: &serde_json::Value| {
+            let roster = serde_json::from_value(scan.clone()).unwrap();
+            detail.update(&extra(ExtraInfo::OperBoxInfo(roster)));
+            let wire = json!({"OperBox": scan});
+            assert_eq!(serde_json::to_value(&detail).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<TaskDetail>(wire).unwrap(), detail);
         };
-        let detail = collect(TaskType::OperBox, [roster(false, 30), roster(true, 31)]);
-        let result = serde_json::to_value(detail).unwrap();
-        let scan = &result["OperBox"];
-        assert!(scan.get("all_opers").is_none());
-        assert_eq!(scan["own_opers"].as_array().unwrap().len(), 1);
-        assert_eq!(scan["own_opers"][0]["level"], 31);
+        update(&scan);
+        scan["done"] = json!(true);
+        scan["all_opers"][0]["own"] = json!(true);
+        scan["own_opers"] = json!([{
+            "id":"char_002_amiya","name":"阿米娅","own":true,"elite":1,"level":31,"potential":2,"rarity":5
+        }]);
+        update(&scan);
     }
 
     #[test]

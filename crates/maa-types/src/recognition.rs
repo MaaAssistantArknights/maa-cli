@@ -45,7 +45,7 @@ impl fmt::Display for Facility {
 }
 
 /// Recognized operators, including intermediate results.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct OperBox {
     pub done: bool,

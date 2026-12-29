@@ -208,7 +208,7 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
         ),
         OperBoxInfo(result) => (
             Info,
-            format!("OperBox: {}", serde_json::to_string_pretty(result).ok()?),
+            format!("OperBox: {} operators", result.own_opers.len()),
         ),
         ExceededLimit {
             task,
@@ -396,6 +396,7 @@ mod tests {
         use ExtraInfo::*;
 
         let show = |info, text| check(&Event::new(EventKind::SubTaskExtraInfo(info)), Info, text);
+        show(OperBoxInfo(Default::default()), "OperBox: 0 operators");
         let account_name = "1234".into();
         show(AccountSwitch { account_name }, "Switched to account 1234");
         show(

@@ -27,9 +27,8 @@ pub use controller::{
     ScreencapMode,
 };
 pub use detail::{
-    DepotDetail, DetectedTags, Exploration, ExplorationOutcome, FightDetail, InfrastDetail,
-    InfrastRoom, ItemDrop, OperBoxDetail, RecruitAction, RecruitDetail, RoguelikeDetail, Sanity,
-    Settlement, TaskDetail,
+    DetectedTags, Exploration, ExplorationOutcome, FightDetail, InfrastDetail, InfrastRoom,
+    ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, Sanity, Settlement, TaskDetail,
 };
 #[cfg(feature = "device")]
 pub use device::{
@@ -37,7 +36,7 @@ pub use device::{
     OcrDevice, WindowsInstance,
 };
 pub use info::{CurrentTask, RunId, RunInfo, RunMessage, RunSummary, Waiting};
-pub use maa_callback as callback;
+pub use maa_callback::{self as callback, Depot};
 #[cfg(feature = "plan")]
 pub use maa_task_params::TaskParams;
 #[cfg(feature = "device")]
