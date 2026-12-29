@@ -183,7 +183,7 @@ macro_rules! task {
                 }
             )?
 
-            task!(@resolved $name { $($field: $ty,)* } $(injected { $($context,)* })?);
+            task!(@resolved $name { $($field,)* } $(injected { $($context,)* })?);
 
             #[cfg(feature = "template")]
             task_inputs! {
@@ -218,10 +218,10 @@ macro_rules! task {
                         return Ok(None);
                     }
                     let _base = std::cell::LazyCell::new(|| {
-                        config_dir.join(Self::KIND.to_str().to_lowercase())
+                        config_dir.join(<Self as crate::Template>::KIND.to_str().to_lowercase())
                     });
                     $(task!(@resolve self.$field, _base; $($marker)*);)*
-                    task!(@finish self [$($rule)?] { $($field,)* })
+                    task!(@finish self { $($field,)* } $(requires $rule)? $(injected { $($context,)* })?)
                 }
             }
 
@@ -268,14 +268,9 @@ macro_rules! task {
             }
         }
     };
-    (@resolved $name:ident { $($field:ident: $ty:ty,)* } injected { $($context:ident,)* }) => {
+    (@resolved $name:ident { $($field:ident,)* } injected { $($context:ident,)* }) => {
         /// Task parameters before the profile supplies client and reporting settings.
-        #[derive(Clone, Debug, Default, PartialEq)]
-        pub struct Resolved {
-            pub enable: Option<bool>,
-            $(pub $field: Option<$ty>,)*
-            pub extra: Map<String, Value>,
-        }
+        pub type Resolved = Template;
 
         impl $name {
             /// Combines resolved parameters with this task's profile settings.
@@ -297,10 +292,13 @@ macro_rules! task {
             }
         }
     };
-    (@finish $this:ident [$rule:ident] { $($field:ident,)* }) => {
+    (@finish $this:ident $fields:tt requires $rule:ident) => {
         Resolved::try_from($this).map(Some).map_err(crate::ResolveError::Parameters)
     };
-    (@finish $this:ident [] { $($field:ident,)* }) => {
+    (@finish $this:ident $fields:tt injected $context:tt) => {
+        Ok(Some($this))
+    };
+    (@finish $this:ident { $($field:ident,)* }) => {
         Ok(Some(Resolved {
             enable: $this.enable,
             $($field: $this.$field,)*
