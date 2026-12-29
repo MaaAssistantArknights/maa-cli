@@ -8,10 +8,10 @@ maa-cli is the command line tool of MAA, an assistant for the game Arknights. Wh
 
 Commands and settings are described in the user guide, not here. Read the page named in each step before you write any configuration, and do not rely on memory.
 
-The guide is in `docs/<language>/` of the repository, where the language is `zh-CN`, `zh-TW`, `en-US`, `ja-JP` or `ko-KR`. If you can only fetch single files, use this address:
+The guide is in `docs/<language>/` of the repository, where the language is `zh-CN`, `zh-TW`, `en-US`, `ja-JP` or `ko-KR`. Read the guide for the version being configured. For individual files, replace `<ref>` with the release tag (for example, `v0.8.0-beta.2`), `nightly` for a nightly build, or the checked-out commit for a source build.
 
 ```text
-https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/docs/<language>/<page>
+https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/<ref>/docs/<language>/<page>
 ```
 
 Talk to the user in their language, and read and link the pages in that language. If a page does not exist there, use the one in `zh-CN` and explain it to the user in their language.

@@ -1,54 +1,52 @@
 # 配置
 
-Profile 决定连接哪台设备、登录哪个账号，任务文件决定执行哪些任务。换一台设备执行同一份日常任务时，只需切换 profile。
+profile 指定运行环境，包括设备、游戏客户端和默认账号。[任务文件](06-tasks.md)列出要执行的任务及其参数。两份配置相互独立，因此同一份任务文件可以搭配不同的 profile 使用。
 
 ## 配置目录
 
-在终端运行 `maa dir config`，就能看到配置目录的完整路径。下文用 `$MAA_CONFIG_DIR` 表示这个目录。要让 maa-cli 从其他目录读取配置，请设置环境变量 `MAA_CONFIG_DIR`。
+`maa dir config` 显示当前配置目录。下文以 `$MAA_CONFIG_DIR` 表示该目录。设置环境变量 `MAA_CONFIG_DIR` 可以更改其位置。
 
-| 路径 | 内容 |
+| 相对路径 | 用途 |
 | --- | --- |
-| `profiles/` | [Profile](#profile)：连接哪台设备、启动哪个客户端、登录哪个账号 |
-| `tasks/` | [任务文件](06-tasks.md)：执行哪些任务、按什么顺序执行，每个文件对应一个自定义任务 |
-| `cli.toml` | [更新设置](08-update.md#更新设置) |
-| `infrast/`、`copilot/`、`ssscopilot/` 等 | 任务用到的文件，比如自定义基建计划和作业 |
-| `resource/` | [自定义资源](#自定义资源) |
+| `profiles/` | 存放 [profile](#profile)，供预定义任务和自定义任务使用 |
+| `tasks/` | 存放自定义任务文件 |
+| `cli.toml` | 设置 [maa-cli、MaaCore 和资源的更新方式](08-update.md#更新设置) |
+| `infrast/` | 存放自定义基建计划 |
+| `copilot/`、`ssscopilot/` | 分别存放自动战斗和保全派驻作业 |
+| `resource/` | 存放[自定义资源](#自定义资源) |
 
 ## Profile
 
-运行 `maa init <设备类型>` 时，maa-cli 会在 `profiles/` 下创建一份名为 `default` 的配置文件。设备类型和对应的命令见[创建 profile](02-quickstart.md#创建-profile)。如果同名文件已经存在，`maa init` 会报错，原文件不会被覆盖。
+profile 的名称取自文件名，不含扩展名。maa-cli 默认使用名为 `default` 的 profile，如 `profiles/default.toml`。`-p`（`--profile`）可为本次运行指定其他 profile。
+
+`maa init <设备类型>` 根据[设备类型](04-devices.md#设备类型)生成 `default.toml`。可通过 `--name` 另取名称。若已存在同名配置，命令会报错，原文件保持不变。
 
 ### 在不同设备上执行同一份任务
 
-假设平时用模拟器执行 `daily`，今天想改用安卓手机。保留原来的 `default`，用 `--name` 给手机另建一份 profile：
+以下命令为通过 ADB 连接的[安卓手机](04-devices.md#真机和其他安卓模拟器)创建 `phone`，并使用该 profile 执行已有的 `daily` 任务。原有的 `default` 和任务文件保持不变。
 
 ```bash
 maa init Generic --name phone
-```
-
-[连接手机](04-devices.md#真机和其他安卓模拟器)后，用 `-p` 指定 profile 名称，也就是不带扩展名的文件名：
-
-```bash
 maa run daily -p phone
 ```
 
-下次运行 `maa run daily` 时，不加 `-p` 就仍然使用 `default`。同一台设备上装了多个区服的客户端，也可以为每个区服各建一份 profile。
+同一台设备上安装了多个区服的客户端时，也可为每个客户端各建一份 profile，分别指定 `client_type`。
 
 ### 客户端
 
-一份 profile 只需要 `version` 和 `[device]` 两项。默认启动官服；要启动其他客户端，用 `client_type` 指定区服。例如，下面这份配置在安卓设备上启动日服：
+v2 profile 必须声明配置版本 `version = 2` 和设备 `[device]`。默认使用官服客户端。以下配置使用 Windows 版 MuMu 模拟器上的 B 服客户端。
 
 ```toml
 version = 2
-client_type = "YoStarJP"
+client_type = "Bilibili"
 
 [device]
-type = "Generic"
+type = "MuMu"
 ```
 
-在 TOML 中，`client_type` 和 `account` 都要写在第一个表头（如 `[device]`）之前。写在 `[device]` 下面就会变成设备设置的一部分。
+`client_type` 和 `account` 都是顶层字段，在 TOML 中须写在第一个表头（如 `[device]`）之前。
 
-区服还决定了能否切换账号、上报数据，以及 `timezone: Game` 时[游戏时间](06-tasks.md#时区)使用哪个时区。任务文件中的时间条件默认使用本机时间，与客户端无关。
+客户端决定了可用的账号切换和数据上报功能。任务条件默认按本机时间判断，只有指定 `timezone: Game` 时才使用下表中的[游戏时区](06-tasks.md#时区)。
 
 | `client_type` | 客户端 | 时区 | 切换账号 | 上报 |
 | --- | --- | --- | --- | --- |
@@ -61,34 +59,27 @@ type = "Generic"
 
 ### 账号
 
-默认沿用游戏当前登录的账号。要在启动时切换账号，先在这台设备上手动登录一次目标账号。maa-cli 只能从登录界面已有的账号中选择，不会代你输入密码。
+默认沿用游戏当前登录的账号。`account` 指定启动游戏时要切换到的账号。目标账号须已在该设备上手动登录过，且仍在登录界面的账号列表中。maa-cli 不会输入密码。
 
-`account` 不必写全，只要能唯一确定一个账号即可。例如，登录界面上只有一个手机号以 `1234` 结尾，就可以这样写：
+`account` 可以是账号名中能唯一识别该账号的一段文字。例如，官服登录界面上只有一个手机号包含 `1234` 时，只需填写这四位数字。即使全部为数字，也要加引号。
 
 ```toml
 version = 2
 account = "1234"
 
 [device]
-type = "MuMuPro"
+type = "MuMu"
 ```
 
-即使账号名全是数字，也要加引号。如果多个账号名都包含 `1234`，请改用能区分它们的部分。
-
-要在一次运行中依次登录几个账号，见[多个账号](06-tasks.md#多个账号)。
+同一次运行需要切换[多个账号](06-tasks.md#多个账号)时，在任务文件中设置 `sessions`。此时以各个会话指定的账号为准，profile 中的 `account` 不再生效。
 
 ### 上报
 
-默认不向第三方网站上报作战掉落和公开招募结果。[企鹅物流](https://penguin-stats.cn)和[一图流](https://ark.yituliu.cn)的上报开关相互独立。
+作战掉落和公开招募结果默认不上报。[企鹅物流](https://penguin-stats.cn)和[一图流](https://ark.yituliu.cn)分别由 `[report.penguin]` 和 `[report.yituliu]` 控制。每个站点单独设置 `enable`，可选的 `id` 为该站点的用户 ID。省略 `id` 时匿名上报。
 
-下面的配置会向两个网站上报数据，其中企鹅物流使用指定的用户 ID，一图流采用匿名上报：
+以下配置向企鹅物流上报时使用指定的用户 ID，向一图流上报时保持匿名。
 
 ```toml
-version = 2
-
-[device]
-type = "MuMuPro"
-
 [report.penguin]
 enable = true
 id = "12345678"
@@ -97,39 +88,32 @@ id = "12345678"
 enable = true
 ```
 
-`id` 填写对应网站的用户 ID。要匿名上报，省略该网站的 `id` 即可。
-
 ### 其他设置
-
-```toml
-version = 2
-
-[device]
-type = "MuMuPro"
-
-[behavior]
-auto_reconnect = "once"
-deployment_with_pause = false
-
-[advanced]
-inference_engine = "cpu"
-user_resource = false
-```
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `behavior.auto_reconnect` | `"once"` | 游戏掉线后是否[重新登录](#掉线后重新登录)并继续执行任务 |
-| `behavior.deployment_with_pause` | `false` | 自动战斗、保全派驻和集成战略里，部署干员时是否暂停游戏 |
-| `advanced.inference_engine` | 由 MaaCore 选择 | 文字识别使用的设备。`"cpu"` 表示使用 CPU，`"webgpu:0"` 表示通过 WebGPU 使用 0 号 GPU |
-| `advanced.user_resource` | `false` | 是否加载[自定义资源](#自定义资源) |
+| `behavior.auto_reconnect` | `"once"` | 游戏掉线后[重新登录](#掉线后重新登录)的策略 |
+| `behavior.deployment_with_pause` | `false` | 在自动战斗、保全派驻和集成战略中，部署干员时暂停游戏 |
+| `advanced.inference_engine` | 由 MaaCore 选择 | 文字识别使用的计算设备 |
+| `advanced.user_resource` | `false` | 加载[自定义资源](#自定义资源) |
 
-在 Windows 上，也可以把 `inference_engine` 设为 `"0"`，通过 DirectML 使用 0 号 GPU。要选择其他 GPU，替换序号即可。
+例如，启用暂停部署并指定使用 CPU 进行文字识别时，在 profile 中添加以下设置。
+
+```toml
+[behavior]
+deployment_with_pause = true
+
+[advanced]
+inference_engine = "cpu"
+```
+
+使用 GPU 时，`"webgpu:0"` 表示通过 WebGPU 使用 0 号 GPU。Windows 还支持 `"0"`，表示通过 DirectML 使用 0 号 GPU。其他 GPU 按序号选择。
 
 ### 掉线后重新登录
 
-只有当 maa-cli 在本次运行中启动了游戏，掉线后才会自动重新登录。单独运行 `maa fight` 等预定义任务时，这项设置不生效。自定义任务如果设置了 `start_game: false`，也不会自动重新登录。
+只有本次运行包含登录步骤时，maa-cli 才能在游戏掉线后重新登录。单独执行 `maa fight` 或运行设置了 `start_game: false` 的自定义任务时，不会自动重新登录。
 
-用 `[behavior]` 下的 `auto_reconnect` 限制尝试次数：
+`[behavior]` 中的 `auto_reconnect` 按账号限制重新登录次数。
 
 | 取值 | 掉线后的处理方式 |
 | --- | --- |
@@ -137,49 +121,47 @@ user_resource = false
 | `"always"` | 每次掉线都重新登录 |
 | `"never"` | 不重新登录 |
 
-重新登录后，maa-cli 会继续执行中断的任务。理智作战、公开招募和集成战略只执行剩余次数。计算剩余次数时，掉线时正在进行的那场战斗也算一次。轮换基建、复刻活动连战等无法继续的任务则记为失败。
+重新登录成功后，理智作战、公开招募和集成战略会扣除已完成的次数，继续执行剩余部分。掉线时正在进行的战斗按一次计算。轮换基建、复刻活动连战等无法继续的任务记为失败。
 
-**理智药用量或投资次数可能超过设定的上限。** 如果恰好在确认使用理智药或确认投资时掉线，maa-cli 无法判断这次操作是否成功。
+> [!WARNING]
+> 确认使用理智药或确认投资时掉线，maa-cli 可能无法判断该次操作是否成功。继续执行后，理智药用量或投资次数可能超过设定的上限。
 
 ## 自定义资源
 
+MaaCore 的资源文件包含识别游戏画面所需的图片和任务执行流程。自定义资源可覆盖同名文件，无需修改 MaaCore 的安装目录。
+
 > [!WARNING]
-> 除非你清楚这些文件会改变 MaaCore 的哪些行为，否则不要启用自定义资源。
->
-> MaaCore 的资源不只是用来识别画面的图片。许多任务的执行流程也写在资源文件里，用的是 MaaCore 自己的领域专用语言（DSL）。替换这些文件可能改变 MaaCore 识别哪些画面、点击什么位置，以及接下来执行哪些操作。
+> 资源文件可以改变 MaaCore 识别的画面、点击的位置和后续操作。仅在了解这些改动的影响时启用自定义资源。
 
-自定义资源默认关闭。要替换某个资源文件，请将修改后的版本放在 `$MAA_CONFIG_DIR/resource` 下，不必改动 MaaCore 自带的文件。启用后，MaaCore 会优先使用你提供的同名文件。
+自定义资源位于 `$MAA_CONFIG_DIR/resource/`，目录结构与 MaaCore 的 `resource/` 相同。默认不加载该目录。命令行选项 `--user-resource` 只对本次运行生效。要在每次运行时加载自定义资源，可在相应 profile 的 `[advanced]` 中设置 `user_resource = true`。
 
-- 只在本次运行中启用：在命令末尾加上 `--user-resource`。
-- 每次使用某份 profile 时都启用：在这份 profile 的 `[advanced]` 下设置 `user_resource = true`。
-
-使用[后台服务](07-background.md#后台服务)时，修改资源后要重启服务，改动才会立即生效：系统服务运行 `maa daemon restart`，手动启动的服务按 `Ctrl+C` 退出后重新运行 `maa daemon serve`。
+[后台服务](07-background.md#后台服务)复用连接时会继续使用已加载的资源。修改资源后，如需立即生效，请等任务结束再重启服务。系统服务可通过 `maa daemon restart` 重启，前台运行的服务可按 `Ctrl+C` 退出后重新执行 `maa daemon serve`。
 
 ## 文件格式
 
-本指南用 TOML 写 profile，用 YAML 写任务文件。两者都可以改用 TOML、YAML 或 JSON，maa-cli 根据扩展名识别格式。完整写法见[带注释的配置示例][example-config]。
+profile 和任务文件均支持 TOML、YAML 和 JSON，格式由扩展名决定。本指南和[配置示例][example-config]中的 profile 主要使用 TOML，任务文件主要使用 YAML。
 
-新建 profile 或任务文件时，请注明格式版本。TOML 写作 `version = 2`，YAML 写作 `version: 2`。没有版本号的文件会按 0.7 使用的 v1 格式处理，见[迁移 v1 配置](09-migration.md#迁移-v1-配置)。
+v2 配置在文件顶层声明版本，TOML 写作 `version = 2`，YAML 写作 `version: 2`。未声明版本的文件按 v1 格式读取。一次运行中，profile 和任务文件的版本必须一致，详见[迁移 v1 配置](09-migration.md#迁移-v1-配置)。
 
-同一目录下，文件名相同、扩展名不同的配置只会读取一份。查找顺序为 `.json`、`.yaml`、`.yml`、`.toml`。例如，同时存在 `daily.json` 和 `daily.yaml` 时，`maa run daily` 只读取 `daily.json`。用 `maa convert` 转换格式后，请把原文件移出该目录。
+同一目录下若有多份同名配置，maa-cli 按 `.json`、`.yaml`、`.yml`、`.toml` 的顺序查找，仅读取第一份。例如，`daily.json` 和 `daily.yaml` 同时存在时，`maa run daily` 读取 `daily.json`。通过 `maa convert` 转换格式后，请将原文件移出该目录。
 
 ### 编辑器补全
 
-支持 [JSON Schema](https://json-schema.org/) 的编辑器可以自动补全配置项，检查名称和取值。`maa init` 创建的 profile 已经包含 Schema 地址，可以直接补全。
+支持 [JSON Schema](https://json-schema.org/) 的编辑器可以补全配置项并检查名称和取值。`maa init` 生成的 profile 已包含 Schema 地址。
 
-其他 profile 在文件开头添加 `"$schema"` 字段：
+手动编写的 TOML profile 在第一个表头前声明 `"$schema"`。
 
 ```toml
 "$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/profile.schema.json"
 ```
 
-任务文件在 YAML 第一行用注释指定 Schema：
+YAML 任务文件在第一行添加以下注释。
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/v2/task.schema.json
 ```
 
-`cli.toml` 在顶层（第一个表头之前）添加 `"$schema"` 字段：
+`cli.toml` 使用独立的 Schema，同样在第一个表头前声明。
 
 ```toml
 "$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/cli.schema.json"
