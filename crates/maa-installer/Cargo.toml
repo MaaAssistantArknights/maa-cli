@@ -7,7 +7,7 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
-base16ct = { workspace = true, features = ["alloc"] }
+base16ct = { workspace = true }
 digest = { workspace = true }
 flate2 = { workspace = true }
 gix-hash = { workspace = true }
