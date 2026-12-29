@@ -161,9 +161,7 @@ Windows에서는 `inference_engine`을 `"0"`으로 설정해 DirectML을 통해 
 
 프로필이나 작업 파일을 새로 만들 때는 형식 버전을 명시하세요. TOML은 `version = 2`, YAML은 `version: 2`로 작성합니다. 버전이 없으면 0.7에서 사용하던 v1 형식으로 처리합니다. [v1 설정 변환](09-migration.md#v1-설정-변환)을 참고하세요.
 
-같은 디렉터리에 이름이 같고 확장자만 다른 설정 파일이 있으면 `.json`, `.yaml`, `.yml`, `.toml` 순으로 찾아 첫 번째 파일만 읽습니다. 예를 들어 `daily.json`과 `daily.yaml`이 모두 있으면 `maa run daily`는 `daily.json`만 읽습니다. `maa convert`로 형식을 변환한 뒤에는 원본을 다른 디렉터리로 옮기세요.
-
-작업 이름과 프로필 이름에는 마침표를 사용할 수 있습니다. 예를 들어 `daily.alt.yaml`의 작업 이름은 `daily.alt`입니다. 특정 파일을 선택하려면 `maa run daily.yaml`처럼 확장자까지 입력하세요.
+이름으로 설정을 지정하면 maa-cli는 `.json`, `.yaml`, `.yml`, `.toml` 순서로 검색하여 처음 찾은 파일만 읽습니다. 예를 들어 `daily.json`과 `daily.yaml`이 모두 있으면 `maa run daily`는 `daily.json`을 읽고 `maa run daily.yaml`은 `daily.yaml`을 읽습니다. `maa convert`로 형식을 변환한 뒤에는 원본 파일을 다른 디렉터리로 옮기세요.
 
 ### 편집기 자동 완성
 

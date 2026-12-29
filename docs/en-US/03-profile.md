@@ -161,9 +161,7 @@ This guide uses TOML for profiles and YAML for tasks. Both support TOML, YAML, a
 
 Always specify the format version in new profiles and task files: `version = 2` in TOML or `version: 2` in YAML. Files without a version use the v1 format from 0.7. See [Migrate v1 files](09-migration.md#migrate-v1-files).
 
-If files in the same directory differ only by extension, maa-cli reads just one, checking `.json`, `.yaml`, `.yml`, then `.toml`. For example, if both `daily.json` and `daily.yaml` exist, `maa run daily` reads only `daily.json`. After using `maa convert`, move the original out of the directory.
-
-Task and profile names can contain dots. For example, the task name for `daily.alt.yaml` is `daily.alt`. To select a specific file, include its extension, as in `maa run daily.yaml`.
+When you specify a name, maa-cli looks for `.json`, `.yaml`, `.yml`, then `.toml` and reads the first match. For example, if both `daily.json` and `daily.yaml` exist, `maa run daily` reads `daily.json`. Run `maa run daily.yaml` to select the YAML file explicitly. After using `maa convert`, move the original out of the directory.
 
 ### Editor completion
 

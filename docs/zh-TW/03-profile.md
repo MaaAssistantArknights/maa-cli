@@ -163,9 +163,7 @@ user_resource = false
 
 新增 profile 或任務檔案時，請註明格式版本。TOML 寫作 `version = 2`，YAML 寫作 `version: 2`。沒有版本號碼的檔案會按 0.7 使用的 v1 格式處理，見[移轉 v1 設定](09-migration.md#移轉-v1-設定)。
 
-同一目錄下，檔名相同、副檔名不同的設定只會讀取一份。尋找順序為 `.json`、`.yaml`、`.yml`、`.toml`。例如，同時存在 `daily.json` 和 `daily.yaml` 時，`maa run daily` 只讀取 `daily.json`。用 `maa convert` 轉換格式後，請將原檔案移出該目錄。
-
-任務名稱和 profile 名稱可以包含點，例如 `daily.alt.yaml` 的任務名稱是 `daily.alt`。若要指定檔案，可以寫完整檔名，例如 `maa run daily.yaml`。
+依名稱尋找設定時，maa-cli 依序嘗試 `.json`、`.yaml`、`.yml` 和 `.toml`，只讀取第一個符合的檔案。例如，若同時存在 `daily.json` 和 `daily.yaml`，`maa run daily` 會讀取 `daily.json`，`maa run daily.yaml` 則會讀取 `daily.yaml`。使用 `maa convert` 轉換格式後，建議將原始檔移出該目錄。
 
 ### 編輯器自動完成
 

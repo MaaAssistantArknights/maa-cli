@@ -18,10 +18,7 @@ impl Tasks {
         let task_dir = config_path.join("tasks");
         if task_dir.exists() {
             for entry in task_dir.read_dir()? {
-                let path = entry?.path();
-                if path.is_file()
-                    && let Some(name) = config_name(&path)
-                {
+                if let Some(name) = config_name(&entry?.path()) {
                     names.push(name.to_string());
                 }
             }

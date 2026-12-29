@@ -6,7 +6,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use maa_dirs::Ensure;
 
-use super::{Filetype, SUPPORTED_EXTENSION};
+use super::{Filetype, SUPPORTED_EXTENSION, config_paths};
 use crate::context::AppContext;
 
 /// Represents the source of a configuration file to import
@@ -142,7 +142,7 @@ impl ConfigType {
             bail!("A CLI configuration file should be named as `cli`.")
         }
 
-        if self.read_by_cli() && !Filetype::is_valid_file(filename) {
+        if self.read_by_cli() && Filetype::parse_filetype(filename).is_none() {
             bail!(
                 "File {} with unsupported extension: {}, supported extensions: {}",
                 filename.display(),
@@ -155,20 +155,15 @@ impl ConfigType {
     }
 
     fn check_duplication(self, filename: &Path) -> bool {
-        if self.read_by_cli() {
-            SUPPORTED_EXTENSION
-                .iter()
-                .any(|ext| filename.with_extension(ext).exists())
-        } else {
-            filename.exists()
-        }
+        filename.exists()
+            || (self.read_by_cli()
+                && config_paths(&filename.with_extension("")).any(|p| p.exists()))
     }
 
     fn clear_duplicate(self, filename: &Path) -> std::io::Result<()> {
         if self.read_by_cli() {
             let target = fs::canonicalize(filename)?;
-            for ext in SUPPORTED_EXTENSION {
-                let path = filename.with_extension(ext);
+            for path in config_paths(&filename.with_extension("")) {
                 // `x.JSON` and `x.json` can be the same file
                 if path.exists() && fs::canonicalize(&path)? != target {
                     fs::remove_file(path)?;
@@ -522,7 +517,7 @@ mod tests {
     #[tokio::test]
     async fn force_replaces_file_and_removes_other_extensions() {
         let tmp = tempfile::tempdir().unwrap();
-        let json_src = tmp.path().join("test.json");
+        let json_src = tmp.path().join("test.json.json");
         let yml_src = tmp.path().join("other.yml");
         fs::write(&json_src, r#"{"old": true}"#).unwrap();
         fs::write(&yml_src, "key: new").unwrap();
@@ -532,18 +527,23 @@ mod tests {
             .await
             .unwrap();
         let tasks_dir = cx.dirs().config().join("tasks");
-        fs::write(tasks_dir.join("test.toml"), "old = true").unwrap();
+        fs::write(tasks_dir.join("test.json"), "unrelated").unwrap();
+        fs::write(tasks_dir.join("test.json.toml"), "old = true").unwrap();
 
-        run(&cx, &yml_src, Some("test.yml"), true, ConfigType::Task)
+        run(&cx, &yml_src, Some("test.json.yml"), true, ConfigType::Task)
             .await
             .unwrap();
 
         assert_eq!(
-            fs::read_to_string(tasks_dir.join("test.yml")).unwrap(),
+            fs::read_to_string(tasks_dir.join("test.json.yml")).unwrap(),
             "key: new"
         );
-        assert!(!tasks_dir.join("test.json").exists());
-        assert!(!tasks_dir.join("test.toml").exists());
+        assert_eq!(
+            fs::read_to_string(tasks_dir.join("test.json")).unwrap(),
+            "unrelated"
+        );
+        assert!(!tasks_dir.join("test.json.json").exists());
+        assert!(!tasks_dir.join("test.json.toml").exists());
     }
 
     #[tokio::test]
@@ -568,6 +568,10 @@ mod tests {
             .await
             .unwrap();
 
+        let err = run(&cx, &src, Some("test.JSON"), false, ConfigType::Task)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("already exists"), "{err}");
         let tasks_dir = cx.dirs().config().join("tasks");
         assert_eq!(fs::read_dir(&tasks_dir).unwrap().count(), 1);
         assert_eq!(

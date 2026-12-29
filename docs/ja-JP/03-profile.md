@@ -161,9 +161,7 @@ Windows では `inference_engine` を `"0"` にすると DirectML 経由で GPU 
 
 新規作成時は形式のバージョンを明記します。TOML では `version = 2`、YAML では `version: 2` です。省略すると 0.7 の v1 形式として扱われます。「[v1 設定の移行](09-migration.md#v1-設定の移行)」を参照してください。
 
-同じディレクトリに拡張子だけが異なる同名の設定がある場合、`.json`、`.yaml`、`.yml`、`.toml` の順で最初の一つだけを読み込みます。例えば `daily.json` と `daily.yaml` があると、`maa run daily` は `daily.json` だけを読み込みます。`maa convert` で変換したら元のファイルは別の場所に移してください。
-
-タスク名とプロファイル名にはドットを使用できます。例えば `daily.alt.yaml` のタスク名は `daily.alt` です。特定のファイルを指定するには、`maa run daily.yaml` のように拡張子を含めてください。
+名前で設定を指定すると、maa-cli は `.json`、`.yaml`、`.yml`、`.toml` の順に探し、最初に見つかったファイルだけを読み込みます。例えば、`daily.json` と `daily.yaml` が両方ある場合、`maa run daily` は `daily.json` を、`maa run daily.yaml` は `daily.yaml` を読み込みます。`maa convert` で変換したら元のファイルは別の場所に移してください。
 
 ### エディターでの入力補完
 

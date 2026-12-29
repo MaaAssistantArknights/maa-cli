@@ -31,8 +31,13 @@ pub enum Filetype {
 }
 
 impl Filetype {
-    pub(crate) fn is_valid_file(path: impl AsRef<Path>) -> bool {
-        Self::parse_filetype(path).is_some()
+    /// Removes only this format's suffix, preserving dots in the name.
+    fn normalize_filename(self, path: &Path) -> PathBuf {
+        if path.extension().is_some_and(|ext| ext == self.to_str()) {
+            path.with_extension("")
+        } else {
+            path.to_owned()
+        }
     }
 
     fn parse_filetype(path: impl AsRef<Path>) -> Option<Self> {
@@ -109,27 +114,35 @@ pub trait FromFile: Sized + serde::de::DeserializeOwned {
 
 impl<T> FromFile for T where T: serde::de::DeserializeOwned {}
 
+fn is_config_file(path: &Path) -> bool {
+    Filetype::parse_filetype(path).is_some() && path.is_file()
+}
+
+/// Appends each supported extension to the full name, including any dots.
+fn config_paths(name: &Path) -> impl Iterator<Item = PathBuf> {
+    SUPPORTED_EXTENSION
+        .iter()
+        .map(|ext| name.with_added_extension(ext))
+}
+
 /// Prefers an explicit configuration file, then tries the name in format order.
 pub fn find_config_file(path: impl AsRef<Path>) -> Option<PathBuf> {
     let path = path.as_ref();
-    if Filetype::is_valid_file(path) && path.is_file() {
+    if is_config_file(path) {
         return Some(path.to_owned());
     }
-    SUPPORTED_EXTENSION
-        .iter()
-        .map(|extension| path.with_added_extension(extension))
-        .find(|path| path.is_file())
+    config_paths(path).find(|path| path.is_file())
 }
 
 /// Returns a name that can be passed back to the config file lookup.
 pub fn config_name(path: &Path) -> Option<&str> {
-    let ext = path.extension()?.to_str()?;
-    Filetype::parse_extension(ext)?;
+    if !is_config_file(path) {
+        return None;
+    }
     let stem = path.file_stem()?.to_str()?;
     // Keep the extension if the stem names another file or the suffix needs exact casing.
-    if !SUPPORTED_EXTENSION.contains(&ext)
-        || (Filetype::is_valid_file(stem) && path.with_file_name(stem).is_file())
-    {
+    let ext = path.extension()?.to_str()?;
+    if !SUPPORTED_EXTENSION.contains(&ext) || is_config_file(&path.with_file_name(stem)) {
         path.file_name()?.to_str()
     } else {
         Some(stem)
@@ -184,11 +197,7 @@ impl<T> FindFileOrDefault for T where T: FromFile + Default {}
 pub fn convert(file: &Path, out: Option<&Path>, ft: Option<Filetype>) -> Result<()> {
     use maa_dirs::Ensure;
 
-    let ft = ft.or_else(|| {
-        out.and_then(|path| path.extension())
-            .and_then(|ext| ext.to_str())
-            .and_then(Filetype::parse_extension)
-    });
+    let ft = ft.or_else(|| out.and_then(Filetype::parse_filetype));
 
     let value = Value::from_file(file)?;
 

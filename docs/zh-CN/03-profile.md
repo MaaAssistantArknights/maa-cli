@@ -143,9 +143,7 @@ profile 和任务文件均支持 TOML、YAML 和 JSON，格式由扩展名决定
 
 v2 配置在文件顶层声明版本，TOML 写作 `version = 2`，YAML 写作 `version: 2`。未声明版本的文件按 v1 格式读取。一次运行中，profile 和任务文件的版本必须一致，详见[迁移 v1 配置](09-migration.md#迁移-v1-配置)。
 
-同一目录下若有多份同名配置，maa-cli 按 `.json`、`.yaml`、`.yml`、`.toml` 的顺序查找，仅读取第一份。例如，`daily.json` 和 `daily.yaml` 同时存在时，`maa run daily` 读取 `daily.json`。通过 `maa convert` 转换格式后，请将原文件移出该目录。
-
-任务名和 profile 名可以包含点，例如 `daily.alt.yaml` 的任务名是 `daily.alt`。要指定某个文件，可以写完整文件名，如 `maa run daily.yaml`。
+按名称查找配置时，maa-cli 依次尝试 `.json`、`.yaml`、`.yml` 和 `.toml`，只读取第一个匹配的文件。例如，若同时存在 `daily.json` 和 `daily.yaml`，`maa run daily` 读取 `daily.json`，`maa run daily.yaml` 则读取 `daily.yaml`。使用 `maa convert` 转换格式后，建议将原文件移出该目录。
 
 ### 编辑器补全
 
