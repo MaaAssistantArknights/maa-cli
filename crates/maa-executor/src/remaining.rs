@@ -43,10 +43,9 @@ pub(crate) fn rest(task: &TaskPlan, done: &TaskDetail) -> Rest {
         (TaskParams::Roguelike(params), TaskDetail::Roguelike(done)) => {
             let explorations = &done.explorations;
             // The last one may be continued even if no other one can be started.
-            let (starts, investments) = params.limits_mut();
-            lower(starts.as_mut(), explorations.len() as i64);
+            lower(params.starts_count.as_mut(), explorations.len() as i64);
             let invested = explorations.iter().filter_map(|e| e.invested).sum();
-            lower(investments.as_mut(), invested)
+            lower(params.investments_count.as_mut(), invested)
         }
         // This would change the shifts again.
         (TaskParams::Infrast(params), _) if params.mode() == Some(InfrastMode::Rotation) => {

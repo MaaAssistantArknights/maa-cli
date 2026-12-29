@@ -59,6 +59,9 @@ macro_rules! wire_name {
 // Only parameters that can be asked for have corresponding input fields.
 #[cfg(feature = "template")]
 macro_rules! task_inputs {
+    ([$($excluded:expr,)*] $(($($keep:tt)*))* @checked $($rest:tt)*) => {
+        task_inputs!([$($excluded,)*] $(($($keep)*))* $($rest)*);
+    };
     ([$($excluded:expr,)*] $(($($keep:tt)*))* @path $($rest:tt)*) => {
         task_inputs!([$($excluded,)*] $(($($keep)*))* $($rest)*);
     };
@@ -136,10 +139,10 @@ macro_rules! task_inputs {
 macro_rules! task {
     ($name:ident $module:ident {
         params { $($(#[$doc:meta])* $(@$marker:ident)* $field:ident: $ty:ty $(=> $key:literal)?),* $(,)? }
-        $(requires $rule:ident)?
+        $(checked $group:ident: $group_ty:ident)?
         $(injected { $($(#[$context_doc:meta])* $context:ident),* $(,)? })?
     }) => {
-        task!(@params $name $module [$($rule)?] {
+        task!(@params $name $module [$($group)?] {
             $($(#[$doc])* $field: $ty $(=> $key)?,)*
             $($($(#[$context_doc])* $context: injected_type!($context),)*)?
         });
@@ -166,35 +169,9 @@ macro_rules! task {
                 #[serde(flatten)]
                 pub extra: Map<String, Value>,
             }
-            $(
-                #[doc = concat!("Parameters of the MaaCore `", stringify!($name), "` task.")]
-                #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-                #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-                #[serde(try_from = "Template")]
-                pub struct $name(pub(super) Template);
-
-                impl $name {
-                    /// Builds a task from the fields supplied by a preset.
-                    ///
-                    /// # Errors
-                    ///
-                    /// Returns an error if the fields do not form a valid task.
-                    pub fn try_new(set: impl FnOnce(&mut Template)) -> Result<Self, &'static str> {
-                        let mut params = Template::default();
-                        set(&mut params);
-                        Self::try_from(params)
-                    }
-                }
-
-                impl TryFrom<Template> for $name {
-                    type Error = &'static str;
-
-                    fn try_from(params: Template) -> Result<Self, Self::Error> {
-                        crate::constraints::$rule(&params)?;
-                        Ok(Self(params))
-                    }
-                }
-            )?
+            task!(@partition [$($name $module $group: $group_ty)?] [] []
+                $( ([$($marker)*] ($(#[$doc])* $field: $ty $(=> $key)?)) )*
+            );
 
             task!(@resolved $name { $($field,)* } $(injected { $($context,)* })?);
 
@@ -234,7 +211,7 @@ macro_rules! task {
                         config_dir.join(<Self as crate::Template>::KIND.to_str().to_lowercase())
                     });
                     $(task!(@resolve self.$field, _base; $($marker)*);)*
-                    task!(@finish self { $($field,)* } $(requires $rule)? $(injected { $($context,)* })?)
+                    task!(@finish self { $($field,)* } $(checked $group)? $(injected { $($context,)* })?)
                 }
             }
 
@@ -253,7 +230,65 @@ macro_rules! task {
             }
         }
     };
-    (@params $name:ident $module:ident [$rule:ident] { $($fields:tt)* }) => {
+    // Keep the declaration order for prompts. Only the final task groups dependent fields.
+    (@partition [] $($rest:tt)*) => {};
+    (@partition $task:tt [$($checked:tt)*] $plain:tt ([checked $($markers:ident)*] $field:tt) $($rest:tt)*) => {
+        task!(@partition $task [$($checked)* $field] $plain $($rest)*);
+    };
+    (@partition $task:tt $checked:tt [$($plain:tt)*] ([$($markers:ident)*] $field:tt) $($rest:tt)*) => {
+        task!(@partition $task $checked [$($plain)* $field] $($rest)*);
+    };
+    (@partition [$name:ident $module:ident $group:ident: $group_ty:ident]
+        [$(($(#[$doc:meta])* $field:ident: $ty:ty $(=> $key:literal)?))*]
+        [$(($(#[$param_doc:meta])* $param:ident: $param_ty:ty $(=> $param_key:literal)?))*]
+    ) => {
+        #[doc = concat!("Interdependent fields of the `", stringify!($name), "` task.")]
+        #[derive(Clone, Debug, PartialEq, serde::Serialize)]
+        pub struct $group_ty {
+            $(
+                $(#[serde(rename = $key)])?
+                #[serde(skip_serializing_if = "Option::is_none")]
+                pub(crate) $field: Option<$ty>,
+            )*
+        }
+
+        #[doc = concat!("Parameters of the MaaCore `", stringify!($name), "` task.")]
+        #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema), schemars(with = "Template"))]
+        #[serde(try_from = "Template")]
+        pub struct $name {
+            /// Whether to execute the task.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub enable: Option<bool>,
+            #[serde(flatten)]
+            pub $group: $group_ty,
+            $(
+                $(#[$param_doc])*
+                $(#[serde(rename = $param_key)])?
+                #[serde(skip_serializing_if = "Option::is_none")]
+                pub $param: Option<$param_ty>,
+            )*
+            /// Parameters supported by newer versions of MaaCore.
+            #[serde(flatten)]
+            pub extra: Map<String, Value>,
+        }
+
+        impl TryFrom<Template> for $name {
+            type Error = &'static str;
+
+            fn try_from(params: Template) -> Result<Self, Self::Error> {
+                let $group = $group_ty { $($field: params.$field,)* };
+                crate::constraints::$module(&$group)?;
+                Ok(Self {
+                    enable: params.enable,
+                    $group,
+                    $($param: params.$param,)*
+                    extra: params.extra,
+                })
+            }
+        }
+    };
+    (@params $name:ident $module:ident [$group:ident] { $($fields:tt)* }) => {
         pub use $module::$name;
     };
     (@params $name:ident $module:ident [] { $($fields:tt)* }) => {
@@ -305,7 +340,7 @@ macro_rules! task {
             }
         }
     };
-    (@finish $this:ident $fields:tt requires $rule:ident) => {
+    (@finish $this:ident $fields:tt checked $group:ident) => {
         Resolved::try_from($this).map(Some).map_err(crate::ResolveError::Parameters)
     };
     (@finish $this:ident $fields:tt injected $context:tt) => {
@@ -318,10 +353,10 @@ macro_rules! task {
             extra: $this.extra,
         }))
     };
-    (@resolve $value:expr, $base:ident; path $(no_input)?) => {
+    (@resolve $value:expr, $base:ident; $(checked)? path $(no_input)?) => {
         $value = $value.map(|v| crate::field::ResolvePaths::resolve_paths(v, &$base)).transpose()?;
     };
-    (@resolve $value:expr, $base:ident; $(no_input)?) => {};
+    (@resolve $value:expr, $base:ident; $(checked)? $(no_input)?) => {};
 }
 
 macro_rules! task_params {

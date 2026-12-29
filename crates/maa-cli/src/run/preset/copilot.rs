@@ -11,7 +11,7 @@ use maa_question::{Confirm, Resolver};
 use maa_str_ext::ToUtf8String;
 use maa_task_params::{
     Copilot, CopilotEntry, FormationIndex, ParadoxCopilot, ParadoxList, PositiveCount, SSSCopilot,
-    SupportUnitUsage,
+    SupportUnitUsage, copilot, paradox_copilot,
 };
 use prettytable::{Table, format, row};
 use reqwest::{Client, StatusCode};
@@ -75,7 +75,9 @@ impl RaidMode {
             stage_list.push(CopilotEntry {
                 filename: filename.to_owned(),
                 is_raid: Some(is_raid),
-                ..Default::default()
+                id: None,
+                nav_name_override: None,
+                extra: serde_json::Map::new(),
             });
         };
 
@@ -283,25 +285,30 @@ impl CopilotParams {
         }
 
         let loops = self.loop_times.unwrap_or(PositiveCount::MIN);
-        Copilot::try_new(|params| {
-            params.formation = Some(formation);
-            params.use_sanity_potion = Some(self.use_sanity_potion);
-            params.add_trust = Some(self.add_trust);
-            params.ignore_requirements = Some(self.ignore_requirements);
-            params.formation_index = self.formation_index;
-            params.support_unit_usage = self.support_unit_usage;
-            params.support_unit_name = self.support_unit_name;
-            if list_mode {
-                if loops != PositiveCount::MIN {
-                    warn!("loop_times is ignored when using copilot_list mode");
-                }
-                params.copilot_list = Some(stage_list);
-            } else {
-                params.filename = stage_list.pop().map(|stage| stage.filename);
-                params.loop_times = Some(loops);
+        let (source, loop_times) = if list_mode {
+            if loops != PositiveCount::MIN {
+                warn!("loop_times is ignored when using copilot_list mode");
             }
+            (copilot::Source::list(stage_list), None)
+        } else {
+            let stage = stage_list.pop().context("Copilot task list is empty")?;
+            (copilot::Source::file(stage.filename), Some(loops))
+        };
+        Ok(Copilot {
+            enable: None,
+            source,
+            loop_times,
+            formation: Some(formation),
+            use_sanity_potion: Some(self.use_sanity_potion),
+            add_trust: Some(self.add_trust),
+            ignore_requirements: Some(self.ignore_requirements),
+            formation_index: self.formation_index,
+            support_unit_usage: self.support_unit_usage,
+            support_unit_name: self.support_unit_name,
+            user_additional: None,
+            operbox_data_path: None,
+            extra: serde_json::Map::new(),
         })
-        .map_err(anyhow::Error::msg)
     }
 }
 
@@ -392,7 +399,8 @@ impl SSSCopilotParams {
         Ok(SSSCopilot {
             filename: Some(file.as_path().to_utf8_string()?),
             loop_times: Some(self.loop_times),
-            ..Default::default()
+            enable: None,
+            extra: serde_json::Map::new(),
         })
     }
 }
@@ -654,8 +662,11 @@ impl ParadoxCopilotParams {
             .into_iter()
             .map(|(file, _)| file.to_utf8_string())
             .collect::<Result<_, _>>()?;
-        ParadoxCopilot::try_new(|params| params.list = Some(ParadoxList::Paths(paths)))
-            .map_err(anyhow::Error::msg)
+        Ok(ParadoxCopilot {
+            enable: None,
+            source: paradox_copilot::Source::list(ParadoxList::Paths(paths)),
+            extra: serde_json::Map::new(),
+        })
     }
 }
 

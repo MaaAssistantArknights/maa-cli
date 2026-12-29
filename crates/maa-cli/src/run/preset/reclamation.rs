@@ -1,6 +1,8 @@
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use color_print::cstr;
-use maa_task_params::{Count, IncrementMode, Reclamation, ReclamationMode, ReclamationTheme};
+use maa_task_params::{
+    Count, IncrementMode, Reclamation, ReclamationMode, ReclamationTheme, reclamation,
+};
 
 #[derive(clap::Args)]
 pub struct ReclamationParams {
@@ -47,16 +49,17 @@ impl super::Preset for ReclamationParams {
     type Resolved = Reclamation;
 
     async fn into_resolved(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Resolved> {
-        Reclamation::try_new(|params| {
-            params.theme = Some(self.theme);
-            params.mode = Some(self.mode);
-            if self.mode == ReclamationMode::InSave {
-                params.tools_to_craft = Some(self.tools_to_craft);
-                params.increment_mode = Some(self.increment_mode);
-                params.num_craft_batches = Some(self.num_craft_batches);
-            }
+        let craft = self.mode == ReclamationMode::InSave;
+        Ok(Reclamation {
+            enable: None,
+            scenario: reclamation::Scenario::new(self.theme, self.mode)
+                .map_err(anyhow::Error::msg)?,
+            tools_to_craft: craft.then_some(self.tools_to_craft),
+            increment_mode: craft.then_some(self.increment_mode),
+            num_craft_batches: craft.then_some(self.num_craft_batches),
+            clear_store: None,
+            extra: serde_json::Map::new(),
         })
-        .map_err(anyhow::Error::msg)
     }
 }
 

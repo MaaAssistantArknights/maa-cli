@@ -71,7 +71,8 @@ impl super::Preset for FightParams {
             times: self.times,
             series: self.series,
             drops: (!self.drops.is_empty()).then(|| self.drops.into_iter().collect()),
-            ..Default::default()
+            enable: None,
+            extra: serde_json::Map::new(),
         })
     }
 }

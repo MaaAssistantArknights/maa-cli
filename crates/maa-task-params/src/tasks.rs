@@ -124,7 +124,7 @@ task_definitions! {
     Infrast => infrast ["infrast", "INFRAST"] {
         params {
             /// Base staffing mode.
-            mode: InfrastMode,
+            @checked mode: InfrastMode,
             /// Facilities to staff in order.
             @no_input facility: Vec<Facility>,
             /// Product or order to spend drones on.
@@ -156,13 +156,13 @@ task_definitions! {
             /// Whether to send clues to friends.
             reception_send_clue: bool,
             /// Path to the custom staffing plan file.
-            @path filename: String,
+            @checked @path filename: String,
             /// Zero-based index of the plan in the file.
             plan_index: Count,
             /// Whether to continue unfinished skill mastery training.
             continue_training: bool,
         }
-        requires infrast
+        checked plan: Plan
     }
 
     Mall => mall ["mall", "MALL"] {
@@ -212,9 +212,9 @@ task_definitions! {
     Roguelike => roguelike ["roguelike", "ROGUELIKE"] {
         params {
             /// Integrated Strategies theme.
-            theme: RoguelikeTheme,
+            @checked theme: RoguelikeTheme,
             /// Exploration mode for the selected theme.
-            mode: RoguelikeMode,
+            @checked mode: RoguelikeMode,
             /// Starting squad.
             squad: String,
             /// Starting class combination.
@@ -244,15 +244,15 @@ task_definitions! {
             /// Whether to shop after investing.
             investment_with_more_score: bool,
             /// Whether to seek a starting promotion to Elite 2.
-            start_with_elite_two: bool,
+            @checked start_with_elite_two: bool,
             /// Whether to ignore other opening conditions when seeking Elite 2.
-            only_start_with_elite_two: bool,
+            @checked only_start_with_elite_two: bool,
             /// Whether to use dice to refresh the trader's inventory.
             refresh_trader_with_dice: bool,
             /// Desired first-floor Foldartal.
             first_floor_foldartal: String,
             /// Desired starting Foldartals.
-            @no_input start_foldartal_list: Vec<String>,
+            @checked @no_input start_foldartal_list: Vec<String>,
             /// Desired opening rewards by name.
             @no_input collectible_mode_start_list: BTreeMap<String, bool>,
             /// Whether to use Foldartals.
@@ -284,29 +284,29 @@ task_definitions! {
             /// Cultivation target for the BlackFlow theme.
             blackflow_cultivation_target: BlackFlowAnimal,
             /// Starting animals to seek in BlackFlow.
-            @no_input blackflow_start_animals: Vec<BlackFlowAnimal>,
+            @checked @no_input blackflow_start_animals: Vec<BlackFlowAnimal>,
             /// Bit mask of acceptable opening rewards in BlackFlow.
-            blackflow_start_rewards: BoundedInt<0, 4095>,
+            @checked blackflow_start_rewards: BoundedInt<0, 4095>,
             /// Whether to seek Utopia on the first floor of BlackFlow.
-            blackflow_start_utopia: bool,
+            @checked blackflow_start_utopia: bool,
             /// Opening rewards in order of preference.
-            @no_input blackflow_start_reward_priority: Vec<BlackFlowReward>,
+            @checked @no_input blackflow_start_reward_priority: Vec<BlackFlowReward>,
             /// Diagnostic capture mode for BlackFlow.
             blackflow_diagnostics: Diagnostics,
             /// Maximum number of diagnostic images.
             blackflow_diagnostic_image_limit: BoundedInt<0, 100>,
             /// Target node in the JieGarden theme.
-            find_play_time_target: PlaytimeTarget => "find_playTime_target",
+            @checked find_play_time_target: PlaytimeTarget => "find_playTime_target",
         }
-        requires roguelike
+        checked scenario: Scenario
     }
 
     Copilot => copilot ["copilot", "COPILOT"] {
         params {
             /// Path to a single battle plan. Takes precedence over `copilot_list`.
-            @path filename: String,
+            @checked @path filename: String,
             /// Battle plans to run in order.
-            @path @no_input copilot_list: Vec<CopilotEntry>,
+            @checked @path @no_input copilot_list: Vec<CopilotEntry>,
             /// Number of repetitions.
             loop_times: PositiveCount,
             /// Whether to use Sanity Potions.
@@ -328,7 +328,7 @@ task_definitions! {
             /// Path to operator data for automatic squad formation.
             @path operbox_data_path: String,
         }
-        requires copilot
+        checked source: Source
     }
 
     SSSCopilot => sss_copilot ["ssscopilot", "SSSCOPILOT"] {
@@ -343,11 +343,11 @@ task_definitions! {
     ParadoxCopilot => paradox_copilot ["paradoxcopilot", "PARADOXCOPILOT"] {
         params {
             /// Path to a single Paradox Simulation battle plan.
-            @path filename: String,
+            @checked @path filename: String,
             /// Battle plan files or records.
-            @path @no_input list: ParadoxList,
+            @checked @path @no_input list: ParadoxList,
         }
-        requires paradox_copilot
+        checked source: Source
     }
 
     Depot => depot ["depot", "DEPOT"] { params {} }
@@ -357,9 +357,9 @@ task_definitions! {
     Reclamation => reclamation ["reclamation", "RECLAMATION"] {
         params {
             /// Reclamation Algorithm theme.
-            theme: ReclamationTheme,
+            @checked theme: ReclamationTheme,
             /// Mode for the chosen theme.
-            mode: ReclamationMode,
+            @checked mode: ReclamationMode,
             /// Items to craft.
             @no_input tools_to_craft: Vec<String>,
             /// Whether to buy out the store when finished.
@@ -369,7 +369,7 @@ task_definitions! {
             /// Maximum number of crafting batches at a time.
             num_craft_batches: Count,
         }
-        requires reclamation
+        checked scenario: Scenario
     }
 
     Custom => custom ["custom", "CUSTOM"] {
@@ -384,13 +384,13 @@ task_definitions! {
     SingleStep => single_step ["singlestep", "SINGLESTEP"] {
         params {
             /// Operation type.
-            step_type: StepType => "type",
+            @checked step_type: StepType => "type",
             /// Operation subtype.
-            subtype: StepSubtype,
+            @checked subtype: StepSubtype,
             /// Parameters specific to this operation.
-            @no_input details: Map<String, Value>,
+            @checked @no_input details: Map<String, Value>,
         }
-        requires single_step
+        checked step: Step
     }
 
     VideoRecognition => video_recognition ["videorecognition", "VIDEORECOGNITION"] {
@@ -433,14 +433,7 @@ task_definitions! {
 impl Infrast {
     /// Base staffing mode selected for this task.
     pub fn mode(&self) -> Option<InfrastMode> {
-        self.0.mode
-    }
-}
-
-impl Roguelike {
-    /// Limits that may be lowered after a disconnect without changing the mode.
-    pub fn limits_mut(&mut self) -> (&mut Option<Count>, &mut Option<Count>) {
-        (&mut self.0.starts_count, &mut self.0.investments_count)
+        self.plan.mode
     }
 }
 

@@ -5,28 +5,72 @@ use crate::{
     StepSubtype, copilot, infrast, paradox_copilot, reclamation, roguelike, single_step,
 };
 
-pub(crate) fn infrast(p: &infrast::Template) -> Result<(), &'static str> {
+pub(crate) fn infrast(p: &infrast::Plan) -> Result<(), &'static str> {
     if p.mode == Some(InfrastMode::Custom) && p.filename.is_none() {
         return Err("custom Infrast mode requires `filename`");
     }
     Ok(())
 }
 
-pub(crate) fn copilot(p: &copilot::Template) -> Result<(), &'static str> {
+impl copilot::Source {
+    /// Runs one battle plan from the selected stage.
+    pub fn file(filename: String) -> Self {
+        Self {
+            filename: Some(filename),
+            copilot_list: None,
+        }
+    }
+
+    /// Navigates to each stage in order.
+    pub fn list(entries: Vec<crate::CopilotEntry>) -> Self {
+        Self {
+            filename: None,
+            copilot_list: Some(entries),
+        }
+    }
+}
+
+impl paradox_copilot::Source {
+    /// Runs the specified Paradox Simulation plans in order.
+    pub fn list(list: crate::ParadoxList) -> Self {
+        Self {
+            filename: None,
+            list: Some(list),
+        }
+    }
+}
+
+pub(crate) fn copilot(p: &copilot::Source) -> Result<(), &'static str> {
     if p.filename.is_none() && p.copilot_list.is_none() {
         return Err("Copilot requires `filename` or `copilot_list`");
     }
     Ok(())
 }
 
-pub(crate) fn paradox_copilot(p: &paradox_copilot::Template) -> Result<(), &'static str> {
+pub(crate) fn paradox_copilot(p: &paradox_copilot::Source) -> Result<(), &'static str> {
     if p.filename.is_none() && p.list.is_none() {
         return Err("ParadoxCopilot requires `filename` or `list`");
     }
     Ok(())
 }
 
-pub(crate) fn reclamation(p: &reclamation::Template) -> Result<(), &'static str> {
+impl reclamation::Scenario {
+    /// Selects the theme and mode for a Reclamation Algorithm run.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the mode belongs to another theme.
+    pub fn new(theme: ReclamationTheme, mode: ReclamationMode) -> Result<Self, &'static str> {
+        let scenario = Self {
+            theme: Some(theme),
+            mode: Some(mode),
+        };
+        reclamation(&scenario)?;
+        Ok(scenario)
+    }
+}
+
+pub(crate) fn reclamation(p: &reclamation::Scenario) -> Result<(), &'static str> {
     let tales = p.theme.unwrap_or(ReclamationTheme::Tales) == ReclamationTheme::Tales;
     let mode = p.mode.unwrap_or(ReclamationMode::NoSave);
     if tales != matches!(mode, ReclamationMode::NoSave | ReclamationMode::InSave) {
@@ -37,7 +81,7 @@ pub(crate) fn reclamation(p: &reclamation::Template) -> Result<(), &'static str>
     Ok(())
 }
 
-pub(crate) fn single_step(p: &single_step::Template) -> Result<(), &'static str> {
+pub(crate) fn single_step(p: &single_step::Step) -> Result<(), &'static str> {
     let (Some(_), Some(subtype)) = (p.step_type, p.subtype) else {
         return Err("SingleStep requires `type` and `subtype`");
     };
@@ -56,7 +100,38 @@ pub(crate) fn single_step(p: &single_step::Template) -> Result<(), &'static str>
     Ok(())
 }
 
-pub(crate) fn roguelike(p: &roguelike::Template) -> Result<(), &'static str> {
+impl roguelike::Scenario {
+    /// Selects the theme, mode and opening conditions supported by the preset.
+    /// When present, `elite_two` requests a promotion and its value determines whether to require
+    /// it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the mode or opening conditions do not match the theme.
+    pub fn new(
+        theme: RoguelikeTheme,
+        mode: RoguelikeMode,
+        elite_two: Option<bool>,
+        start_foldartal_list: Option<Vec<String>>,
+    ) -> Result<Self, &'static str> {
+        let scenario = Self {
+            theme: Some(theme),
+            mode: Some(mode),
+            start_with_elite_two: elite_two.map(|_| true),
+            only_start_with_elite_two: elite_two,
+            start_foldartal_list,
+            blackflow_start_animals: None,
+            blackflow_start_rewards: None,
+            blackflow_start_utopia: None,
+            blackflow_start_reward_priority: None,
+            find_play_time_target: None,
+        };
+        roguelike(&scenario)?;
+        Ok(scenario)
+    }
+}
+
+pub(crate) fn roguelike(p: &roguelike::Scenario) -> Result<(), &'static str> {
     use RoguelikeMode as Mode;
     use RoguelikeTheme as Theme;
 
@@ -140,9 +215,19 @@ mod tests {
             ),
             ("Copilot", json!({"copilot_list": [{"filename":"a"}]}), true),
             ("ParadoxCopilot", json!({"filename":"a"}), true),
+            (
+                "ParadoxCopilot",
+                json!({"filename":"a", "list":["b"]}),
+                true,
+            ),
             ("ParadoxCopilot", json!({}), false),
             ("Infrast", json!({"mode":10000}), false),
             ("Infrast", json!({"mode":10000, "filename":"a"}), true),
+            (
+                "Reclamation",
+                json!({"mode":1, "tools_to_craft":["A"]}),
+                true,
+            ),
             ("Reclamation", json!({"theme":"Tales", "mode":16}), false),
             (
                 "Reclamation",
@@ -165,6 +250,11 @@ mod tests {
                 false,
             ),
             ("Roguelike", json!({"theme":"BlackFlow", "mode":6}), false),
+            (
+                "Roguelike",
+                json!({"mode":4, "start_with_elite_two":true, "only_start_with_elite_two":false, "starts_count":2}),
+                true,
+            ),
             ("SingleStep", json!({"subtype":"start"}), false),
             (
                 "SingleStep",

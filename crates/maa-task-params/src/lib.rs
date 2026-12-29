@@ -17,13 +17,18 @@
 //! assert_eq!(json!(task), json!({ "type": "Fight", "params": params }));
 //! ```
 //!
-//! Presets and deserialized tasks use the same checks for combinations of fields.
+//! Related fields are grouped in Rust and serialized as ordinary MaaCore parameters.
 //!
 //! ```
-//! use maa_task_params::Copilot;
+//! use maa_task_params::{ParadoxCopilot, ParadoxList, paradox_copilot::Source};
+//! use serde_json::json;
 //!
-//! assert!(Copilot::try_new(|_| {}).is_err());
-//! let plan = Copilot::try_new(|p| p.filename = Some("plan.json".into())).unwrap();
+//! let plan = ParadoxCopilot {
+//!     enable: None,
+//!     source: Source::list(ParadoxList::Paths(vec!["plan.json".into()])),
+//!     extra: serde_json::Map::new(),
+//! };
+//! assert_eq!(json!(plan), json!({"list": ["plan.json"]}));
 //! ```
 //!
 //! ## Feature flags
