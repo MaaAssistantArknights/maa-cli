@@ -353,14 +353,12 @@ impl Evaluation<'_> {
                 answers.pop(),
             ))));
         }
-        let dir = self.args.config_dir.join(P::KIND.to_str().to_lowercase());
-        let mut params =
-            params
-                .into_task_params(&dir)
-                .map_err(|source| EvaluateError::Filename {
-                    task: location,
-                    source,
-                })?;
+        let mut params = params
+            .into_task_params(self.args.config_dir)
+            .map_err(|source| EvaluateError::Filename {
+                task: location,
+                source,
+            })?;
         params
             .validate()
             .map_err(|reason| EvaluateError::Parameters {

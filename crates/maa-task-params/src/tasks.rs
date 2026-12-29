@@ -156,7 +156,7 @@ task_definitions! {
             /// Whether to send clues to friends.
             reception_send_clue: bool,
             /// Path to the custom staffing plan file.
-            filename: TaskPath,
+            @resolve filename: TaskPath,
             /// Zero-based index of the plan in the file.
             plan_index: Count,
             /// Whether to continue unfinished skill mastery training.
@@ -302,9 +302,9 @@ task_definitions! {
     Copilot => copilot ["copilot", "COPILOT"] {
         params {
             /// Path to a single battle plan. Takes precedence over `copilot_list`.
-            filename: TaskPath,
+            @resolve filename: TaskPath,
             /// Battle plans to run in order.
-            @no_input copilot_list: Vec<CopilotEntry>,
+            @resolve @no_input copilot_list: Vec<CopilotEntry>,
             /// Number of repetitions.
             loop_times: PositiveCount,
             /// Whether to use Sanity Potions.
@@ -324,14 +324,14 @@ task_definitions! {
             /// Support operator to borrow.
             support_unit_name: String,
             /// Path to operator data for automatic squad formation.
-            operbox_data_path: TaskPath,
+            @resolve operbox_data_path: TaskPath,
         }
     }
 
     SSSCopilot => sss_copilot ["ssscopilot", "SSSCOPILOT"] {
         params {
             /// Path to the Stationary Security Service battle plan.
-            filename: TaskPath,
+            @resolve filename: TaskPath,
             /// Number of repetitions.
             loop_times: PositiveCount,
         }
@@ -340,9 +340,9 @@ task_definitions! {
     ParadoxCopilot => paradox_copilot ["paradoxcopilot", "PARADOXCOPILOT"] {
         params {
             /// Path to a single Paradox Simulation battle plan.
-            filename: TaskPath,
+            @resolve filename: TaskPath,
             /// Battle plan files or records.
-            @no_input list: ParadoxList,
+            @resolve @no_input list: ParadoxList,
         }
     }
 
@@ -390,7 +390,7 @@ task_definitions! {
     VideoRecognition => video_recognition ["videorecognition", "VIDEORECOGNITION"] {
         params {
             /// Video file to analyze.
-            filename: TaskPath,
+            @resolve filename: TaskPath,
         }
     }
 

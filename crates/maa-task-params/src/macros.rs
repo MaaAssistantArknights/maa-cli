@@ -60,6 +60,9 @@ macro_rules! wire_name {
 // Only parameters that can be asked for have corresponding input fields.
 #[cfg(feature = "template")]
 macro_rules! task_inputs {
+    ([$($excluded:expr,)*] $(($($keep:tt)*))* @resolve $($rest:tt)*) => {
+        task_inputs!([$($excluded,)*] $(($($keep)*))* $($rest)*);
+    };
     ([$($excluded:expr,)*] $(($($keep:tt)*))* @no_input ($(#[$doc:meta])* $field:ident: $ty:ty $(=> $key:literal)?) $($rest:tt)*) => {
         task_inputs!([$($excluded,)* wire_name!($field $(=> $key)?),] $(($($keep)*))* $($rest)*);
     };
@@ -133,7 +136,7 @@ macro_rules! task_inputs {
 
 macro_rules! task {
     ($name:ident $module:ident {
-        params { $($(#[$doc:meta])* $(@$marker:ident)? $field:ident: $ty:ty $(=> $key:literal)?),* $(,)? }
+        params { $($(#[$doc:meta])* $(@$marker:ident)* $field:ident: $ty:ty $(=> $key:literal)?),* $(,)? }
         $(injected { $($(#[$context_doc:meta])* $context:ident),* $(,)? })?
     }) => {
         parameter_struct! { @values
@@ -178,18 +181,20 @@ macro_rules! task {
             }
             task_inputs! {
                 [] (enable: bool)
-                $($(@$marker)? ($(#[$doc])* $field: $ty $(=> $key)?))*
+                $($(@$marker)* ($(#[$doc])* $field: $ty $(=> $key)?))*
             }
 
             impl crate::Parameters for Params {
                 type Inputs = Inputs;
                 const KIND: maa_types::TaskType = maa_types::TaskType::$name;
 
-                fn into_task_params(self, base: &std::path::Path) -> maa_str_ext::Result<TaskParams> {
-                    use crate::field::into_value;
+                fn into_task_params(self, config_dir: &std::path::Path) -> maa_str_ext::Result<TaskParams> {
+                    let _base = std::cell::LazyCell::new(|| {
+                        config_dir.join(Self::KIND.to_str().to_lowercase())
+                    });
                     Ok($name {
-                        enable: into_value(self.enable, base)?,
-                        $($field: into_value(self.$field, base)?,)*
+                        enable: self.enable,
+                        $($field: task!(@value self.$field, _base; $($marker)*),)*
                         $($($context: None,)*)?
                         extra: self.extra,
                     }.into())
@@ -231,6 +236,10 @@ macro_rules! task {
 
         }
     };
+    (@value $value:expr, $base:ident; resolve $(no_input)?) => {
+        $value.map(|v| crate::field::ResolvePaths::resolve_paths(v, &$base)).transpose()?
+    };
+    (@value $value:expr, $base:ident; $(no_input)?) => { $value };
 }
 
 macro_rules! task_params {

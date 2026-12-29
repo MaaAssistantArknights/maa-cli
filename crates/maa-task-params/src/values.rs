@@ -204,9 +204,6 @@ macro_rules! numeric_enum {
         }
 
         #[cfg(feature = "template")]
-        impl crate::field::FieldType for $name {}
-
-        #[cfg(feature = "template")]
         impl crate::InputSpec for $name {
             type Fields = crate::Ask<crate::IntTag, Self>;
         }
@@ -247,9 +244,6 @@ macro_rules! string_enum {
                 f.write_str(match self { $(Self::$variant => string_enum!(@wire $variant $($wire)?)),+ })
             }
         }
-
-        #[cfg(feature = "template")]
-        impl crate::field::FieldType for $name {}
 
         #[cfg(feature = "template")]
         impl crate::InputSpec for $name {

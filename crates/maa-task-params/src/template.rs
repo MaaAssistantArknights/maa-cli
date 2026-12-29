@@ -13,8 +13,8 @@ pub trait Parameters: Clone {
     /// The questions allowed for this task.
     type Inputs;
 
-    /// Builds execution parameters, resolving file references against the task directory.
-    fn into_task_params(self, base: &std::path::Path) -> maa_str_ext::Result<TaskParams>;
+    /// Builds execution parameters, resolving relative paths under the task's config subdirectory.
+    fn into_task_params(self, config_dir: &std::path::Path) -> maa_str_ext::Result<TaskParams>;
 
     /// Applies the fixed fields of an override.
     fn merge(&mut self, other: &Self);

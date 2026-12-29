@@ -7,59 +7,54 @@ use serde_json::{Map, Value};
 use crate::{CopilotEntry, PROFILE_PARAMS, ParadoxEntry, ParadoxList, TaskPath};
 
 pub(crate) trait FieldType: Clone {
-    fn into_value(self, _base: &Path) -> maa_str_ext::Result<Self> {
-        Ok(self)
-    }
-
     fn merge(&mut self, other: &Self) {
         self.clone_from(other);
     }
 }
 
-impl FieldType for String {}
-impl FieldType for bool {}
-impl FieldType for i32 {}
-impl FieldType for crate::Threshold {}
-impl<const MIN: i32, const MAX: i32> FieldType for crate::BoundedInt<MIN, MAX> {}
-impl FieldType for crate::StartingOperator {}
-impl FieldType for crate::AdditionalOperator {}
-impl FieldType for crate::ProgressPlan {}
+impl<T: crate::InputSpec + Clone> FieldType for T {}
+impl<T: Clone> FieldType for Vec<T> {}
+impl FieldType for ParadoxList {}
 
-impl FieldType for TaskPath {
-    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
+pub(crate) trait ResolvePaths: Sized {
+    fn resolve_paths(self, base: &Path) -> maa_str_ext::Result<Self>;
+}
+
+impl ResolvePaths for TaskPath {
+    fn resolve_paths(self, base: &Path) -> maa_str_ext::Result<Self> {
         Ok(Self(self.resolve(base).to_utf8_string()?))
     }
 }
 
-impl<T: FieldType> FieldType for Vec<T> {
-    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
-        self.into_iter().map(|v| v.into_value(base)).collect()
+impl<T: ResolvePaths> ResolvePaths for Vec<T> {
+    fn resolve_paths(self, base: &Path) -> maa_str_ext::Result<Self> {
+        self.into_iter().map(|v| v.resolve_paths(base)).collect()
     }
 }
 
-impl FieldType for CopilotEntry {
-    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
+impl ResolvePaths for CopilotEntry {
+    fn resolve_paths(self, base: &Path) -> maa_str_ext::Result<Self> {
         Ok(Self {
-            filename: self.filename.into_value(base)?,
+            filename: self.filename.resolve_paths(base)?,
             ..self
         })
     }
 }
 
-impl FieldType for ParadoxEntry {
-    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
+impl ResolvePaths for ParadoxEntry {
+    fn resolve_paths(self, base: &Path) -> maa_str_ext::Result<Self> {
         Ok(Self {
-            filename: self.filename.into_value(base)?,
+            filename: self.filename.resolve_paths(base)?,
             ..self
         })
     }
 }
 
-impl FieldType for ParadoxList {
-    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
+impl ResolvePaths for ParadoxList {
+    fn resolve_paths(self, base: &Path) -> maa_str_ext::Result<Self> {
         match self {
-            Self::Paths(paths) => paths.into_value(base).map(Self::Paths),
-            Self::Entries(entries) => entries.into_value(base).map(Self::Entries),
+            Self::Paths(paths) => paths.resolve_paths(base).map(Self::Paths),
+            Self::Entries(entries) => entries.resolve_paths(base).map(Self::Entries),
         }
     }
 }
@@ -83,13 +78,6 @@ impl FieldType for Map<String, Value> {
             }
         }
     }
-}
-
-pub(crate) fn into_value<T: FieldType>(
-    field: Option<T>,
-    base: &Path,
-) -> maa_str_ext::Result<Option<T>> {
-    field.map(|value| value.into_value(base)).transpose()
 }
 
 pub(crate) fn merge<T: FieldType>(current: &mut Option<T>, other: &Option<T>) {
