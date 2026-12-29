@@ -77,18 +77,51 @@ To try a prerelease, check the [release notes](https://github.com/MaaAssistantAr
 
 ### Package managers
 
-Packages may lag behind GitHub Releases.
+Packages may lag behind GitHub Releases. Update maa-cli with the package manager you used to install it. See [Install MaaCore](#install-maacore) for the separate MaaCore options.
 
-| Package manager | OS | Command |
-| --- | --- | --- |
-| [Homebrew][homebrew] | macOS and Linux | `brew install MaaAssistantArknights/tap/maa-cli` |
-| [winget][winget] | Windows | `winget install maa-cli` |
-| [AUR][aur] | Arch Linux | `yay -S maa-cli` |
-| [Nix][nix] | Linux and macOS | `nix run nixpkgs#maa-cli -- --help` |
+#### Homebrew
 
-- Homebrew: You can't install the prerelease `maa-cli-beta` alongside the stable version.
-- winget: Replace `maa` throughout this guide with `maa-cli`, as in `maa-cli install`.
-- Nix: `nix run` runs the program without installing it. Replace `maa` throughout this guide with `nix run nixpkgs#maa-cli --`.
+On macOS and Linux, install the stable release from the [MAA Homebrew tap][homebrew]:
+
+```bash
+brew install MaaAssistantArknights/tap/maa-cli
+```
+
+Run `brew upgrade maa-cli` to update. The stable `maa-cli` and prerelease `maa-cli-beta` packages cannot be installed together.
+
+#### WinGet
+
+On Windows, install maa-cli with [WinGet][winget]:
+
+```powershell
+winget install maa-cli
+```
+
+WinGet installs the command as `maa-cli`. Replace `maa` with `maa-cli` throughout this guide, for example `maa-cli version`.
+
+Use `winget upgrade maa-cli` to update and `winget uninstall maa-cli` to uninstall.
+
+#### Arch Linux (AUR)
+
+On Arch Linux, install maa-cli from the [AUR][aur] with a helper such as `yay`:
+
+```bash
+yay -S maa-cli
+```
+
+For MaaCore, choose the official binaries with `maa install` or the [maa-assistant-arknights][aur-core] package from the AUR. If you choose the official binaries, `yay -Syu` updates maa-cli and `maa update` updates MaaCore.
+
+#### Nix
+
+On Linux and macOS, [maa-cli in nixpkgs][nix] includes MaaCore and its resources. With `nix-command` and `flakes` enabled, install it in your Nix profile:
+
+```bash
+nix profile install nixpkgs#maa-cli
+```
+
+Run `nix profile upgrade maa-cli` to update both components.
+
+To try maa-cli without installing it, run `nix run nixpkgs#maa-cli -- version`. In this case, replace `maa` in subsequent commands with `nix run nixpkgs#maa-cli --`.
 
 ### Build from source
 
@@ -112,26 +145,22 @@ Both features below are on by default. Use `--no-default-features` to turn both 
 
 ## Install MaaCore
 
-Skip `maa install` if you use AUR or Nix:
-
-- **Arch Linux (AUR)**: Install MaaCore with `yay -S maa-assistant-arknights`.
-- **Nix**: The maa-cli package includes MaaCore.
-
-For all other installation methods, follow these steps.
-
 **Windows** requires the Visual C++ Redistributable. If you don't have it, open PowerShell as administrator and run the following command. On ARM64 devices, replace `x64` with `arm64`:
 
 ```powershell
 winget install --id Microsoft.VCRedist.2015+.x64 -e
 ```
 
-Install MaaCore and its resources:
+Use the install and update commands for your chosen MaaCore source.
 
-```bash
-maa install
-```
+| MaaCore source | Install | Update |
+| --- | --- | --- |
+| Official binaries | `maa install` | `maa update` |
+| Official binaries with WinGet’s `maa-cli` | `maa-cli install` | `maa-cli update` |
+| AUR | `yay -S maa-assistant-arknights` | With system upgrades (`yay -Syu`) |
+| Nix | Included with maa-cli | `nix profile upgrade maa-cli` |
 
-If the download stalls or fails, see [Slow downloads](08-update.md#slow-downloads).
+`maa install` also performs the same updates as [`maa hot-update`](08-update.md). Run `maa version` to check that both maa-cli and MaaCore report their versions. If a download stalls or fails, see [Slow downloads](08-update.md#slow-downloads).
 
 ## Next steps
 
@@ -140,4 +169,5 @@ If the download stalls or fails, see [Slow downloads](08-update.md#slow-download
 [homebrew]: https://github.com/MaaAssistantArknights/homebrew-tap/
 [winget]: https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MaaAssistantArknights/maa-cli/
 [aur]: https://aur.archlinux.org/packages/maa-cli/
+[aur-core]: https://aur.archlinux.org/packages/maa-assistant-arknights/
 [nix]: https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix

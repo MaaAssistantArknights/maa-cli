@@ -80,16 +80,51 @@ curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/
 
 ### 包管理器
 
-| 包管理器 | 平台 | 安装或运行命令 |
-| --- | --- | --- |
-| [Homebrew][homebrew] | macOS、Linux | `brew install MaaAssistantArknights/tap/maa-cli` |
-| [winget][winget] | Windows | `winget install maa-cli` |
-| [AUR][aur] | Arch Linux | `yay -S maa-cli` |
-| [Nix][nix] | Linux、macOS | `nix run nixpkgs#maa-cli -- --help` |
+包管理器提供的版本可能落后于 GitHub Releases。请使用原包管理器更新 maa-cli。MaaCore 的更新方式取决于其[安装来源](#安装-maacore)。
 
-包管理器中的版本可能落后于 GitHub Releases。Homebrew 的稳定版 `maa-cli` 和预发行版 `maa-cli-beta` 不能同时安装。
+#### Homebrew
 
-winget 安装的命令名为 `maa-cli`，下文的 `maa install` 应写成 `maa-cli install`。Nix 的 `nix run` 只临时运行程序，后续命令中的 `maa` 应替换为 `nix run nixpkgs#maa-cli --`。
+在 macOS 和 Linux 上，可通过 [MAA 的 Homebrew tap][homebrew] 安装稳定版：
+
+```bash
+brew install MaaAssistantArknights/tap/maa-cli
+```
+
+运行 `brew upgrade maa-cli` 更新。稳定版 `maa-cli` 和预发行版 `maa-cli-beta` 不能同时安装。
+
+#### WinGet
+
+在 Windows 上，可通过 [WinGet][winget] 安装：
+
+```powershell
+winget install maa-cli
+```
+
+安装后的命令名是 `maa-cli`。阅读后续章节时，请将命令中的 `maa` 替换为 `maa-cli`，例如 `maa-cli version`。
+
+使用 `winget upgrade maa-cli` 更新，使用 `winget uninstall maa-cli` 卸载。
+
+#### Arch Linux（AUR）
+
+在 Arch Linux 上，可从 [AUR][aur] 安装 maa-cli。以 `yay` 为例：
+
+```bash
+yay -S maa-cli
+```
+
+MaaCore 可以用 `maa install` 安装官方预编译版，也可以选择 AUR 中的 [maa-assistant-arknights][aur-core]。如果选择官方预编译版，maa-cli 随系统一起升级（`yay -Syu`），MaaCore 则用 `maa update` 单独更新。
+
+#### Nix
+
+在 Linux 和 macOS 上，[nixpkgs 中的 maa-cli][nix] 已包含 MaaCore 和资源。启用 `nix-command` 和 `flakes` 后，可将 maa-cli 安装到当前用户的 Nix profile：
+
+```bash
+nix profile install nixpkgs#maa-cli
+```
+
+使用 `nix profile upgrade maa-cli` 一并更新 maa-cli 和 MaaCore。
+
+如果只想临时运行，可以用 `nix run nixpkgs#maa-cli -- version` 查看版本。采用这种方式时，后续命令中的 `maa` 都要替换为 `nix run nixpkgs#maa-cli --`。
 
 ### 从源码编译
 
@@ -121,15 +156,16 @@ Windows 上的 MaaCore 依赖 Visual C++ 运行库。尚未安装时，请以管
 winget install --id Microsoft.VCRedist.2015+.x64 -e
 ```
 
-通过 AUR 安装 maa-cli 时，使用 `yay -S maa-assistant-arknights` 安装 MaaCore。Nix 的 maa-cli 包已包含 MaaCore。这两种方式均无需执行 `maa install`。
+安装和更新 MaaCore 时，按下表选择对应的命令。
 
-使用其他方式安装 maa-cli 后，执行以下命令安装 MaaCore 及其配套资源。安装完成后，maa-cli 会自动执行与 [`maa hot-update`](08-update.md) 相同的更新。
+| MaaCore 来源 | 安装 | 更新 |
+| --- | --- | --- |
+| 官方预编译版 | `maa install` | `maa update` |
+| 官方预编译版（WinGet 用户） | `maa-cli install` | `maa-cli update` |
+| AUR | `yay -S maa-assistant-arknights` | 随系统更新（`yay -Syu`） |
+| Nix | 随 maa-cli 安装 | `nix profile upgrade maa-cli` |
 
-```bash
-maa install
-```
-
-安装后，`maa version` 应同时列出 maa-cli 和 MaaCore 的版本。下载异常时可查阅[下载与更新问题](10-faq.md#下载-maacore-或资源失败)。
+使用 `maa install` 安装时，maa-cli 还会执行与 [`maa hot-update`](08-update.md) 相同的更新。安装后运行 `maa version`，应同时看到 maa-cli 和 MaaCore 的版本。下载异常时可查阅[下载与更新问题](10-faq.md#下载-maacore-或资源失败)。
 
 ## 下一步
 
@@ -138,4 +174,5 @@ maa install
 [homebrew]: https://github.com/MaaAssistantArknights/homebrew-tap/
 [winget]: https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MaaAssistantArknights/maa-cli/
 [aur]: https://aur.archlinux.org/packages/maa-cli/
+[aur-core]: https://aur.archlinux.org/packages/maa-assistant-arknights/
 [nix]: https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix

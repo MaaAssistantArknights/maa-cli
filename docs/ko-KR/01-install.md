@@ -77,18 +77,51 @@ Windows에서는 `install.ps1`을 다운로드한 뒤 `-InstallDir`로 설치 �
 
 ### 패키지 관리자
 
-패키지 관리자에는 GitHub Releases보다 새 버전이 늦게 올라올 수 있습니다.
+패키지 관리자에는 GitHub Releases보다 새 버전이 늦게 올라올 수 있습니다. maa-cli는 설치할 때 사용한 패키지 관리자로 업데이트하세요. MaaCore는 [MaaCore 설치](#maacore-설치)를 참고하세요.
 
-| 패키지 관리자 | 운영체제 | 명령 |
-| --- | --- | --- |
-| [Homebrew][homebrew] | macOS 및 Linux | `brew install MaaAssistantArknights/tap/maa-cli` |
-| [winget][winget] | Windows | `winget install maa-cli` |
-| [AUR][aur] | Arch Linux | `yay -S maa-cli` |
-| [Nix][nix] | Linux 및 macOS | `nix run nixpkgs#maa-cli -- --help` |
+#### Homebrew
 
-- Homebrew: 시험판 `maa-cli-beta`와 안정 버전은 동시에 설치할 수 없습니다.
-- winget: 문서의 `maa`를 `maa-cli`로 바꿔 실행하세요. 예: `maa-cli install`.
-- Nix: `nix run`은 프로그램을 설치하지 않고 임시로 실행합니다. 문서의 `maa`를 `nix run nixpkgs#maa-cli --`로 바꾸세요.
+macOS와 Linux에서는 [MAA의 Homebrew tap][homebrew]에서 안정 버전을 설치할 수 있습니다.
+
+```bash
+brew install MaaAssistantArknights/tap/maa-cli
+```
+
+`brew upgrade maa-cli`로 업데이트하세요. 안정 버전인 `maa-cli`와 시험판인 `maa-cli-beta`는 동시에 설치할 수 없습니다.
+
+#### WinGet
+
+Windows에서는 [WinGet][winget]으로 설치할 수 있습니다.
+
+```powershell
+winget install maa-cli
+```
+
+설치된 명령의 이름은 `maa-cli`입니다. 이 안내서의 `maa`를 `maa-cli`로 바꿔 실행하세요. 예를 들어 버전을 확인하려면 `maa-cli version`을 사용합니다.
+
+업데이트하려면 `winget upgrade maa-cli`를, 제거하려면 `winget uninstall maa-cli`를 실행하세요.
+
+#### Arch Linux (AUR)
+
+Arch Linux에서는 [AUR][aur]에서 maa-cli를 설치할 수 있습니다. 다음은 `yay`를 사용하는 예입니다.
+
+```bash
+yay -S maa-cli
+```
+
+MaaCore는 `maa install`로 공식 빌드를 다운로드하거나 AUR에서 [maa-assistant-arknights][aur-core]를 설치하세요. 공식 빌드를 선택한 경우 maa-cli는 `yay -Syu`로, MaaCore는 `maa update`로 업데이트합니다.
+
+#### Nix
+
+Linux와 macOS에서 사용하는 [nixpkgs의 maa-cli][nix]에는 MaaCore와 리소스가 포함되어 있습니다. `nix-command`와 `flakes`를 활성화한 후 사용자 Nix 프로필에 설치하세요.
+
+```bash
+nix profile install nixpkgs#maa-cli
+```
+
+`nix profile upgrade maa-cli`로 maa-cli와 MaaCore를 함께 업데이트할 수 있습니다.
+
+설치하지 않고 실행하려면 `nix run nixpkgs#maa-cli -- version`으로 버전을 확인하세요. 이후 명령에서는 `maa`를 `nix run nixpkgs#maa-cli --`로 바꾸세요.
 
 ### 소스에서 빌드
 
@@ -112,26 +145,22 @@ cargo install maa-cli --git https://github.com/MaaAssistantArknights/maa-cli.git
 
 ## MaaCore 설치
 
-AUR 또는 Nix로 maa-cli를 사용하는 경우 `maa install`을 실행할 필요가 없습니다.
-
-- **Arch Linux(AUR)**: `yay -S maa-assistant-arknights`로 MaaCore를 설치하세요.
-- **Nix**: maa-cli 패키지에 MaaCore가 포함되어 있습니다.
-
-그 외의 경우 아래 절차를 따르세요.
-
 **Windows**에서는 Visual C++ 런타임이 필요합니다. 설치되어 있지 않다면 관리자 권한으로 PowerShell을 열고 다음 명령을 실행하세요. ARM64 기기에서는 `x64`를 `arm64`로 바꾸세요.
 
 ```powershell
 winget install --id Microsoft.VCRedist.2015+.x64 -e
 ```
 
-다음 명령으로 MaaCore와 리소스를 설치하세요.
+MaaCore를 어디에서 받는지에 따라 설치 및 업데이트 명령을 선택하세요.
 
-```bash
-maa install
-```
+| MaaCore 출처 | 설치 | 업데이트 |
+| --- | --- | --- |
+| 공식 빌드 | `maa install` | `maa update` |
+| 공식 빌드(WinGet 사용자) | `maa-cli install` | `maa-cli update` |
+| AUR | `yay -S maa-assistant-arknights` | 시스템 업데이트 시 (`yay -Syu`) |
+| Nix | maa-cli에 포함 | `nix profile upgrade maa-cli` |
 
-다운로드가 느리거나 실패하면 [다운로드 속도가 느릴 때](08-update.md#다운로드-속도가-느릴-때)를 참고하세요.
+`maa install`은 [`maa hot-update`](08-update.md)와 같은 업데이트도 수행합니다. 설치 후 `maa version`으로 maa-cli와 MaaCore 버전이 모두 표시되는지 확인하세요. 다운로드가 느리거나 실패하면 [다운로드 속도가 느릴 때](08-update.md#다운로드-속도가-느릴-때)를 참고하세요.
 
 ## 다음 단계
 
@@ -140,4 +169,5 @@ maa install
 [homebrew]: https://github.com/MaaAssistantArknights/homebrew-tap/
 [winget]: https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/MaaAssistantArknights/maa-cli/
 [aur]: https://aur.archlinux.org/packages/maa-cli/
+[aur-core]: https://aur.archlinux.org/packages/maa-assistant-arknights/
 [nix]: https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/by-name/ma/maa-cli/package.nix

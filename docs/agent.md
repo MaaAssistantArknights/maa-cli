@@ -38,7 +38,7 @@ Existing profiles and task files without a `version` use the old format of maa-c
 
 ## 2. Install
 
-Install maa-cli and MaaCore as described in `01-install.md`. Prefer the install script. Use a package manager or build from source only if the prebuilt version does not support the system.
+Follow `01-install.md` for the user's preferred installation method. If the user has no preference, use the installer script on supported systems. Check for MaaCore separately with `maa version`. The Nix package includes MaaCore. With maa-cli from the AUR, the user can choose either the official MaaCore binaries via `maa install` or the AUR package `maa-assistant-arknights`.
 
 The install script may change `PATH`, which only takes effect in a new terminal.
 
