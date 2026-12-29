@@ -136,12 +136,9 @@ fn get_config_dir(v: impl VarOs + Copy, proj: Option<&ProjectDirs>) -> PathBuf {
 pub struct Dirs {
     exe: Option<PathBuf>,
     data: PathBuf,
-    library: PathBuf,
     config: PathBuf,
     cache: PathBuf,
     copilot: PathBuf,
-    resource: PathBuf,
-    maa_resource: PathBuf,
     activity: PathBuf,
     hot_update_resource: PathBuf,
     state: PathBuf,
@@ -185,9 +182,6 @@ impl Dirs {
             exe: None,
             copilot: cache_dir.join("copilot"),
             config: config_dir,
-            library: data_dir.join("lib"),
-            resource: data_dir.join("resource"),
-            maa_resource: data_dir.join("MaaResource"),
             activity: cache_dir.join("StageActivityV2.json"),
             hot_update_resource: cache_dir.join("resource"),
             data: data_dir,
@@ -202,28 +196,8 @@ impl Dirs {
         &self.data
     }
 
-    /// Get library directory.
-    pub fn library(&self) -> &Path {
-        &self.library
-    }
-
-    /// Find the library directory.
-    ///
-    /// This does not find the versions of MaaCore that maa-cli has installed since 0.8.
-    ///
-    /// By default, the library directory is the `lib` directory in the data directory.
-    /// If the library MaaCore is not found in the default library directory,
-    /// Try to find it in the directory relative to the executable file.
-    /// First, try to find the MaaCore in the same directory as the executable file.
-    /// Then, assume the executable file is in the `bin` directory,
-    /// try to find the MaaCore in the `lib` directory in the parent directory of the executable
-    /// file. If the executable is a symbolic link, will try to find the MaaCore both in the
-    /// symbolic link and the link target.
+    /// Finds MaaCore alongside the executable or in its prefix's `lib` directory.
     pub fn find_library(&self) -> Option<Cow<'_, Path>> {
-        if self.library().join(MAA_CORE_LIB).exists() {
-            return Some(self.library().into());
-        }
-
         _find_from(self.exe.as_deref()?, |exe_dir| {
             if exe_dir.join(MAA_CORE_LIB).exists() {
                 return Some(exe_dir);
@@ -280,32 +254,9 @@ impl Dirs {
         &self.copilot
     }
 
-    /// Get resource directory.
-    pub fn resource(&self) -> &Path {
-        &self.resource
-    }
-
-    /// Find the resource directory.
-    ///
-    /// This does not find the versions of MaaCore that maa-cli has installed since 0.8.
-    ///
-    /// By default, the resource directory is the `resource` directory in the data directory.
-    /// If the resource directory is not found in the default resource directory,
-    /// Try to find it in the directory relative to the executable file.
-    /// First, try to find the resource directory in the same directory as the executable file.
-    /// Then, assume the executable file is in the `bin` directory,
-    /// try to find the resource directory in the `share/maa` directory in the parent directory of
-    /// the executable file. If the executable is a symbolic link, will try to find the resource
-    /// directory both in the symbolic link and the link target.
-    ///
-    /// Additionally, if maa is compiled with `MAA_EXTRA_SHARE_NAME` environment variable,
-    /// try to find the resource directory in the `share/$MAA_EXTRA_SHARE_NAME` directory.
-    /// This is used to support the situation that MaaCore is installed by other package manager.
+    /// Finds resources alongside the executable or under `share` in its prefix.
+    /// Package managers can set `MAA_EXTRA_SHARE_NAME` at build time.
     pub fn find_resource(&self) -> Option<Cow<'_, Path>> {
-        if self.resource().exists() {
-            return Some(Cow::Borrowed(self.resource()));
-        }
-
         _find_from(self.exe.as_deref()?, |exe_dir| {
             let resource_dir = exe_dir.join("resource");
             if resource_dir.exists() {
@@ -326,11 +277,6 @@ impl Dirs {
             }
             None
         })
-    }
-
-    /// Get maa resource directory.
-    pub fn maa_resource(&self) -> &Path {
-        &self.maa_resource
     }
 
     /// Get activity file
@@ -364,10 +310,6 @@ pub fn data() -> &'static Path {
     DIRS.data()
 }
 
-pub fn library() -> &'static Path {
-    DIRS.library()
-}
-
 pub fn find_library() -> Option<Cow<'static, Path>> {
     DIRS.find_library()
 }
@@ -388,16 +330,8 @@ pub fn copilot() -> &'static Path {
     DIRS.copilot()
 }
 
-pub fn resource() -> &'static Path {
-    DIRS.resource()
-}
-
 pub fn find_resource() -> Option<Cow<'static, Path>> {
     DIRS.find_resource()
-}
-
-pub fn maa_resource() -> &'static Path {
-    DIRS.maa_resource()
 }
 
 pub fn hot_update_resource() -> &'static Path {
@@ -625,9 +559,6 @@ mod tests {
                 assert_eq!(config(), home.join("AppData\\Roaming\\loong\\maa\\config"));
             }
 
-            assert_eq!(library(), data().join("lib"));
-            assert_eq!(resource(), data().join("resource"));
-            assert_eq!(maa_resource(), data().join("MaaResource"));
             assert_eq!(activity(), cache().join("StageActivityV2.json"));
             assert_eq!(hot_update_resource(), cache().join("resource"));
             assert_eq!(copilot(), cache().join("copilot"));
@@ -644,9 +575,6 @@ mod tests {
                 let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
                 let root = std::env::current_dir().unwrap().join(root);
                 assert_eq!(dirs.data(), root);
-                assert_eq!(dirs.library(), root.join("lib"));
-                assert_eq!(dirs.resource(), root.join("resource"));
-                assert_eq!(dirs.maa_resource(), root.join("MaaResource"));
             }
         }
 
@@ -677,26 +605,6 @@ mod tests {
             assert_eq!(dirs.state(), expected.state());
             assert_eq!(dirs.cache(), expected.cache());
             assert_eq!(dirs.config(), expected.config());
-        }
-
-        #[test]
-        fn lookup_without_executable_uses_configured_roots() -> std::io::Result<()> {
-            let root = tempfile::tempdir()?;
-            let dirs = Dirs::from_roots(
-                root.path().join("data"),
-                root.path().join("config"),
-                root.path().join("cache"),
-                root.path().join("state"),
-            );
-            assert!(dirs.find_library().is_none());
-            assert!(dirs.find_resource().is_none());
-
-            std::fs::create_dir_all(dirs.library())?;
-            std::fs::File::create(dirs.library().join(MAA_CORE_LIB))?;
-            std::fs::create_dir_all(dirs.resource())?;
-            assert_eq!(dirs.find_library().as_deref(), Some(dirs.library()));
-            assert_eq!(dirs.find_resource().as_deref(), Some(dirs.resource()));
-            Ok(())
         }
 
         #[test]

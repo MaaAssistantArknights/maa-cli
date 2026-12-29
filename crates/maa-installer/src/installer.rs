@@ -15,17 +15,10 @@ use semver::Version;
 
 use crate::{
     download::{DownloadOptions, download, etag::download_with_etag},
-    error::{Result, WithDesc},
+    error::{Error, ErrorKind, Result, WithDesc},
     extract::ArchiveFile,
     manifest::{Asset, Manifest},
 };
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum UpdatePolicy {
-    Newer,
-    Different,
-    SameOrNewer,
-}
 
 pub struct Installer<'a, M, MP, E> {
     agent: &'a reqwest::Client,
@@ -34,7 +27,7 @@ pub struct Installer<'a, M, MP, E> {
     manifest_processor: MP,
     test_duration: u64,
     current_version: Option<&'a Version>,
-    policy: UpdatePolicy,
+    allow_downgrade: bool,
     extractor: E,
     progress_style: InstallerStyle,
     previous: Option<(&'a Path, &'a Path)>,
@@ -100,7 +93,7 @@ where
             extractor,
             test_duration: 0,
             current_version: None,
-            policy: UpdatePolicy::Newer,
+            allow_downgrade: false,
             progress_style: InstallerStyle::default(),
             previous: None,
             min_check_interval: None,
@@ -137,18 +130,7 @@ where
 
     /// Install the manifest version even if it is older than the current version.
     pub fn with_allow_downgrade(mut self, allow_downgrade: bool) -> Self {
-        self.policy = if allow_downgrade {
-            UpdatePolicy::Different
-        } else {
-            UpdatePolicy::Newer
-        };
-        self
-    }
-
-    /// Reinstalls an incomplete version without accepting an older release.
-    pub fn with_incomplete_version(mut self, version: &'a Version) -> Self {
-        self.current_version = Some(version);
-        self.policy = UpdatePolicy::SameOrNewer;
+        self.allow_downgrade = allow_downgrade;
         self
     }
 
@@ -181,27 +163,23 @@ where
 
         // Check if we need update
         if let Some(current_version) = self.current_version
-            && !self
-                .policy
-                .should_update(current_version, manifest.version())
+            && !should_update(current_version, manifest.version(), self.allow_downgrade)
         {
             fetching_ui
                 .finish_with_message(format_skipped_message(current_version, manifest.version()));
             return Ok(None);
         }
 
-        // Check if asset exists
-        let asset = manifest.asset();
-        let asset = if let Some(asset) = asset {
-            fetching_ui.finish_with_message(format_fetched_message(
-                self.current_version,
-                manifest.version(),
-            ));
-            asset
-        } else {
-            fetching_ui.finish_with_message("No asset found for current platform");
-            return Ok(None);
-        };
+        let asset = manifest.asset().ok_or_else(|| {
+            Error::new(ErrorKind::Other).with_desc(format!(
+                "No package for the current platform in release v{}",
+                manifest.version()
+            ))
+        })?;
+        fetching_ui.finish_with_message(format_fetched_message(
+            self.current_version,
+            manifest.version(),
+        ));
 
         // Download asset
         let dest = cache_dir.join(asset.name());
@@ -246,13 +224,15 @@ pub fn rewrite_github_url(url: &str, proxy: &str) -> Option<String> {
     Some(url)
 }
 
-impl UpdatePolicy {
-    fn should_update(self, current: &Version, latest: &Version) -> bool {
-        match self {
-            Self::Newer => latest > current,
-            Self::Different => latest != current,
-            Self::SameOrNewer => latest >= current,
-        }
+fn should_update(
+    current_version: &Version,
+    latest_version: &Version,
+    allow_downgrade: bool,
+) -> bool {
+    if allow_downgrade {
+        current_version != latest_version
+    } else {
+        current_version < latest_version
     }
 }
 
@@ -345,21 +325,12 @@ mod tests {
         let older = Version::new(0, 7, 0);
         let newer = Version::parse("0.8.0-nightly.1").expect("valid version");
 
-        for policy in [
-            UpdatePolicy::Newer,
-            UpdatePolicy::Different,
-            UpdatePolicy::SameOrNewer,
-        ] {
-            assert!(policy.should_update(&older, &newer));
-            assert_eq!(
-                policy.should_update(&older, &older),
-                policy == UpdatePolicy::SameOrNewer
-            );
-            assert_eq!(
-                policy.should_update(&newer, &older),
-                policy == UpdatePolicy::Different
-            );
+        for allow_downgrade in [false, true] {
+            assert!(!should_update(&older, &older, allow_downgrade));
+            assert!(should_update(&older, &newer, allow_downgrade));
         }
+        assert!(!should_update(&newer, &older, false));
+        assert!(should_update(&newer, &older, true));
     }
 
     #[test]
@@ -430,7 +401,7 @@ mod tests {
         );
         assert_eq!(installer.test_duration, 0);
         assert_eq!(installer.current_version, None);
-        assert_eq!(installer.policy, UpdatePolicy::Newer);
+        assert!(!installer.allow_downgrade);
         assert!(installer.min_check_interval.is_none());
 
         // Test with_test_duration sets the correct value
@@ -470,7 +441,7 @@ mod tests {
         assert_eq!(installer.test_duration, 5);
         assert_eq!(installer.current_version, Some(&version_2_0_0));
         assert_eq!(installer.current_version.unwrap(), &Version::new(2, 0, 0));
-        assert_eq!(installer.policy, UpdatePolicy::Different);
+        assert!(installer.allow_downgrade);
         assert_eq!(installer.min_check_interval, Some(Duration::from_secs(300)));
     }
 }

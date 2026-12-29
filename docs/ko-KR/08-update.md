@@ -69,7 +69,7 @@ MaaCore나 maa-cli 다운로드가 느리면 `cli.toml` 최상위(모든 `[테�
 
 maa-cli는 같은 버전의 MaaCore 동적 라이브러리와 기본 리소스를 함께 설치합니다. 추가 리소스만 업데이트하려면 `maa hot-update`를 실행하세요.
 
-MaaCore 설치가 불완전하다는 메시지가 표시되면 `maa update`를 실행하세요. 버전이 같아도 라이브러리와 기본 리소스를 다시 설치합니다. 현재 채널에 이전 버전만 있다면 `maa update beta`처럼 처음 설치할 때 사용한 채널을 지정하세요.
+`maa update`는 `maa install`로 설치한 MaaCore를 더 높은 버전으로만 업데이트합니다. 설치 파일이 없거나 손상되었다면 `maa install --force`로 선택한 채널의 버전을 다시 설치하세요.
 
 ## maa-cli
 

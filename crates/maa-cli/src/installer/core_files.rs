@@ -28,11 +28,8 @@ pub(super) fn check_package(root: &Path) -> Result<()> {
 
 /// Keeps the library and base resources of a run on the same snapshot.
 pub enum CoreFiles {
-    Installed {
-        version: Version,
-        snapshot: Snapshot,
-    },
-    /// Package managers, system paths and installations from before 0.8.
+    Installed(Snapshot),
+    /// Package managers and system paths.
     External {
         library: Option<PathBuf>,
         resource: Option<PathBuf>,
@@ -40,10 +37,10 @@ pub enum CoreFiles {
 }
 
 impl CoreFiles {
-    /// Locates the installation even when a snapshot needs repair.
-    pub(super) fn locate(dirs: &Dirs) -> Result<Self> {
+    /// Uses an external installation only when maa-cli has no snapshot.
+    pub fn find(dirs: &Dirs) -> Result<Self> {
         Ok(match store(dirs).current()? {
-            Some((version, snapshot)) => Self::Installed { version, snapshot },
+            Some((_, snapshot)) => Self::Installed(snapshot),
             None => Self::External {
                 library: dirs.find_library().map(|dir| dir.into_owned()),
                 resource: dirs.find_resource().map(|dir| dir.into_owned()),
@@ -51,44 +48,9 @@ impl CoreFiles {
         })
     }
 
-    /// Finds the files for a run without mixing a partial snapshot with external files.
-    pub fn find(dirs: &Dirs) -> Result<Self> {
-        let files = Self::locate(dirs)?;
-        if let Self::Installed { version, snapshot } = &files {
-            check_package(snapshot.path()).with_context(|| {
-                format!("Incomplete MaaCore v{version} installation, run `maa update` to repair it")
-            })?;
-        }
-        Ok(files)
-    }
-
-    /// Only maa-cli installations can be updated in place.
-    #[cfg(feature = "core_installer")]
-    pub(super) async fn update_version(&self, dirs: &Dirs) -> Result<Option<Version>> {
-        let (library, resource) = match self {
-            Self::Installed { version, .. } => return Ok(Some(version.clone())),
-            Self::External { library, resource } => (library, resource),
-        };
-        for (name, dir) in [("MaaCore", library), ("MaaCore resource", resource)] {
-            if let Some(dir) = dir {
-                ensure!(
-                    dir.starts_with(dirs.data()),
-                    "{name} found at {} but not installed by maa, aborting",
-                    dir.display()
-                );
-            }
-        }
-        // Before 0.8, the version was not recorded.
-        Ok(self
-            .version()
-            .await
-            .ok()
-            .and_then(|version| Version::parse(version.strip_prefix('v').unwrap_or(&version)).ok()))
-    }
-
     pub fn library(&self) -> Option<PathBuf> {
         match self {
-            Self::Installed { snapshot, .. } => Some(snapshot.path().join(LIBRARY)),
+            Self::Installed(snapshot) => Some(snapshot.path().join(LIBRARY)),
             Self::External { library, .. } => library.clone(),
         }
     }
@@ -111,14 +73,14 @@ impl CoreFiles {
 
     pub fn resource(&self) -> Option<PathBuf> {
         match self {
-            Self::Installed { snapshot, .. } => Some(snapshot.path().join(RESOURCE)),
+            Self::Installed(snapshot) => Some(snapshot.path().join(RESOURCE)),
             Self::External { resource, .. } => resource.clone(),
         }
     }
 
     pub fn snapshot(&self) -> Option<&Snapshot> {
         match self {
-            Self::Installed { snapshot, .. } => Some(snapshot),
+            Self::Installed(snapshot) => Some(snapshot),
             Self::External { .. } => None,
         }
     }

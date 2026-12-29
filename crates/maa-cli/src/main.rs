@@ -93,7 +93,7 @@ fn main() -> Result<()> {
                         .display()
                 )
             }
-            Dir::HotUpdate => println!("{}", installer::resource::root(cx)?.display()),
+            Dir::HotUpdate => println!("{}", installer::resource::root(cx.dirs())?.display()),
             Dir::Config => println!("{}", dirs::config().display()),
             Dir::Cache => println!("{}", dirs::cache().display()),
             Dir::Log => println!("{}", dirs::log().display()),

@@ -1,15 +1,8 @@
 //! Opt-in MirrorChyan delivery of full MaaResource snapshots.
-use std::{
-    borrow::Cow,
-    fs,
-    io::Read,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{borrow::Cow, fs, io::Read, path::Path, time::Duration};
 
 use anyhow::{Context, Result, anyhow, bail};
 use maa_config::cli::resource::MirrorChyanConfig;
-use maa_dirs::Dirs;
 use maa_installer::{
     download::{DownloadOptions, download},
     installer::InstallerStyle,
@@ -22,13 +15,6 @@ use super::{Store, Version, Writer};
 use crate::{context::AppContext, state};
 
 const ENDPOINT: &str = "https://mirrorchyan.com/api/resources/MaaResource/latest";
-
-/// Returns the directory of the resources installed by 0.7.
-pub(super) fn legacy_root(dirs: &Dirs) -> Option<PathBuf> {
-    let root = dirs.data().join("MirrorChyan").join("MaaResource");
-    let current = fs::read(root.join("current.json")).ok()?;
-    Some(root.join(serde_json::from_slice::<String>(&current).ok()?))
-}
 
 #[derive(Deserialize)]
 struct Response {

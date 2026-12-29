@@ -69,7 +69,7 @@ For slow MaaCore or maa-cli downloads, set `github_proxy` at the top of `cli.tom
 
 maa-cli installs the MaaCore shared library and base resources from the same release. To update additional resources separately, run `maa hot-update`.
 
-If maa-cli reports an incomplete MaaCore installation, run `maa update`. It reinstalls the library and base resources even if the version matches. If the current channel only offers an older version, use the original installation channel, for example `maa update beta`.
+`maa update` only upgrades MaaCore to a newer version and requires a previous installation with `maa install`. If files are missing or damaged, run `maa install --force` to reinstall the version from the selected channel.
 
 ## maa-cli
 

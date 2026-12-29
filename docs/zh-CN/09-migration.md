@@ -1,6 +1,8 @@
 # 从 0.7 升级
 
-0.8 可以继续使用 0.7 安装的 MaaCore 和资源。配置文件的兼容范围取决于任务的运行方式。
+如果之前用 `maa install` 安装了 MaaCore，升级到 0.8 后请重新运行 `maa install`，安装 MaaCore 和资源。如果 MaaCore 由包管理器安装，只需运行 `maa hot-update` 下载资源。
+
+配置文件是否需要迁移取决于任务的运行方式。
 
 | 运行方式 | 升级到 0.8 后的配置要求 |
 | --- | --- |
@@ -32,7 +34,7 @@ Linux 预编译包要求 glibc 2.39 或更高版本。旧系统可通过 [Homebr
 
 通过 SSH 更新资源需要系统提供 `ssh`。旧配置中的 `passphrase` 应删除，改为使用 ssh-agent 或在终端中输入密码。
 
-首次更新时，0.8 会将 MaaCore 和资源安装到新目录。脚本中如有固定的安装路径，请改用 `maa dir library`、`maa dir resource` 和 `maa dir hot-update` 获取当前路径。原目录中的文件仍可用于回退到 0.7，确认不再需要回退后可通过 `maa cleanup` 清理。
+0.8 使用新的安装目录。脚本中如有固定的安装路径，请改用 `maa dir library`、`maa dir resource` 和 `maa dir hot-update` 获取当前路径。确认不再需要回退到 0.7 后，可运行 `maa cleanup` 清理旧文件。
 
 ## 迁移 v1 配置
 

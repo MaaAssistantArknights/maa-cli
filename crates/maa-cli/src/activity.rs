@@ -301,10 +301,10 @@ impl TimeInfo {
 }
 
 fn load_item_index(cx: &AppContext, client: ClientType) -> Result<JsonValue> {
-    let maa_resource = installer::resource::installed(cx)?;
+    let maa_resource = installer::resource::installed(cx.dirs())?;
     let core = CoreFiles::find(cx.dirs())?;
     let base_resource_dir = match &maa_resource {
-        Some(maa_resource) => maa_resource.root().join("resource"),
+        Some(maa_resource) => maa_resource.path().join("resource"),
         None => core.resource().context("Failed to find resource dir")?,
     };
 

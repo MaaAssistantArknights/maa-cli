@@ -69,7 +69,7 @@ maa-cli 和資源預設從 GitHub 下載。MaaCore 還提供多個鏡像，下�
 
 安裝或更新 MaaCore 時，maa-cli 會一併安裝相同版本的動態連結庫和基本資源。若只需更新額外資源，請執行 `maa hot-update`。
 
-若 maa-cli 提示 MaaCore 安裝不完整，請執行 `maa update`。即使版本號相同，也會重新安裝動態連結庫和基本資源。若目前通道只提供較舊的版本，請改用原本的安裝通道，例如 `maa update beta`。
+`maa update` 只會將透過 `maa install` 安裝的 MaaCore 更新到較新的版本。如果安裝檔案遺失或損毀，請執行 `maa install --force` 重新安裝所選通道的版本。
 
 ## maa-cli
 

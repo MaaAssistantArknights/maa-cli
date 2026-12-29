@@ -15,7 +15,7 @@ use maa_installer::{
 use maa_version::{VersionManifest, core};
 use semver::Version;
 
-use super::core_files::{self, CoreFiles, LIBRARY, RESOURCE};
+use super::core_files::{self, LIBRARY, RESOURCE};
 use crate::{config::cli::maa_core::CommonArgs, context::AppContext};
 
 struct CoreManifest(VersionManifest<core::Details>);
@@ -121,12 +121,10 @@ fn asset_name(version: &Version, os: &str, arch: &str) -> String {
 
 /// Returns the file name of the package that the installed version comes from.
 ///
-/// Returns `None` if there is no record of it, as for versions that were installed before 0.8.
+/// Returns `None` for installations not managed by maa-cli.
 pub fn installed_package(dirs: &Dirs) -> Option<String> {
-    match CoreFiles::find(dirs).ok()? {
-        CoreFiles::Installed { version, .. } => Some(this_asset_name(&version)),
-        CoreFiles::External { .. } => None,
-    }
+    let (version, _) = core_files::store(dirs).current().ok()??;
+    Some(this_asset_name(&version))
 }
 
 fn extract_mapper(src: &Path, lib_dir: &Path, resource_dir: &Path) -> Option<PathBuf> {
@@ -169,23 +167,17 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     let dirs = cx.dirs();
     let store = core_files::store(dirs);
     let writer = store.lock()?;
-    let core = CoreFiles::locate(dirs)?;
-    let snapshot = core.snapshot();
-    let repair = snapshot.is_some_and(|s| core_files::check_package(s.path()).is_err());
-    let current_version = match mode {
+    let current = match mode {
         Mode::Install { force: true } => None,
-        Mode::Install { force: false } if !repair => {
-            if core
-                .library()
-                .is_some_and(|dir| dir.starts_with(dirs.data()))
-            {
-                bail!(
-                    "MaaCore already exists, use `maa update` to update it or `maa install --force` to force reinstall"
-                );
+        Mode::Install { force: false } => {
+            if writer.current()?.is_some() {
+                bail!("MaaCore already installed, use `maa update` or `maa install --force`");
             }
             None
         }
-        _ => core.update_version(dirs).await?,
+        Mode::Update => Some(writer.current()?.context(
+            "No MaaCore installed by maa-cli. Run `maa install` or update MaaCore with your package manager",
+        )?),
     };
 
     let staging = writer.stage()?;
@@ -198,14 +190,11 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
         |src| extract_mapper(src, &lib_dir, &resource_dir),
     )
     .with_github_proxy(cx.config()?.github_proxy())
-    .with_test_duration(config.test_time())
-    .with_previous(root, snapshot.map_or(dirs.data(), |s| s.path()));
-    if let Some(version) = &current_version {
-        installer = if repair {
-            installer.with_incomplete_version(version)
-        } else {
-            installer.with_current_version(version)
-        };
+    .with_test_duration(config.test_time());
+    if let Some((version, previous)) = &current {
+        installer = installer
+            .with_current_version(version)
+            .with_previous(root, previous);
     }
     let version = installer
         .exec(
@@ -214,14 +203,7 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
         )
         .await
         .context("Failed to install MaaCore")?;
-    // Release our read lock so publication can collect the previous version.
-    drop(core);
     let Some(version) = version else {
-        if repair {
-            bail!(
-                "Cannot repair MaaCore with this channel, select a channel with the same or a newer version"
-            );
-        }
         drop(staging);
         return Ok(writer.confirm()?);
     };
@@ -456,7 +438,10 @@ mod tests {
         };
 
         use super::*;
-        use crate::cleanup::{CleanupTarget, cleanup};
+        use crate::{
+            cleanup::{CleanupTarget, cleanup},
+            installer::core_files::CoreFiles,
+        };
 
         fn package(files: &[(&str, &str)]) -> Vec<u8> {
             if cfg!(target_os = "linux") {
@@ -611,39 +596,18 @@ mod tests {
         }
 
         #[test]
-        fn partial_snapshots_never_mix_with_old_files_and_can_be_repaired() {
+        fn force_replaces_an_unreadable_snapshot_without_using_old_files() {
             let fixture = Fixture::new();
-            let cx = AppContext::for_test_at(fixture.root.path());
-            let dirs = cx.dirs();
-            fs::create_dir_all(dirs.resource()).unwrap();
-            fs::write(dirs.data().join(CONFIG), "old").unwrap();
-            let store = core_files::store(dirs);
-            let writer = store.lock().unwrap();
-            let staging = writer.stage().unwrap();
-            fs::create_dir(staging.path().join(LIBRARY)).unwrap();
-            fs::write(staging.path().join(LIBRARY).join(MAA_CORE_LIB), "lib").unwrap();
-            writer.publish(staging, Version::new(1, 1, 0)).unwrap();
-
-            assert!(CoreFiles::find(dirs).is_err());
-            fixture.release("1.0.0", &[(MAA_CORE_LIB, "older"), (CONFIG, "older")]);
+            let files = [(MAA_CORE_LIB, "lib"), (CONFIG, "config")];
+            fixture.release("1.0.0", &files);
+            fixture.install(false).unwrap();
+            let lock = fixture.core().snapshot().unwrap().lock_path();
+            fs::remove_file(lock).unwrap();
+            assert!(fixture.install(false).is_err());
             assert!(fixture.update().is_err());
-            assert!(CoreFiles::find(dirs).is_err());
-
-            fixture.release("1.1.0", &[(MAA_CORE_LIB, "lib"), (CONFIG, "new")]);
-            fixture.update().unwrap();
-            assert_eq!(read(&fixture.core()), ["lib", "new"]);
-            assert_eq!(fixture.count_versions(), 1);
-            assert_eq!(fs::read_to_string(dirs.data().join(CONFIG)).unwrap(), "old");
-        }
-
-        #[test]
-        fn install_repairs_a_missing_library_at_the_same_version() {
-            let fixture = Fixture::new();
-            fixture.release("1.0.0", &[(MAA_CORE_LIB, "lib"), (CONFIG, "config")]);
-            fixture.install(false).unwrap();
-            fs::remove_file(fixture.core().library_file()).unwrap();
-            fixture.install(false).unwrap();
+            fixture.install(true).unwrap();
             assert_eq!(read(&fixture.core()), ["lib", "config"]);
+            assert_eq!(fixture.count_versions(), 1);
         }
 
         #[test]
@@ -703,11 +667,18 @@ mod tests {
             fs::create_dir_all(data.join("resource")).unwrap();
             fs::write(data.join("lib").join(MAA_CORE_LIB), "lib 0").unwrap();
             fs::write(data.join(CONFIG), "config 0").unwrap();
-            assert_eq!(read(&fixture.core()), ["lib 0", "config 0"]);
+            assert!(fixture.core().library().is_none());
+            assert!(fixture.core().resource().is_none());
 
             fixture.release("1.0.0", &[(MAA_CORE_LIB, "lib 1"), (CONFIG, "config 1")]);
-            assert!(fixture.install(false).is_err());
-            fixture.install(true).unwrap();
+            assert!(
+                fixture
+                    .update()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("maa install")
+            );
+            fixture.install(false).unwrap();
             assert_eq!(read(&fixture.core()), ["lib 1", "config 1"]);
             assert_eq!(fs::read_to_string(data.join(CONFIG)).unwrap(), "config 0");
 

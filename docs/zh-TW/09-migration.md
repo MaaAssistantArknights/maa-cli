@@ -1,6 +1,8 @@
 # 從 0.7 升級
 
-升級到 0.8 後，原來安裝的 MaaCore 和資源仍然可用。是否需要立即移轉設定，取決於你平時用哪些指令：
+如果之前用 `maa install` 安裝 MaaCore，升級到 0.8 後請重新執行 `maa install`，安裝 MaaCore 和資源。如果 MaaCore 由套件管理員安裝，只需執行 `maa hot-update` 下載資源。
+
+是否需要立即移轉設定，取決於你平時用哪些指令。
 
 - **用 `maa run` 執行任務**：0.8 仍能讀取 0.7 的 v1 設定。舊 profile 和舊任務檔案可以繼續搭配使用，但不能和 v2 檔案混用。
 - **直接執行 `maa fight` 等內建任務**：需要 v2 profile。可以[移轉舊設定](#移轉-v1-設定)，也可以用 `maa init <裝置類型>` [新增一份](02-quickstart.md#建立-profile)。
@@ -26,7 +28,7 @@ v2 支援依序登入多個帳號，並在執行任務前檢查設定。0.9 將�
 - **透過 SSH 更新資源**時，系統需要安裝 `ssh`。刪除舊設定中的 `passphrase`，改用 ssh-agent 或在終端機輸入密碼。
 - **指令稿中引用安裝路徑**時，用 `maa dir library`、`maa dir resource` 和 `maa dir hot-update` 取得目前路徑。更新後，MaaCore 和資源所在的目錄可能會變。
 
-首次更新時，0.8 會把 MaaCore 和資源裝到新目錄，保留舊檔案以便降版到 0.7。確認不再需要降版後，再執行 `maa cleanup` 清理舊檔案。
+0.8 使用新的安裝目錄。確認不再需要降版到 0.7 後，可執行 `maa cleanup` 清理舊檔案。
 
 ## 移轉 v1 設定
 
