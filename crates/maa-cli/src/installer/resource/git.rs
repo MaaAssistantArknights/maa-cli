@@ -11,7 +11,7 @@ use maa_config::cli::{
 };
 use maa_str_ext::ToUtf8String;
 
-use super::{Sources, Store, Version, index};
+use super::{Sources, Store, Version, index::FileId};
 use crate::context::AppContext;
 
 mod builtin;
@@ -141,10 +141,11 @@ fn export(tree: &Tree<'_>, dest: &Path, sources: &Sources) -> Result<()> {
         match entry.kind() {
             EntryKind::Tree => export(&entry.object()?.into_tree(), &path, sources)?,
             EntryKind::Blob | EntryKind::BlobExecutable => {
-                index::write_blob(&sources.resources, &path, entry.object_id(), None, || {
-                    Ok(entry.object().map_err(std::io::Error::other)?.detach().data)
-                })
-                .with_context(|| format!("Failed to write {}", path.display()))?;
+                sources
+                    .write_blob(&path, FileId::Resource(entry.object_id()), None, || {
+                        Ok(entry.object().map_err(std::io::Error::other)?.detach().data)
+                    })
+                    .with_context(|| format!("Failed to write {}", path.display()))?;
             }
             EntryKind::Link | EntryKind::Commit => {
                 bail!("Symbolic links and submodules are not supported: {name}")

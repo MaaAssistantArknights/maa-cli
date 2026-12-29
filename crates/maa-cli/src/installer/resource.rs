@@ -39,7 +39,7 @@ impl Version {
                 let tree = repo.find_tree(id.parse::<gix::ObjectId>().ok()?).ok()?;
                 index::tree_index(root, &tree)
             }
-            Self::MirrorChyan(_) => Some(index::read_index(root)?.resources),
+            Self::MirrorChyan(_) => index::read_index(root),
         }
     }
 }

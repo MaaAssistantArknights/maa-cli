@@ -355,7 +355,7 @@ mod tests {
         assert_unchanged(&store);
         let (_, snapshot) = store.current().unwrap().unwrap();
         let index = crate::installer::index::read_index(snapshot.path()).unwrap();
-        assert_eq!(index.resources.len(), snapshot_entries().len());
+        assert_eq!(index.len(), snapshot_entries().len());
     }
 
     #[tokio::test]

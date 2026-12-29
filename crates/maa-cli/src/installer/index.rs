@@ -14,13 +14,25 @@ use super::core_files::{LIBRARY, RESOURCE};
 
 const INDEX: &str = "files.index";
 
-pub(super) type Index = HashMap<ObjectId, PathBuf>;
-
-#[derive(Default)]
-pub(super) struct FileIndex {
-    pub(super) resources: Index,
-    libraries: Index,
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum FileId {
+    Resource(ObjectId),
+    Library(ObjectId),
 }
+
+impl FileId {
+    fn from_path(path: &Path, oid: ObjectId) -> Option<Self> {
+        if path.starts_with(RESOURCE) {
+            Some(Self::Resource(oid))
+        } else if path.starts_with(LIBRARY) {
+            Some(Self::Library(oid))
+        } else {
+            None
+        }
+    }
+}
+
+pub(super) type Index = HashMap<FileId, PathBuf>;
 
 fn relative_path(name: &[u8]) -> Option<&Path> {
     let path = Path::new(std::str::from_utf8(name).ok()?);
@@ -35,7 +47,7 @@ pub(super) fn tree_index(root: &Path, tree: &gix::Tree<'_>) -> Option<Index> {
     for entry in tree.traverse().breadthfirst.files().ok()? {
         if entry.mode.is_blob() {
             index.insert(
-                entry.oid,
+                FileId::Resource(entry.oid),
                 dir.join(relative_path(entry.filepath.as_bytes())?),
             );
         }
@@ -45,22 +57,15 @@ pub(super) fn tree_index(root: &Path, tree: &gix::Tree<'_>) -> Option<Index> {
 
 // Archive indexes contain a raw SHA-1 blob ID followed by a NUL-terminated UTF-8 path relative to
 // the snapshot root.
-pub(super) fn read_index(root: &Path) -> Option<FileIndex> {
+pub(super) fn read_index(root: &Path) -> Option<Index> {
     let bytes = fs::read(root.join(INDEX)).ok()?;
     let mut rest = bytes.as_slice();
-    let mut index = FileIndex::default();
+    let mut index = Index::new();
     while !rest.is_empty() {
         let (oid, tail) = rest.split_first_chunk::<20>()?;
         let end = tail.find_byte(0)?;
         let path = relative_path(&tail[..end])?;
-        let files = if path.starts_with(LIBRARY) {
-            &mut index.libraries
-        } else if path.starts_with(RESOURCE) {
-            &mut index.resources
-        } else {
-            return None;
-        };
-        files.insert(ObjectId::from(*oid), root.join(path));
+        index.insert(FileId::from_path(path, (*oid).into())?, root.join(path));
         rest = &tail[end + 1..];
     }
     Some(index)
@@ -68,45 +73,35 @@ pub(super) fn read_index(root: &Path) -> Option<FileIndex> {
 
 #[derive(Default)]
 pub(super) struct Sources {
-    pub(super) resources: [Index; 2],
-    libraries: Index,
+    resource: Index,
+    core: Index,
 }
 
 impl Sources {
     pub(super) fn new(resource: Option<Index>, core: Option<&Path>) -> Self {
-        let core = core.and_then(read_index).unwrap_or_default();
         Self {
-            resources: [resource.unwrap_or_default(), core.resources],
-            libraries: core.libraries,
+            resource: resource.unwrap_or_default(),
+            core: core.and_then(read_index).unwrap_or_default(),
         }
     }
 
-    fn for_path(&self, path: &Path) -> io::Result<&[Index]> {
-        if path.starts_with(LIBRARY) {
-            Ok(std::slice::from_ref(&self.libraries))
-        } else if path.starts_with(RESOURCE) {
-            Ok(&self.resources)
-        } else {
-            Err(io::ErrorKind::InvalidInput.into())
+    pub(super) fn write_blob<T: AsRef<[u8]>>(
+        &self,
+        dest: &Path,
+        id: FileId,
+        mode: Option<u32>,
+        load: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<()> {
+        let resource = matches!(id, FileId::Resource(_)).then_some(&self.resource);
+        for source in resource.into_iter().chain([&self.core]) {
+            if let Some(path) = source.get(&id)
+                && reuse::share(path, dest, mode)?
+            {
+                return Ok(());
+            }
         }
+        reuse::write(dest, load()?.as_ref(), mode)
     }
-}
-
-pub(super) fn write_blob<T: AsRef<[u8]>>(
-    sources: &[Index],
-    dest: &Path,
-    oid: ObjectId,
-    mode: Option<u32>,
-    load: impl FnOnce() -> io::Result<T>,
-) -> io::Result<()> {
-    for source in sources {
-        if let Some(path) = source.get(&oid)
-            && reuse::share(path, dest, mode)?
-        {
-            return Ok(());
-        }
-    }
-    reuse::write(dest, load()?.as_ref(), mode)
 }
 
 /// Records only the final ID for each path, even if an archive replaces a file.
@@ -129,9 +124,8 @@ impl<'a> ArchiveFiles<'a> {
         let oid = gix::objs::compute_hash(gix::hash::Kind::Sha1, gix::objs::Kind::Blob, data)
             .map_err(io::Error::other)?;
         let relative = dest.strip_prefix(self.root).map_err(io::Error::other)?;
-        write_blob(self.sources.for_path(relative)?, dest, oid, mode, || {
-            Ok(data)
-        })?;
+        let id = FileId::from_path(relative, oid).ok_or(io::ErrorKind::InvalidInput)?;
+        self.sources.write_blob(dest, id, mode, || Ok(data))?;
         self.files.insert(relative.to_owned(), oid);
         Ok(())
     }
@@ -172,17 +166,17 @@ mod tests {
             files.finish().unwrap();
         }
 
-        let files = Sources::new(read_index(&previous).map(|i| i.resources), Some(&core));
+        let files = Sources::new(read_index(&previous), Some(&core));
         for (name, source) in [("renamed", previous), ("fallback", core)] {
             let dest = next.join(RESOURCE).join(name);
-            write_blob(
-                &files.resources,
-                &dest,
-                HELLO.parse().unwrap(),
-                None,
-                || -> io::Result<Vec<u8>> { panic!("unexpected blob read") },
-            )
-            .unwrap();
+            files
+                .write_blob(
+                    &dest,
+                    FileId::Resource(HELLO.parse().unwrap()),
+                    None,
+                    || -> io::Result<Vec<u8>> { panic!("unexpected blob read") },
+                )
+                .unwrap();
             assert_eq!(fs::read(&dest).unwrap(), b"hello\n");
             let src = source.join("resource/old");
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -212,22 +206,21 @@ mod tests {
         files.finish().unwrap();
 
         let oid = HELLO.parse::<ObjectId>().unwrap();
-        let remote = Index::from([(oid, root.join("other/resource/file"))]);
-        let sources = Sources::new(Some(remote), Some(root));
-        let candidates = |path: &str| {
-            sources
-                .for_path(Path::new(path))
-                .unwrap()
-                .iter()
-                .filter_map(|index| index.get(&oid))
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(candidates("lib/new"), [library]);
-        assert_eq!(candidates("resource/new"), [
-            root.join("other/resource/file"),
-            resource
-        ]);
+        let id = FileId::Library(oid);
+        let index = read_index(root).unwrap();
+        assert_eq!(index[&FileId::Resource(oid)], resource);
+        assert_eq!(index[&id], library);
+
+        // Even a library entry in the MaaResource index must never supply a library.
+        let sources = Sources::new(Some(index), None);
+        let mut loaded = false;
+        sources
+            .write_blob(&root.join("lib/new"), id, None, || {
+                loaded = true;
+                Ok(b"hello\n")
+            })
+            .unwrap();
+        assert!(loaded);
     }
 
     #[test]
@@ -252,10 +245,7 @@ mod tests {
                 fs::write(previous.join(INDEX), index).unwrap();
             }
             let dest = root.join(RESOURCE).join(name);
-            let mut files = ArchiveFiles::new(
-                root,
-                Sources::new(read_index(&previous).map(|i| i.resources), None),
-            );
+            let mut files = ArchiveFiles::new(root, Sources::new(read_index(&previous), None));
             files.write(&dest, b"hello\n", None).unwrap();
             assert_eq!(fs::read(dest).unwrap(), b"hello\n");
         }
