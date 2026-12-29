@@ -154,22 +154,38 @@ impl Progress {
     /// Updates the status with an event and sends it.
     fn emit(&self, event: Event) {
         self.status
-            .send_modify(|status| Arc::make_mut(status).apply(&event));
+            .send_if_modified(|status| RunStatus::apply_shared(status, &event));
         // Nobody may be interested.
         let _ = self.events.send(event);
     }
 
-    fn message(&self, at: Option<TaskPosition>, message: callback::Event) {
-        // One attempt may end while the task continues after re-login.
-        if !matches!(
-            message.kind,
-            EventKind::TaskChainStart
-                | EventKind::TaskChainCompleted
-                | EventKind::TaskChainError { .. }
-                | EventKind::TaskChainStopped
-                | EventKind::AllTasksCompleted { .. }
-        ) {
-            self.emit(Event::Message { at, message });
+    /// Task chain callbacks describe one attempt, which may end before the task does.
+    fn message(&self, attempt: Option<&mut Attempt>, message: callback::Event) {
+        let (state, reason) = match &message.kind {
+            EventKind::TaskChainStart => (TaskState::Running, None),
+            EventKind::TaskChainCompleted => (TaskState::Succeeded, None),
+            EventKind::TaskChainStopped => (TaskState::Stopped, None),
+            EventKind::TaskChainError { error } => (
+                TaskState::Failed,
+                error.iter().chain(&message.why).find(|s| !s.is_empty()),
+            ),
+            EventKind::AllTasksCompleted { .. } => return,
+            _ => {
+                let at = attempt.and_then(|attempt| attempt.observe(&message));
+                self.emit(Event::Message { at, message });
+                return;
+            }
+        };
+        // MaaCore reports completion even when the game has gone offline.
+        if let Some(attempt) = attempt
+            && message.task_id.is_some()
+            && !attempt.offline
+            && !attempt.state.is_final()
+        {
+            if let Some(reason) = reason {
+                attempt.failure = Some(reason.clone());
+            }
+            attempt.set(self, state);
         }
     }
 
@@ -543,7 +559,7 @@ impl Execution {
             tokio::select! {
                 event = loaded.events.recv() => match event {
                     Some(maa_worker::Event::Message(message)) => {
-                        self.message(&mut attempt, message);
+                        self.progress.message(Some(&mut attempt), message);
                     }
                     Some(maa_worker::Event::Finished { connected }) => {
                         if attempt.state == TaskState::Pending {
@@ -615,46 +631,6 @@ impl Execution {
         }
     }
 
-    /// Interprets task chain callbacks for this attempt and forwards other observations.
-    fn message(&self, attempt: &mut Attempt, message: callback::Event) {
-        let of_task = message.task_id.is_some();
-        let state = match &message.kind {
-            EventKind::TaskChainStart => Some(TaskState::Running),
-            EventKind::TaskChainCompleted => Some(TaskState::Succeeded),
-            EventKind::SubTaskError(_) if of_task && !attempt.state.is_final() => {
-                if let Some(hint) = subtask_hint(&message) {
-                    attempt.failure = Some(hint);
-                }
-                None
-            }
-            EventKind::TaskChainError { error } => {
-                if of_task
-                    && !attempt.state.is_final()
-                    && let Some(reason) = error.iter().chain(&message.why).find(|s| !s.is_empty())
-                {
-                    attempt.failure = Some(reason.clone());
-                }
-                Some(TaskState::Failed)
-            }
-            EventKind::TaskChainStopped => Some(TaskState::Stopped),
-            EventKind::ConnectionInfo(info) => {
-                attempt.disconnected |= info.lost();
-                None
-            }
-            _ => None,
-        };
-        attempt.offline |= message.offline_prompt();
-        self.progress
-            .message(attempt.at.filter(|_| of_task), message);
-        // MaaCore reports a task as completed even if the game has gone offline.
-        if of_task
-            && !attempt.offline
-            && let Some(state) = state
-        {
-            attempt.set(&self.progress, state);
-        }
-    }
-
     /// Stops the environment or closes the game.
     async fn finish(&mut self, plan: &RunPlan) -> Result<(), Stop> {
         // Nothing has been touched before the first preparation.
@@ -718,6 +694,21 @@ struct Attempt {
 }
 
 impl Attempt {
+    /// Records interruptions even when the message has no task ID.
+    fn observe(&mut self, message: &callback::Event) -> Option<TaskPosition> {
+        self.offline |= message.offline_prompt();
+        if let EventKind::ConnectionInfo(info) = &message.kind {
+            self.disconnected |= info.lost();
+        }
+        message.task_id?;
+        if !self.state.is_final()
+            && let Some(hint) = subtask_hint(message)
+        {
+            self.failure = Some(hint);
+        }
+        self.at
+    }
+
     /// Sets the state of the task. Does nothing if it has already ended.
     fn set(&mut self, progress: &Progress, state: TaskState) {
         if !self.state.is_final() {
@@ -794,6 +785,36 @@ mod tests {
 
     fn at(session: usize, task: usize) -> Option<TaskPosition> {
         Some(TaskPosition { session, task })
+    }
+
+    #[test]
+    fn display_messages_share_the_snapshot() {
+        let initial = Arc::new(RunStatus::new(&plan(&[("login", &["task", "offline"])])));
+        let (status, current) = watch::channel(initial.clone());
+        let (events, mut received) = mpsc::unbounded_channel();
+        let progress = Progress { status, events };
+        for (at, kind) in [
+            (
+                None,
+                EventKind::ConnectionInfo(callback::ConnectionInfo::UuidGot),
+            ),
+            (at(0, 1), EventKind::Step(callback::Step::TraderEntered)),
+            // The same observation would update a Fight, but this is a Custom task.
+            (at(0, 1), EventKind::Step(callback::Step::BattleStarted)),
+        ] {
+            let message = callback::Event::new(kind);
+            progress.emit(Event::Message { at, message });
+            assert!(matches!(received.try_recv(), Ok(Event::Message { .. })));
+            assert!(Arc::ptr_eq(&initial, &current.borrow()));
+            assert!(!current.has_changed().unwrap());
+        }
+        let message = callback::Event::new(EventKind::Step(callback::Step::BattleStarted));
+        progress.emit(Event::Message {
+            at: at(0, 2),
+            message,
+        });
+        assert!(current.has_changed().unwrap());
+        assert_ne!(*initial, **current.borrow());
     }
 
     fn only_error(status: &RunStatus) -> &RunError {

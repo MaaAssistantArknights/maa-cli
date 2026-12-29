@@ -1,9 +1,12 @@
 //! Display local and subscribed MaaCore events in the same way.
 
 use log::{Level, log, trace};
-use maa_run_types::callback::{
-    ConnectionInfo, Event, EventKind, ExtraInfo, Failure, Resolution, Step, SubTask, SubTaskError,
-    TaskChainAction, TaskChainInfo,
+use maa_run_types::{
+    ItemDrop,
+    callback::{
+        ConnectionInfo, Event, EventKind, ExtraInfo, Failure, Resolution, Step, SubTask,
+        SubTaskError, TaskChainAction, TaskChainInfo,
+    },
 };
 
 pub fn log(message: &Event) {
@@ -124,11 +127,8 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
             ..
         } => (Info, format!("Current sanity: {current}/{max}")),
         StageDrops { drops, .. } => {
-            let items: Vec<_> = drops
-                .iter()
-                .map(|item| format!("{} × {}", item.item_name, item.quantity))
-                .collect();
-            (Info, format!("Drops: {}", join(&items)))
+            let items = ItemDrop::collect(drops);
+            (Info, format!("Drops: {}", ItemDrop::display(&items)))
         }
         RecruitSpecialTag { tag, .. } => (Info, format!("RecruitingTips: {tag}")),
         RecruitResult { level, tags, .. } => {
@@ -370,7 +370,7 @@ mod tests {
             stats: vec![],
             drops,
         };
-        show(drops(vec![item]), "Drops: LMD × 240");
+        show(drops(vec![item.clone(), item]), "Drops: LMD × 480");
         show(drops(vec![]), "Drops: none");
         let tags = vec!["Healing".into(), "Support".into()];
         show(

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use jiff::Timestamp;
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
@@ -200,6 +202,34 @@ impl RunStatus {
             }
             RunEvent::Error(error) => self.errors.push(error.clone()),
         }
+    }
+
+    /// Applies the event to a shared snapshot. Returns false for display-only messages,
+    /// which leave the snapshot untouched even if another reader holds it.
+    pub fn apply_shared(status: &mut Arc<Self>, event: &RunEvent) -> bool {
+        if let RunEvent::Message { at, message } = event {
+            let Some(at) = *at else { return false };
+            let kind = status.sessions[at.session].tasks[at.task].detail.kind();
+            return TaskDetail::update_with(message, |expected| {
+                (kind == expected).then(|| &mut Arc::make_mut(status).task_mut(at).detail)
+            });
+        }
+        Arc::make_mut(status).apply(event);
+        true
+    }
+
+    /// Ends a run that was cancelled before it started or lost its executor.
+    pub fn abandon(&mut self, outcome: Outcome, error: Option<RunError>) {
+        let time = Timestamp::now();
+        for task in self.sessions.iter_mut().flat_map(|s| &mut s.tasks) {
+            match task.state {
+                TaskState::Pending => task.set_state(TaskState::Skipped, time),
+                TaskState::Running => task.set_state(TaskState::Unknown, time),
+                _ => {}
+            }
+        }
+        self.errors.extend(error);
+        self.phase = Phase::Finished(outcome);
     }
 
     fn task_mut(&mut self, at: TaskPosition) -> &mut TaskStatus {

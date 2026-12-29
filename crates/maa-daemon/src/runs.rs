@@ -3,10 +3,8 @@ use std::{
     sync::Arc,
 };
 
-use jiff::Timestamp;
 use maa_run_types::{
-    Outcome, Phase, RunError, RunEvent as Event, RunId, RunInfo, RunMessage, RunStatus,
-    TaskPosition, TaskState, Waiting,
+    Outcome, Phase, RunError, RunEvent as Event, RunId, RunInfo, RunMessage, RunStatus, Waiting,
 };
 use tokio::{
     select,
@@ -262,7 +260,7 @@ impl Runs {
     pub fn abandon(&mut self, id: RunId, outcome: Outcome, error: Option<RunError>) {
         if let Some(run) = self.active.get(&id) {
             let mut status = run.info.borrow().status.clone();
-            end(Arc::make_mut(&mut status), outcome, error);
+            Arc::make_mut(&mut status).abandon(outcome, error);
             self.finish(id, status);
         }
     }
@@ -321,31 +319,11 @@ impl Runs {
     }
 }
 
-/// Ends all tasks and the run.
-fn end(status: &mut RunStatus, outcome: Outcome, error: Option<RunError>) {
-    let time = Timestamp::now();
-    let mut events: Vec<_> = error.map(Event::Error).into_iter().collect();
-    for (session, status) in status.sessions.iter().enumerate() {
-        for (task, status) in status.tasks.iter().enumerate() {
-            let state = match status.state {
-                TaskState::Pending => TaskState::Skipped,
-                TaskState::Running => TaskState::Unknown,
-                _ => continue,
-            };
-            let at = TaskPosition { session, task };
-            events.push(Event::Task { at, state, time });
-        }
-    }
-    events.push(Event::Phase(Phase::Finished(outcome)));
-    for event in &events {
-        status.apply(event);
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_run_types::{SessionStatus, TaskStatus, TaskType, callback};
+    use jiff::Timestamp;
+    use maa_run_types::{SessionStatus, TaskPosition, TaskState, TaskStatus, TaskType, callback};
 
     use super::*;
 
@@ -396,7 +374,7 @@ mod tests {
         assert!(Arc::ptr_eq(&running.status, &status));
 
         // While forwarding an earlier message, the executor already reports its final state.
-        end(Arc::make_mut(&mut status), Outcome::Cancelled, None);
+        Arc::make_mut(&mut status).abandon(Outcome::Cancelled, None);
         runs.progress(run.id, status.clone(), message());
         assert_eq!(
             runs.subscribe(run.id).unwrap().0.status.phase,
@@ -509,5 +487,8 @@ mod tests {
         assert_eq!(status.errors[0].message, "interrupted");
         let states: Vec<_> = status.sessions[0].tasks.iter().map(|t| t.state).collect();
         assert_eq!(states, [Succeeded, Unknown, Skipped]);
+        let tasks = &status.sessions[0].tasks;
+        assert!(tasks[1].ended_at.is_some());
+        assert!(tasks[2].ended_at.is_none());
     }
 }

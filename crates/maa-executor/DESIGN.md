@@ -20,7 +20,7 @@ flowchart LR
 
 每次运行是一个独立的 Tokio 任务，不由调用方读取事件来推动。使用多线程运行时的调用方阻塞时，例如 `maa run | less` 停留在某一页，后续任务和停止任务的时限仍然有效。
 
-所有进度都经过 `Progress::emit`。它先调用 `maa-run-types` 的 `RunStatus::apply`，再发送同一个 `RunEvent`。Daemon 通过 `Run::status` 共享执行器的最新快照。完整事件流也可以用来重现执行过程。
+`Progress::emit` 先调用 `RunStatus::apply_shared` 更新状态，再发送事件。Daemon 通过 `Run::status` 共享最新快照。只有消息涉及当前任务的明细时，执行器才申请可写的快照。纯日志消息照常发送，无需复制已有的掉落记录和干员图鉴。完整事件流仍可通过 `RunStatus::apply` 重现运行状态。
 
 ## 2. 一次运行
 
