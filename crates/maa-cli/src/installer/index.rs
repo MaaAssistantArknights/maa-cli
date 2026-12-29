@@ -7,44 +7,84 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use gix::{ObjectId, bstr::ByteSlice};
 use maa_installer::reuse;
 
 use super::core_files::RESOURCE;
 
 const INDEX: &str = "resource.index";
 
-// Record the final ID for each path, even if an archive replaces a file.
-// A single existing copy of each blob suffices when using the index.
-fn read_index(root: &Path) -> Option<HashMap<String, PathBuf>> {
-    let bytes = fs::read(root.join(INDEX)).ok()?;
-    let files: HashMap<PathBuf, String> = serde_json::from_slice(&bytes).ok()?;
-    let dir = root.join(RESOURCE);
-    let mut by_id = HashMap::with_capacity(files.len());
-    for (path, oid) in files {
-        if path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-        {
-            by_id.insert(oid, dir.join(path));
-        }
-    }
-    Some(by_id)
+pub(super) type Index = HashMap<ObjectId, PathBuf>;
+
+fn resource_path(dir: &Path, name: &[u8]) -> Option<PathBuf> {
+    let path = Path::new(std::str::from_utf8(name).ok()?);
+    path.components()
+        .all(|part| matches!(part, Component::Normal(_)))
+        .then(|| dir.join(path))
 }
 
+pub(super) fn tree_index(root: &Path, tree: &gix::Tree<'_>) -> Option<Index> {
+    let dir = root.join(RESOURCE);
+    let mut index = Index::new();
+    for entry in tree.traverse().breadthfirst.files().ok()? {
+        if entry.mode.is_blob() {
+            index.insert(entry.oid, resource_path(&dir, entry.filepath.as_bytes())?);
+        }
+    }
+    Some(index)
+}
+
+// Archive indexes contain a raw SHA-1 blob ID followed by a NUL-terminated UTF-8 path.
+pub(super) fn read_index(root: &Path) -> Option<Index> {
+    let bytes = fs::read(root.join(INDEX)).ok()?;
+    let mut rest = bytes.as_slice();
+    let mut index = Index::new();
+    let dir = root.join(RESOURCE);
+    while !rest.is_empty() {
+        let (oid, tail) = rest.split_first_chunk::<20>()?;
+        let end = tail.find_byte(0)?;
+        index.insert(ObjectId::from(*oid), resource_path(&dir, &tail[..end])?);
+        rest = &tail[end + 1..];
+    }
+    Some(index)
+}
+
+#[derive(Default)]
+pub(super) struct Sources([Option<Index>; 2]);
+
+impl Sources {
+    pub(super) fn new(resource: Option<Index>, core: Option<&Path>) -> Self {
+        // Prefer MaaResource, then try the resources bundled with MaaCore.
+        Self([resource, core.and_then(read_index)])
+    }
+
+    pub(super) fn write_blob<T: AsRef<[u8]>>(
+        &self,
+        dest: &Path,
+        oid: ObjectId,
+        mode: Option<u32>,
+        load: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<()> {
+        for source in self.0.iter().flatten() {
+            if let Some(path) = source.get(&oid)
+                && reuse::share(path, dest, mode)?
+            {
+                return Ok(());
+            }
+        }
+        reuse::write(dest, load()?.as_ref(), mode)
+    }
+}
+
+/// Records only the final ID for each path, even if an archive replaces a file.
 pub(super) struct Resources<'a> {
     root: &'a Path,
-    sources: Vec<HashMap<String, PathBuf>>,
-    files: HashMap<PathBuf, String>,
+    sources: Sources,
+    files: HashMap<PathBuf, ObjectId>,
 }
 
 impl<'a> Resources<'a> {
-    pub(super) fn new(root: &'a Path, resource: Option<&Path>, core: Option<&Path>) -> Self {
-        // Prefer the current MaaResource, then try the resources bundled with MaaCore.
-        let sources = [resource, core]
-            .into_iter()
-            .flatten()
-            .filter_map(read_index)
-            .collect();
+    pub(super) fn new(root: &'a Path, sources: Sources) -> Self {
         Self {
             root,
             sources,
@@ -55,33 +95,23 @@ impl<'a> Resources<'a> {
     pub(super) fn write(&mut self, dest: &Path, data: &[u8], mode: Option<u32>) -> io::Result<()> {
         let oid = gix::objs::compute_hash(gix::hash::Kind::Sha1, gix::objs::Kind::Blob, data)
             .map_err(io::Error::other)?;
-        self.write_blob(dest, oid, mode, || Ok(data))
-    }
-
-    pub(super) fn write_blob<T: AsRef<[u8]>>(
-        &mut self,
-        dest: &Path,
-        oid: gix::ObjectId,
-        mode: Option<u32>,
-        load: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<()> {
         let relative = dest
             .strip_prefix(self.root.join(RESOURCE))
             .map_err(io::Error::other)?;
-        let oid = oid.to_string();
-        self.files.insert(relative.to_owned(), oid.clone());
-        for source in &self.sources {
-            if let Some(path) = source.get(&oid)
-                && reuse::share(path, dest, mode)?
-            {
-                return Ok(());
-            }
-        }
-        reuse::write(dest, load()?.as_ref(), mode)
+        self.sources.write_blob(dest, oid, mode, || Ok(data))?;
+        self.files.insert(relative.to_owned(), oid);
+        Ok(())
     }
 
     pub(super) fn finish(self) -> io::Result<()> {
-        fs::write(self.root.join(INDEX), serde_json::to_vec(&self.files)?)
+        let mut bytes = Vec::new();
+        for (path, id) in self.files {
+            let path = path.to_str().ok_or(io::ErrorKind::InvalidData)?;
+            bytes.extend_from_slice(id.as_slice());
+            bytes.extend_from_slice(path.as_bytes());
+            bytes.push(0);
+        }
+        fs::write(self.root.join(INDEX), bytes)
     }
 }
 
@@ -102,14 +132,14 @@ mod tests {
             root
         });
         for root in [&previous, &core] {
-            let mut files = Resources::new(root, None, None);
+            let mut files = Resources::new(root, Sources::default());
             files
                 .write(&root.join("resource/old"), b"hello\n", None)
                 .unwrap();
             files.finish().unwrap();
         }
 
-        let mut files = Resources::new(&next, Some(&previous), Some(&core));
+        let files = Sources::new(read_index(&previous), Some(&core));
         for (name, source) in [("renamed", previous), ("fallback", core)] {
             let dest = next.join(RESOURCE).join(name);
             files
@@ -132,8 +162,6 @@ mod tests {
             }
             fs::remove_file(src).unwrap();
         }
-        files.finish().unwrap();
-        assert!(read_index(&next).unwrap().contains_key(HELLO));
     }
 
     #[test]
@@ -144,16 +172,18 @@ mod tests {
         fs::create_dir_all(previous.join(RESOURCE)).unwrap();
         fs::create_dir(root.join(RESOURCE)).unwrap();
         fs::write(previous.join("outside"), b"wrong").unwrap();
+        let oid = HELLO.parse::<ObjectId>().unwrap();
         for (name, index) in [
             ("missing", None),
-            ("broken", Some("garbage".to_owned())),
-            ("unsafe", Some(format!(r#"{{"../outside":"{HELLO}"}}"#))),
+            ("broken", Some(b"garbage".to_vec())),
+            ("truncated", Some(oid.as_slice().to_vec())),
+            ("unsafe", Some([oid.as_slice(), b"../outside\0"].concat())),
         ] {
             if let Some(index) = index {
                 fs::write(previous.join(INDEX), index).unwrap();
             }
             let dest = root.join(RESOURCE).join(name);
-            let mut files = Resources::new(root, Some(&previous), None);
+            let mut files = Resources::new(root, Sources::new(read_index(&previous), None));
             files.write(&dest, b"hello\n", None).unwrap();
             assert_eq!(fs::read(dest).unwrap(), b"hello\n");
         }

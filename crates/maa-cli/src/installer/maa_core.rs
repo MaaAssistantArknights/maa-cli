@@ -18,7 +18,7 @@ use semver::Version;
 
 use super::{
     core_files::{self, LIBRARY, RESOURCE},
-    index::Resources,
+    index::{Resources, Sources},
     resource,
 };
 use crate::{config::cli::maa_core::CommonArgs, context::AppContext};
@@ -189,9 +189,12 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     let root = staging.path();
     let (lib_dir, resource_dir) = (root.join(LIBRARY), root.join(RESOURCE));
     // Hold the read lock on the optional source through extraction.
-    let resources = resource::installed(dirs).ok().flatten();
+    let resources = resource::store(dirs).current().ok().flatten();
     let previous = current.as_ref().map(|(_, path)| path.as_path());
-    let mut index = Resources::new(root, resources.as_ref().map(|s| s.path()), previous);
+    let source = resources
+        .as_ref()
+        .and_then(|(version, snapshot)| version.index(dirs, snapshot.path()));
+    let mut index = Resources::new(root, Sources::new(source, previous));
     let mut write = |dest: &Path, data: &[u8], mode| {
         if let Ok(name) = dest.strip_prefix(&lib_dir) {
             return match previous {

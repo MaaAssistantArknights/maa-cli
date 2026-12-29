@@ -1,15 +1,19 @@
 //! Installation of MaaResource, the resources that change between the releases of MaaCore.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+pub(crate) use git::gc;
 use log::warn;
 use maa_config::cli::resource::ResourceSource;
 use maa_dirs::Dirs;
 use maa_snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
-use super::{core_files, index::Resources};
+use super::{
+    core_files,
+    index::{self, Resources, Sources},
+};
 use crate::context::AppContext;
 
 mod git;
@@ -25,6 +29,21 @@ pub(super) enum Version {
     MirrorChyan(String),
 }
 
+pub(crate) const GIT_CACHE: &str = "MaaResource.git";
+
+impl Version {
+    pub(super) fn index(&self, dirs: &Dirs, root: &Path) -> Option<index::Index> {
+        match self {
+            Self::Git(id) => {
+                let repo = gix::open(dirs.cache().join(GIT_CACHE)).ok()?;
+                let tree = repo.find_tree(id.parse::<gix::ObjectId>().ok()?).ok()?;
+                index::tree_index(root, &tree)
+            }
+            Self::MirrorChyan(_) => index::read_index(root),
+        }
+    }
+}
+
 pub(super) type Store = maa_snapshot::Store<Version>;
 type Writer<'a> = maa_snapshot::Writer<'a, Version>;
 
@@ -37,6 +56,11 @@ pub(super) fn store(dirs: &Dirs) -> Store {
 fn core_snapshot(dirs: &Dirs) -> Option<Snapshot> {
     let (_, snapshot) = core_files::store(dirs).current().ok()??;
     Some(snapshot)
+}
+
+fn sources(dirs: &Dirs, previous: Option<(Version, PathBuf)>, core: Option<&Snapshot>) -> Sources {
+    let resource = previous.and_then(|(version, root)| version.index(dirs, &root));
+    Sources::new(resource, core.map(Snapshot::path))
 }
 
 /// Keeps the installed MaaResource on disk while it is in use.

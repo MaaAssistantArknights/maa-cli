@@ -11,7 +11,7 @@ use maa_config::cli::{
 };
 use maa_str_ext::ToUtf8String;
 
-use super::{Resources, Store, Version};
+use super::{Sources, Store, Version};
 use crate::context::AppContext;
 
 mod builtin;
@@ -21,7 +21,7 @@ const FETCHED: &str = "refs/maa/resource";
 
 pub(super) fn update(cx: &AppContext, config: &GitConfig, store: &Store) -> Result<()> {
     let writer = store.lock()?;
-    let cache = cx.dirs().cache().join("MaaResource.git");
+    let cache = cx.dirs().cache().join(super::GIT_CACHE);
     if !cache.exists() {
         gix::init_bare(&cache).context("Failed to create the cache of the resource repository")?;
     }
@@ -47,12 +47,29 @@ pub(super) fn update(cx: &AppContext, config: &GitConfig, store: &Store) -> Resu
 
     let staging = writer.stage()?;
     let core = super::core_snapshot(cx.dirs());
-    let previous = current.as_ref().map(|(_, path)| path.as_path());
-    let mut resources = Resources::new(staging.path(), previous, core.as_ref().map(|s| s.path()));
-    export(&resource, &staging.path().join("resource"), &mut resources)
+    let sources = super::sources(cx.dirs(), current, core.as_ref());
+    export(&resource, &staging.path().join("resource"), &sources)
         .context("Failed to write the resources")?;
-    resources.finish()?;
     Ok(writer.publish(staging, Version::Git(version))?)
+}
+
+/// Keep the fetched objects for the next incremental resource update.
+pub(crate) fn gc(dirs: &maa_dirs::Dirs, cache: &Path) -> Result<()> {
+    if !cache.symlink_metadata()?.is_dir() {
+        return Ok(());
+    }
+    // Keep maintenance under the same lock as fetch, including when Git would detach.
+    let _writer = super::store(dirs).lock()?;
+    match Command::new("git")
+        .arg("--git-dir")
+        .arg(cache)
+        .args(["-c", "gc.autoDetach=false", "gc", "--auto"])
+        .status()
+    {
+        Ok(status) if !status.success() => bail!("git gc --auto failed ({status})"),
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// Fetches the latest commit of the configured branch, or of the default branch, to [`FETCHED`].
@@ -113,7 +130,7 @@ fn ssh_command(remote: &Remote) -> Result<Option<String>> {
 }
 
 /// Creates the directory `dest` with the files of `tree`.
-fn export(tree: &Tree<'_>, dest: &Path, resources: &mut Resources) -> Result<()> {
+fn export(tree: &Tree<'_>, dest: &Path, sources: &Sources) -> Result<()> {
     fs::create_dir(dest)?;
     for entry in tree.iter() {
         let entry = entry?;
@@ -122,9 +139,9 @@ fn export(tree: &Tree<'_>, dest: &Path, resources: &mut Resources) -> Result<()>
         let name = name.to_str()?;
         let path = dest.join(name);
         match entry.kind() {
-            EntryKind::Tree => export(&entry.object()?.into_tree(), &path, resources)?,
+            EntryKind::Tree => export(&entry.object()?.into_tree(), &path, sources)?,
             EntryKind::Blob | EntryKind::BlobExecutable => {
-                resources
+                sources
                     .write_blob(&path, entry.object_id(), None, || {
                         Ok(entry.object().map_err(std::io::Error::other)?.detach().data)
                     })
@@ -204,7 +221,15 @@ mod tests {
         assert_eq!(read(cx, "a").as_deref(), Some("a1"));
 
         // Other processes keep using the old version.
-        let old = installed(cx.dirs()).unwrap().unwrap();
+        let (version, old) = super::super::store(cx.dirs()).current().unwrap().unwrap();
+        assert!(!old.path().join("resource.index").exists());
+        let index = version.index(cx.dirs(), old.path()).unwrap();
+        assert_eq!(index.len(), 2);
+        assert!(
+            index
+                .values()
+                .any(|path| path == &old.path().join("resource/dir/b"))
+        );
         commit(&repo, "resource/a", "a2");
         fs::remove_file(repo.join("resource/dir/b")).unwrap();
         commit(&repo, "resource/c", "c1");

@@ -215,5 +215,5 @@ source <(MAA_COMPLETE=bash maa)
 | `maa convert <input> [output]` | Convert between TOML, YAML, and JSON |
 | `maa import <file-or-URL>` | Import a file into the configuration directory. Defaults to a task file; use `-t` for other types. |
 | `maa migrate` | [Migrate old settings](09-migration.md) |
-| `maa cleanup` | List caches, logs, debug files, and leftovers from 0.7. Press Enter to confirm deletion. |
+| `maa cleanup` | Press Enter to confirm cleanup of caches, logs, debug files, and leftovers from 0.7. The MaaResource repository is kept. If Git is installed, maa runs `git gc --auto` on it. |
 | `maa mangen --path <directory>` | Generate man pages |

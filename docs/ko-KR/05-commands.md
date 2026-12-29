@@ -215,5 +215,5 @@ source <(MAA_COMPLETE=bash maa)
 | `maa convert <입력> [출력]` | TOML, YAML, JSON 간 형식 변환 |
 | `maa import <파일 또는 URL>` | 설정 디렉터리에 파일 가져오기. 기본은 작업 파일이며 다른 유형은 `-t`로 지정 |
 | `maa migrate` | [이전 설정 변환](09-migration.md) |
-| `maa cleanup` | 캐시, 로그, 디버그 파일, 0.7에서 남은 파일 정리. 삭제할 목록을 확인하고 Enter로 삭제 확정 |
+| `maa cleanup` | Enter 키로 확인하면 캐시, 로그, 디버그 파일과 0.7에서 남은 파일을 정리합니다. MaaResource Git 저장소는 유지하며 Git이 설치되어 있으면 `git gc --auto`를 실행합니다. |
 | `maa mangen --path <디렉터리>` | man 페이지 생성 |
