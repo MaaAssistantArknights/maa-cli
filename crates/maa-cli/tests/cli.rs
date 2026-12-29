@@ -613,7 +613,7 @@ fn daemon_serve() {
 }
 
 #[test]
-fn operations_without_a_device() {
+fn playcover_operations_connect_without_probing_the_port() {
     let sandbox = Sandbox::new();
     let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
     sandbox.write("profiles/game.toml", &format!("version = 2\n{device}"));
@@ -628,7 +628,11 @@ fn operations_without_a_device() {
         let output = sandbox.maa(args);
         assert!(!output.status.success() && output.stdout.is_empty());
         let stderr = String::from_utf8(output.stderr).unwrap();
-        assert!(stderr.contains("127.0.0.1:1 is not running"), "{stderr}");
+        // The placeholder library fails to load before the controller can connect.
+        assert!(
+            stderr.contains("Failed to load the shared library"),
+            "{stderr}"
+        );
     }
     assert_eq!(fs::read(file).unwrap(), b"previous");
 }

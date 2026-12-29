@@ -12,7 +12,7 @@ use tokio::time::timeout;
 use crate::{
     DeviceSpec,
     connection::connect_to,
-    env::{Environment, MayStart, Target, WindowsStatus},
+    env::{EnvError, Environment, MayStart, Target},
     error::{Error, Result, describe},
     report::Reporter,
 };
@@ -126,42 +126,53 @@ impl Control {
         let mut started = false;
         let target = self.env.ensure_running(may_start, &mut started).await;
         *started_env |= started && self.env.exists();
-        if started || target.is_err() {
+        if started {
             self.disconnect();
         }
-        let target = target?;
-        self.update_target(&target);
-        Ok(target)
+        self.update_target(target)
     }
 
-    fn update_target(&mut self, target: &Target) {
+    async fn current_target(&mut self) -> Result<Target> {
+        let target = self.env.target().await;
+        self.update_target(target)
+    }
+
+    fn update_target(&mut self, target: Result<Target, EnvError>) -> Result<Target> {
+        let target = target.inspect_err(|_| self.disconnect())?;
         if let Some(loaded) = &mut self.loaded
             && let State::Connected(previous) = &loaded.state
-            && previous != target
+            && previous != &target
         {
             loaded.state = State::Broken;
         }
+        Ok(target)
     }
 
-    /// Returns whether the environment is running and checks the current Windows instance.
-    pub async fn refresh_environment(&mut self) -> Result<bool> {
-        let Environment::Windows(emulator) = &self.env else {
-            let running = self.env.is_running().await;
-            if !matches!(running, Ok(true)) {
-                self.disconnect();
+    /// Closes the game directly if possible. Returns whether to run MaaCore's CloseDown.
+    pub async fn prepare_close(&mut self, on_message: OnMessage<'_>) -> Result<bool> {
+        let target = match &self.env {
+            Environment::Waydroid(_) | Environment::Windows(_) => {
+                match self.current_target().await {
+                    Err(Error::Env(EnvError::NotRunning(_))) => return Ok(false),
+                    result => result?,
+                }
             }
-            return Ok(running?);
+            _ => {
+                let running = self.env.is_running().await;
+                if !matches!(running, Ok(true)) {
+                    self.disconnect();
+                    return Ok(running?);
+                }
+                Target::Fixed
+            }
         };
-        match emulator.query().await {
-            Ok(WindowsStatus::Ready(target)) => {
-                self.update_target(&target);
-                Ok(true)
-            }
-            status => {
-                self.disconnect();
-                Ok(status? != WindowsStatus::Stopped)
-            }
+        if let (Environment::Waydroid(device), Target::Waydroid { address }) = (&self.env, &target)
+        {
+            device.close_game(address, self.spec.client_type).await?;
+            return Ok(false);
         }
+        self.connect(target, on_message).await?;
+        Ok(true)
     }
 
     pub async fn stop_env(&mut self) -> Result<()> {
@@ -178,12 +189,15 @@ impl Control {
         started_env: &mut bool,
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
-        let target = self.ensure_running(may_start, started_env).await?;
+        let target = if may_start.env || may_start.game {
+            self.ensure_running(may_start, started_env).await?
+        } else {
+            self.current_target().await?
+        };
         if may_start.game
-            && let (Environment::Waydroid(device), Target::Waydroid { address }) =
-                (&self.env, &target)
+            && let Environment::Waydroid(device) = &self.env
         {
-            device.start_game(address, self.spec.client_type).await?;
+            device.start_game(self.spec.client_type).await?;
         }
 
         if let Some(loaded) = self.connected() {
@@ -196,6 +210,10 @@ impl Control {
                 loaded.state = State::Broken;
             }
         }
+        self.connect(target, on_message).await
+    }
+
+    async fn connect(&mut self, target: Target, on_message: OnMessage<'_>) -> Result<&mut Loaded> {
         let connection = connect_to(&self.spec, &target)?;
         let loaded = self.load().await?;
         if loaded.state == State::New {
@@ -222,28 +240,13 @@ impl Control {
     /// If the previous connection does not work any more, this connects again and repeats the
     /// operation.
     pub async fn call<T>(&mut self, call: impl Fn(&mut Worker) -> Call<'_, T>) -> Result<T> {
-        if matches!(self.env, Environment::Windows(_)) && self.connected().is_some() {
-            self.refresh_environment().await?;
+        let target = self.current_target().await?;
+        if let Some(loaded) = self.connected()
+            && let Ok(result) = loaded.call(&call).await
+        {
+            return Ok(result);
         }
-        loop {
-            let retry = self.connected().is_some();
-            let loaded = match self.connected() {
-                Some(loaded) => loaded,
-                None => {
-                    let nothing = MayStart::default();
-                    self.prepare(nothing, &mut false, &mut |_| {}).await?
-                }
-            };
-            match listen(&mut loaded.events, &mut |_| {}, call(&mut loaded.worker)).await {
-                Err(error) => {
-                    loaded.state = State::Broken;
-                    if !retry {
-                        return Err(error.into());
-                    }
-                }
-                Ok(result) => return Ok(result),
-            }
-        }
+        self.connect(target, &mut |_| {}).await?.call(call).await
     }
 
     /// Marks the worker as broken, so that the next operation connects again.
@@ -296,6 +299,14 @@ impl Control {
 }
 
 impl Loaded {
+    async fn call<T>(&mut self, call: impl FnOnce(&mut Worker) -> Call<'_, T>) -> Result<T> {
+        let result = listen(&mut self.events, &mut |_| {}, call(&mut self.worker)).await;
+        if result.is_err() {
+            self.state = State::Broken;
+        }
+        Ok(result?)
+    }
+
     fn is_connected(&self) -> bool {
         matches!(self.state, State::Connected(_)) && !self.worker.is_lost()
     }

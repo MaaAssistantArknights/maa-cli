@@ -49,42 +49,38 @@ impl Waydroid {
         })
     }
 
-    /// Opens the game before the controller needs a window to capture.
-    pub async fn start_game(&self, address: &str, client: ClientType) -> Result<()> {
-        super::limited(super::START_LIMIT, "the game to start", async {
-            let activity = format!("{}/com.u8.sdk.U8UnityContext", client.to_package());
-            // Keep the windowing mode of MaaCore's Waydroid preset.
-            let args = ["start", "-W", "--windowingMode", "4", "-n", &activity];
-            let output = self.am(address, &args).await?;
-            // Android may report an activity resolution error with a successful exit status.
-            if !output.lines().any(|line| line.trim() == "Status: ok") {
-                return Err(EnvError::Adb {
-                    address: address.to_owned(),
-                    reason: "Android did not start the game",
-                });
-            }
-            Ok(())
-        })
-        .await
+    /// Reads the current address without waiting for boot or waking up the container.
+    pub async fn address(&self) -> Result<String> {
+        match super::limited(QUERY_LIMIT, "`waydroid status`", self.status()).await? {
+            Status::Running(ip) | Status::Frozen(Some(ip)) => Ok(format!("{ip}:5555")),
+            Status::Stopped => Err(EnvError::NotRunning("the Waydroid session".to_owned())),
+            Status::Starting | Status::Frozen(None) => Err(EnvError::UnexpectedStatus(
+                "Waydroid did not report an IP address".to_owned(),
+            )),
+        }
     }
 
-    pub async fn close_game(&self, client: ClientType) -> Result<()> {
-        let address = self
-            .ensure_running(false, &mut false, super::START_LIMIT)
-            .await?;
+    pub async fn start_game(&self, client: ClientType) -> Result<()> {
+        let launch = self.waydroid(&["app", "launch", client.to_package()]);
+        super::limited(super::START_LIMIT, "the game to start", run(launch)).await?;
+        Ok(())
+    }
+
+    pub async fn close_game(&self, address: &str, client: ClientType) -> Result<()> {
         super::limited(super::STOP_LIMIT, "the game to close", async {
-            self.am(&address, &["force-stop", client.to_package()])
-                .await?;
+            run(self.adb(&["connect", address])).await?;
+            let close = self.adb(&[
+                "-s",
+                address,
+                "shell",
+                "am",
+                "force-stop",
+                client.to_package(),
+            ]);
+            run(close).await?;
             Ok(())
         })
         .await
-    }
-
-    async fn am(&self, address: &str, args: &[&str]) -> Result<String> {
-        run(self.adb(&["connect", address])).await?;
-        let mut command = self.adb(&["-s", address, "shell", "am"]);
-        command.args(args);
-        run(command).await
     }
 
     /// Prepares adb for connecting to the session.
@@ -164,7 +160,7 @@ impl Waydroid {
                     }
                     *waiting_for = "the Waydroid session to start";
                 }
-                Some(Status::Frozen) => {
+                Some(Status::Frozen(_)) => {
                     let mut unfreeze = (self.programs)("dbus-send");
                     unfreeze.args([
                         "--system",
@@ -243,7 +239,7 @@ async fn soon<T>(query: impl Future<Output = Result<T>>) -> Result<Option<T>> {
 #[derive(Debug, PartialEq)]
 enum Status {
     Stopped,
-    Frozen,
+    Frozen(Option<Ipv4Addr>),
     /// There is a session, but its container does not run or has no address yet.
     Starting,
     Running(Ipv4Addr),
@@ -263,7 +259,11 @@ fn parse_status(output: &str) -> Result<Status> {
         _ => return Err(unexpected()),
     }
     match field("Container:") {
-        Some("FROZEN") => return Ok(Status::Frozen),
+        Some("FROZEN") => {
+            return Ok(Status::Frozen(
+                field("IP address:").and_then(|ip| ip.parse().ok()),
+            ));
+        }
         Some("RUNNING") => {}
         _ => return Ok(Status::Starting),
     }
@@ -297,7 +297,10 @@ pub(super) mod tests {
             Status::Running(Ipv4Addr::new(192, 168, 240, 112))
         );
         let frozen = "Session: RUNNING\nContainer: FROZEN\nIP address: 192.168.240.112";
-        assert_eq!(parse_status(frozen).unwrap(), Status::Frozen);
+        assert_eq!(
+            parse_status(frozen).unwrap(),
+            Status::Frozen(Some(Ipv4Addr::new(192, 168, 240, 112)))
+        );
         let container_stopped = "Session: RUNNING\nContainer: STOPPED\nIP address: UNKNOWN";
         assert_eq!(parse_status(container_stopped).unwrap(), Status::Starting);
 
@@ -326,7 +329,7 @@ pub(super) mod tests {
         /// Every call except queries is appended to `calls`.
         const WAYDROID: &str = r#"
 case "$0 $*" in
-    "waydroid status" | "waydroid prop"* | "/custom path/adb devices") ;;
+    "waydroid status" | "waydroid prop"* | "/custom path/adb devices") echo "$0 $*" >> queries ;;
     *) echo "$0 $*" >> calls ;;
 esac
 case "$0 $*" in
@@ -342,6 +345,7 @@ case "$0 $*" in
         . ./start
         while test -f session; do sleep 0.05; done ;;
     "waydroid session stop") . ./stop ;;
+    "waydroid app launch "*) test -f session ;;
     "dbus-send --system "*Unfreeze) echo RUNNING > container ;;
     "/custom path/adb devices")
         echo List of devices attached
@@ -351,11 +355,8 @@ case "$0 $*" in
     "/custom path/adb -s "*)
         test "$2" = "$(cat address)"
         test "$2" = "$(cat ip):5555"
-        case "$5" in
-            start) if test -f missing; then echo 'Error type 3'; else echo 'Status: ok'; fi ;;
-            force-stop) test ! -f sticky ;;
-            *) exit 2 ;;
-        esac ;;
+        test "$5" = force-stop
+        test ! -f sticky ;;
     *) exit 2 ;;
 esac"#;
 
@@ -398,6 +399,10 @@ esac"#;
 
             pub fn write(&self, name: &str, content: &str) {
                 fs::write(self.path().join(name), content).unwrap();
+            }
+
+            pub fn queries(&self) -> String {
+                fs::read_to_string(self.path().join("queries")).unwrap_or_default()
             }
 
             pub fn calls(&self) -> String {

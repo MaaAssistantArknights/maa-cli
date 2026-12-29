@@ -134,6 +134,21 @@ impl Environment {
         })
     }
 
+    /// Resolves the instance once, without starting it or waiting for Android.
+    pub async fn target(&self) -> Result<Target> {
+        match self {
+            Self::Manual | Self::PlayCover(_) => Ok(Target::Fixed),
+            Self::Avd(avd) => {
+                limited(QUERY_LIMIT, "the AVD name", avd.check_name()).await?;
+                Ok(Target::Fixed)
+            }
+            Self::Windows(device) => device.target().await,
+            Self::Waydroid(device) => Ok(Target::Waydroid {
+                address: device.address().await?,
+            }),
+        }
+    }
+
     /// Waits for startup and returns the instance reported by the environment.
     ///
     /// `started` tells whether this call has started something, even if it fails or is cancelled

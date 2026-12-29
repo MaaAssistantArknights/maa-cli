@@ -57,7 +57,7 @@ maa-cli 按地址区分设备。同一台手机同时开启 USB 和无线调试�
 
 例如，默认设置下，定时任务开始前已打开的模拟器会在任务结束后继续运行。如果模拟器由这次定时任务启动，则随任务结束一并关闭。
 
-设置了 `start_game: false` 的任务只操作已运行的游戏，不会自动启停模拟器。`close_game: false` 则让游戏和模拟器在任务结束后保持运行。
+设置了 `start_game: false` 的任务会直接连接已打开的游戏，不会启动模拟器、等待 Android 就绪或解冻 Waydroid。取不到连接所需的地址或进程 ID 时立即报错。`close_game: false` 则让游戏和模拟器在任务结束后保持运行。
 
 单独执行 `maa closedown` 只关闭游戏。即使模拟器由之前的 `maa startup` 启动，也会继续运行。
 
@@ -163,7 +163,7 @@ version = 2
 type = "Waydroid"
 ```
 
-maa-cli 通过 ADB 打开和关闭游戏。MaaCore 负责登录和切换账号，切号失败时不会自动重启游戏。
+需要启动游戏时，maa-cli 先用 `waydroid app launch` 打开客户端，再由 MaaCore 登录和切换账号。单独关闭游戏时使用 ADB。
 
 启动 Waydroid 需要图形桌面会话。请在图形桌面的终端中添加定时计划或安装后台服务，详见[运行环境](07-background.md#运行环境)。
 

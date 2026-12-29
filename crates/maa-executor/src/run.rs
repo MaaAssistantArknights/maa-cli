@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use jiff::Timestamp;
 use maa_run_types::{
-    DeviceKind, RunError,
+    RunError,
     callback::{self, EventKind},
 };
 use maa_task_params::{TaskContext, TaskParams, start_up};
@@ -14,10 +14,10 @@ use tokio::{
 };
 
 use crate::{
-    AutoReconnect, DeviceSpec, Event, Login, Outcome, Phase, RunPlan, RunStatus, SessionPlan,
-    StopEnv, TaskPlan, TaskPosition, TaskState,
+    AutoReconnect, Event, Login, Outcome, Phase, RunPlan, RunStatus, SessionPlan, StopEnv,
+    TaskPlan, TaskPosition, TaskState,
     control::{Control, Loaded, State},
-    env::{Environment, MayStart},
+    env::MayStart,
     error::{Error, Result, describe},
     remaining::{Rest, rest},
 };
@@ -356,10 +356,7 @@ impl Execution {
             session: index,
             task,
         };
-        let login = session
-            .login
-            .as_ref()
-            .map(|login| login_task(login, &self.control.spec));
+        let login = session.login.as_ref().map(login_task);
         if let Some(login) = &login
             && !self.login(plan, Step::Login(index), login).await?
         {
@@ -438,7 +435,7 @@ impl Execution {
         let mut core_tasks = Vec::new();
         for session in &plan.sessions {
             if let Some(login) = &session.login {
-                core_tasks.push(core_task(&login_task(login, &self.control.spec), context)?);
+                core_tasks.push(core_task(&login_task(login), context)?);
             }
             for task in &session.tasks {
                 task.params.validate().map_err(|reason| {
@@ -519,8 +516,9 @@ impl Execution {
     async fn task(&mut self, plan: &RunPlan, step: Step, task: &TaskPlan) -> Result<End, Stop> {
         let at = step.position();
         let core_task = core_task(task, plan.task_context(self.control.spec.client_type))?;
+        let start_game = at.is_some_and(|at| plan.sessions[at.session].login.is_some());
         // If this is cancelled, the task was not started. Afterwards, it has to be stopped.
-        let mut loaded = self.ready(plan, step).await.map_err(|mut stop| {
+        let mut loaded = self.ready(plan, start_game).await.map_err(|mut stop| {
             if let Stop::Failed(error) = &mut stop {
                 step.contextualize(error);
             }
@@ -622,19 +620,7 @@ impl Execution {
 
     /// Returns a connected worker, and prepares the device again if anything went wrong since the
     /// last time.
-    async fn ready(&mut self, plan: &RunPlan, step: Step) -> Result<Loaded, Stop> {
-        let start_game = if matches!(self.control.env, Environment::Waydroid(_)) {
-            // Only the first login was prepared before entering the running phase.
-            // Later logins need the game in front even when the worker is still connected.
-            let login = matches!(step, Step::Login(_) | Step::Relogin(_));
-            if login && !matches!(step, Step::Login(0)) {
-                self.prepare(plan, true).await?;
-            }
-            login
-        } else {
-            step.position()
-                .is_some_and(|at| plan.sessions[at.session].login.is_some())
-        };
+    async fn ready(&mut self, plan: &RunPlan, start_game: bool) -> Result<Loaded, Stop> {
         loop {
             if *self.cancelled.borrow() {
                 return Err(Stop::Cancelled);
@@ -667,16 +653,10 @@ impl Execution {
         if !plan.close_game || !prepared {
             return Ok(());
         }
-        if !until_cancelled(&mut self.cancelled, self.control.refresh_environment()).await?? {
-            return Ok(());
-        }
         self.progress.emit(Event::Phase(Phase::Finishing));
-        let client_type = self.control.spec.client_type;
-        if let Environment::Waydroid(device) = &self.control.env {
-            let close = device.close_game(client_type);
-            until_cancelled(&mut self.cancelled, close)
-                .await?
-                .map_err(Error::from)?;
+        let mut on_message = |message| self.progress.message(None, message);
+        let close = self.control.prepare_close(&mut on_message);
+        if !until_cancelled(&mut self.cancelled, close).await?? {
             return Ok(());
         }
         let close = TaskPlan {
@@ -746,12 +726,12 @@ impl Attempt {
     }
 }
 
-/// Returns the login task, including game startup unless Waydroid handled it.
-fn login_task(login: &Login, spec: &DeviceSpec) -> TaskPlan {
+/// Returns the task that starts the game of this client and logs in.
+fn login_task(login: &Login) -> TaskPlan {
     TaskPlan {
         name: None,
         params: TaskParams::StartUp(Box::new(start_up::Params {
-            start_game_enabled: Some(!matches!(spec.device, DeviceKind::Waydroid { .. })),
+            start_game_enabled: Some(true),
             account_name: login.account.clone(),
         })),
     }
@@ -1519,15 +1499,13 @@ mod tests {
         use super::*;
         use crate::{
             Device, EnvError, EnvPlan,
-            env::{FakeWaydroid, START_WAYDROID},
+            env::{Environment, FakeWaydroid, START_WAYDROID},
             testing::waydroid_spec,
         };
 
         const START: &str = "waydroid session start\n";
         const STOP: &str = "waydroid session stop\n";
-        const LAUNCH: &str = "/custom path/adb connect 192.168.240.112:5555\n\
-            /custom path/adb -s 192.168.240.112:5555 shell am start -W --windowingMode 4 -n \
-            com.YoStarEN.Arknights/com.u8.sdk.U8UnityContext\n";
+        const LAUNCH: &str = "waydroid app launch com.YoStarEN.Arknights\n";
         const CLOSE: &str = "/custom path/adb connect 192.168.240.112:5555\n\
             /custom path/adb -s 192.168.240.112:5555 shell am force-stop com.YoStarEN.Arknights\n";
         const AUTO: EnvPlan = EnvPlan {
@@ -1542,73 +1520,41 @@ mod tests {
             (program.executor.lock(spec, env).unwrap(), fake)
         }
 
-        #[test]
-        fn only_waydroid_disables_maacore_startup() {
-            let login = Login {
-                account: Some("user".into()),
-            };
-            for (spec, enabled) in [(waydroid_spec(), false), (spec("good"), true)] {
-                let crate::TaskParams::StartUp(params) = login_task(&login, &spec).params else {
-                    unreachable!()
-                };
-                assert_eq!(params.start_game_enabled, Some(enabled));
-                assert_eq!(params.account_name, login.account);
-                assert_eq!(params.client_type.as_deref(), Some("YoStarEN"));
-            }
-        }
-
         #[tokio::test]
-        async fn opens_the_game_for_each_login() {
+        async fn switching_accounts_reuses_the_game() {
             let program = Program::new();
             let (mut device, fake) = open(&program, START_WAYDROID);
-            let mut plan = plan(&[("first", &["offline"]), ("second", &["a"])]);
+            let mut plan = plan(&[("first", &["a"]), ("second", &["a"])]);
             plan.environment = AUTO;
-            plan.behavior.auto_reconnect = AutoReconnect::Once;
             let status = execute(&mut device, plan).await;
             assert_eq!(outcome(&status), Outcome::Succeeded, "{status:?}");
-            assert_eq!(status.sessions[0].relogins, 1);
-            assert_eq!(
-                fake.calls(),
-                format!("{START}{LAUNCH}{LAUNCH}{LAUNCH}{STOP}")
-            );
+            assert_eq!(fake.calls(), format!("{START}{LAUNCH}{STOP}"));
             device.close().await;
         }
 
         #[tokio::test]
-        async fn resumes_a_frozen_session_without_taking_it_over() {
+        async fn uses_the_reported_address_without_preparing_android() {
             let program = Program::new();
             let fake = FakeWaydroid::running("FROZEN", "192.168.240.112");
             let env = Environment::Waydroid(fake.waydroid.clone());
             let mut device = program.executor.lock(waydroid_spec(), env).unwrap();
-            let mut plan = plan(&[("login", &["fail", "a"])]);
-            plan.environment = AUTO;
-            plan.close_game = true;
-            let status = execute(&mut device, plan).await;
-            assert_eq!(states(&status), [[Succeeded, Failed, Succeeded]]);
-            // Reconnecting after the failed task must not launch the game again.
-            let calls = fake.calls();
-            let (unfreeze, rest) = calls.split_once('\n').unwrap();
-            assert!(unfreeze.ends_with("ContainerManager.Unfreeze"));
-            assert_eq!(rest, format!("{LAUNCH}{CLOSE}"));
-            device.close().await;
-        }
-
-        #[tokio::test]
-        async fn missing_game_fails_before_connecting() {
-            let program = Program::new();
-            let (mut device, fake) = open(&program, START_WAYDROID);
-            fake.write("missing", "");
-            let mut plan = plan(&[("login", &["a"])]);
-            plan.environment = AUTO;
-            let status = execute(&mut device, plan).await;
-            assert_eq!(states(&status), [[Skipped, Skipped]]);
+            fake.write("adb", "192.168.240.112:5555 offline");
+            let status = execute(&mut device, plan(&[("", &["a"])])).await;
+            assert_eq!(outcome(&status), Outcome::Succeeded);
             assert!(
-                only_error(&status)
-                    .message
-                    .contains("Android did not start")
+                program
+                    .calls("waydroid")
+                    .contains("connect 192.168.240.112:5555")
             );
-            assert!(!program.calls("waydroid").contains("connect "));
-            assert_eq!(fake.calls(), format!("{START}{LAUNCH}{STOP}"));
+            assert_eq!(fake.calls(), "");
+            assert_eq!(fake.queries(), "waydroid status\n");
+
+            fake.write("ip", "UNKNOWN");
+            let status = execute(&mut device, plan(&[("", &["a"])])).await;
+            assert!(only_error(&status).message.contains("IP address"));
+            assert!(!device.is_connected());
+            assert_eq!(fake.queries().lines().count(), 2);
+            assert_eq!(fake.calls(), "");
             device.close().await;
         }
 
@@ -1732,13 +1678,15 @@ mod tests {
         // It cannot be started, so a mistake does not open the real game.
         spec.client_type = ClientType::Bilibili;
         let mut device = program.executor.open(spec).unwrap();
-        for (login, expected) in [
-            ("a", "client Bilibili is not available on the App Store"),
-            ("", "the PlayCover game at 127.0.0.1:1 is not running"),
-        ] {
-            let status = execute(&mut device, plan(&[(login, &["b"])])).await;
-            assert_eq!(only_error(&status).message, expected);
-        }
+        let status = execute(&mut device, plan(&[("a", &["b"])])).await;
+        assert_eq!(
+            only_error(&status).message,
+            "client Bilibili is not available on the App Store"
+        );
+
+        // The fake controller can connect even though no PlayTools port is listening.
+        let status = execute(&mut device, plan(&[("", &["b"])])).await;
+        assert_eq!(outcome(&status), Outcome::Succeeded);
 
         let mut close = plan(&[]);
         close.close_game = true;

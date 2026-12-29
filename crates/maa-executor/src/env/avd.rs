@@ -58,6 +58,11 @@ impl Avd {
         if !is_listening(self.port).await {
             return Ok(false);
         }
+        self.check_name().await?;
+        Ok(true)
+    }
+
+    pub(super) async fn check_name(&self) -> Result<()> {
         // This uses the console, too. Unlike the list of devices, it does not depend on whether the
         // server of adb has already found the emulator.
         let output = self.adb(&["emu", "avd", "name"]).await?;
@@ -69,7 +74,7 @@ impl Avd {
                 actual: name.to_owned(),
             });
         }
-        Ok(true)
+        Ok(())
     }
 
     async fn has_booted(&self) -> Result<bool> {
@@ -199,8 +204,10 @@ esac
             .executor
             .lock(spec(&avd.address), Environment::Avd(avd))?;
         let name = dir.path().join("name");
-        fs::write(dir.path().join("seen"), "")?;
-        fs::write(dir.path().join("boot"), "")?;
+        fs::write(&name, "demo\n")?;
+        let status = execute(&mut device, plan(&[("", &["a"])])).await;
+        assert!(status.errors.is_empty());
+        assert!(!dir.path().join("seen").exists());
         for close_game in [false, true] {
             fs::write(&name, "demo\n")?;
             device.screenshot().await?;

@@ -103,7 +103,7 @@ version = 2
 type = "Waydroid"
 ```
 
-maa-cli 會自動啟動 Waydroid 並取得連線位址，透過 ADB 開啟和關閉遊戲。MaaCore 負責登入和切換帳號，切換失敗時不會自動重新啟動遊戲。
+maa-cli 預設會自動啟動 Waydroid 並取得連線位址。需要啟動遊戲時，maa-cli 先用 `waydroid app launch` 開啟用戶端，再由 MaaCore 登入和切換帳號。單獨關閉遊戲時使用 ADB。
 
 設定排程任務或背景服務時，請在圖形桌面的終端機中操作，詳見[執行環境](07-background.md#執行環境)。
 
@@ -212,6 +212,8 @@ MuMu 依實例編號區分裝置。請統一使用 `MuMu` 連線至同一實例�
 | `"auto"`（預設） | 啟動模擬器 | 僅停止本次執行啟動的模擬器 |
 | `"keep"` | 啟動模擬器 | 保持執行 |
 | `"manual"` | 顯示錯誤 | 保持執行 |
+
+設為 `start_game: false` 時，maa-cli 會直接連線到已開啟的遊戲，不會啟動模擬器、等待 Android 就緒或解凍 Waydroid。無法取得連線所需的位址或程序 ID 時會立即報錯。
 
 `maa closedown` 只關閉遊戲，不會停止模擬器，即使模擬器由之前的 `maa startup` 啟動。
 

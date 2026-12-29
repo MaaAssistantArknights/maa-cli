@@ -20,11 +20,32 @@ pub(crate) struct Emulator {
 #[derive(Debug, PartialEq)]
 pub(crate) enum Status {
     Stopped,
-    Starting,
+    Starting(Option<Target>),
     Ready(Target),
 }
 
 impl Emulator {
+    pub(super) async fn target(&self) -> Result<Target> {
+        match self.query().await? {
+            Status::Ready(target) | Status::Starting(Some(target)) => Ok(target),
+            Status::Stopped => Err(EnvError::NotRunning(format!(
+                "{} instance {}",
+                self.manager, self.index
+            ))),
+            Status::Starting(None) => {
+                let missing = if self.mumu {
+                    "an ADB port"
+                } else {
+                    "a player PID"
+                };
+                Err(EnvError::Manager(format!(
+                    "{} did not report {missing} for instance {}",
+                    self.manager, self.index
+                )))
+            }
+        }
+    }
+
     pub(crate) async fn query(&self) -> Result<Status> {
         limited(QUERY_LIMIT, "the emulator status", self.status()).await
     }
@@ -127,16 +148,20 @@ fn mumu_status(output: &str) -> Result<Status> {
         info["is_android_started"].as_bool(),
     ) {
         (Some(false), _) => Ok(Status::Stopped),
-        (Some(true), Some(false)) => Ok(Status::Starting),
-        (Some(true), Some(true)) => {
-            let port = info["adb_port"]
+        (Some(true), Some(booted)) => {
+            let host = info["adb_host_ip"].as_str().unwrap_or("127.0.0.1");
+            let target = info["adb_port"]
                 .as_u64()
                 .filter(|p| (1..=65535).contains(p))
-                .ok_or_else(|| EnvError::Manager("MuMu did not report an ADB port".to_owned()))?;
-            let host = info["adb_host_ip"].as_str().unwrap_or("127.0.0.1");
-            Ok(Status::Ready(Target::MuMu {
-                address: format!("{host}:{port}"),
-            }))
+                .map(|port| Target::MuMu {
+                    address: format!("{host}:{port}"),
+                });
+            if !booted {
+                return Ok(Status::Starting(target));
+            }
+            target
+                .map(Status::Ready)
+                .ok_or_else(|| EnvError::Manager("MuMu did not report an ADB port".to_owned()))
         }
         _ => Err(EnvError::Manager(output.to_owned())),
     }
@@ -159,13 +184,15 @@ fn ld_status(output: &str, index: u16) -> Result<Status> {
         let (Ok(pid), Ok(vm)) = (pid.parse::<i32>(), vm.parse::<i32>()) else {
             break;
         };
+        let target = u32::try_from(pid)
+            .ok()
+            .and_then(NonZeroU32::new)
+            .map(|pid| Target::LdPlayer { pid });
         return match *booted {
-            "1" if let Some(pid) = u32::try_from(pid).ok().and_then(NonZeroU32::new) => {
-                Ok(Status::Ready(Target::LdPlayer { pid }))
-            }
+            "1" if let Some(target) = target => Ok(Status::Ready(target)),
             "0" if pid <= 0 && vm <= 0 => Ok(Status::Stopped),
             // LDPlayer 14 reports 2 while Android boots.
-            "0" | "1" | "2" => Ok(Status::Starting),
+            "0" | "1" | "2" => Ok(Status::Starting(target)),
             _ => Err(EnvError::Manager(format!("invalid LDPlayer status: {row}"))),
         };
     }
@@ -189,7 +216,7 @@ mod tests {
             mumu_status(
                 r#"{"error_code":0,"is_process_started":true,"is_android_started":false}"#,
             )?,
-            Status::Starting
+            Status::Starting(None)
         );
         let info = r#"{"error_code":0,"is_process_started":true,"is_android_started":true,"adb_port":16416}"#;
         assert_eq!(
@@ -206,7 +233,12 @@ mod tests {
     #[test]
     fn ldplayer_14_booting() -> Result<()> {
         let row = "0,LDPlayer,460492,1246882,2,4072,24160,2560,1440,320";
-        assert_eq!(ld_status(row, 0)?, Status::Starting);
+        assert_eq!(
+            ld_status(row, 0)?,
+            Status::Starting(Some(Target::LdPlayer {
+                pid: NonZeroU32::new(4072).unwrap()
+            }))
+        );
         Ok(())
     }
 
@@ -214,14 +246,14 @@ mod tests {
     fn ld_instance_and_player_pid() -> Result<()> {
         let list = "0,stopped,0,0,0,-1,-1\r\n1,starting,12,13,0,45,67\r\n2,ready,15,16,1,87,98,1280,720,240";
         assert_eq!(ld_status(list, 0)?, Status::Stopped);
-        assert_eq!(ld_status(list, 1)?, Status::Starting);
+        assert!(matches!(ld_status(list, 1)?, Status::Starting(Some(_))));
         assert_eq!(
             ld_status(list, 2)?,
             Status::Ready(Target::LdPlayer {
                 pid: NonZeroU32::new(87).unwrap()
             })
         );
-        assert_eq!(ld_status("2,player,3,4,1,0,99", 2)?, Status::Starting);
+        assert_eq!(ld_status("2,player,3,4,1,0,99", 2)?, Status::Starting(None));
         assert!(ld_status(list, 3).is_err());
         assert!(ld_status("0,truncated", 0).is_err());
         Ok(())
@@ -253,12 +285,12 @@ mod tests {
                     dir.path(),
                     r#"
                     case "$0 $*" in
-                        "manager info -v 1" | "manager list2") cat info ;;
+                        "manager info -v 1" | "manager list2") echo query >> queries; cat info ;;
                         "manager control -v 1 shutdown")
                             echo shutdown >> actions
                             echo '{"error_code":0,"is_process_started":false}' > info
                             echo '{"errcode":0}' ;;
-                        "adb -s emulator-5556 shell getprop sys.boot_completed") echo 1 ;;
+                        "adb -s emulator-5556 shell getprop sys.boot_completed") echo boot >> queries; echo 1 ;;
                         *) exit 1 ;;
                     esac
                 "#,
@@ -269,17 +301,24 @@ mod tests {
             program.executor.lock(spec, Environment::Windows(emulator))
         };
 
-        let mumu = |port| {
+        let mumu = |port, booted| {
             format!(
-                r#"{{"error_code":0,"is_process_started":true,"is_android_started":true,"adb_port":{port}}}"#
+                r#"{{"error_code":0,"is_process_started":true,"is_android_started":{booted},"adb_port":{port}}}"#
             )
         };
-        fs::write(&info, mumu(16416))?;
         let mut device = open(windows_device(true, 1))?;
+        let queries = dir.path().join("queries");
+        fs::write(&info, mumu(0, false))?;
+        assert!(matches!(
+            device.screenshot().await,
+            Err(Error::Env(EnvError::Manager(_)))
+        ));
+        assert_eq!(fs::read_to_string(&queries)?, "query\n");
+        fs::write(&info, mumu(16416, false))?;
         let mut stop = plan(&[]);
         stop.environment.stop = StopEnv::Always;
         device.screenshot().await?;
-        fs::write(&info, mumu(16448))?;
+        fs::write(&info, mumu(16448, true))?;
         device.click(640, 360).await?;
         assert!(program.calls("mumu-1").contains("connect 127.0.0.1:16448"));
         assert!(execute(&mut device, stop.clone()).await.errors.is_empty());
@@ -291,12 +330,23 @@ mod tests {
         assert!(!device.is_connected());
         device.close().await;
 
-        fs::write(&info, "1,player,3,4,1,87,99")?;
+        fs::write(&queries, "")?;
+        fs::write(&info, "1,player,3,4,2,87,99")?;
         let mut device = open(windows_device(false, 1))?;
-        device.screenshot().await?;
+        let status = execute(&mut device, plan(&[("", &["a"])])).await;
+        assert!(status.errors.is_empty());
+        assert_eq!(fs::read_to_string(&queries)?, "query\n");
         fs::write(&info, "1,player,3,4,1,88,99")?;
         device.screenshot().await?;
         assert!(program.calls("127.0.0.1_5557").contains(r#""pid":88"#));
+        assert_eq!(fs::read_to_string(&queries)?, "query\nquery\n");
+        fs::write(&info, "1,player,3,4,2,0,99")?;
+        assert!(matches!(
+            device.click(640, 360).await,
+            Err(Error::Env(EnvError::Manager(_)))
+        ));
+        assert!(!device.is_connected());
+        assert_eq!(fs::read_to_string(&queries)?, "query\nquery\nquery\n");
         fs::write(&info, "manager unavailable")?;
         assert!(matches!(device.click(640, 360).await, Err(Error::Env(_))));
         assert!(!device.is_connected());
