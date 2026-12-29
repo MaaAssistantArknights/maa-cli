@@ -35,7 +35,7 @@ maa self update stable --force
 
 [設定ディレクトリ](03-profile.md#設定ディレクトリ)に `cli.toml` を作成し、変更する項目だけを書きます。全項目と説明は[設定例][example-config]を参照してください。
 
-タスクの実行前にゲームリソースを自動更新するには、次の設定を追加します。
+タスクの実行前にMaaResource を自動更新するには、次の設定を追加します。
 
 ```toml
 [resource]

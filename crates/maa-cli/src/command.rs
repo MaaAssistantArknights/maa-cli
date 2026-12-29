@@ -26,8 +26,9 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
-    /// Install MaaCore and game resources
+    /// Install MaaCore and resources
     ///
+    /// This also performs the same updates as `maa hot-update`.
     /// To update an existing installation, use `maa update`.
     #[cfg(feature = "core_installer")]
     Install {
@@ -37,10 +38,12 @@ pub(crate) enum Command {
         #[arg(short, long)]
         force: bool,
     },
-    /// Update MaaCore and game resources
+    /// Update MaaCore and resources
     ///
-    /// If you installed MaaCore with a package manager, use it to update MaaCore.
-    /// You can still update game resources separately with `maa hot-update`.
+    /// This also performs the same updates as `maa hot-update`, even if
+    /// MaaCore is already up to date.
+    /// If a package manager maintains MaaCore, use it to update MaaCore
+    /// and run `maa hot-update` separately.
     #[cfg(feature = "core_installer")]
     Update {
         #[command(flatten)]
@@ -49,14 +52,15 @@ pub(crate) enum Command {
     /// Manage maa-cli itself
     ///
     /// Use `maa self update` to update the command-line tool.
-    /// Use `maa update` to update MaaCore and game resources.
+    /// Use `maa update` to update MaaCore and resources.
     #[cfg(feature = "cli_installer")]
     #[command(subcommand, name = "self")]
     SelfC(SelfCommand),
-    /// Update game resources, event data, and urgent fixes
+    /// Update resources and activity data
     ///
-    /// This leaves MaaCore and its bundled resources unchanged.
-    /// Configure the resource source and credentials in `cli.toml`.
+    /// This checks for new activity data and urgent task fixes, then updates MaaResource.
+    /// MaaCore and its bundled resources remain unchanged.
+    /// Configure these downloads in the `[hot_update]` and `[resource]` sections of `cli.toml`.
     HotUpdate,
     /// Print path of maa directories
     ///

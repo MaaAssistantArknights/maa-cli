@@ -44,7 +44,7 @@ tasks:
 
 maa-cli 會檢查已知參數的型別、取值範圍與清單項目。例如，`formation_index` 用 `0` 表示目前編隊，`1` 到 `4` 指定編隊。作業的 `loop_times` 至少為 `1`，基建的 `threshold` 介於 `0` 和 `1` 之間。公招的 `recruitment_time` 只接受 3 到 6 星，每項為 60 到 540 分鐘。固定值、條件覆寫、提問的預設值、選項和回答都遵守相同的限制。遇到未知參數名稱時，maa-cli 會發出警告，仍將參數傳給 MaaCore。
 
-套用 `overrides` 並取得回答後，maa-cli 會檢查本次要執行的任務是否符合參數間的限制。例如，`Roguelike` 的 `mode: 5` 僅適用於 `theme: Sami`。用 `maa run daily --dry-run` 可以事先檢查。依賴遊戲資源的限制仍由 MaaCore 判斷，例如舊版資源只支援最高 6 倍代理。
+套用 `overrides` 並取得回答後，maa-cli 會檢查本次要執行的任務是否符合參數間的限制。例如，`Roguelike` 的 `mode: 5` 僅適用於 `theme: Sami`。用 `maa run daily --dry-run` 可以事先檢查。依賴資源的限制仍由 MaaCore 判斷，例如舊版資源只支援最高 6 倍代理。
 
 ## 啟動與關閉遊戲
 

@@ -29,6 +29,6 @@ https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/docs/agent.
 
 - [설정](03-profile.md): 설정 파일 위치, 게임 클라이언트와 계정 선택, 데이터 전송 설정
 - [기기](04-devices.md): 실물 기기와 에뮬레이터 연결, 에뮬레이터 실행 방식, 화면 캡처 및 터치 설정
-- [업데이트](08-update.md): maa-cli, MaaCore, 게임 리소스 개별 업데이트, 업데이트 채널과 다운로드 경로 선택
+- [업데이트](08-update.md): maa-cli, MaaCore, 리소스 개별 업데이트, 업데이트 채널과 다운로드 경로 선택
 - [0.7에서 업그레이드](09-migration.md): 이전 설정 변환 및 WPF GUI 작업 가져오기
 - [자주 묻는 질문](10-faq.md): 연결, 설정, 다운로드 문제 해결 및 개발자에게 문제 제보

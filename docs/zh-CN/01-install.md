@@ -1,6 +1,6 @@
 # 安装
 
-运行任务需要两个组件。maa-cli 提供命令行工具 `maa`，负责读取配置和安排任务。MaaCore 负责识别游戏画面和操作设备，运行时需要配套的游戏资源。
+运行任务需要两个组件。maa-cli 提供命令行工具 `maa`，负责读取配置和安排任务。MaaCore 负责识别游戏画面和操作设备，运行时需要配套的资源。
 
 本指南适用于 maa-cli 0.8。已有 0.7 配置的用户请先查阅[升级指南](09-migration.md)。
 
@@ -123,7 +123,7 @@ winget install --id Microsoft.VCRedist.2015+.x64 -e
 
 通过 AUR 安装 maa-cli 时，使用 `yay -S maa-assistant-arknights` 安装 MaaCore。Nix 的 maa-cli 包已包含 MaaCore。这两种方式均无需执行 `maa install`。
 
-其他安装方式可直接由 maa-cli 下载并安装 MaaCore 和游戏资源。
+使用其他方式安装 maa-cli 后，执行以下命令安装 MaaCore 及其配套资源。安装完成后，maa-cli 会自动执行与 [`maa hot-update`](08-update.md) 相同的更新。
 
 ```bash
 maa install

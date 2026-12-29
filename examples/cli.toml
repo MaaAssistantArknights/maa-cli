@@ -24,7 +24,7 @@ download_url = "https://github.com/MaaAssistantArknights/maa-cli/releases/downlo
 [cli.components]
 binary = true
 
-# Additional game resources from MaaResource
+# Additional resources from MaaResource
 [resource]
 auto_update = false  # Set to true to check for updates before running tasks.
 warn_on_update_failure = false  # Set to true to continue with local resources if the update fails.

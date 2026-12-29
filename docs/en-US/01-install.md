@@ -1,6 +1,6 @@
 # Installation
 
-Install the maa-cli command-line tool first, then [install MaaCore](#install-maacore) and the game resources. MaaCore runs your tasks.
+Install the maa-cli command-line tool first, then [install MaaCore](#install-maacore) and its resources. MaaCore runs your tasks.
 
 ## Install maa-cli
 

@@ -35,7 +35,7 @@ maa self update stable --force
 
 在[設定目錄](03-profile.md#設定目錄)中建立 `cli.toml`，只填寫需要修改的選項。完整設定及註解見[範例設定][example-config]。
 
-若要在執行任務前自動更新遊戲資源，請加入以下設定：
+若要在執行任務前自動更新 MaaResource，請加入以下設定：
 
 ```toml
 [resource]

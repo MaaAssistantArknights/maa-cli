@@ -1,6 +1,6 @@
 # 설치
 
-먼저 명령줄 도구인 maa-cli를 설치한 다음 [MaaCore](#maacore-설치)와 게임 리소스를 설치하세요. 실제 작업은 MaaCore가 수행합니다.
+먼저 명령줄 도구인 maa-cli를 설치한 다음 [MaaCore](#maacore-설치)와 리소스를 설치하세요. 실제 작업은 MaaCore가 수행합니다.
 
 ## maa-cli 설치
 

@@ -29,6 +29,6 @@ https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/docs/agent.
 
 - [設定](03-profile.md)：設定ファイルの場所、クライアントとアカウントの選択、データ送信の設定。
 - [端末](04-devices.md)：実機やエミュレーターの接続、起動方法、スクリーンショットとタッチ操作の設定。
-- [更新](08-update.md)：maa-cli、MaaCore、ゲームリソースの個別更新、更新チャネルとダウンロード元の選択。
+- [更新](08-update.md)：maa-cli、MaaCore、リソースの個別更新、更新チャネルとダウンロード元の選択。
 - [0.7 からの移行](09-migration.md)：旧設定の移行、WPF GUI からのタスクのインポート。
 - [よくある質問](10-faq.md)：接続・設定・ダウンロードのトラブル対処と開発者への報告。

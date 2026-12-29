@@ -35,7 +35,7 @@ maa self update stable --force
 
 Create `cli.toml` in your [configuration directory](03-profile.md#configuration-directory). Include only the settings you want to change. See the [annotated example][example-config] for the full configuration.
 
-To update game resources automatically before running tasks, add the following setting:
+To update MaaResource automatically before running tasks, add the following setting:
 
 ```toml
 [resource]

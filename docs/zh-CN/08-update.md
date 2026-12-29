@@ -1,14 +1,14 @@
 # 更新
 
-maa-cli、MaaCore 和游戏资源分别发布。游戏更新后，如果 MAA 无法识别新关卡或新干员，通常只需更新游戏资源。新的自动化功能需要更新 MaaCore，新的命令和配置选项则需要更新 maa-cli。
+游戏更新后，如果 MAA 无法识别新关卡或新干员，通常只需运行 `maa hot-update` 更新资源。新的自动化功能需要更新 MaaCore，新的命令和配置选项则需要更新 maa-cli。
 
 | 命令 | 更新范围 |
 | --- | --- |
-| `maa hot-update` | 游戏资源、活动信息和紧急修复文件 |
+| `maa hot-update` | MaaResource、活动数据和紧急修复文件 |
 | `maa update` | MaaCore 及其配套资源，随后执行与 `maa hot-update` 相同的更新 |
 | `maa self update` | maa-cli 命令行工具 |
 
-用 `maa version` 可查看已安装的 maa-cli 和 MaaCore 版本。通过包管理器安装的组件请用原包管理器更新。游戏资源仍可单独通过 `maa hot-update` 更新。
+用 `maa version` 可查看已安装的 maa-cli 和 MaaCore 版本。通过包管理器安装的组件请用原包管理器更新。无论采用哪种安装方式，都可以用 `maa hot-update` 单独更新资源和活动数据。
 
 更新不会中断正在执行的任务。使用后台服务时，更新 maa-cli 后需等执行中和排队中的任务全部结束，再[手动重启后台服务](07-background.md#更新-maa-cli-之后)。
 
@@ -31,14 +31,14 @@ maa self update stable --force
 
 ## 更新设置
 
-更新设置保存在[配置目录](03-profile.md#配置目录)下的 `cli.toml` 中，对所有 profile 生效。未指定的选项沿用默认值。例如，要在执行任务前自动更新游戏资源，只需添加以下设置：
+更新设置保存在[配置目录](03-profile.md#配置目录)下的 `cli.toml` 中，对所有 profile 生效。未指定的选项沿用默认值。例如，要在执行任务前自动更新 MaaResource，只需添加以下设置：
 
 ```toml
 [resource]
 auto_update = true
 ```
 
-`[core]` 和 `[cli]` 分别控制两个程序的版本和下载来源。`[resource]` 与 `[hot_update]` 分别控制游戏资源和活动信息等文件的更新，二者的检查时机和失败处理方式不同。各项设置的完整写法见[示例配置][example-config]。
+`[core]` 和 `[cli]` 分别控制两个程序的版本和下载来源。`[resource]` 控制 MaaResource 的更新，`[hot_update]` 控制活动数据和紧急修复文件的更新。二者的检查时机和失败处理方式不同。各项设置的完整写法见[示例配置][example-config]。
 
 ## MaaCore
 
@@ -120,13 +120,13 @@ check_interval = 600
 
 ## 活动信息
 
-`[hot_update]` 控制活动信息和少量紧急修复文件的更新。活动信息记录各区服的活动开放时间，供 [`on_side_story` 条件](06-tasks.md#条件)判断。
+`[hot_update]` 控制两类文件的更新。活动数据（`StageActivityV2.json`）记录各区服的活动开放时间，供 `maa activity` 查询和 [`on_side_story` 条件](06-tasks.md#条件)判断。紧急修复文件（`tasks.json`）用于修正 MaaCore 的任务定义。
 
 即使 `resource.auto_update` 关闭，maa-cli 仍会在执行任务前检查这些文件。`--dry-run` 和 `maa closedown` 不触发检查。自动下载失败时，maa-cli 会发出警告并继续使用本地文件。如果本地没有可用的活动信息，依赖活动条件的任务仍会[报错](10-faq.md#the-activities-of-the-game-are-unknown)。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api"` | 活动信息和紧急修复文件的下载地址 |
+| `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api"` | 活动数据和紧急修复文件的下载地址 |
 | `check_interval` | `600` | 检查更新的最短间隔（秒）。设为 `0` 时每次都检查 |
 
 此处的 `check_interval` 同样适用于手动执行的 `maa hot-update`。手动更新这些文件失败时，命令会报错退出。

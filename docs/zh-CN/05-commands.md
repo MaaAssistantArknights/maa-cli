@@ -230,6 +230,9 @@ source <(MAA_COMPLETE=bash maa)
 | `maa remainder <周期>` | 计算当天在[自定义周期](06-tasks.md#自定义周期)中的余数，`--timezone` 可指定时区或客户端 |
 | `maa dir <目录>` | 输出目录路径，例如 `maa dir config` 输出配置目录 |
 | `maa version` | 查看 maa-cli 和 MaaCore 版本 |
-| `maa install`、`maa update`、`maa hot-update`、`maa self update` | [安装](01-install.md)和[更新](08-update.md) |
+| `maa install` | [安装 MaaCore 和资源](01-install.md#安装-maacore) |
+| `maa update` | [更新 MaaCore 和资源](08-update.md) |
+| `maa hot-update` | 更新资源和活动数据，保留当前 MaaCore 版本 |
+| `maa self update` | 更新命令行工具 maa-cli |
 | `maa cleanup` | 清理缓存、日志、调试文件和 0.7 遗留文件。删除前列出文件，按回车确认删除 |
 | `maa mangen --path <目录>` | 生成 man 手册 |

@@ -29,6 +29,6 @@ Read https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/docs/a
 
 - [Configuration](03-profile.md): Find your files, choose a client and account, and set up data reporting.
 - [Devices](04-devices.md): Connect a phone or emulator and configure emulator startup, screen capture, and touch controls.
-- [Updates](08-update.md): Update maa-cli, MaaCore, and game resources separately, and choose release channels and download sources.
+- [Updates](08-update.md): Update maa-cli, MaaCore, and resources separately, and choose release channels and download sources.
 - [Upgrading from 0.7](09-migration.md): Migrate old settings and import tasks from the WPF GUI.
 - [FAQ](10-faq.md): Troubleshoot connections, configuration, and downloads, or report a problem.

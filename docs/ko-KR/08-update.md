@@ -35,7 +35,7 @@ maa self update stable --force
 
 [설정 디렉터리](03-profile.md#설정-디렉터리)에 `cli.toml`을 만들고 변경할 옵션만 작성하세요. 전체 설정과 주석은 [설정 예제][example-config]를 참고하세요.
 
-작업 실행 전에 게임 리소스를 자동으로 업데이트하려면 다음 설정을 추가하세요.
+작업 실행 전에 MaaResource를 자동으로 업데이트하려면 다음 설정을 추가하세요.
 
 ```toml
 [resource]

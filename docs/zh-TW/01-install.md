@@ -1,6 +1,6 @@
 # 安裝
 
-先安裝指令列工具 maa-cli，再[安裝 MaaCore](#安裝-maacore) 和遊戲資源。MaaCore 負責執行任務。
+先安裝指令列工具 maa-cli，再[安裝 MaaCore](#安裝-maacore) 和資源。MaaCore 負責執行任務。
 
 ## 安裝 maa-cli
 
