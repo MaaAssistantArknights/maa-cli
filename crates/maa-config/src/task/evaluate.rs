@@ -1000,24 +1000,29 @@ tasks:
     }
 
     #[test]
-    fn relative_files_are_in_the_config_directory() {
+    fn single_file_tasks_resolve_only_relative_filenames() {
         let absolute = std::env::temp_dir().join("plan.json");
-        for (filename, expected) in [
-            (
-                Path::new("plan.json"),
-                Path::new("/config").join("infrast").join("plan.json"),
-            ),
-            (&absolute, absolute.clone()),
+        for (kind, dir, filename) in [
+            ("Infrast", "infrast", "plan.json"),
+            ("Copilot", "copilot", "stage.json"),
+            ("SSSCopilot", "ssscopilot", "tower.json"),
+            ("ParadoxCopilot", "paradoxcopilot", "operator.json"),
+            ("VideoRecognition", "videorecognition", "recording.mp4"),
         ] {
-            let yaml = json!({
-                "version": 2,
-                "tasks": [{ "type": "Infrast", "params": { "filename": filename } }],
-            });
-            let sessions = sessions(&Run::new(&yaml.to_string()).batch());
-            let TaskParams::Infrast(params) = &sessions[0].tasks[0].params else {
-                panic!("expected Infrast");
-            };
-            assert_eq!(params.filename.as_deref(), expected.to_str());
+            let resolved = Path::new("/config").join(dir).join(filename);
+            for (input, expected) in [
+                (Path::new(filename), resolved.as_path()),
+                (&absolute, &absolute),
+                (Path::new(""), Path::new("")),
+            ] {
+                let file = json!({
+                    "version": 2,
+                    "tasks": [{"type": kind, "params": {"filename": input}}],
+                });
+                let plan = sessions(&Run::new(&file.to_string()).batch());
+                let params = json!(plan[0].tasks[0].params.as_params());
+                assert_eq!(params["filename"], json!(expected), "{kind}: {input:?}");
+            }
         }
     }
 }
