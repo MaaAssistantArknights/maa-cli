@@ -496,17 +496,6 @@ mod test {
         );
 
         assert_matches!(
-            parse_from(["maa", "install", "--no-resource"]).command,
-            Command::Install {
-                common: config::cli::maa_core::CommonArgs {
-                    no_resource: true,
-                    ..
-                },
-                ..
-            }
-        );
-
-        assert_matches!(
             parse_from(["maa", "install", "-t5"]).command,
             Command::Install {
                 common: config::cli::maa_core::CommonArgs {

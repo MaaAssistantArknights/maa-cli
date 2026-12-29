@@ -21,16 +21,16 @@ pub async fn update_resources(cx: &crate::context::AppContext) -> anyhow::Result
 
 /// Returns the directories installed by 0.7 that a newer installation has replaced.
 pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
-    let core = core_files::store(dirs).current().ok().flatten();
-    let core_has = |name| {
-        core.as_ref()
-            .is_some_and(|(_, snapshot)| snapshot.path().join(name).is_dir())
-    };
+    let has_core = core_files::store(dirs)
+        .current()
+        .ok()
+        .flatten()
+        .is_some_and(|(_, snapshot)| core_files::check_package(snapshot.path()).is_ok());
     let has_resource = matches!(resource::store(dirs).current(), Ok(Some(_)));
     [
-        (core_has(core_files::LIBRARY), dirs.library().to_owned()),
-        (core_has(core_files::RESOURCE), dirs.resource().to_owned()),
-        (has_resource, dirs.maa_resource().to_owned()),
+        (has_core, dirs.data().join("lib")),
+        (has_core, dirs.data().join("resource")),
+        (has_resource, dirs.data().join("MaaResource")),
         (has_resource, dirs.data().join("MirrorChyan")),
     ]
     .into_iter()
@@ -56,7 +56,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_installed_components_replace_the_directories_of_older_versions() {
+    fn only_complete_snapshots_replace_older_installations() {
         let tmp = tempfile::tempdir().unwrap();
         let path = |name| tmp.path().join(name);
         let dirs = Dirs::from_roots(path("data"), path("config"), path("cache"), path("state"));
@@ -78,7 +78,7 @@ mod tests {
         writer
             .publish(staging, semver::Version::new(1, 0, 0))
             .unwrap();
-        assert_eq!(replaced(), [PathBuf::from("lib")]);
+        assert!(replaced().is_empty());
 
         let store = resource::store(&dirs);
         let writer = store.lock().unwrap();
@@ -88,7 +88,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             replaced(),
-            ["lib", "MaaResource", "MirrorChyan"].map(PathBuf::from)
+            ["MaaResource", "MirrorChyan"].map(PathBuf::from)
         );
     }
 }

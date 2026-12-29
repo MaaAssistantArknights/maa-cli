@@ -42,9 +42,7 @@ use crate::{
     activity,
     config::{FromFile, find_config_file, is_v2, read_version},
     context::AppContext,
-    daemon,
-    installer::{self, resource::MaaResource},
-    worker,
+    daemon, installer, worker,
 };
 
 /// Finds the file of the selected profile.
@@ -300,10 +298,7 @@ impl<'a> Runner<'a> {
         if core.resource().is_none() {
             bail!("The resources of MaaCore are missing, please run `maa install`");
         }
-        let snapshots = [
-            core.snapshot(),
-            maa_resource.as_ref().and_then(MaaResource::snapshot),
-        ];
+        let snapshots = [core.snapshot(), maa_resource.as_ref()];
         let mut spec = self.profile.device_spec(Installation {
             library: core.library_file(),
             resources: resources.clone(),

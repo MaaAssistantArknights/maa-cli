@@ -11,18 +11,11 @@ channel = "Stable"  # Stable, Beta, or Alpha (Windows only)
 test_time = 3  # Seconds per mirror. Set to 0 to skip speed tests.
 api_url = "https://api.maa.plus/MaaAssistantArknights/api/version/"
 
-[core.components]
-library = true
-resource = true  # Base resources bundled with MaaCore
-
 # maa-cli updates (maa self update)
 [cli]
 channel = "Stable"  # Stable, Beta, or Nightly
 api_url = "https://github.com/MaaAssistantArknights/maa-cli/raw/version/"
 download_url = "https://github.com/MaaAssistantArknights/maa-cli/releases/download/"
-
-[cli.components]
-binary = true
 
 # Additional resources from MaaResource
 [resource]

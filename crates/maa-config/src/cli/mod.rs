@@ -57,10 +57,6 @@ impl CLIConfig {
     }
 }
 
-fn return_true() -> bool {
-    true
-}
-
 /// Normalize URL by removing trailing slash
 fn normalize_url(url: &str) -> &str {
     url.trim_end_matches('/')

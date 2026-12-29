@@ -42,19 +42,18 @@ impl CommonArgs {
 mod tests {
     use super::*;
 
-    fn settings(config: &Config) -> (Channel, String, String, bool) {
+    fn settings(config: &Config) -> (Channel, String, String) {
         (
             config.channel(),
             config.api_url(),
             config.download_url().to_owned(),
-            config.components().binary,
         )
     }
 
     #[test]
     fn arguments_override_only_present_fields() {
         let base: Config = toml::from_str(
-            "channel = 'beta'\napi_url = 'https://base.example/api'\ndownload_url = 'https://base.example/dl'\n[components]\nbinary = false",
+            "channel = 'beta'\napi_url = 'https://base.example/api'\ndownload_url = 'https://base.example/dl'",
         )
         .unwrap();
 

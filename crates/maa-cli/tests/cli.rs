@@ -34,6 +34,18 @@ impl Sandbox {
         self.root.path().join(name)
     }
 
+    /// Provides the resource directory for commands that stop before loading MaaCore.
+    fn install_core(&self) {
+        let store = maa_snapshot::Store::new(self.dir("data/core"));
+        let writer = store.lock().unwrap();
+        let staging = writer.stage().unwrap();
+        touch(&staging.path().join("resource/config.json"));
+        touch(&staging.path().join("lib").join(maa_dirs::MAA_CORE_LIB));
+        writer
+            .publish(staging, semver::Version::new(1, 0, 0))
+            .unwrap();
+    }
+
     /// The environment is inherited rather than cleared, so `LLVM_PROFILE_FILE` reaches the child
     /// and coverage of the binary is still collected.
     fn command(&self, args: &[&str]) -> Command {
@@ -85,6 +97,31 @@ fn dir() {
             expected.to_str().unwrap()
         );
     }
+}
+
+#[cfg(feature = "core_installer")]
+#[test]
+fn install_fails_if_the_release_has_no_matching_package() {
+    let sandbox = Sandbox::new();
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.server_addr());
+    let response = std::thread::spawn(move || {
+        let request = server
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        request
+            .respond(tiny_http::Response::from_string(
+                r#"{"version":"1.0.0","details":{"assets":[]}}"#,
+            ))
+            .unwrap();
+    });
+    let stderr = sandbox.fail(&["install", "--api-url", &url]);
+    response.join().unwrap();
+    assert!(
+        stderr.contains("No package for the current platform"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -256,7 +293,7 @@ fn closedown_succeeds_if_the_game_is_not_running() {
     // Nothing listens on this port.
     let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
-    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    sandbox.install_core();
     assert_eq!(sandbox.run(&["closedown"]), "");
 
     let device = "device = { type = 'Generic', adb_path = 'missing-adb', address = '127.0.0.1:1' }";
@@ -273,7 +310,7 @@ fn automatic_avd_library() -> std::io::Result<()> {
     let profile =
         "version = 2\n[device]\ntype = 'AVD'\naddress = 'emulator-5554'\nsdk_path = 'modavd/sdk'";
     touch(&sandbox.dir(&format!("modavd/sdk/platform-tools/adb{EXE_SUFFIX}")));
-    fs::create_dir_all(sandbox.dir("data/resource"))?;
+    sandbox.install_core();
     sandbox.write("cli.toml", "github_proxy = 'http://127.0.0.1:1'");
     let run = || {
         // Stop after resolving the device, before executing anything.
@@ -323,7 +360,7 @@ fn start_named_avd() -> std::io::Result<()> {
         "#!/bin/sh\necho \"failed to start $*\" >&2\nexit 1\n",
     )?;
     fs::set_permissions(&emulator, fs::Permissions::from_mode(0o755))?;
-    fs::create_dir_all(sandbox.dir("data/resource"))?;
+    sandbox.install_core();
     let port = (5554..=5682)
         .step_by(2)
         .find(|&port| TcpListener::bind(("127.0.0.1", port)).is_ok())
@@ -378,7 +415,7 @@ esac
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     let device = format!("device = {{ type = 'Waydroid', adb_path = {program:?} }}");
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
-    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    sandbox.install_core();
 
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let run = |command| {
@@ -451,7 +488,7 @@ fn daemon_serve() {
     // Nothing listens on this port, so there is nothing to close.
     let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
-    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    sandbox.install_core();
     for args in ["ps", "watch", "cancel"] {
         let stderr = sandbox.fail(&[args]);
         assert!(
@@ -492,7 +529,7 @@ fn operations_without_a_device() {
     let sandbox = Sandbox::new();
     let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
     sandbox.write("profiles/game.toml", &format!("version = 2\n{device}"));
-    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    sandbox.install_core();
     let file = sandbox.dir("screen.png");
     fs::write(&file, "previous").unwrap();
     for args in [
@@ -530,7 +567,7 @@ fn device_of_another_program() {
     });
     let config = format!("resource.auto_update = false\nhot_update.api_url = '{api_url}'");
     sandbox.write("cli.toml", &config);
-    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    sandbox.install_core();
     let lock = sandbox.dir("state/devices/127.0.0.1_1/device.lock");
     touch(&lock);
     let lock = fs::File::open(lock).unwrap();
@@ -609,7 +646,7 @@ fn daemon_of_another_version() {
     let sandbox = Sandbox::new();
     let device = "device = { type = 'PlayCover', address = '127.0.0.1:1' }";
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
-    fs::create_dir_all(sandbox.dir("data/resource")).unwrap();
+    sandbox.install_core();
     fs::create_dir_all(sandbox.dir("state")).unwrap();
     let listener = UnixListener::bind(sandbox.dir("state/daemon.sock")).unwrap();
     let server = thread::spawn(move || {

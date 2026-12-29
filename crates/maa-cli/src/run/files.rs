@@ -4,16 +4,17 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use log::{debug, warn};
+use maa_snapshot::Snapshot;
 
 use crate::{
     context::AppContext,
-    installer::{self, core_files::CoreFiles, resource::MaaResource},
+    installer::{self, core_files::CoreFiles},
 };
 
 /// The installed files, which stay on disk until this is dropped.
 pub struct Files {
     pub core: CoreFiles,
-    pub maa_resource: Option<MaaResource>,
+    pub maa_resource: Option<Snapshot>,
     /// The `resource` directories, later ones override earlier ones.
     pub resources: Vec<PathBuf>,
 }
@@ -25,17 +26,17 @@ impl Files {
     pub fn find(app: &AppContext, user_resource: bool) -> Result<Self> {
         let dirs = app.dirs();
         let core = CoreFiles::find(dirs)?;
-        let maa_resource = installer::resource::installed(app)?;
+        let maa_resource = installer::resource::installed(dirs)?;
 
         let mut resources = Vec::new();
         if let Some(resource_dir) = core.resource() {
             debug!("Found resource directory: {}", resource_dir.display());
-            resources.push(resource_dir.to_owned());
+            resources.push(resource_dir);
         } else {
             warn!("Resource directory not found!")
         }
         if let Some(maa_resource) = &maa_resource {
-            push_resource(&mut resources, maa_resource.root().join("resource"));
+            push_resource(&mut resources, maa_resource.path().join("resource"));
         }
         push_resource(&mut resources, dirs.hot_update_resource());
         if user_resource {
@@ -71,7 +72,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selected_source_loads_hot_update_overlay() -> Result<()> {
+    fn old_installations_are_ignored_but_hot_updates_and_custom_resources_are_loaded() -> Result<()>
+    {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path();
         for path in [
@@ -87,25 +89,12 @@ mod tests {
             root.join("data/MirrorChyan/MaaResource/current.json"),
             r#""snapshot-a""#,
         )?;
-        for (source, selected) in [
-            (
-                "type = 'mirrorchyan'\ncdk = false",
-                "data/MirrorChyan/MaaResource/snapshot-a/resource",
-            ),
-            ("type = 'git'", "data/MaaResource/resource"),
-        ] {
-            fs::write(
-                root.join("config/cli.toml"),
-                format!("[resource.source]\n{source}"),
-            )?;
-            let files = Files::find(&AppContext::for_test_at(root), true)?;
-            assert_eq!(files.resources, [
-                root.join("data/resource"),
-                root.join(selected),
-                root.join("cache/resource"),
-                root.join("config/resource"),
-            ]);
-        }
+        let files = Files::find(&AppContext::for_test_at(root), true)?;
+        assert!(files.maa_resource.is_none());
+        assert_eq!(files.resources, [
+            root.join("cache/resource"),
+            root.join("config/resource"),
+        ]);
         Ok(())
     }
 

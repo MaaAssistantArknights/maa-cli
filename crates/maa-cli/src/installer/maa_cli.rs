@@ -84,12 +84,6 @@ impl Asset for AssetWithBaseUrl<'_> {
 pub async fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
     let config = args.apply(cx.config()?.cli_config());
 
-    // Check if binary component should be installed
-    if !config.components().binary {
-        println!("Binary component is disabled, skipping update");
-        return Ok(());
-    }
-
     let url = config.download_url();
 
     // Create a temp directory for extraction

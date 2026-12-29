@@ -49,10 +49,10 @@ auto_update = true
 | `channel` | `"Stable"` | [更新通道](#更新通道) |
 | `test_time` | `3` | 每个镜像的测速时间（秒），设为 `0` 时不测速 |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 版本查询地址 |
-| `components.library` | `true` | 安装 MaaCore 动态库 |
-| `components.resource` | `true` | 安装随 MaaCore 发布的资源 |
 
-动态库和配套资源版本不匹配可能导致任务无法运行。仅在自行管理其中一项时修改 `components`。`components.resource` 不控制下文的[资源更新](#资源)。
+安装或更新 MaaCore 时，maa-cli 会一起安装同一版本的动态库和基础资源。只需更新额外资源时，请运行 `maa hot-update`。
+
+`maa update` 只将通过 `maa install` 安装的 MaaCore 更新到更高版本。如果安装文件损坏或丢失，请运行 `maa install --force` 重新安装所选通道的版本。
 
 ## maa-cli
 
@@ -63,7 +63,6 @@ auto_update = true
 | `channel` | `"Stable"` | [更新通道](#更新通道) |
 | `api_url` | `"https://github.com/MaaAssistantArknights/maa-cli/raw/version/"` | 版本查询地址 |
 | `download_url` | `"https://github.com/MaaAssistantArknights/maa-cli/releases/download/"` | 安装包下载地址 |
-| `components.binary` | `true` | 安装 maa-cli 可执行文件 |
 
 ## 资源
 

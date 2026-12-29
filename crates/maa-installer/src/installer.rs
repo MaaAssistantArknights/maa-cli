@@ -15,7 +15,7 @@ use semver::Version;
 
 use crate::{
     download::{DownloadOptions, download, etag::download_with_etag},
-    error::{Result, WithDesc},
+    error::{Error, ErrorKind, Result, WithDesc},
     extract::ArchiveFile,
     manifest::{Asset, Manifest},
 };
@@ -170,18 +170,16 @@ where
             return Ok(None);
         }
 
-        // Check if asset exists
-        let asset = manifest.asset();
-        let asset = if let Some(asset) = asset {
-            fetching_ui.finish_with_message(format_fetched_message(
-                self.current_version,
-                manifest.version(),
-            ));
-            asset
-        } else {
-            fetching_ui.finish_with_message("No asset found for current platform");
-            return Ok(None);
-        };
+        let asset = manifest.asset().ok_or_else(|| {
+            Error::new(ErrorKind::Other).with_desc(format!(
+                "No package for the current platform in release v{}",
+                manifest.version()
+            ))
+        })?;
+        fetching_ui.finish_with_message(format_fetched_message(
+            self.current_version,
+            manifest.version(),
+        ));
 
         // Download asset
         let dest = cache_dir.join(asset.name());

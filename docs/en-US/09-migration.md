@@ -1,6 +1,8 @@
 # Upgrading from 0.7
 
-Your installed MaaCore and resources still work after upgrading to 0.8. Whether you need to migrate immediately depends on the commands you use:
+If you installed MaaCore with `maa install`, run `maa install` again after upgrading to 0.8 to reinstall MaaCore and its resources. If a package manager installed MaaCore, just run `maa hot-update` to download the resources.
+
+Whether you need to migrate your configuration immediately depends on the commands you use.
 
 - **Running tasks with `maa run`**: 0.8 still reads v1 files from 0.7. You can keep using old profiles with old task files, but you can't mix v1 and v2 files.
 - **Running built-in tasks such as `maa fight` directly**: You need a v2 profile. Either [migrate your existing files](#migrate-v1-files) or [create a new profile](02-quickstart.md#create-a-profile) with `maa init <device-type>`.
@@ -26,7 +28,7 @@ v2 supports multiple accounts in sequence and checks your configuration before r
 - **Resource updates over SSH**: Install `ssh`. Remove `passphrase` from your old settings and use `ssh-agent` or enter the passphrase in the terminal.
 - **Installation paths in scripts**: Get current paths with `maa dir library`, `maa dir resource`, and `maa dir hot-update`. Updates may change where MaaCore and resources live.
 
-On the first update, 0.8 installs MaaCore and resources in new directories and keeps the old files so you can roll back to 0.7. Run `maa cleanup` only when you're sure you won't need to roll back.
+Version 0.8 uses new installation directories. Run `maa cleanup` to remove the old files once you no longer need to roll back to 0.7.
 
 ## Migrate v1 files
 
@@ -107,6 +109,8 @@ Preview the old files with --dry-run -vv and the new files with --dry-run. Use t
 ```
 
 ## Migrate resource settings in `cli.toml`
+
+Remove `[core.components]` and `[cli.components]` from `cli.toml` and drop `--no-resource` from installation and update scripts. Both sections are ignored. The MaaCore library and base resources now update together. Setting `binary = false` no longer prevents `maa self update` from updating the executable.
 
 0.8 still supports `resource.backend` and `[resource.remote]`. If you switch to the new [`[resource.source]`](08-update.md#resources) format, remove both old settings. You can't mix the two formats.
 

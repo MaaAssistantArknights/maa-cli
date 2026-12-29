@@ -108,7 +108,7 @@ impl<T: Serialize + DeserializeOwned> Store<T> {
 
     /// Returns the current version and keeps it on disk.
     ///
-    /// Returns `None` if no version was published, or if its directory was deleted by hand.
+    /// Returns `None` if there is no record. A missing recorded version is an error.
     pub fn current(&self) -> Result<Option<(T, Snapshot)>> {
         let mut record = self.record()?;
         while let Some(Record { directory, info }) = record {
@@ -118,11 +118,8 @@ impl<T: Serialize + DeserializeOwned> Store<T> {
             // An update may have replaced and removed the version before it was locked.
             record = self.record()?;
             if record.as_ref().is_some_and(|r| r.directory == directory) {
-                return match lock {
-                    Ok(_lock) => Ok(Some((info, Snapshot { path, _lock }))),
-                    Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-                    Err(e) => Err(at(path)(e)),
-                };
+                let lock = lock.map_err(at(path.join(USAGE_LOCK)))?;
+                return Ok(Some((info, Snapshot { path, _lock: lock })));
             }
         }
         Ok(None)
@@ -181,11 +178,10 @@ impl Staging {
 impl<T: Serialize + DeserializeOwned> Writer<'_, T> {
     /// Returns the current version and its directory, which exists until a new one is published.
     pub fn current(&self) -> Result<Option<(T, PathBuf)>> {
-        let Some(Record { directory, info }) = self.store.record()? else {
-            return Ok(None);
-        };
-        let path = self.store.versions().join(directory);
-        Ok(path.is_dir().then_some((info, path)))
+        Ok(self
+            .store
+            .current()?
+            .map(|(info, snapshot)| (info, snapshot.path)))
     }
 
     /// Creates the directory of a new version.
@@ -315,13 +311,17 @@ mod tests {
     }
 
     #[test]
-    fn a_deleted_version_can_be_installed_again() {
+    fn missing_snapshot_files_are_errors_until_replacement() {
         let tmp = tempfile::tempdir().unwrap();
         let store = Store::new(tmp.path());
         publish(&store, "v1");
+        let lock = store.current().unwrap().unwrap().1.lock_path();
+        fs::remove_file(lock).unwrap();
+        assert!(store.current().is_err());
+        assert!(store.lock().unwrap().current().is_err());
         fs::remove_dir_all(store.versions()).unwrap();
-        assert!(store.current().unwrap().is_none());
-        assert!(store.lock().unwrap().current().unwrap().is_none());
+        assert!(store.current().is_err());
+        assert!(store.lock().unwrap().current().is_err());
         publish(&store, "v2");
         assert_eq!(name(&store.current().unwrap().unwrap().1), "v2");
     }

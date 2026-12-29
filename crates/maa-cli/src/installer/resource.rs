@@ -1,6 +1,6 @@
 //! Installation of MaaResource, the resources that change between the releases of MaaCore.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Result;
 use log::warn;
@@ -32,51 +32,16 @@ pub(super) fn store(dirs: &Dirs) -> Store {
     Store::new(dirs.data().join("resources"))
 }
 
-/// The installed MaaResource, which stays on disk until this is dropped.
-pub struct MaaResource {
-    root: PathBuf,
-    snapshot: Option<Snapshot>,
-}
-
-impl MaaResource {
-    /// Returns the directory that contains the directory `resource`.
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    /// Returns the version that was installed as a snapshot.
-    pub fn snapshot(&self) -> Option<&Snapshot> {
-        self.snapshot.as_ref()
-    }
-}
-
-/// Finds the installed MaaResource without updating it.
-pub fn installed(cx: &AppContext) -> Result<Option<MaaResource>> {
-    let dirs = cx.dirs();
-    if let Some((_, snapshot)) = store(dirs).current()? {
-        return Ok(Some(MaaResource {
-            root: snapshot.path().to_owned(),
-            snapshot: Some(snapshot),
-        }));
-    }
-    // The resources installed by 0.7 are used until the next update.
-    let root = match cx.config()?.resource_config().source() {
-        ResourceSource::Git(_) => Some(dirs.maa_resource().to_owned()),
-        ResourceSource::MirrorChyan(_) => mirrorchyan::legacy_root(dirs),
-    };
-    Ok(root
-        .filter(|root| root.join("resource").is_dir())
-        .map(|root| MaaResource {
-            root,
-            snapshot: None,
-        }))
+/// Keeps the installed MaaResource on disk while it is in use.
+pub fn installed(dirs: &Dirs) -> Result<Option<Snapshot>> {
+    Ok(store(dirs).current()?.map(|(_, snapshot)| snapshot))
 }
 
 /// Returns the directory that `maa dir hot-update` prints.
-pub fn root(cx: &AppContext) -> Result<PathBuf> {
-    Ok(match installed(cx)? {
-        Some(resource) => resource.root,
-        None => store(cx.dirs()).root().to_owned(),
+pub fn root(dirs: &Dirs) -> Result<PathBuf> {
+    Ok(match installed(dirs)? {
+        Some(snapshot) => snapshot.path().to_owned(),
+        None => store(dirs).root().to_owned(),
     })
 }
 

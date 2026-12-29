@@ -192,8 +192,8 @@ mod tests {
     }
 
     fn read(cx: &AppContext, file: &str) -> Option<String> {
-        let resource = installed(cx).unwrap()?;
-        fs::read_to_string(resource.root().join("resource").join(file)).ok()
+        let resource = installed(cx.dirs()).unwrap()?;
+        fs::read_to_string(resource.path().join("resource").join(file)).ok()
     }
 
     async fn check_updates(options: &str) {
@@ -201,12 +201,12 @@ mod tests {
         let repo = tmp.path().join("repo");
         init(tmp.path());
         let cx = &context(tmp.path(), options);
-        assert!(installed(cx).unwrap().is_none());
+        assert!(installed(cx.dirs()).unwrap().is_none());
         update(cx, false).await.unwrap();
         assert_eq!(read(cx, "a").as_deref(), Some("a1"));
 
         // Other processes keep using the old version.
-        let old = installed(cx).unwrap().unwrap();
+        let old = installed(cx.dirs()).unwrap().unwrap();
         commit(&repo, "resource/a", "a2");
         fs::remove_file(repo.join("resource/dir/b")).unwrap();
         commit(&repo, "resource/c", "c1");
@@ -214,14 +214,14 @@ mod tests {
         assert_eq!(read(cx, "a").as_deref(), Some("a2"));
         assert_eq!(read(cx, "c").as_deref(), Some("c1"));
         assert_eq!(read(cx, "dir/b"), None);
-        assert_eq!(fs::read(old.root().join("resource/a")).unwrap(), b"a1");
-        assert_eq!(fs::read(old.root().join("resource/dir/b")).unwrap(), b"b1");
+        assert_eq!(fs::read(old.path().join("resource/a")).unwrap(), b"a1");
+        assert_eq!(fs::read(old.path().join("resource/dir/b")).unwrap(), b"b1");
 
         // Commits that do not change the resources keep the version.
-        let current = installed(cx).unwrap().unwrap().root().to_owned();
+        let current = installed(cx.dirs()).unwrap().unwrap().path().to_owned();
         commit(&repo, "README.md", "readme");
         update(cx, false).await.unwrap();
-        assert_eq!(installed(cx).unwrap().unwrap().root(), current);
+        assert_eq!(installed(cx.dirs()).unwrap().unwrap().path(), current);
 
         // The history may be rewritten.
         git(&repo, &["reset", "--hard", "HEAD~3"]);
@@ -254,20 +254,6 @@ mod tests {
     #[tokio::test]
     async fn updates_with_gix() {
         check_updates("backend = 'gix'").await;
-    }
-
-    #[tokio::test]
-    async fn resources_of_older_versions_are_used_until_the_first_update() {
-        let tmp = tempfile::tempdir().unwrap();
-        init(tmp.path());
-        let cx = &context(tmp.path(), "");
-        let legacy = cx.dirs().maa_resource().join("resource");
-        fs::create_dir_all(&legacy).unwrap();
-        fs::write(legacy.join("a"), "legacy").unwrap();
-        assert_eq!(read(cx, "a").as_deref(), Some("legacy"));
-        update(cx, false).await.unwrap();
-        assert_eq!(read(cx, "a").as_deref(), Some("a1"));
-        assert_eq!(fs::read(legacy.join("a")).unwrap(), b"legacy");
     }
 
     #[tokio::test]
