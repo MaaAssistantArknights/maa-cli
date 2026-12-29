@@ -31,22 +31,14 @@ impl Waydroid {
         limit: Duration,
     ) -> Result<String> {
         let mut waiting_for = "`waydroid status`";
-        let result = timeout(limit, async {
-            let ip = self
-                .wait_until_ready(start, started, &mut waiting_for)
-                .await?;
-            let address = format!("{ip}:5555");
-            waiting_for = "adb";
-            self.prepare_adb(&address).await?;
-            Ok(address)
-        })
-        .await;
-        result.unwrap_or_else(|_| {
-            Err(EnvError::TimedOut {
+        let ready = self.wait_until_ready(start, started, &mut waiting_for);
+        let ip = timeout(limit, ready)
+            .await
+            .map_err(|_| EnvError::TimedOut {
                 what: waiting_for.to_owned(),
                 limit,
-            })
-        })
+            })??;
+        Ok(format!("{ip}:5555"))
     }
 
     /// Reads the current address without waiting for boot or waking up the container.
@@ -81,42 +73,6 @@ impl Waydroid {
             Ok(())
         })
         .await
-    }
-
-    /// Prepares adb for connecting to the session.
-    ///
-    /// adb remembers a device after its session has ended, and does not connect to it again as long
-    /// as it lists it as offline.
-    async fn prepare_adb(&self, address: &str) -> Result<()> {
-        if !self.is_adb_offline(address).await? {
-            return Ok(());
-        }
-        info!("Disconnecting the offline Waydroid device {address}");
-        let disconnected = run(self.adb(&["disconnect", address])).await;
-        // It may have disappeared or recovered before that.
-        if self.is_adb_offline(address).await? {
-            disconnected?;
-            return Err(EnvError::Adb {
-                address: address.to_owned(),
-                reason: "it is still offline after `adb disconnect`",
-            });
-        }
-        Ok(())
-    }
-
-    async fn is_adb_offline(&self, address: &str) -> Result<bool> {
-        let devices = run(self.adb(&["devices"])).await?;
-        let state = devices.lines().find_map(|line| {
-            let mut fields = line.split_whitespace();
-            (fields.next()? == address).then_some(fields.next()?)
-        });
-        if state == Some("unauthorized") {
-            return Err(EnvError::Adb {
-                address: address.to_owned(),
-                reason: "allow USB debugging in Waydroid first",
-            });
-        }
-        Ok(state == Some("offline"))
     }
 
     /// Waits until the session has finished booting, and returns its IP address.
@@ -323,13 +279,10 @@ pub(super) mod tests {
 
         const LONG: Duration = Duration::from_secs(10);
 
-        /// Keeps its state in files: `session`, `container`, `ip` and `booted`, and `adb` with the
-        /// lines of `adb devices`, which `disconnect` replaces.
-        ///
         /// Every call except queries is appended to `calls`.
         const WAYDROID: &str = r#"
 case "$0 $*" in
-    "waydroid status" | "waydroid prop"* | "/custom path/adb devices") echo "$0 $*" >> queries ;;
+    "waydroid status" | "waydroid prop"*) echo "$0 $*" >> queries ;;
     *) echo "$0 $*" >> calls ;;
 esac
 case "$0 $*" in
@@ -345,12 +298,8 @@ case "$0 $*" in
         . ./start
         while test -f session; do sleep 0.05; done ;;
     "waydroid session stop") . ./stop ;;
-    "waydroid app launch "*) test -f session ;;
+    "waydroid app launch "*) test -f session && test ! -f launch_failed ;;
     "dbus-send --system "*Unfreeze) echo RUNNING > container ;;
-    "/custom path/adb devices")
-        echo List of devices attached
-        if test -f adb; then cat adb; fi ;;
-    "/custom path/adb disconnect "*) . ./disconnect ;;
     "/custom path/adb connect "*) echo "$2" > address ;;
     "/custom path/adb -s "*)
         test "$2" = "$(cat address)"
@@ -552,73 +501,6 @@ esac"#,
             let result = waydroid.ensure_running(true, &mut false, limit).await;
             assert!(
                 matches!(&result, Err(EnvError::TimedOut { what, .. }) if what == "`waydroid status`"),
-                "{result:?}"
-            );
-        }
-
-        #[tokio::test]
-        async fn adb_state() {
-            const DISCONNECT: &str = "/custom path/adb disconnect 192.168.240.112:5555\n";
-            let still_offline = "still offline after `adb disconnect`";
-            for (state, disconnect, calls, error) in [
-                ("192.168.240.112:5555\tdevice", "exit 2", "", None),
-                ("192.168.240.112:55550\toffline", "exit 2", "", None),
-                (
-                    "192.168.240.112:5555\tunauthorized",
-                    "exit 2",
-                    "",
-                    Some("allow USB debugging"),
-                ),
-                (
-                    "192.168.240.112:5555\toffline\r",
-                    ": > adb",
-                    DISCONNECT,
-                    None,
-                ),
-                (
-                    "192.168.240.112:5555\toffline",
-                    "exit 0",
-                    DISCONNECT,
-                    Some(still_offline),
-                ),
-                (
-                    "192.168.240.112:5555\toffline",
-                    "echo no such device; exit 7",
-                    DISCONNECT,
-                    Some("(exit status: 7): no such device"),
-                ),
-                // Someone else was faster.
-                (
-                    "192.168.240.112:5555\toffline",
-                    ": > adb; exit 7",
-                    DISCONNECT,
-                    None,
-                ),
-            ] {
-                let fake = Fake::running("RUNNING", "192.168.240.112");
-                fake.write("adb", state);
-                fake.write("disconnect", disconnect);
-                let result = fake.ensure_running(false, LONG).await;
-                match (result, error) {
-                    (Ok(result), None) => assert_eq!(result, ready(false)),
-                    (Err(error), Some(expected)) => {
-                        let error = error.to_string();
-                        assert!(error.contains(expected), "{error}");
-                    }
-                    (result, _) => panic!("{state:?}, {disconnect:?}: {result:?}"),
-                }
-                assert_eq!(fake.calls(), calls);
-            }
-        }
-
-        #[tokio::test]
-        async fn hanging_adb() {
-            let fake = Fake::running("RUNNING", "192.168.240.112");
-            fake.write("adb", "192.168.240.112:5555\toffline");
-            fake.write("disconnect", "exec sleep 10");
-            let result = fake.ensure_running(false, Duration::from_secs(2)).await;
-            assert!(
-                matches!(&result, Err(EnvError::TimedOut { what, .. }) if what == "adb"),
                 "{result:?}"
             );
         }

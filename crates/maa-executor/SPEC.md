@@ -85,7 +85,9 @@ enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 
 调用方确保设备地址非空，并且只为有环境的设备安排启动或停止环境。`DeviceKind` 限定控制器的选择。`Generic` 和 Waydroid 使用普通 ADB，PlayCover 使用 PlayTools，AVD、MuMu 和雷电可选各自的增强控制器或普通 ADB。执行器将完整的 `Connection` 交给 Worker。具体类型见 [maa-run-types](../maa-run-types/SPEC.md#设备与连接)。
 
-Waydroid 的 ADB 地址由环境提供。AVD 有 `launch` 时，`name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。没有 `launch` 时只连接已有设备。
+Waydroid 的 `adb_path` 由调用方传入，ADB 地址从 `waydroid status` 获取。启动会话和打开游戏时，执行器不检查 ADB 连接状态，也不主动断开已有连接。
+
+AVD 有 `launch` 时，`name` 是虚拟设备名，`emulator` 是模拟器可执行文件的路径，`args` 是启动它时附加的参数，地址必须是 `emulator-N`，其中 `N` 是控制台的端口，为偶数。没有 `launch` 时只连接已有设备。
 
 Windows 上的 MuMu 和雷电用 `manager` 指定管理程序，用 `index` 指定实例。MuMu 的 ADB 地址由 MuMuManager 提供。雷电的地址为 `emulator-N`，其中 `N = 5554 + 2 × index`。启用雷电截图增强时，执行器将该实例的进程 ID 传给 MaaCore。
 
@@ -164,7 +166,7 @@ flowchart TB
 
 ### 直接连接
 
-不启动环境且会话没有 `login` 时（例如 `start_game: false`），执行层假定游戏已经打开，直接连接。此时不等待 Android 启动，不解冻 Waydroid，不清理离线 ADB 连接，也不预先探测 PlayTools 端口。`close_game` 仍独立生效。
+不启动环境且会话没有 `login` 时（例如 `start_game: false`），执行层假定游戏已经打开，直接连接。此时不等待 Android 启动，不解冻 Waydroid，也不预先探测 PlayTools 端口。`close_game` 仍独立生效。
 
 每次连接只查询一次所需的运行时参数。Waydroid 读取 IP，MuMu 读取 ADB 地址，雷电读取进程 ID。指定了名称的 AVD 核对端口对应的实例名。查询失败、参数缺失或实例不符时立即报错，不轮询或尝试恢复。参数齐全后，能否连接由控制器判断。
 

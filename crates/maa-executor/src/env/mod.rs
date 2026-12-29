@@ -85,11 +85,6 @@ pub enum EnvError {
     Manager(String),
     #[error("unexpected output of `waydroid status`: {0}")]
     UnexpectedStatus(String),
-    #[error("adb cannot use the Waydroid device {address}: {reason}")]
-    Adb {
-        address: String,
-        reason: &'static str,
-    },
 }
 
 type Result<T, E = EnvError> = std::result::Result<T, E>;

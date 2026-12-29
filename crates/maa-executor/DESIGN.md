@@ -44,7 +44,7 @@ Fight       start → 消息 → Finished
 
 设备决定如何打开和关闭游戏。默认由 MaaCore 的 `StartUp` 和 `CloseDown` 完成。PlayCover 的连接端口在游戏打开后才可用，因此由执行器先打开应用，关闭仍交给 PlayTools。
 
-Waydroid 在已有会话中用 `waydroid app launch` 打开游戏，让依赖游戏窗口的控制器可以连接。MaaCore 的 `StartUp` 仍可启动游戏，保留切号失败后重启的能力。切号和重登可以复用连接。单独关闭游戏用当前会话的 ADB 地址执行 `am force-stop`。
+Waydroid 在已有会话中用 `waydroid app launch` 打开游戏，让依赖游戏窗口的控制器可以连接。MaaCore 的 `StartUp` 仍可启动游戏，保留切号失败后重启的能力。切号和重登可以复用连接。执行器将 `adb_path` 和会话地址交给控制器，只在单独关闭游戏时直接调用 ADB 执行 `am force-stop`。
 
 ### AVD 的识别和停止
 

@@ -1538,7 +1538,6 @@ mod tests {
             let fake = FakeWaydroid::running("FROZEN", "192.168.240.112");
             let env = Environment::Waydroid(fake.waydroid.clone());
             let mut device = program.executor.lock(waydroid_spec(), env).unwrap();
-            fake.write("adb", "192.168.240.112:5555 offline");
             let status = execute(&mut device, plan(&[("", &["a"])])).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
             assert!(
@@ -1634,16 +1633,16 @@ mod tests {
         #[tokio::test]
         async fn stopped_after_a_failed_preparation() {
             let program = Program::new();
-            let unauthorized = "echo 192.168.240.112:5555 unauthorized > adb";
-            let (mut device, fake) = open(&program, &format!("{unauthorized}; {START_WAYDROID}"));
-            let mut plan = plan(&[("", &["a"])]);
+            let (mut device, fake) = open(&program, START_WAYDROID);
+            fake.write("launch_failed", "");
+            let mut plan = plan(&[("login", &["a"])]);
             plan.environment = AUTO;
             let status = execute(&mut device, plan).await;
             assert_eq!(outcome(&status), Outcome::Failed);
-            assert_eq!(states(&status), [[Skipped]]);
+            assert_eq!(states(&status), [[Skipped, Skipped]]);
             let error = only_error(&status);
-            assert!(error.message.contains("allow USB debugging"), "{error:?}");
-            assert_eq!(fake.calls(), format!("{START}{STOP}"));
+            assert!(error.message.contains("waydroid app launch"), "{error:?}");
+            assert_eq!(fake.calls(), format!("{START}{LAUNCH}{STOP}"));
             device.close().await;
         }
 
