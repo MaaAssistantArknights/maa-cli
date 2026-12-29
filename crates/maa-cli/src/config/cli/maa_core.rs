@@ -3,48 +3,25 @@ use maa_config::cli::maa_core::{Channel, Config};
 
 #[derive(Args, Default)]
 pub struct CommonArgs {
-    /// Channel to download prebuilt package
+    /// MaaCore release channel for this command
     ///
-    /// There are three channels of maa-core prebuilt packages,
-    /// stable, beta and alpha.
-    /// The default channel is stable, you can use this flag to change the channel.
-    /// If you want to use the latest features of maa-core,
-    /// you can use beta or alpha channel.
-    /// You can also configure the default channel
-    /// in the cli configure file `$MAA_CONFIG_DIR/cli.toml` with the key `maa_core.channel`.
-    /// Note: the alpha channel is only available for windows.
+    /// Defaults to `core.channel` in `cli.toml`, or stable if unset.
+    /// The alpha channel is available only on Windows.
     pub channel: Option<Channel>,
-    /// Do not install resource
+    /// Skip the base resources bundled with MaaCore
     ///
-    /// By default, resources are shipped with maa-core,
-    /// and we will install them when installing maa-core.
-    /// If you do not want to install resource,
-    /// you can use this flag to disable it.
-    /// You can also configure the default value in the cli configure file
-    /// `$MAA_CONFIG_DIR/cli.toml` with the key `maa_core.component.resource`;
-    /// set it to false to disable installing resource by default.
-    /// This is useful when you want to install maa-core only.
-    /// For my own, I will use this flag to install maa-core,
-    /// because I use the latest resource from github,
-    /// and this flag can avoid the resource being overwritten.
-    /// Note: if you use resources that too new or too old,
-    /// you may encounter some problems.
-    /// Use at your own risk.
+    /// Use only if you manage compatible base resources separately.
+    /// Set `core.components.resource = false` in `cli.toml` to make this permanent.
+    /// This option does not disable the separate MaaResource update.
     #[arg(long)]
     pub no_resource: bool,
-    /// Time to test download speed
+    /// Seconds to test each download mirror
     ///
-    /// There are several mirrors of maa-core prebuilt packages.
-    /// This command will test the download speed of these mirrors,
-    /// and choose the fastest one to download.
-    /// This flag is used to set the time in seconds to test download speed.
-    /// If test time is 0, speed test will be skipped.
+    /// Defaults to `core.test_time` in `cli.toml`, or 3 seconds if unset.
+    /// Set to 0 to skip speed tests.
     #[arg(short, long)]
     pub test_time: Option<u64>,
-    /// URL of api to get version information
-    ///
-    /// This flag is used to set the URL of api to get version information.
-    /// It can also be changed by environment variable `MAA_API_URL`.
+    /// Override the MaaCore version lookup URL (`core.api_url` in `cli.toml`)
     #[arg(long)]
     pub api_url: Option<String>,
 }

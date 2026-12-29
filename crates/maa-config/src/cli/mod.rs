@@ -72,19 +72,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deserialize_example() {
+    fn example_matches_defaults() {
         let config: CLIConfig =
             toml::from_str(include_str!("../../../../examples/cli.toml")).unwrap();
 
-        let expect = CLIConfig {
-            github_proxy: None,
-            core: maa_core::tests::example_config(),
-            cli: maa_cli::tests::example_config(),
-            hot_update: hot_update::tests::example_config(),
-            resource: resource::tests::example_config(),
-        };
-
-        assert_eq!(config, expect);
+        assert_eq!(config, CLIConfig::default());
     }
 
     #[test]

@@ -39,19 +39,21 @@ maa --version
 ```
 
 <details>
-<summary>시험판 설치 또는 설치 경로 지정</summary>
+<summary>설치 경로 지정 또는 시험판 설치</summary>
 
-Linux와 macOS에서는 `--channel`로 업데이트 채널을, `--dir`로 설치 경로를 지정합니다. 다음은 `~/bin`에 시험판을 설치하는 예입니다.
+Linux와 macOS에서는 `--dir`로 설치 경로를 지정합니다. 예를 들어 `~/bin`에 설치하려면 다음 명령을 실행하세요.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --channel beta --dir ~/bin
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --dir ~/bin
 ```
 
-Windows에서는 `install.ps1`을 다운로드한 뒤 `-Channel`과 `-InstallDir`로 업데이트 채널과 설치 경로를 지정합니다.
+Windows에서는 `install.ps1`을 다운로드한 뒤 `-InstallDir`로 설치 경로를 지정합니다.
 
 ```powershell
-.\install.ps1 -Channel beta -InstallDir "C:\Tools"
+.\install.ps1 -InstallDir "C:\Tools"
 ```
+
+시험판을 사용하려면 먼저 해당 버전의 [릴리스 노트](https://github.com/MaaAssistantArknights/maa-cli/releases)를 확인하세요. 위 명령 끝에 Linux와 macOS에서는 `--channel beta`를, Windows에서는 `-Channel beta`를 추가하세요.
 
 </details>
 

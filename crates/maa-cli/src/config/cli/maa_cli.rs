@@ -4,20 +4,19 @@ use maa_config::cli::maa_cli::{Channel, Config};
 #[derive(Args, Default)]
 #[cfg_attr(test, derive(Debug))]
 pub struct CommonArgs {
-    /// Channel to download prebuilt CLI binary
+    /// maa-cli release channel for this command
     ///
-    /// There are three channels of maa-cli prebuilt binary: stable, beta and nightly.
+    /// Defaults to `cli.channel` in `cli.toml`, or stable if unset.
+    /// This setting is independent of the MaaCore channel.
     pub channel: Option<Channel>,
-    /// Url of api to get version information
+    /// Override the maa-cli version lookup URL (`cli.api_url` in `cli.toml`)
     ///
-    /// This flag is used to set the URL of api to get version information.
-    /// Default to <https://github.com/MaaAssistantArknights/maa-cli/raw/version/>.
+    /// Defaults to <https://github.com/MaaAssistantArknights/maa-cli/raw/version/>.
     #[arg(long)]
     pub api_url: Option<String>,
-    /// Url of download to download prebuilt CLI binary
+    /// Override the base URL for maa-cli packages (`cli.download_url` in `cli.toml`)
     ///
-    /// This flag is used to set the URL of download to download prebuilt CLI binary.
-    /// Default to <https://github.com/MaaAssistantArknights/maa-cli/releases/download/>.
+    /// Defaults to <https://github.com/MaaAssistantArknights/maa-cli/releases/download/>.
     #[arg(long)]
     pub download_url: Option<String>,
 }

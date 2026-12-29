@@ -1,66 +1,45 @@
 "$schema" = "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/schemas/cli.schema.json"
 
-# GitHub proxy prefix for accelerating downloads
-# When set, all GitHub releases download URLs (github.com/*/releases/download/*)
-# will be transparently rewritten through this proxy.
-# This affects maa-core, maa-cli self-update, and hot-update downloads.
-# github_proxy = "https://gh-proxy.org/"
+# The settings below match the defaults. Keep only the ones you want to change.
 
-# Configurations for MaaCore installation and update
+# Optional proxy for downloads from GitHub Releases. Use only a proxy you trust.
+# github_proxy = "https://proxy.example.com/"
+
+# MaaCore installation and updates (maa install, maa update)
 [core]
-# Update channel of MaaCore, can be "Alpha", "Beta" or "Stable"
-channel = "Beta"
-# Time to test the speed of mirrors, in seconds, set to 0 to disable the test
-# Default value is 3, smaller value if you have a fast network
-test_time = 0
-# URL of the MaaCore version API, used to get the latest version of MaaCore,
-# leave it empty to use the default URL
-api_url = "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api/version/"
+channel = "Stable"  # Stable, Beta, or Alpha (Windows only)
+test_time = 3  # Seconds per mirror. Set to 0 to skip speed tests.
+api_url = "https://api.maa.plus/MaaAssistantArknights/api/version/"
 
-# Configurations for whether to install given components of MaaCore
 [core.components]
-library = true  # Whether to install libraries of MaaCore
-resource = true  # Whether to install resources of MaaCore
+library = true
+resource = true  # Base resources bundled with MaaCore
 
-# Configurations for maa-cli self update
+# maa-cli updates (maa self update)
 [cli]
-# Update channel of maa-cli, can be "Nightly", "Beta" or "Stable"
-channel = "Nightly"
-# URL of the maa-cli version API, used to get the latest version of maa-cli.
-api_url = "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/maa-cli@vversion/"
-# URL to download latest version of maa-cli, leave it empty to use the default URL.
+channel = "Stable"  # Stable, Beta, or Nightly
+api_url = "https://github.com/MaaAssistantArknights/maa-cli/raw/version/"
 download_url = "https://github.com/MaaAssistantArknights/maa-cli/releases/download/"
 
-# Configurations for whether to install given components of maa-cli
 [cli.components]
-binary = false  # Whether to install binary of maa-cli
+binary = true
 
-# Configurations for hot update of resource
-# Note: this is different from `core.components.resource`, this is for hot update of resource
-# while this is hot update resource of MaaCore
-# You cannot use this to hot update without any base resource
+# Additional game resources from MaaResource
 [resource]
-auto_update = true  # Whether to auto update resource each time run maa task
-warn_on_update_failure = true  # Whether to warn on update failure instead of panic
-# Configurations for the resource source
+auto_update = false  # Set to true to check for updates before running tasks.
+warn_on_update_failure = false  # Set to true to continue with local resources if the update fails.
+
 [resource.source]
 type = "git"
-backend = "git"  # Git implementation, can be `git` (the installed command) or `gix` (built-in)
-branch = "main"  # Branch of remote resource repository, omit it to use the default branch
-# URL of remote resource repository, leave it empty to use the default URL
+backend = "git"  # Use system Git if available. Set to "gix" to always use the built-in client.
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
-# Or you can use ssh to clone the repository
+# Omit branch to follow the repository's default branch.
+# branch = "main"
+# To use SSH, replace the HTTPS URL above with the SSH URL below.
 # url = "git@github.com:MaaAssistantArknights/MaaResource.git"
-# `ssh` uses the default keys and the keys in ssh-agent, set `ssh_key` to use another key
 # ssh_key = "~/.ssh/id_ed25519"
-# If the key is encrypted, `ssh` asks for the passphrase, use ssh-agent to avoid it
 
-# Configurations for hot update of activity and resource files
-# Note: this is different from `resource`, this is for hot update of activity files
-# and resource files from MAA API, while `resource` is for resource repository
+# Event data and urgent resource fixes are checked separately from MaaResource.
 [hot_update]
-# URL of the hot update API, used to get activity and hot update resource files
-api_url = "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api"
-# Check interval in seconds, files will be re-downloaded if older than this interval
-# Set to 0 to disable caching and always download
-check_interval = 3600
+api_url = "https://api.maa.plus/MaaAssistantArknights/api"
+check_interval = 600  # Seconds between checks. Set to 0 to check every time.

@@ -39,19 +39,21 @@ maa --version
 ```
 
 <details>
-<summary>安裝預發行版或指定安裝目錄</summary>
+<summary>指定安裝目錄或安裝預發行版</summary>
 
-在 Linux 和 macOS 上，用 `--channel` 指定更新通道，用 `--dir` 指定安裝目錄。例如，將預發行版安裝到 `~/bin`：
+在 Linux 和 macOS 上，用 `--dir` 指定安裝目錄。例如，安裝到 `~/bin`：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --channel beta --dir ~/bin
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --dir ~/bin
 ```
 
-在 Windows 上，下載 `install.ps1` 後用 `-Channel` 和 `-InstallDir` 指定更新通道和安裝目錄：
+在 Windows 上，下載 `install.ps1` 後，用 `-InstallDir` 指定安裝目錄：
 
 ```powershell
-.\install.ps1 -Channel beta -InstallDir "C:\Tools"
+.\install.ps1 -InstallDir "C:\Tools"
 ```
+
+如需試用預發行版，請先查看對應版本的[發行說明](https://github.com/MaaAssistantArknights/maa-cli/releases)。在上述指令末尾加上 `--channel beta`（Linux、macOS）或 `-Channel beta`（Windows）即可選擇 Beta 通道。
 
 </details>
 

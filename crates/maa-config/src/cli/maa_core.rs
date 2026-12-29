@@ -134,20 +134,8 @@ impl Default for Components {
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-pub mod tests {
+mod tests {
     use super::*;
-
-    pub fn example_config() -> Config {
-        Config {
-            channel: Channel::Beta,
-            test_time: 0,
-            api_url: "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api/version/".to_string(),
-            components: Components {
-                library: true,
-                resource: true,
-            },
-        }
-    }
 
     #[test]
     fn channel_spellings_and_api_urls() {

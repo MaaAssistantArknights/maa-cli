@@ -2,7 +2,7 @@
 
 运行任务需要两个组件。maa-cli 提供命令行工具 `maa`，负责读取配置和安排任务。MaaCore 负责识别游戏画面和操作设备，运行时需要配套的游戏资源。
 
-本指南适用于 maa-cli 0.8。如果稳定版仍为 0.7，请选择 `beta` 通道。已有 0.7 配置的用户可先查阅[升级指南](09-migration.md)。
+本指南适用于 maa-cli 0.8。已有 0.7 配置的用户请先查阅[升级指南](09-migration.md)。
 
 ## 安装 maa-cli
 
@@ -10,41 +10,30 @@
 
 ### 安装脚本
 
-脚本默认安装稳定版。如需安装预发行版，请直接使用对应平台的 `beta` 命令。
+安装脚本默认下载最新稳定版。
 
 #### Linux 和 macOS
 
 Linux 预编译包要求 glibc 2.39 或更高版本（如 Ubuntu 24.04）。可用 `ldd --version` 查看本机版本。glibc 版本较低时，建议使用 [Homebrew](#包管理器) 或[从源码编译](#从源码编译)。
 
-以下命令安装稳定版。
+在终端中执行：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash
 ```
 
-安装预发行版时，通过 `--channel` 选择 `beta` 通道。
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --channel beta
-```
-
-默认安装目录为 `~/.local/bin`。在脚本参数中加上 `--dir ~/bin` 可改为安装到 `~/bin`。如果安装目录不在 `PATH` 中，请按脚本提示将其加入 `PATH`。
+默认安装目录为 `~/.local/bin`。如果该目录不在 `PATH` 中，请按脚本提示将其加入 `PATH`。
 
 #### Windows
 
-在 PowerShell 中下载 `install.ps1`。
+在 PowerShell 中执行：
 
 ```powershell
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.ps1" -OutFile install.ps1
+.\install.ps1
 ```
 
-运行 `.\install.ps1` 安装稳定版。安装预发行版时，使用 `-Channel` 选项。
-
-```powershell
-.\install.ps1 -Channel beta
-```
-
-默认安装目录为 `%LOCALAPPDATA%\Programs\maa-cli`，可通过 `-InstallDir "C:\Tools"` 指定其他目录。脚本会将安装目录加入用户的 `PATH`，重新打开终端后生效。
+默认安装目录为 `%LOCALAPPDATA%\Programs\maa-cli`。脚本会将安装目录加入用户的 `PATH`，重新打开终端后生效。
 
 #### 验证安装
 
@@ -52,7 +41,26 @@ Invoke-WebRequest -Uri "https://raw.githubusercontent.com/MaaAssistantArknights/
 maa --version
 ```
 
-此命令只检查命令行工具。确认版本号以 `0.8.` 开头后，继续[安装 MaaCore](#安装-maacore)。
+看到 maa-cli 的版本号后，继续[安装 MaaCore](#安装-maacore)。
+
+<details>
+<summary>指定安装目录或安装预发行版</summary>
+
+在 Linux 和 macOS 上，用 `--dir` 指定安装目录。例如，安装到 `~/bin`：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --dir ~/bin
+```
+
+在 Windows 上，下载 `install.ps1` 后，用 `-InstallDir` 指定安装目录：
+
+```powershell
+.\install.ps1 -InstallDir "C:\Tools"
+```
+
+如需试用预发行版，请先查看对应版本的[发布说明](https://github.com/MaaAssistantArknights/maa-cli/releases)。在上述命令末尾加上 `--channel beta`（Linux、macOS）或 `-Channel beta`（Windows）即可选择 Beta 通道。
+
+</details>
 
 <details>
 <summary>预编译包支持的平台和测试范围</summary>
@@ -79,7 +87,7 @@ maa --version
 | [AUR][aur] | Arch Linux | `yay -S maa-cli` |
 | [Nix][nix] | Linux、macOS | `nix run nixpkgs#maa-cli -- --help` |
 
-包管理器中的版本可能落后于 GitHub Releases。通过 Homebrew 安装预发行版时，将包名换成 `MaaAssistantArknights/tap/maa-cli-beta`。预发行版和稳定版不能同时安装。
+包管理器中的版本可能落后于 GitHub Releases。Homebrew 的稳定版 `maa-cli` 和预发行版 `maa-cli-beta` 不能同时安装。
 
 winget 安装的命令名为 `maa-cli`，下文的 `maa install` 应写成 `maa-cli install`。Nix 的 `nix run` 只临时运行程序，后续命令中的 `maa` 应替换为 `nix run nixpkgs#maa-cli --`。
 

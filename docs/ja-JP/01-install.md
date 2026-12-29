@@ -39,19 +39,21 @@ maa --version
 ```
 
 <details>
-<summary>プレリリース版の導入とインストール先の指定</summary>
+<summary>インストール先の指定とプレリリース版の導入</summary>
 
-Linux と macOS では `--channel` で更新チャネルを、`--dir` でインストール先を指定します。プレリリース版を `~/bin` に入れる例です。
+Linux と macOS では `--dir` でインストール先を指定します。たとえば、`~/bin` にインストールするには次のコマンドを実行します。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --channel beta --dir ~/bin
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --dir ~/bin
 ```
 
-Windows では `install.ps1` をダウンロードし、`-Channel` と `-InstallDir` で更新チャネルとインストール先を指定します。
+Windows では `install.ps1` をダウンロードし、`-InstallDir` でインストール先を指定します。
 
 ```powershell
-.\install.ps1 -Channel beta -InstallDir "C:\Tools"
+.\install.ps1 -InstallDir "C:\Tools"
 ```
+
+プレリリース版を試す場合は、先に該当バージョンの[リリースノート](https://github.com/MaaAssistantArknights/maa-cli/releases)を確認してください。上のコマンドの末尾に Linux と macOS では `--channel beta`、Windows では `-Channel beta` を追加します。
 
 </details>
 

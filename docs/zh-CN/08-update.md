@@ -21,7 +21,7 @@ MaaCore 和 maa-cli 各自选择更新通道，默认都使用稳定版。
 | MaaCore | `Stable`、`Beta`、`Alpha`（仅 Windows） | `core.channel` |
 | maa-cli | `Stable`、`Beta`、`Nightly`（每日构建） | `cli.channel` |
 
-命令行指定的通道只对本次操作生效。例如，`maa update beta` 更新到 MaaCore 预发行版，`maa self update beta` 更新到 maa-cli 预发行版。两条命令互不影响。
+在命令行指定通道只对本次操作生效。例如，`maa self update beta` 从 Beta 通道更新 maa-cli，不影响 MaaCore，也不会修改 `cli.toml`。
 
 `maa self update` 默认只安装更高的版本。从预发行版回退到版本号较低的稳定版时，需指定 `--force`。
 
@@ -31,12 +31,9 @@ maa self update stable --force
 
 ## 更新设置
 
-更新设置保存在[配置目录](03-profile.md#配置目录)下的 `cli.toml` 中，对所有 profile 生效。未指定的选项沿用默认值。以下配置将 MaaCore 的默认通道设为 `Beta`，并在执行任务前自动更新游戏资源。
+更新设置保存在[配置目录](03-profile.md#配置目录)下的 `cli.toml` 中，对所有 profile 生效。未指定的选项沿用默认值。例如，要在执行任务前自动更新游戏资源，只需添加以下设置：
 
 ```toml
-[core]
-channel = "Beta"
-
 [resource]
 auto_update = true
 ```
@@ -138,7 +135,7 @@ check_interval = 600
 
 不同组件使用不同的下载地址。可根据日志中下载较慢或无法访问的地址调整配置。
 
-- MaaCore 或 maa-cli 的 GitHub Releases 安装包下载缓慢时，可在 `cli.toml` 顶层设置 `github_proxy`。该项必须写在所有表头之前。maa-cli 会在安装包地址前加上指定前缀，例如 `github_proxy = "https://gh-proxy.org/"`。代理可能篡改下载文件，请只使用可信的代理。
+- MaaCore 或 maa-cli 的 GitHub Releases 安装包下载缓慢时，可在 `cli.toml` 顶层设置 `github_proxy`。该项必须写在所有表头之前。maa-cli 会在安装包地址前加上指定前缀。代理可能篡改下载文件，请只使用可信的代理。
 - 无法查询版本时，修改相应组件的 `api_url`。更换安装包下载地址不会改变版本查询地址。
 - MaaResource 下载缓慢时，可将 [Git 仓库地址](#git)换成镜像地址，或改用 [Mirror酱](#mirror酱)。
 

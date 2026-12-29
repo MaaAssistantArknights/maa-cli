@@ -16,12 +16,7 @@ maa self update # 更新 maa-cli 自身
 
 ## 更新通道
 
-MaaCore 和 maa-cli 預設使用穩定版。指令列指定的通道僅對本次更新生效：
-
-```bash
-maa update beta
-maa self update nightly
-```
+MaaCore 和 maa-cli 預設使用穩定版。在指令列指定的通道僅對本次更新生效。例如，`maa self update beta` 會從 Beta 通道更新 maa-cli，不影響 MaaCore，也不會修改 `cli.toml`。
 
 | 元件 | 可選通道 |
 | --- | --- |
@@ -40,12 +35,9 @@ maa self update stable --force
 
 在[設定目錄](03-profile.md#設定目錄)中建立 `cli.toml`，只填寫需要修改的選項。完整設定及註解見[範例設定][example-config]。
 
-例如，預設使用 MaaCore 的 `Beta` 通道，並在執行任務前自動更新資源：
+若要在執行任務前自動更新遊戲資源，請加入以下設定：
 
 ```toml
-[core]
-channel = "Beta"
-
 [resource]
 auto_update = true
 ```
@@ -59,7 +51,7 @@ maa-cli 和資源預設從 GitHub 下載。MaaCore 還提供多個鏡像，下�
 下載 MaaCore 或 maa-cli 較慢時，可在 `cli.toml` 最外層（所有 `[表名]` 之前）設定 `github_proxy`。maa-cli 會在 GitHub 下載網址前加上該前綴。代理伺服器可能竄改下載檔案，請只使用可信任的代理伺服器。
 
 ```toml
-github_proxy = "https://gh-proxy.org/"
+# github_proxy = "https://proxy.example.com/"
 ```
 
 - 資源下載較慢：將 [Git](#git) 的 `url` 改為鏡像儲存庫網址，或改用 [Mirror醬](#mirror醬)。
@@ -111,7 +103,7 @@ MaaCore 內附的資源隨版本發佈。遊戲更新後，新資源會先發布
 type = "git"
 backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
-branch = "main"
+# branch = "main"
 # ssh_key = "~/.ssh/id_ed25519"
 ```
 

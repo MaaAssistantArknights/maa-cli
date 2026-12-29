@@ -39,19 +39,21 @@ maa --version
 ```
 
 <details>
-<summary>Install a prerelease or choose a different directory</summary>
+<summary>Choose an installation directory or install a prerelease</summary>
 
-On Linux and macOS, use `--channel` to choose a release channel and `--dir` to set the installation directory. For example, to install the beta in `~/bin`:
+On Linux and macOS, use `--dir` to set the installation directory. For example, to install in `~/bin`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --channel beta --dir ~/bin
+curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash -s -- --dir ~/bin
 ```
 
-On Windows, download `install.ps1`, then use `-Channel` and `-InstallDir`:
+On Windows, download `install.ps1`, then use `-InstallDir` to set the installation directory:
 
 ```powershell
-.\install.ps1 -Channel beta -InstallDir "C:\Tools"
+.\install.ps1 -InstallDir "C:\Tools"
 ```
+
+To try a prerelease, check the [release notes](https://github.com/MaaAssistantArknights/maa-cli/releases) first. Append `--channel beta` on Linux and macOS or `-Channel beta` on Windows to the command above.
 
 </details>
 

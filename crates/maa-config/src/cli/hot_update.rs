@@ -76,17 +76,10 @@ impl Config {
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-pub mod tests {
+mod tests {
     use std::time::Duration;
 
     use super::*;
-
-    pub fn example_config() -> Config {
-        Config {
-            api_url: "https://cdn.jsdelivr.net/gh/MaaAssistantArknights/MaaRelease@main/MaaAssistantArknights/api".to_string(),
-            check_interval: 3600, // 1 hour
-        }
-    }
 
     #[test]
     fn check_interval_zero_disables_cache() {

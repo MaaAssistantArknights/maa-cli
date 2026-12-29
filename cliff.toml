@@ -57,6 +57,12 @@ body = """
 
 ## {{ self::version_title()  }}
 
+{% if version and version is containing("-beta.") -%}
+**安装最新 Beta 版**　已通过脚本安装 maa-cli 的用户可运行 `maa self update beta`。首次安装请参阅[安装指南]({{ self::remote_url() }}/blob/{{ version }}/docs/zh-CN/01-install.md)。在 Linux 和 macOS 上，将安装命令末尾的 `| bash` 换成 `| bash -s -- --channel beta`。在 Windows 上，下载脚本后运行 `.\\install.ps1 -Channel beta`。
+
+**Install the latest beta**　If you installed maa-cli with the installer script, run `maa self update beta`. For a [new installation]({{ self::remote_url() }}/blob/{{ version }}/docs/en-US/01-install.md) on Linux or macOS, replace the final `| bash` with `| bash -s -- --channel beta`. On Windows, download the script and run `.\\install.ps1 -Channel beta`.
+
+{% endif -%}
 {% for group, commits in commits | group_by(attribute="group") -%}
     {%- if commits | length > 0 -%}
         ### {{ group | striptags | trim | upper_first }}\n

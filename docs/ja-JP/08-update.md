@@ -16,12 +16,7 @@ maa self update # maa-cli 本体を更新
 
 ## 更新チャネル
 
-MaaCore と maa-cli は既定で安定版を使います。コマンドラインで指定したチャネルは今回の更新にのみ適用されます。
-
-```bash
-maa update beta
-maa self update nightly
-```
+MaaCore と maa-cli は既定で安定版を使います。コマンドラインで指定したチャネルは今回の更新にのみ適用されます。たとえば、`maa self update beta` は Beta チャネルから maa-cli を更新します。MaaCore や `cli.toml` に変更はありません。
 
 | コンポーネント | チャネル |
 | --- | --- |
@@ -40,12 +35,9 @@ maa self update stable --force
 
 [設定ディレクトリ](03-profile.md#設定ディレクトリ)に `cli.toml` を作成し、変更する項目だけを書きます。全項目と説明は[設定例][example-config]を参照してください。
 
-MaaCore の既定チャネルを `Beta` にし、タスク実行前にリソースを自動更新する例です。
+タスクの実行前にゲームリソースを自動更新するには、次の設定を追加します。
 
 ```toml
-[core]
-channel = "Beta"
-
 [resource]
 auto_update = true
 ```
@@ -59,7 +51,7 @@ maa-cli とリソースは既定で GitHub からダウンロードします。M
 MaaCore や maa-cli のダウンロードが遅い場合は `cli.toml` の最上位（すべての `[テーブル名]` より前）に `github_proxy` を設定できます。GitHub のダウンロード URL の先頭にこの値が付きます。ファイルが改ざんされるおそれがあるため、信頼できるプロキシだけを使ってください。
 
 ```toml
-github_proxy = "https://gh-proxy.org/"
+# github_proxy = "https://proxy.example.com/"
 ```
 
 - リソースが遅い場合：[Git](#git) の `url` をミラーの URL に変更するか、[MirrorChyan](#mirrorchyan) を使います。
@@ -111,7 +103,7 @@ MaaCore 付属リソースは本体と同時に配布されます。ゲーム更
 type = "git"
 backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
-branch = "main"
+# branch = "main"
 # ssh_key = "~/.ssh/id_ed25519"
 ```
 
