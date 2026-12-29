@@ -181,20 +181,19 @@ macro_rules! task {
                 $($(@$marker)? ($(#[$doc])* $field: $ty $(=> $key)?))*
             }
 
-            impl From<Params> for TaskParams {
-                fn from(params: Params) -> Self {
-                    $name {
-                        enable: params.enable,
-                        $($field: params.$field,)*
-                        $($($context: None,)*)?
-                        extra: params.extra,
-                    }.into()
-                }
-            }
-
             impl crate::Parameters for Params {
                 type Inputs = Inputs;
                 const KIND: maa_types::TaskType = maa_types::TaskType::$name;
+
+                fn into_task_params(self, base: &std::path::Path) -> maa_str_ext::Result<TaskParams> {
+                    use crate::field::into_value;
+                    Ok($name {
+                        enable: into_value(self.enable, base)?,
+                        $($field: into_value(self.$field, base)?,)*
+                        $($($context: None,)*)?
+                        extra: self.extra,
+                    }.into())
+                }
 
                 fn merge(&mut self, other: &Self) {
                     use crate::field::{FieldType, merge};

@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 maa-question = { workspace = true, features = ["serde"], optional = true }
+maa-str-ext = { workspace = true, optional = true }
 maa-types = { workspace = true }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
@@ -20,7 +21,7 @@ yaml_serde = { workspace = true }
 
 [features]
 default = []
-template = ["dep:maa-question", "dep:serde_path_to_error"]
+template = ["dep:maa-question", "dep:maa-str-ext", "dep:serde_path_to_error"]
 schema = ["dep:schemars", "maa-question?/schema"]
 
 [lints]

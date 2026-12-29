@@ -1,19 +1,68 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::Path};
 
+use maa_str_ext::ToUtf8String;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::{Map, Value};
 
-use crate::{PROFILE_PARAMS, ParadoxList};
+use crate::{CopilotEntry, PROFILE_PARAMS, ParadoxEntry, ParadoxList, TaskPath};
 
 pub(crate) trait FieldType: Clone {
+    fn into_value(self, _base: &Path) -> maa_str_ext::Result<Self> {
+        Ok(self)
+    }
+
     fn merge(&mut self, other: &Self) {
         self.clone_from(other);
     }
 }
 
-impl<T: crate::InputSpec + Clone> FieldType for T {}
-impl<T: Clone> FieldType for Vec<T> {}
-impl FieldType for ParadoxList {}
+impl FieldType for String {}
+impl FieldType for bool {}
+impl FieldType for i32 {}
+impl FieldType for crate::Threshold {}
+impl<const MIN: i32, const MAX: i32> FieldType for crate::BoundedInt<MIN, MAX> {}
+impl FieldType for crate::StartingOperator {}
+impl FieldType for crate::AdditionalOperator {}
+impl FieldType for crate::ProgressPlan {}
+
+impl FieldType for TaskPath {
+    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
+        Ok(Self(self.resolve(base).to_utf8_string()?))
+    }
+}
+
+impl<T: FieldType> FieldType for Vec<T> {
+    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
+        self.into_iter().map(|v| v.into_value(base)).collect()
+    }
+}
+
+impl FieldType for CopilotEntry {
+    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
+        Ok(Self {
+            filename: self.filename.into_value(base)?,
+            ..self
+        })
+    }
+}
+
+impl FieldType for ParadoxEntry {
+    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
+        Ok(Self {
+            filename: self.filename.into_value(base)?,
+            ..self
+        })
+    }
+}
+
+impl FieldType for ParadoxList {
+    fn into_value(self, base: &Path) -> maa_str_ext::Result<Self> {
+        match self {
+            Self::Paths(paths) => paths.into_value(base).map(Self::Paths),
+            Self::Entries(entries) => entries.into_value(base).map(Self::Entries),
+        }
+    }
+}
 
 impl<K: Ord + Clone, V: Clone> FieldType for BTreeMap<K, V> {
     fn merge(&mut self, other: &Self) {
@@ -34,6 +83,13 @@ impl FieldType for Map<String, Value> {
             }
         }
     }
+}
+
+pub(crate) fn into_value<T: FieldType>(
+    field: Option<T>,
+    base: &Path,
+) -> maa_str_ext::Result<Option<T>> {
+    field.map(|value| value.into_value(base)).transpose()
 }
 
 pub(crate) fn merge<T: FieldType>(current: &mut Option<T>, other: &Option<T>) {

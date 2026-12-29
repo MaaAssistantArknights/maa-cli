@@ -1,9 +1,44 @@
 //! Scalar task parameters. MaaCore reads these integers as C++ int.
 
-use std::{fmt, str::FromStr};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    str::FromStr,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
+
+/// A UTF-8 file reference in a task.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TaskPath(pub String);
+
+impl TaskPath {
+    /// Expands a relative path, preserving empty and absolute paths.
+    pub fn resolve(&self, base: &Path) -> PathBuf {
+        if self.0.is_empty() {
+            PathBuf::new()
+        } else {
+            base.join(&self.0)
+        }
+    }
+}
+
+impl FromStr for TaskPath {
+    type Err = std::convert::Infallible;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self(value.to_owned()))
+    }
+}
+
+impl fmt::Display for TaskPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 /// An integer in the inclusive range accepted by a task parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -169,6 +204,9 @@ macro_rules! numeric_enum {
         }
 
         #[cfg(feature = "template")]
+        impl crate::field::FieldType for $name {}
+
+        #[cfg(feature = "template")]
         impl crate::InputSpec for $name {
             type Fields = crate::Ask<crate::IntTag, Self>;
         }
@@ -209,6 +247,9 @@ macro_rules! string_enum {
                 f.write_str(match self { $(Self::$variant => string_enum!(@wire $variant $($wire)?)),+ })
             }
         }
+
+        #[cfg(feature = "template")]
+        impl crate::field::FieldType for $name {}
 
         #[cfg(feature = "template")]
         impl crate::InputSpec for $name {

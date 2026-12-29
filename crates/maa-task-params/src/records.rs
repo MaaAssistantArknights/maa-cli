@@ -3,7 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use serde_json::{Map, Value};
 
-use crate::BoundedInt;
+use crate::{BoundedInt, TaskPath};
 
 parameter_struct! { @values
     /// A plan in a Copilot task. MaaCore derives the navigation code from the file by default.
@@ -11,7 +11,7 @@ parameter_struct! { @values
         id: i32,
         is_raid: bool,
     }
-    pub filename: String,
+    pub filename: TaskPath,
     /// The protocol accepts either a missing override or an explicit null.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(schema_with = "navigation_override"))]
@@ -51,7 +51,7 @@ parameter_struct! { @values
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ParadoxEntry {
     pub id: i32,
-    pub filename: String,
+    pub filename: TaskPath,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -61,7 +61,7 @@ pub struct ParadoxEntry {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum ParadoxList {
-    Paths(Vec<String>),
+    Paths(Vec<TaskPath>),
     Entries(Vec<ParadoxEntry>),
 }
 

@@ -2495,6 +2495,7 @@ name = "maa-task-params"
 version = "0.1.0"
 dependencies = [
  "maa-question",
+ "maa-str-ext",
  "maa-types",
  "schemars",
  "serde",

@@ -11,7 +11,7 @@ use maa_question::{Confirm, Resolver};
 use maa_str_ext::ToUtf8String;
 use maa_task_params::{
     Copilot, CopilotEntry, FormationIndex, ParadoxCopilot, ParadoxList, PositiveCount, SSSCopilot,
-    SupportUnitUsage,
+    SupportUnitUsage, TaskPath,
 };
 use prettytable::{Table, format, row};
 use reqwest::{Client, StatusCode};
@@ -73,7 +73,7 @@ impl RaidMode {
     ) {
         let mut push_stage = |is_raid| {
             stage_list.push(CopilotEntry {
-                filename: filename.to_owned(),
+                filename: TaskPath(filename.to_owned()),
                 is_raid: Some(is_raid),
                 ..Default::default()
             });
@@ -409,7 +409,7 @@ impl SSSCopilotParams {
         wait_for_confirmation(resolver, "set up your formation")?;
 
         Ok(SSSCopilot {
-            filename: Some(file.as_path().to_utf8_string()?),
+            filename: Some(TaskPath(file.as_path().to_utf8_string()?)),
             loop_times: Some(self.loop_times),
             ..Default::default()
         })
@@ -671,7 +671,7 @@ impl ParadoxCopilotParams {
 
         let files = copilot_files
             .into_iter()
-            .map(|(file, _)| file.to_utf8_string());
+            .map(|(file, _)| file.to_utf8_string().map(TaskPath));
         Ok(ParadoxCopilot {
             list: Some(ParadoxList::Paths(files.collect::<Result<_, _>>()?)),
             ..Default::default()
@@ -774,7 +774,7 @@ mod tests {
             .map(|stage| {
                 assert!(stage.nav_name_override.is_none());
                 (
-                    Path::new(&stage.filename)
+                    Path::new(&stage.filename.0)
                         .file_name()
                         .unwrap()
                         .to_str()
@@ -848,7 +848,7 @@ mod tests {
         assert_eq!(
             stages
                 .iter()
-                .map(|s| (s.filename.as_str(), s.is_raid.unwrap()))
+                .map(|s| (s.filename.0.as_str(), s.is_raid.unwrap()))
                 .collect::<Vec<_>>(),
             [
                 ("EX-1", false),
@@ -873,13 +873,13 @@ mod tests {
         }
 
         let stage = |is_raid| CopilotEntry {
-            filename: "a.json".into(),
+            filename: TaskPath("a.json".into()),
             is_raid: Some(is_raid),
             ..Default::default()
         };
         let loops = PositiveCount::try_from(3).unwrap();
         let single = append_copilot_params(Copilot::default(), vec![stage(false)], false, loops);
-        assert_eq!(single.filename.as_deref(), Some("a.json"));
+        assert_eq!(single.filename, Some(TaskPath("a.json".into())));
         assert_eq!(single.loop_times, Some(loops));
         assert!(single.copilot_list.is_none());
 
@@ -984,7 +984,7 @@ mod tests {
             assert_eq!(params.formation, Some(expected_formation));
             match expected_list {
                 None => {
-                    assert_eq!(params.filename.as_deref(), Some(uris[0].as_str()));
+                    assert_eq!(params.filename, Some(TaskPath(uris[0].clone())));
                     assert_eq!(params.loop_times, Some(PositiveCount::MIN));
                     assert!(params.copilot_list.is_none());
                 }
@@ -1170,7 +1170,7 @@ mod tests {
             dir.path(),
         )
         .unwrap();
-        assert_eq!(params.filename.as_deref(), Some(sss.as_str()));
+        assert_eq!(params.filename, Some(TaskPath(sss)));
         assert_eq!(params.loop_times.unwrap().get(), 3);
 
         for value in [
@@ -1235,7 +1235,10 @@ mod tests {
             uri_list: vec!["rel.json".to_owned(), abs.clone()],
         };
         let list = run_paradox(params, &cache).unwrap().list.unwrap();
-        assert_eq!(list, ParadoxList::Paths(vec![uri(&rel), abs]));
+        assert_eq!(
+            list,
+            ParadoxList::Paths(vec![TaskPath(uri(&rel)), TaskPath(abs)])
+        );
     }
 
     #[test]
@@ -1291,7 +1294,7 @@ mod tests {
             panic!("Not a SSSCopilot command")
         };
         let params = run_sss(params, dir.path()).unwrap();
-        assert_eq!(params.filename.as_deref(), Some(path.as_str()));
+        assert_eq!(params.filename, Some(TaskPath(path)));
         assert_eq!(params.loop_times.unwrap().get(), 3);
     }
 
@@ -1313,6 +1316,9 @@ mod tests {
             panic!("Not a ParadoxCopilot command")
         };
         let params = run_paradox(params, &cache).unwrap();
-        assert_eq!(params.list.unwrap(), ParadoxList::Paths(vec![p1, p2]));
+        assert_eq!(
+            params.list.unwrap(),
+            ParadoxList::Paths(vec![TaskPath(p1), TaskPath(p2)])
+        );
     }
 }

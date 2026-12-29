@@ -3,7 +3,6 @@ use std::{collections::BTreeMap, fmt, path::Path};
 use jiff::{Timestamp, tz};
 use maa_question::Resolver;
 use maa_run_types::{Login, SessionPlan, TaskPlan};
-use maa_str_ext::ToUtf8String;
 use maa_task_params::{Parameters, TaskParams};
 use maa_types::{ClientType, TaskType};
 
@@ -354,20 +353,14 @@ impl Evaluation<'_> {
                 answers.pop(),
             ))));
         }
-        let mut params: TaskParams = params.into();
-        let dir =
-            std::cell::LazyCell::new(|| self.args.config_dir.join(P::KIND.to_str().to_lowercase()));
-        params
-            .resolve_paths(|filename| {
-                if !filename.is_empty() && Path::new(filename).is_relative() {
-                    *filename = dir.join(&*filename).to_utf8_string()?;
-                }
-                Ok(())
-            })
-            .map_err(|source| EvaluateError::Filename {
-                task: location,
-                source,
-            })?;
+        let dir = self.args.config_dir.join(P::KIND.to_str().to_lowercase());
+        let mut params =
+            params
+                .into_task_params(&dir)
+                .map_err(|source| EvaluateError::Filename {
+                    task: location,
+                    source,
+                })?;
         params
             .validate()
             .map_err(|reason| EvaluateError::Parameters {
@@ -996,6 +989,29 @@ tasks:
         assert_eq!(
             json!(tasks[3].params.as_params())["filename"],
             "unknown.json"
+        );
+    }
+
+    #[test]
+    fn paths_are_resolved_after_overrides_and_answers() {
+        let file = "
+version: 2
+tasks:
+  - type: Copilot
+    params: { filename: default.json }
+    overrides:
+      - if: { weekdays: [Tue], timezone: Game }
+        params: { filename: tuesday.json }
+    inputs: { operbox_data_path: { id: box, type: string } }
+";
+        let plan = sessions(&Run::new(file).answer("box", "operators.json").batch());
+        let dir = Path::new("/config").join("copilot");
+        assert_eq!(
+            json!(plan[0].tasks[0].params.as_params()),
+            json!({
+                "filename": dir.join("tuesday.json"),
+                "operbox_data_path": dir.join("operators.json"),
+            })
         );
     }
 
