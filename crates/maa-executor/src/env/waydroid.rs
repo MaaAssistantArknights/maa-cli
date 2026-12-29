@@ -1,6 +1,7 @@
 use std::{net::Ipv4Addr, time::Duration};
 
 use log::info;
+use maa_run_types::Controller;
 use maa_types::ClientType;
 use tokio::{
     process::Command,
@@ -8,7 +9,7 @@ use tokio::{
 };
 
 use super::{
-    EnvError, Result,
+    CloseAction, DeviceBackend, EnvError, Result, Step, Target,
     process::{Process, Programs, run},
 };
 
@@ -23,8 +24,60 @@ pub(crate) struct Waydroid {
     pub(super) adb: String,
 }
 
+impl DeviceBackend for Waydroid {
+    fn target(&self) -> Step<'_, Target> {
+        Box::pin(async {
+            Ok(Target::Waydroid {
+                address: self.address().await?,
+            })
+        })
+    }
+
+    fn ensure_env<'a>(&'a self, allow_start: bool, started: &'a mut bool) -> Step<'a, Target> {
+        Box::pin(async move {
+            let address = self
+                .ensure_running(allow_start, started, super::START_LIMIT)
+                .await?;
+            Ok(Target::Waydroid { address })
+        })
+    }
+
+    fn start_game(&self, client: ClientType) -> Step<'_, bool> {
+        Box::pin(async move {
+            let launch = self.waydroid(&["app", "launch", client.to_package()]);
+            super::limited(super::START_LIMIT, "the game to start", run(launch)).await?;
+            Ok(false)
+        })
+    }
+
+    fn prepare_connection<'a>(&'a self, controller: &'a Controller) -> Step<'a> {
+        Box::pin(async move {
+            if let Controller::Adb(controller) = controller {
+                self.prepare_adb(&controller.adb.address).await?;
+            }
+            Ok(())
+        })
+    }
+
+    fn close_game(&self, client: ClientType) -> Step<'_, (Target, CloseAction)> {
+        Box::pin(async move {
+            let address = self.address().await?;
+            self.force_stop(&address, client).await?;
+            Ok((Target::Waydroid { address }, CloseAction::Closed))
+        })
+    }
+
+    fn stop_env(&self) -> Step<'_> {
+        Box::pin(super::limited(
+            super::STOP_LIMIT,
+            "the Waydroid session to stop",
+            self.stop(),
+        ))
+    }
+}
+
 impl Waydroid {
-    pub async fn ensure_running(
+    async fn ensure_running(
         &self,
         start: bool,
         started: &mut bool,
@@ -42,7 +95,7 @@ impl Waydroid {
     }
 
     /// Reads the current address without waiting for boot or waking up the container.
-    pub async fn address(&self) -> Result<String> {
+    async fn address(&self) -> Result<String> {
         match super::limited(QUERY_LIMIT, "`waydroid status`", self.status()).await? {
             Status::Running(ip) | Status::Frozen(Some(ip)) => Ok(format!("{ip}:5555")),
             Status::Stopped => Err(EnvError::NotRunning("the Waydroid session".to_owned())),
@@ -52,13 +105,7 @@ impl Waydroid {
         }
     }
 
-    pub async fn start_game(&self, client: ClientType) -> Result<()> {
-        let launch = self.waydroid(&["app", "launch", client.to_package()]);
-        super::limited(super::START_LIMIT, "the game to start", run(launch)).await?;
-        Ok(())
-    }
-
-    pub async fn close_game(&self, address: &str, client: ClientType) -> Result<()> {
+    async fn force_stop(&self, address: &str, client: ClientType) -> Result<()> {
         super::limited(super::STOP_LIMIT, "the game to close", async {
             self.prepare_adb(address).await?;
             run(self.adb(&["connect", address])).await?;
@@ -78,7 +125,7 @@ impl Waydroid {
 
     /// Waydroid can reuse an IP while adb still lists the previous session as offline.
     /// Then `adb connect` may report "already connected" but MaaCore fails to read the UUID (#670).
-    pub async fn prepare_adb(&self, address: &str) -> Result<()> {
+    async fn prepare_adb(&self, address: &str) -> Result<()> {
         super::limited(super::QUERY_LIMIT, "adb", self.disconnect_offline(address)).await
     }
 
@@ -189,11 +236,11 @@ impl Waydroid {
         }
     }
 
-    pub async fn is_running(&self) -> Result<bool> {
+    async fn is_running(&self) -> Result<bool> {
         Ok(self.status().await? != Status::Stopped)
     }
 
-    pub async fn stop(&self) -> Result<()> {
+    async fn stop(&self) -> Result<()> {
         if !self.is_running().await? {
             return Ok(());
         }

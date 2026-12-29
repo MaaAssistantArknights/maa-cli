@@ -1,13 +1,15 @@
 use std::{io::ErrorKind, net::Ipv4Addr, time::Duration};
 
 use log::{debug, info};
+use maa_types::ClientType;
 use tokio::{
     net::TcpStream,
     time::{sleep, timeout},
 };
 
 use super::{
-    EnvError, Result,
+    AVD_STOP_LIMIT, CloseAction, DeviceBackend, EMULATOR_START_LIMIT, EnvError, QUERY_LIMIT,
+    Result, Step, Target, limited,
     process::{self, Process, Programs, run},
 };
 
@@ -22,6 +24,36 @@ pub(crate) struct Avd {
     name: String,
     address: String,
     port: u16,
+}
+
+impl DeviceBackend for Avd {
+    fn target(&self) -> Step<'_, Target> {
+        Box::pin(async {
+            limited(QUERY_LIMIT, "the AVD name", self.check_name()).await?;
+            Ok(Target::Fixed)
+        })
+    }
+
+    fn ensure_env<'a>(&'a self, allow_start: bool, started: &'a mut bool) -> Step<'a, Target> {
+        Box::pin(async move {
+            let running = self.ensure_running(allow_start, started);
+            limited(EMULATOR_START_LIMIT, "the AVD to boot", running).await?;
+            Ok(Target::Fixed)
+        })
+    }
+
+    fn close_game(&self, _client: ClientType) -> Step<'_, (Target, CloseAction)> {
+        Box::pin(async {
+            if !limited(QUERY_LIMIT, "the AVD status", self.is_running()).await? {
+                return Err(EnvError::NotRunning(format!("the AVD {}", self.name)));
+            }
+            Ok((Target::Fixed, CloseAction::MaaCore))
+        })
+    }
+
+    fn stop_env(&self) -> Step<'_> {
+        Box::pin(limited(AVD_STOP_LIMIT, "the AVD to stop", self.stop()))
+    }
 }
 
 impl Avd {
@@ -54,7 +86,7 @@ impl Avd {
     /// Returns whether the AVD is running, even if Android still boots.
     ///
     /// Fails if another AVD uses the port.
-    pub async fn is_running(&self) -> Result<bool> {
+    async fn is_running(&self) -> Result<bool> {
         if !is_listening(self.port).await {
             return Ok(false);
         }
@@ -62,7 +94,7 @@ impl Avd {
         Ok(true)
     }
 
-    pub(super) async fn check_name(&self) -> Result<()> {
+    async fn check_name(&self) -> Result<()> {
         // This uses the console, too. Unlike the list of devices, it does not depend on whether the
         // server of adb has already found the emulator.
         let output = self.adb(&["emu", "avd", "name"]).await?;
@@ -89,7 +121,7 @@ impl Avd {
         }
     }
 
-    pub async fn ensure_running(&self, start: bool, started: &mut bool) -> Result<()> {
+    async fn ensure_running(&self, start: bool, started: &mut bool) -> Result<()> {
         let mut process = None;
         if !self.is_running().await? {
             if !start {
@@ -124,7 +156,7 @@ impl Avd {
         Ok(())
     }
 
-    pub async fn stop(&self) -> Result<()> {
+    async fn stop(&self) -> Result<()> {
         if self.is_running().await? {
             info!("Stopping AVD {}", self.name);
             self.adb(&["emu", "kill"]).await?;
@@ -192,7 +224,6 @@ esac
     async fn another_avd_takes_the_port() -> TestResult {
         use crate::{
             Error,
-            env::Environment,
             testing::{Program, execute, plan, spec},
         };
 
@@ -200,9 +231,7 @@ esac
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let avd = fake(dir.path(), listener.local_addr()?.port());
         let program = Program::new();
-        let mut device = program
-            .executor
-            .lock(spec(&avd.address), Environment::Avd(avd))?;
+        let mut device = program.executor.lock(spec(&avd.address), Box::new(avd))?;
         let name = dir.path().join("name");
         fs::write(&name, "demo\n")?;
         let status = execute(&mut device, plan(&[("", &["a"])])).await;

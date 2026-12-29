@@ -6,14 +6,13 @@ use std::{
 };
 
 use log::warn;
-use maa_run_types::Controller;
 use maa_worker::{Error as WorkerError, Event, Events, Launcher, Task, Worker};
 use tokio::time::timeout;
 
 use crate::{
     DeviceSpec,
     connection::connect_to,
-    env::{EnvError, Environment, MayStart, Target},
+    env::{CloseAction, DeviceBackend, EnvError, MayStart, Target},
     error::{Error, Result, describe},
     report::Reporter,
 };
@@ -27,7 +26,7 @@ const REPORTS: Duration = Duration::from_secs(10);
 /// them at the end.
 pub(crate) struct Control {
     pub spec: DeviceSpec,
-    pub env: Environment,
+    pub backend: Box<dyn DeviceBackend>,
     pub launcher: Launcher,
     pub user_dir: PathBuf,
     pub reporter: Reporter,
@@ -121,55 +120,48 @@ impl Control {
     /// `started_env` is set if this starts the environment, even if something else fails.
     pub async fn ensure_running(
         &mut self,
-        may_start: MayStart,
+        allow_start: bool,
         started_env: &mut bool,
     ) -> Result<Target> {
         let mut started = false;
-        let target = self.env.ensure_running(may_start, &mut started).await;
-        *started_env |= started && self.env.exists();
-        if started {
+        let target = self.backend.ensure_env(allow_start, &mut started).await;
+        *started_env |= started;
+        if started || target.is_err() {
             self.disconnect();
         }
-        self.update_target(target)
+        let target = target?;
+        self.update_target(&target);
+        Ok(target)
     }
 
     async fn current_target(&mut self) -> Result<Target> {
-        let target = self.env.target().await;
-        self.update_target(target)
+        let target = self
+            .backend
+            .target()
+            .await
+            .inspect_err(|_| self.disconnect())?;
+        self.update_target(&target);
+        Ok(target)
     }
 
-    fn update_target(&mut self, target: Result<Target, EnvError>) -> Result<Target> {
-        let target = target.inspect_err(|_| self.disconnect())?;
+    fn update_target(&mut self, target: &Target) {
         if let Some(loaded) = &mut self.loaded
             && let State::Connected(previous) = &loaded.state
-            && previous != &target
+            && previous != target
         {
             loaded.state = State::Broken;
         }
-        Ok(target)
     }
 
     /// Closes the game directly if possible. Returns whether to run MaaCore's CloseDown.
     pub async fn prepare_close(&mut self, on_message: OnMessage<'_>) -> Result<bool> {
-        let target = match &self.env {
-            Environment::Waydroid(_) | Environment::Windows(_) => {
-                match self.current_target().await {
-                    Err(Error::Env(EnvError::NotRunning(_))) => return Ok(false),
-                    result => result?,
-                }
-            }
-            _ => {
-                let running = self.env.is_running().await;
-                if !matches!(running, Ok(true)) {
-                    self.disconnect();
-                    return Ok(running?);
-                }
-                Target::Fixed
-            }
+        let close = self.backend.close_game(self.spec.client_type).await;
+        let (target, action) = match close.inspect_err(|_| self.disconnect()) {
+            Err(EnvError::NotRunning(_)) => return Ok(false),
+            result => result?,
         };
-        if let (Environment::Waydroid(device), Target::Waydroid { address }) = (&self.env, &target)
-        {
-            device.close_game(address, self.spec.client_type).await?;
+        self.update_target(&target);
+        if matches!(action, CloseAction::Closed) {
             return Ok(false);
         }
         self.connect(target, on_message).await?;
@@ -178,7 +170,7 @@ impl Control {
 
     pub async fn stop_env(&mut self) -> Result<()> {
         self.disconnect();
-        Ok(self.env.stop().await?)
+        Ok(self.backend.stop_env().await?)
     }
 
     /// Makes sure that the connection works.
@@ -191,14 +183,15 @@ impl Control {
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
         let target = if may_start.env || may_start.game {
-            self.ensure_running(may_start, started_env).await?
+            self.ensure_running(may_start.env, started_env).await?
         } else {
             self.current_target().await?
         };
-        if may_start.game
-            && let Environment::Waydroid(device) = &self.env
-        {
-            device.start_game(self.spec.client_type).await?;
+        if may_start.game {
+            let reconnect = self.backend.start_game(self.spec.client_type).await;
+            if reconnect.inspect_err(|_| self.disconnect())? {
+                self.disconnect();
+            }
         }
 
         if let Some(loaded) = self.connected() {
@@ -216,13 +209,9 @@ impl Control {
 
     async fn connect(&mut self, target: Target, on_message: OnMessage<'_>) -> Result<&mut Loaded> {
         let connection = connect_to(&self.spec, &target)?;
-        let (loaded, env) = self.load().await?;
+        let (loaded, backend) = self.load().await?;
         if loaded.state == State::New {
-            if let (Environment::Waydroid(device), Controller::Adb(controller)) =
-                (env, &connection.controller)
-            {
-                device.prepare_adb(&controller.adb.address).await?;
-            }
+            backend.prepare_connection(&connection.controller).await?;
             loaded.state = State::Broken;
             let connect = loaded.worker.connect(&connection);
             listen(&mut loaded.events, on_message, connect).await?;
@@ -279,8 +268,8 @@ impl Control {
         }
     }
 
-    /// Loads or reuses the worker and borrows the environment for connection preparation.
-    async fn load(&mut self) -> Result<(&mut Loaded, &Environment)> {
+    /// Loads or reuses the worker and borrows the backend for connection preparation.
+    async fn load(&mut self) -> Result<(&mut Loaded, &dyn DeviceBackend)> {
         if let Some(loaded) = &mut self.loaded
             && (loaded.state == State::Broken || loaded.worker.is_lost())
         {
@@ -301,7 +290,7 @@ impl Control {
                 })
             }
         };
-        Ok((loaded, &self.env))
+        Ok((loaded, self.backend.as_ref()))
     }
 }
 

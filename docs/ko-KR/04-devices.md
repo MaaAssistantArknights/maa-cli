@@ -103,9 +103,7 @@ version = 2
 type = "Waydroid"
 ```
 
-기본적으로 maa-cli가 Waydroid를 자동으로 실행하고 연결 주소를 가져옵니다. 게임을 시작할 때는 연결 전에 `waydroid app launch`를 실행합니다. 로그인과 계정 전환은 MaaCore가 처리합니다. 게임만 종료할 때는 ADB를 사용합니다.
-
-`start_game: false`로 설정해도 maa-cli는 새 ADB 연결을 맺기 전에 Waydroid 주소를 확인합니다. `adb devices`에서 해당 주소가 `offline`으로 표시되면 해당 주소의 기존 연결을 끊고 다시 확인합니다. 다른 기기의 연결에는 영향을 주지 않습니다.
+maa-cli가 Waydroid를 자동으로 실행하고 연결 주소를 가져옵니다.
 
 예약 작업이나 백그라운드 서비스는 그래픽 데스크톱 환경에서 터미널을 열어 설정하세요. 자세한 내용은 [실행 환경](07-background.md#실행-환경)을 참고하세요.
 
@@ -215,7 +213,7 @@ MuMu는 인스턴스 번호로 구분합니다. 같은 인스턴스에는 항상
 | `"keep"` | 에뮬레이터 시작 | 계속 실행 |
 | `"manual"` | 오류 발생 | 계속 실행 |
 
-`start_game: false`를 설정하면 maa-cli가 실행 중인 게임에 바로 연결합니다. 에뮬레이터를 시작하거나 Android 부팅을 기다리거나 Waydroid의 일시 정지를 해제하지 않습니다. 연결에 필요한 주소나 프로세스 ID를 가져올 수 없으면 즉시 오류를 반환합니다.
+`start_game: false`로 설정하면 maa-cli는 에뮬레이터를 시작하거나 Waydroid의 일시 정지를 해제하지 않고 실행 중인 게임에 바로 연결합니다.
 
 `maa closedown`은 게임만 종료합니다. 앞서 `maa startup`으로 시작한 에뮬레이터도 종료하지 않습니다.
 

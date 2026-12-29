@@ -14,7 +14,7 @@ flowchart LR
     T -->|事件| E["Events"]
 ```
 
-`Control` 包含控制设备所需的全部内容：设备锁、环境、Worker 和上报队列。它始终只有一个所有者，空闲时是 `Device`，运行期间是运行任务，因此两者不会同时操作设备。
+`Control` 包含控制设备所需的全部内容：设备锁、设备后端、Worker 和上报队列。它始终只有一个所有者，空闲时是 `Device`，运行期间是运行任务，因此两者不会同时操作设备。
 
 加载 Worker 时注册 `Reporter` 的处理函数。它为每份上报启动独立的 Tokio 任务。处理函数和任务各自持有通道的发送端，关闭设备时等待所有发送端释放。等待超时后，仍在运行的任务可以继续发送，直到运行时退出。
 
@@ -40,11 +40,9 @@ Fight       start → 消息 → Finished
 - **提交之前：** 丢弃正在进行的操作。`Worker` 的操作被丢弃时，子进程随之结束。
 - **提交之后：** 调用 `Worker::stop`，等待任务结束，超过时限则结束子进程。游戏掉线和设备连接断开时，也用这种方式停止任务。
 
-### 游戏的启停
+### 设备后端
 
-设备决定如何打开和关闭游戏。默认由 MaaCore 的 `StartUp` 和 `CloseDown` 完成。PlayCover 的连接端口在游戏打开后才可用，因此由执行器先打开应用，关闭仍交给 PlayTools。
-
-Waydroid 在已有会话中用 `waydroid app launch` 打开游戏，让依赖游戏窗口的控制器可以连接。MaaCore 的 `StartUp` 仍可启动游戏，保留切号失败后重启的能力。切号和重登可以复用连接。单独关闭游戏用当前会话的 ADB 地址执行 `am force-stop`。
+打开设备时按 `DeviceKind` 选择 `DeviceBackend`。`Control` 按计划调用各步骤。普通设备使用固定目标，游戏启停交给 MaaCore。各后端只实现需要的步骤，例如 PlayCover 和 Waydroid 在连接前打开游戏，Waydroid 还自行关闭游戏。
 
 ### AVD 的识别和停止
 
@@ -56,11 +54,7 @@ AVD 的地址由设置决定，因此启动之前就可以按地址排队和加�
 
 `DeviceSpec` 在一次打开期间不变。`Target` 只记录可能变化的实例信息。MuMu 和 Waydroid 记录 ADB 地址，雷电记录进程 ID，其他设备使用固定目标。`connect_to` 将设备设置和运行时目标合成 Worker 的 `Connection`。
 
-启动环境时，执行器从等待启动完成的结果中取得 `Target`。直接连接时，`Environment::target` 只读取当前实例信息。模拟器报告 Android 仍在启动时，地址或进程 ID 可能已经可用，因此查询结果分别保留启动状态和连接参数。
-
-运行任务、截图和点击通过 `Control::connect` 建立连接。只有新 Worker 需要准备连接，准备步骤由设备和控制器决定，与运行计划无关。
-
-Waydroid 重启后可能复用原来的 IP。若 ADB 仍保留同一地址的离线连接，`adb connect` 可能报告已连接，MaaCore 却无法读取 UUID。即使用户自行启动 Waydroid 也可能遇到这种情况。因此，连接 ADB 控制器和单独关闭游戏都在连接前调用 `Waydroid::prepare_adb` 清理该地址的离线连接。
+启动环境时，`ensure_env` 直接返回就绪的目标，直连时由 `target` 查询当前实例。运行、截图和点击都在新建连接前调用 `prepare_connection`。Waydroid 重启后可能复用 IP，因此即使由用户启动，连接 ADB 前也要清理同一地址的离线记录。
 
 ### Windows 模拟器的连接
 

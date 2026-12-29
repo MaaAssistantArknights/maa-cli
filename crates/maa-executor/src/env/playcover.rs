@@ -8,7 +8,7 @@ use tokio::{
 };
 
 use super::{
-    EnvError, Result, limited,
+    CloseAction, DeviceBackend, EnvError, Result, START_LIMIT, Step, Target, limited,
     process::{Programs, run},
 };
 
@@ -19,37 +19,41 @@ pub(crate) struct PlayCover {
     pub(super) programs: Programs,
     /// The address of PlayTools.
     pub(super) address: String,
-    pub(super) client_type: ClientType,
+}
+
+impl DeviceBackend for PlayCover {
+    fn start_game(&self, client: ClientType) -> Step<'_, bool> {
+        Box::pin(async move {
+            if self.is_running().await {
+                return Ok(false);
+            }
+            let bundle_id = bundle_id(client)?;
+            if !cfg!(target_os = "macos") {
+                return Err(EnvError::Unsupported(
+                    "PlayCover games can only be started on macOS".to_owned(),
+                ));
+            }
+            self.start(bundle_id, START_LIMIT).await?;
+            Ok(true)
+        })
+    }
+
+    fn close_game(&self, _client: ClientType) -> Step<'_, (Target, CloseAction)> {
+        Box::pin(async {
+            if !self.is_running().await {
+                return Err(EnvError::NotRunning(format!(
+                    "the PlayCover game at {}",
+                    self.address
+                )));
+            }
+            Ok((Target::Fixed, CloseAction::MaaCore))
+        })
+    }
 }
 
 impl PlayCover {
-    pub async fn ensure_running(
-        &self,
-        start: bool,
-        started: &mut bool,
-        limit: Duration,
-    ) -> Result<()> {
-        if self.is_running().await {
-            return Ok(());
-        }
-        if !start {
-            return Err(EnvError::NotRunning(format!(
-                "the PlayCover game at {}",
-                self.address
-            )));
-        }
-        let bundle_id = bundle_id(self.client_type)?;
-        if !cfg!(target_os = "macos") {
-            return Err(EnvError::Unsupported(
-                "PlayCover games can only be started on macOS".to_owned(),
-            ));
-        }
-        *started = true;
-        self.start(bundle_id, limit).await
-    }
-
     /// Returns whether PlayTools accepts connections, which it does once the game has a window.
-    pub async fn is_running(&self) -> bool {
+    async fn is_running(&self) -> bool {
         let connect = timeout(CONNECT_LIMIT, TcpStream::connect(&self.address));
         matches!(connect.await, Ok(Ok(_)))
     }
@@ -108,12 +112,10 @@ mod tests {
     use super::*;
     use crate::env::process;
 
-    /// This client cannot be started, so a mistake does not open the real game.
     fn game(address: String) -> PlayCover {
         PlayCover {
             programs: process::system(),
             address,
-            client_type: ClientType::Bilibili,
         }
     }
 
@@ -125,25 +127,24 @@ mod tests {
     async fn already_running() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let game = game(listener.local_addr().unwrap().to_string());
-        for start in [true, false] {
-            let mut started = false;
-            let result = game.ensure_running(start, &mut started, Duration::MAX);
-            result.await.unwrap();
-            assert!(!started);
-        }
+        assert!(!game.start_game(ClientType::Bilibili).await.unwrap());
+        assert!(matches!(
+            game.close_game(ClientType::Bilibili).await,
+            Ok((Target::Fixed, CloseAction::MaaCore))
+        ));
     }
 
     #[tokio::test]
     async fn not_running() {
         let game = game(UNUSED_ADDRESS.to_owned());
-        let mut started = false;
-        let result = game.ensure_running(false, &mut started, Duration::MAX);
         assert!(
-            matches!(result.await, Err(EnvError::NotRunning(what)) if what.contains(&game.address))
+            matches!(game.close_game(ClientType::Bilibili).await, Err(EnvError::NotRunning(what)) if what.contains(&game.address))
         );
-        let result = game.ensure_running(true, &mut started, Duration::MAX);
-        assert!(matches!(result.await, Err(EnvError::Unsupported(_))));
-        assert!(!started);
+        // This client cannot be started, so a mistake does not open the real game.
+        assert!(matches!(
+            game.start_game(ClientType::Bilibili).await,
+            Err(EnvError::Unsupported(_))
+        ));
     }
 
     #[cfg(unix)]
@@ -159,7 +160,6 @@ mod tests {
             PlayCover {
                 programs: open,
                 address,
-                client_type: ClientType::Official,
             }
         }
 

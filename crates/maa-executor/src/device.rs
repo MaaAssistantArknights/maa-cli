@@ -6,7 +6,7 @@ use tokio::sync::oneshot::error::TryRecvError;
 use crate::{
     DeviceKind, DeviceSpec, Events, Run, RunPlan,
     control::{Control, DeviceLock},
-    env::{Environment, ldplayer_address},
+    env::{DeviceBackend, backend, ldplayer_address},
     error::{Error, Result},
     report::Reporter,
     run::{self, Running},
@@ -38,17 +38,17 @@ impl Executor {
     /// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
     /// - [`Error::Lock`]: The directory of the device could not be created or locked.
     pub fn open(&self, spec: DeviceSpec) -> Result<Device> {
-        let env = Environment::new(&spec)?;
-        self.lock(spec, env)
+        let backend = backend(&spec.device)?;
+        self.lock(spec, backend)
     }
 
-    pub(crate) fn lock(&self, spec: DeviceSpec, env: Environment) -> Result<Device> {
+    pub(crate) fn lock(&self, spec: DeviceSpec, backend: Box<dyn DeviceBackend>) -> Result<Device> {
         let user_dir = device_dir(&self.state_dir, &spec.device);
         let lock = DeviceLock::new(&user_dir)?;
 
         let control = Control {
             spec,
-            env,
+            backend,
             launcher: self.launcher.clone(),
             user_dir,
             reporter: Reporter::new(self.agent.clone()),

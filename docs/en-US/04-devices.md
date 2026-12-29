@@ -103,9 +103,7 @@ version = 2
 type = "Waydroid"
 ```
 
-By default, maa-cli starts Waydroid and finds its address automatically. When launching the game, maa-cli runs `waydroid app launch` before connecting. MaaCore handles login and account switching. To close the game without stopping Waydroid, maa-cli uses ADB.
-
-Before opening a new ADB connection, maa-cli checks the Waydroid address even when `start_game: false`. If `adb devices` lists that address as `offline`, maa-cli disconnects the stale connection and checks again. Connections to other devices are unaffected.
+maa-cli starts Waydroid and finds its address automatically.
 
 Set up schedules and the background service from a terminal in your graphical desktop session. See [Runtime environment](07-background.md#runtime-environment).
 
@@ -215,7 +213,7 @@ By default, `maa startup` and [custom tasks](06-tasks.md#starting-and-closing-th
 | `"keep"` | Start it | Leave it running |
 | `"manual"` | Report an error | Leave it running |
 
-With `start_game: false`, maa-cli connects directly to the running game. It skips emulator startup, Android boot checks and Waydroid unfreezing. If the required address or process ID is unavailable, the task fails immediately.
+With `start_game: false`, maa-cli connects to the running game without starting the emulator or unfreezing Waydroid.
 
 `maa closedown` closes only the game, even if a previous `maa startup` started the emulator.
 

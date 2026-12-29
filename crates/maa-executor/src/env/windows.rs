@@ -3,7 +3,8 @@ use std::{num::NonZeroU32, time::Duration};
 use tokio::time::sleep;
 
 use super::{
-    EnvError, QUERY_LIMIT, Result, Target, limited,
+    DeviceBackend, EMULATOR_START_LIMIT, EnvError, QUERY_LIMIT, Result, STOP_LIMIT, Step, Target,
+    limited,
     process::{Programs, run},
 };
 
@@ -18,14 +19,37 @@ pub(crate) struct Emulator {
 }
 
 #[derive(Debug, PartialEq)]
-pub(crate) enum Status {
+enum Status {
     Stopped,
     Starting(Option<Target>),
     Ready(Target),
 }
 
+impl DeviceBackend for Emulator {
+    fn target(&self) -> Step<'_, Target> {
+        Box::pin(self.current_target())
+    }
+
+    fn ensure_env<'a>(&'a self, allow_start: bool, started: &'a mut bool) -> Step<'a, Target> {
+        Box::pin(limited(
+            EMULATOR_START_LIMIT,
+            "the emulator to boot",
+            self.ensure_running(allow_start, started),
+        ))
+    }
+
+    fn stop_env(&self) -> Step<'_> {
+        Box::pin(async {
+            if self.query().await? == Status::Stopped {
+                return Ok(());
+            }
+            limited(STOP_LIMIT, "the emulator to stop", self.stop()).await
+        })
+    }
+}
+
 impl Emulator {
-    pub(super) async fn target(&self) -> Result<Target> {
+    async fn current_target(&self) -> Result<Target> {
         match self.query().await? {
             Status::Ready(target) | Status::Starting(Some(target)) => Ok(target),
             Status::Stopped => Err(EnvError::NotRunning(format!(
@@ -46,7 +70,7 @@ impl Emulator {
         }
     }
 
-    pub(crate) async fn query(&self) -> Result<Status> {
+    async fn query(&self) -> Result<Status> {
         limited(QUERY_LIMIT, "the emulator status", self.status()).await
     }
 
@@ -101,7 +125,7 @@ impl Emulator {
         }
     }
 
-    pub(super) async fn ensure_running(&self, start: bool, started: &mut bool) -> Result<Target> {
+    async fn ensure_running(&self, start: bool, started: &mut bool) -> Result<Target> {
         let mut status = self.status().await?;
         if status == Status::Stopped {
             if !start {
@@ -124,7 +148,7 @@ impl Emulator {
         }
     }
 
-    pub(super) async fn stop(&self) -> Result<()> {
+    async fn stop(&self) -> Result<()> {
         self.control(false).await?;
         while self.status().await? != Status::Stopped {
             sleep(POLL).await;
@@ -268,7 +292,7 @@ mod tests {
 
         use crate::{
             DeviceKind, Error, StopEnv,
-            env::{Environment, process::tests::script},
+            env::process::tests::script,
             testing::{Program, execute, plan, spec, windows_device},
         };
 
@@ -298,7 +322,7 @@ mod tests {
             };
             let mut spec = spec("");
             spec.device = device;
-            program.executor.lock(spec, Environment::Windows(emulator))
+            program.executor.lock(spec, Box::new(emulator))
         };
 
         let mumu = |port, booted| {
