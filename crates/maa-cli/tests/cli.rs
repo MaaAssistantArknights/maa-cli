@@ -739,6 +739,7 @@ fn wait_for_log(log: &Path, text: &str, process: &mut Child) {
 fn task_names_round_trip() {
     let sandbox = Sandbox::new();
     sandbox.run(&["init", "Generic", "--name", "phone.alt"]);
+    sandbox.fail(&["init", "Generic", "--name", "phone.alt.toml"]);
     sandbox.write(
         "tasks/daily.json",
         r#"{"version":2,"tasks":[{"type":"Mall"}]}"#,
