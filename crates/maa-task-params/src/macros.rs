@@ -173,6 +173,19 @@ macro_rules! task {
                 #[serde(try_from = "Template")]
                 pub struct $name(pub(super) Template);
 
+                impl $name {
+                    /// Builds a task from the fields supplied by a preset.
+                    ///
+                    /// # Errors
+                    ///
+                    /// Returns an error if the fields do not form a valid task.
+                    pub fn try_new(set: impl FnOnce(&mut Template)) -> Result<Self, &'static str> {
+                        let mut params = Template::default();
+                        set(&mut params);
+                        Self::try_from(params)
+                    }
+                }
+
                 impl TryFrom<Template> for $name {
                     type Error = &'static str;
 

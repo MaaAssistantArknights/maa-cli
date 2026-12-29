@@ -17,16 +17,13 @@
 //! assert_eq!(json!(task), json!({ "type": "Fight", "params": params }));
 //! ```
 //!
-//! For tasks with constraints across fields, construct the task from its template. Deserializing
-//! execution parameters applies the same constraints.
+//! Presets and deserialized tasks use the same checks for combinations of fields.
 //!
 //! ```
-//! use maa_task_params::{Copilot, copilot};
+//! use maa_task_params::Copilot;
 //!
-//! let mut plan = copilot::Template::default();
-//! assert!(Copilot::try_from(plan.clone()).is_err());
-//! plan.filename = Some("plan.json".into());
-//! assert!(Copilot::try_from(plan).is_ok());
+//! assert!(Copilot::try_new(|_| {}).is_err());
+//! let plan = Copilot::try_new(|p| p.filename = Some("plan.json".into())).unwrap();
 //! ```
 //!
 //! ## Feature flags

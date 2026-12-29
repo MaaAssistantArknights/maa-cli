@@ -1,6 +1,6 @@
 use anyhow::bail;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
-use maa_task_params::{Count, Difficulty, Roguelike, RoguelikeMode, RoguelikeTheme, roguelike};
+use maa_task_params::{Count, Difficulty, Roguelike, RoguelikeMode, RoguelikeTheme};
 
 #[derive(clap::Args)]
 pub struct RoguelikeParams {
@@ -114,69 +114,64 @@ impl super::Preset for RoguelikeParams {
         let theme = self.theme;
         let mode = self.mode;
 
-        let mut params = roguelike::Template {
-            theme: Some(theme),
-            mode: Some(mode),
-            squad: self.squad,
-            roles: self.roles,
-            core_char: self.core_char,
-            starts_count: self.starts_count,
-            stop_at_final_boss: Some(self.stop_at_final_boss),
-            investment_enabled: Some(!self.disable_investment),
-            ..Default::default()
-        };
+        if theme == RoguelikeTheme::Sami
+            && mode == RoguelikeMode::CollapsalParadigms
+            && self.expected_collapsal_paradigms.is_empty()
+        {
+            bail!("At least one expected collapsal paradigm is required when mode 5 is enabled");
+        }
 
-        if matches!(theme, RoguelikeTheme::Phantom) {
-            if self.difficulty.is_some() {
-                log::warn!("Difficulty is not valid for Phantom theme, ignored");
+        Roguelike::try_new(|params| {
+            params.theme = Some(theme);
+            params.mode = Some(mode);
+            params.squad = self.squad;
+            params.roles = self.roles;
+            params.core_char = self.core_char;
+            params.starts_count = self.starts_count;
+            params.stop_at_final_boss = Some(self.stop_at_final_boss);
+            params.investment_enabled = Some(!self.disable_investment);
+            if !self.disable_investment {
+                params.investments_count = self.investments_count;
+                params.investment_with_more_score = Some(self.investment_with_more_score);
+                params.stop_when_investment_full = Some(!self.no_stop_when_investment_full);
             }
-        } else {
+            if self.use_support {
+                params.use_support = Some(true);
+                params.use_nonfriend_support = Some(self.use_nonfriend_support);
+            }
+            if self.start_with_elite_two {
+                params.start_with_elite_two = Some(true);
+                params.only_start_with_elite_two = Some(self.only_start_with_elite_two);
+            }
+
             params.difficulty = self.difficulty;
-        }
-
-        if !self.disable_investment {
-            params.investments_count = self.investments_count;
-            params.investment_with_more_score = Some(self.investment_with_more_score);
-            params.stop_when_investment_full = Some(!self.no_stop_when_investment_full);
-        }
-        if self.use_support {
-            params.use_support = Some(true);
-            params.use_nonfriend_support = Some(self.use_nonfriend_support);
-        }
-        if self.start_with_elite_two {
-            params.start_with_elite_two = Some(true);
-            params.only_start_with_elite_two = Some(self.only_start_with_elite_two);
-        }
-
-        // Theme specific parameters
-        match theme {
-            RoguelikeTheme::Mizuki => {
-                params.refresh_trader_with_dice = Some(self.refresh_trader_with_dice);
-            }
-            RoguelikeTheme::Sami => {
-                params.use_foldartal = Some(self.use_foldartal);
-                if !self.start_foldartals.is_empty() {
-                    params.start_foldartal_list = Some(self.start_foldartals);
+            match theme {
+                RoguelikeTheme::Phantom if params.difficulty.is_some() => {
+                    log::warn!("Difficulty is not valid for Phantom theme, ignored");
+                    params.difficulty = None;
                 }
-
-                if mode == RoguelikeMode::CollapsalParadigms {
-                    if self.expected_collapsal_paradigms.is_empty() {
-                        bail!(
-                            "At least one expected collapsal paradigm is required when mode 5 is enabled"
-                        );
+                RoguelikeTheme::Mizuki => {
+                    params.refresh_trader_with_dice = Some(self.refresh_trader_with_dice);
+                }
+                RoguelikeTheme::Sami => {
+                    params.use_foldartal = Some(self.use_foldartal);
+                    if !self.start_foldartals.is_empty() {
+                        params.start_foldartal_list = Some(self.start_foldartals);
                     }
-                    params.check_collapsal_paradigms = Some(true);
-                    params.double_check_collapsal_paradigms = Some(true);
-                    params.expected_collapsal_paradigms = Some(self.expected_collapsal_paradigms);
+                    if mode == RoguelikeMode::CollapsalParadigms {
+                        params.check_collapsal_paradigms = Some(true);
+                        params.double_check_collapsal_paradigms = Some(true);
+                        params.expected_collapsal_paradigms =
+                            Some(self.expected_collapsal_paradigms);
+                    }
                 }
+                RoguelikeTheme::Sarkaz if mode == RoguelikeMode::Investment => {
+                    params.start_with_seed = self.start_with_seed;
+                }
+                _ => {}
             }
-            RoguelikeTheme::Sarkaz if mode == RoguelikeMode::Investment => {
-                params.start_with_seed = self.start_with_seed;
-            }
-            _ => {}
-        }
-
-        Roguelike::try_from(params).map_err(anyhow::Error::msg)
+        })
+        .map_err(anyhow::Error::msg)
     }
 }
 
