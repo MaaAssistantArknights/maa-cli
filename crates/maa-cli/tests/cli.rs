@@ -699,6 +699,31 @@ fn wait_for_log(log: &Path, text: &str, process: &mut Child) {
 }
 
 #[test]
+fn task_names_round_trip() {
+    let sandbox = Sandbox::new();
+    sandbox.run(&["init", "Generic", "--name", "phone.alt"]);
+    sandbox.write(
+        "tasks/daily.json",
+        r#"{"version":2,"tasks":[{"type":"Mall"}]}"#,
+    );
+    sandbox.write("tasks/daily.yaml", "version: 2\ntasks: [{type: Award}]");
+    sandbox.write(
+        "tasks/daily.alt.yaml",
+        "version: 2\ntasks: [{type: Recruit}]",
+    );
+    sandbox.write("tasks/notes.txt", "ignore");
+    assert_eq!(sandbox.run(&["list"]), "daily\ndaily.alt\n");
+    for (name, kind) in [
+        ("daily", "Mall"),
+        ("daily.yaml", "Award"),
+        ("daily.alt", "Recruit"),
+    ] {
+        let preview = sandbox.run(&["run", name, "-p", "phone.alt", "--dry-run"]);
+        assert!(preview.contains(kind), "{preview}");
+    }
+}
+
+#[test]
 fn init_and_convert() {
     let sandbox = Sandbox::new();
 

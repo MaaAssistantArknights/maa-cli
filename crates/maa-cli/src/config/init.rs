@@ -57,14 +57,14 @@ impl Device {
 /// Creates a profile from the template of the device.
 pub fn init(cx: &AppContext, device: Device, name: &str) -> Result<()> {
     let dir = cx.dirs().config().join("profiles");
-    let path = dir.join(name);
+    let path = dir.join(name.strip_suffix(".toml").unwrap_or(name));
     if let Some(path) = find_config_file(&path) {
         bail!(
             "The profile {} already exists, remove it or choose another name with `--name`",
             path.display()
         );
     }
-    let path = path.with_extension("toml");
+    let path = path.with_added_extension("toml");
     std::fs::create_dir_all(dir)?;
     maa_atomic_fs::write(&path, device.template())?;
     eprintln!("Created {}", path.display());

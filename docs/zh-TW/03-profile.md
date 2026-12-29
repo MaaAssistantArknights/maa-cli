@@ -165,6 +165,8 @@ user_resource = false
 
 同一目錄下，檔名相同、副檔名不同的設定只會讀取一份。尋找順序為 `.json`、`.yaml`、`.yml`、`.toml`。例如，同時存在 `daily.json` 和 `daily.yaml` 時，`maa run daily` 只讀取 `daily.json`。用 `maa convert` 轉換格式後，請將原檔案移出該目錄。
 
+任務名稱和 profile 名稱可以包含點，例如 `daily.alt.yaml` 的任務名稱是 `daily.alt`。若要指定檔案，可以寫完整檔名，例如 `maa run daily.yaml`。
+
 ### 編輯器自動完成
 
 支援 [JSON Schema](https://json-schema.org/) 的編輯器可以自動補齊設定項，檢查名稱和可用值。`maa init` 建立的 profile 已經包含 Schema 網址，可以直接自動完成。

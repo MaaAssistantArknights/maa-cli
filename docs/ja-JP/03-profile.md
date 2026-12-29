@@ -163,6 +163,8 @@ Windows では `inference_engine` を `"0"` にすると DirectML 経由で GPU 
 
 同じディレクトリに拡張子だけが異なる同名の設定がある場合、`.json`、`.yaml`、`.yml`、`.toml` の順で最初の一つだけを読み込みます。例えば `daily.json` と `daily.yaml` があると、`maa run daily` は `daily.json` だけを読み込みます。`maa convert` で変換したら元のファイルは別の場所に移してください。
 
+タスク名とプロファイル名にはドットを使用できます。例えば `daily.alt.yaml` のタスク名は `daily.alt` です。特定のファイルを指定するには、`maa run daily.yaml` のように拡張子を含めてください。
+
 ### エディターでの入力補完
 
 [JSON Schema](https://json-schema.org/) 対応エディターでは、設定項目の補完と名前や値の検証ができます。`maa init` で作成したプロファイルにはスキーマの URL が最初から含まれているため、そのまま補完を使えます。
