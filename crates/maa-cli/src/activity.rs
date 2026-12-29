@@ -305,10 +305,7 @@ fn load_item_index(cx: &AppContext, client: ClientType) -> Result<JsonValue> {
     let core = CoreFiles::find(cx.dirs())?;
     let base_resource_dir = match &maa_resource {
         Some(maa_resource) => maa_resource.root().join("resource"),
-        None => core
-            .resource()
-            .context("Failed to find resource dir")?
-            .to_owned(),
+        None => core.resource().context("Failed to find resource dir")?,
     };
 
     let item_index_path = match client.to_resource() {

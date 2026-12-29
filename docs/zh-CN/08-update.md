@@ -52,6 +52,8 @@ auto_update = true
 
 安装或更新 MaaCore 时，maa-cli 会一起安装同一版本的动态库和基础资源。只需更新额外资源时，请运行 `maa hot-update`。
 
+如果 maa-cli 提示 MaaCore 安装不完整，请运行 `maa update`。即使版本号相同，命令也会重新安装动态库和基础资源。如果当前通道只提供更旧的版本，请改用原来的安装通道，例如 `maa update beta`。
+
 ## maa-cli
 
 `[cli]` 适用于 `maa self update`。版本查询和安装包下载使用不同的地址。

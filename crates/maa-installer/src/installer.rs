@@ -20,6 +20,13 @@ use crate::{
     manifest::{Asset, Manifest},
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UpdatePolicy {
+    Newer,
+    Different,
+    SameOrNewer,
+}
+
 pub struct Installer<'a, M, MP, E> {
     agent: &'a reqwest::Client,
     github_proxy: Option<&'a str>,
@@ -27,7 +34,7 @@ pub struct Installer<'a, M, MP, E> {
     manifest_processor: MP,
     test_duration: u64,
     current_version: Option<&'a Version>,
-    allow_downgrade: bool,
+    policy: UpdatePolicy,
     extractor: E,
     progress_style: InstallerStyle,
     previous: Option<(&'a Path, &'a Path)>,
@@ -93,7 +100,7 @@ where
             extractor,
             test_duration: 0,
             current_version: None,
-            allow_downgrade: false,
+            policy: UpdatePolicy::Newer,
             progress_style: InstallerStyle::default(),
             previous: None,
             min_check_interval: None,
@@ -130,7 +137,18 @@ where
 
     /// Install the manifest version even if it is older than the current version.
     pub fn with_allow_downgrade(mut self, allow_downgrade: bool) -> Self {
-        self.allow_downgrade = allow_downgrade;
+        self.policy = if allow_downgrade {
+            UpdatePolicy::Different
+        } else {
+            UpdatePolicy::Newer
+        };
+        self
+    }
+
+    /// Reinstalls an incomplete version without accepting an older release.
+    pub fn with_incomplete_version(mut self, version: &'a Version) -> Self {
+        self.current_version = Some(version);
+        self.policy = UpdatePolicy::SameOrNewer;
         self
     }
 
@@ -163,7 +181,9 @@ where
 
         // Check if we need update
         if let Some(current_version) = self.current_version
-            && !should_update(current_version, manifest.version(), self.allow_downgrade)
+            && !self
+                .policy
+                .should_update(current_version, manifest.version())
         {
             fetching_ui
                 .finish_with_message(format_skipped_message(current_version, manifest.version()));
@@ -226,15 +246,13 @@ pub fn rewrite_github_url(url: &str, proxy: &str) -> Option<String> {
     Some(url)
 }
 
-fn should_update(
-    current_version: &Version,
-    latest_version: &Version,
-    allow_downgrade: bool,
-) -> bool {
-    if allow_downgrade {
-        current_version != latest_version
-    } else {
-        current_version < latest_version
+impl UpdatePolicy {
+    fn should_update(self, current: &Version, latest: &Version) -> bool {
+        match self {
+            Self::Newer => latest > current,
+            Self::Different => latest != current,
+            Self::SameOrNewer => latest >= current,
+        }
     }
 }
 
@@ -327,12 +345,21 @@ mod tests {
         let older = Version::new(0, 7, 0);
         let newer = Version::parse("0.8.0-nightly.1").expect("valid version");
 
-        for allow_downgrade in [false, true] {
-            assert!(!should_update(&older, &older, allow_downgrade));
-            assert!(should_update(&older, &newer, allow_downgrade));
+        for policy in [
+            UpdatePolicy::Newer,
+            UpdatePolicy::Different,
+            UpdatePolicy::SameOrNewer,
+        ] {
+            assert!(policy.should_update(&older, &newer));
+            assert_eq!(
+                policy.should_update(&older, &older),
+                policy == UpdatePolicy::SameOrNewer
+            );
+            assert_eq!(
+                policy.should_update(&newer, &older),
+                policy == UpdatePolicy::Different
+            );
         }
-        assert!(!should_update(&newer, &older, false));
-        assert!(should_update(&newer, &older, true));
     }
 
     #[test]
@@ -403,7 +430,7 @@ mod tests {
         );
         assert_eq!(installer.test_duration, 0);
         assert_eq!(installer.current_version, None);
-        assert!(!installer.allow_downgrade);
+        assert_eq!(installer.policy, UpdatePolicy::Newer);
         assert!(installer.min_check_interval.is_none());
 
         // Test with_test_duration sets the correct value
@@ -443,7 +470,7 @@ mod tests {
         assert_eq!(installer.test_duration, 5);
         assert_eq!(installer.current_version, Some(&version_2_0_0));
         assert_eq!(installer.current_version.unwrap(), &Version::new(2, 0, 0));
-        assert!(installer.allow_downgrade);
+        assert_eq!(installer.policy, UpdatePolicy::Different);
         assert_eq!(installer.min_check_interval, Some(Duration::from_secs(300)));
     }
 }

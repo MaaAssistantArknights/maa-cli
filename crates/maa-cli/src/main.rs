@@ -27,6 +27,8 @@ use ::log::Level;
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
 
+#[cfg(feature = "core_installer")]
+use crate::installer::maa_core;
 use crate::{
     command::{Cli, Command, Component, Dir},
     context::AppContext,
@@ -56,12 +58,12 @@ fn main() -> Result<()> {
     match cli.command {
         #[cfg(feature = "core_installer")]
         Command::Install { force, common } => worker::block_on(async {
-            installer::maa_core::install(cx, force, &common).await?;
+            maa_core::install(cx, maa_core::Mode::Install { force }, &common).await?;
             installer::update_resources(cx).await
         })??,
         #[cfg(feature = "core_installer")]
         Command::Update { common } => worker::block_on(async {
-            installer::maa_core::update(cx, &common).await?;
+            maa_core::install(cx, maa_core::Mode::Update, &common).await?;
             installer::update_resources(cx).await
         })??,
         #[cfg(feature = "cli_installer")]

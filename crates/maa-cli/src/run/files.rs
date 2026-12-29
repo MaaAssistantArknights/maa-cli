@@ -30,7 +30,7 @@ impl Files {
         let mut resources = Vec::new();
         if let Some(resource_dir) = core.resource() {
             debug!("Found resource directory: {}", resource_dir.display());
-            resources.push(resource_dir.to_owned());
+            resources.push(resource_dir);
         } else {
             warn!("Resource directory not found!")
         }

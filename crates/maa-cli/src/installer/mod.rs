@@ -21,11 +21,10 @@ pub async fn update_resources(cx: &crate::context::AppContext) -> anyhow::Result
 
 /// Returns the directories installed by 0.7 that a newer installation has replaced.
 pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
-    let has_core = core_files::store(dirs)
-        .current()
-        .ok()
-        .flatten()
-        .is_some_and(|(_, snapshot)| core_files::check_package(snapshot.path()).is_ok());
+    let has_core = matches!(
+        core_files::CoreFiles::find(dirs),
+        Ok(core_files::CoreFiles::Installed { .. })
+    );
     let has_resource = matches!(resource::store(dirs).current(), Ok(Some(_)));
     [
         (has_core, dirs.library().to_owned()),
