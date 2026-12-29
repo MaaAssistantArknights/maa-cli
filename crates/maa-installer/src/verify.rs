@@ -146,61 +146,45 @@ impl Verifier for SizeVerifier {
     }
 }
 
-#[cfg(feature = "digest")]
 pub mod digest {
-    use ::digest::Digest;
+    use ::digest::{Digest, Output};
 
     use super::*;
 
-    /// A hash verifier that can be reused by calling reset().
+    /// Verifies a download against a digest of the algorithm's output size.
     #[derive(Debug)]
     pub struct DigestVerifier<D: Digest> {
         state: D,
-        expected: Vec<u8>,
+        expected: Output<D>,
     }
 
     impl<D: Digest> DigestVerifier<D> {
-        /// Create a new hash verifier with the expected hash.
-        ///
-        /// This function does not perform any validation on the input bytes.
-        ///
-        /// Use [`from_slice`] or [`from_hex_str`] to create a verifier from a byte slice or a hex
-        /// string.
-        pub fn new(bytes: Vec<u8>) -> Self {
+        pub fn new(expected: Output<D>) -> Self {
             Self {
                 state: D::new(),
-                expected: bytes,
+                expected,
             }
-        }
-
-        fn valid(bytes: &[u8]) -> Result<()> {
-            let hash_output_size = <D as Digest>::output_size();
-            if bytes.len() != hash_output_size {
-                return Err(Error::new(ErrorKind::Verifier).with_desc(format!(
-                    "Invalid hash output size: expected {hash_output_size}, got {}",
-                    bytes.len()
-                )));
-            }
-
-            Ok(())
         }
 
         pub fn from_slice(bytes: &[u8]) -> Result<Self> {
-            Self::valid(bytes)?;
-
-            Ok(Self::new(bytes.to_vec()))
+            let expected = bytes.try_into().map_err(|_| {
+                Error::new(ErrorKind::Verifier).with_desc(format!(
+                    "Invalid hash output size: expected {}, got {}",
+                    <D as Digest>::output_size(),
+                    bytes.len()
+                ))
+            })?;
+            Ok(Self::new(expected))
         }
 
         pub fn from_hex_str(hex: &str) -> Result<Self> {
-            let bytes = base16ct::mixed::decode_vec(hex).map_err(|e| {
+            let mut buffer = Output::<D>::default();
+            let bytes = base16ct::mixed::decode(hex, &mut buffer).map_err(|e| {
                 Error::new(ErrorKind::Verifier)
                     .with_source(e)
                     .with_desc("Failed to decode hex string")
             })?;
-
-            Self::valid(&bytes)?;
-
-            Ok(Self::new(bytes))
+            Self::from_slice(bytes)
         }
     }
 
@@ -211,8 +195,7 @@ pub mod digest {
 
         fn verify(&mut self) -> Result<()> {
             let state = std::mem::replace(&mut self.state, D::new());
-            let digest = state.finalize();
-            if digest.as_slice() == self.expected {
+            if state.finalize() == self.expected {
                 Ok(())
             } else {
                 Err(Error::new(ErrorKind::Verify).with_desc("digest mismatch"))
@@ -320,8 +303,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "digest")]
-    #[cfg(test)]
     mod digest_verifier {
         use sha2::Sha256;
 
@@ -341,10 +322,13 @@ mod tests {
 
         #[test]
         fn invalid_hash_length() {
-            let result = DigestVerifier::<Sha256>::from_slice(&[1, 2, 3, 4]);
-            assert!(result.is_err());
-            let err = result.unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::Verifier);
+            for result in [
+                DigestVerifier::<Sha256>::from_slice(&[1, 2, 3, 4]),
+                DigestVerifier::<Sha256>::from_hex_str(&HASH_STR[..62]),
+                DigestVerifier::<Sha256>::from_hex_str(&format!("{HASH_STR}00")),
+            ] {
+                assert_eq!(result.unwrap_err().kind(), ErrorKind::Verifier);
+            }
         }
 
         #[test]

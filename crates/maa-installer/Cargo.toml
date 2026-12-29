@@ -7,29 +7,24 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
-base16ct = { workspace = true, features = ["alloc"] }
-digest = { workspace = true, optional = true }
-flate2 = { workspace = true, optional = true }
+base16ct = { workspace = true }
+digest = { workspace = true }
+flate2 = { workspace = true }
+gix-hash = { workspace = true }
+gix-object = { workspace = true }
 indicatif = { workspace = true }
 log = { workspace = true }
 maa-atomic-fs = { workspace = true }
 reqwest = { workspace = true }
 semver = { workspace = true }
-tar = { workspace = true, optional = true }
+tar = { workspace = true }
 thiserror = { workspace = true }
-zip = { workspace = true, optional = true }
+zip = { workspace = true }
 
 [dev-dependencies]
 sha2 = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }
-
-[features]
-default = ["digest", "gz", "tar", "zip"]
-digest = ["dep:digest"]
-gz = ["dep:flate2", "tar"]
-tar = ["dep:tar"]
-zip = ["dep:zip"]
 
 [lints]
 workspace = true

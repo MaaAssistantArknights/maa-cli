@@ -215,5 +215,5 @@ source <(MAA_COMPLETE=bash maa)
 | `maa convert <入力> [出力]` | TOML、YAML、JSON 間で形式を変換 |
 | `maa import <ファイルまたは URL>` | 設定ディレクトリにファイルをインポート。既定はタスクファイル。ほかの種類は `-t` で指定 |
 | `maa migrate` | [旧設定の移行](09-migration.md) |
-| `maa cleanup` | キャッシュ、ログ、デバッグファイル、0.7 の残存ファイルを整理。削除前に一覧を確認し、Enter キーで確定 |
+| `maa cleanup` | Enter キーで確認後、キャッシュ、ログ、デバッグファイル、0.7 の残存ファイルを整理。MaaResource の Git リポジトリは保持し、Git がインストールされていれば `git gc --auto` を実行 |
 | `maa mangen --path <ディレクトリ>` | man ページの生成 |

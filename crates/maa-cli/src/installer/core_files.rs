@@ -4,13 +4,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use maa_dirs::{Dirs, MAA_CORE_LIB};
+use maa_installer::index::{LIBRARY, RESOURCE};
 use maa_snapshot::Snapshot;
 use semver::Version;
 
 use crate::worker;
-
-pub(super) const LIBRARY: &str = "lib";
-pub(super) const RESOURCE: &str = "resource";
 
 pub(super) fn store(dirs: &Dirs) -> maa_snapshot::Store<Version> {
     maa_snapshot::Store::new(dirs.data().join("core"))

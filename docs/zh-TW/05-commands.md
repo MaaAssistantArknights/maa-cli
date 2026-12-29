@@ -215,5 +215,5 @@ source <(MAA_COMPLETE=bash maa)
 | `maa convert <輸入> [輸出]` | 在 TOML、YAML 和 JSON 之間轉換格式 |
 | `maa import <檔案或 URL>` | 匯入檔案到設定目錄，預設為任務檔案，其他類型用 `-t` 指定 |
 | `maa migrate` | [移轉舊設定](09-migration.md) |
-| `maa cleanup` | 清理快取、日誌、偵錯檔案和 0.7 遺留檔案；刪除前列出檔案，按 Enter 鍵確認刪除 |
+| `maa cleanup` | 列出要清理的快取、日誌、偵錯檔案和 0.7 遺留檔案，按 Enter 確認。清理時保留 MaaResource 儲存庫，若已安裝 Git 則執行 `git gc --auto` |
 | `maa mangen --path <目錄>` | 產生 man 手冊 |

@@ -1,270 +1,158 @@
-//! Archive extractors
+//! Archive extraction with optional reuse of immutable snapshot files.
 
 use std::{
     fs::{self, File},
-    io::{self, Read},
+    io::Read,
     path::{Path, PathBuf},
 };
 
 use indicatif::ProgressBar;
+use zip::result::ZipError;
 
 use crate::{
     error::{Error, ErrorKind, Result, WithDesc},
+    index::{ArchiveFiles, Sources},
     reuse,
 };
 
-fn ensure_dir_exists(path: &Path) -> Result<()> {
-    if !path.exists() {
-        std::fs::create_dir_all(path).with_desc("Failed to create directory")?;
-    }
-    Ok(())
+/// Maps archive entries to their destinations, skipping entries mapped to `None`.
+pub struct Extractor<'a, M> {
+    progress: ProgressBar,
+    mapper: M,
+    files: Option<ArchiveFiles<'a>>,
 }
 
-/// Writes a regular file and replaces an existing one.
-fn write_file(
-    content: &mut impl Read,
-    #[cfg_attr(not(unix), expect(unused_variables))] mode: Option<u32>,
-    dst: &Path,
-    previous: Option<&Path>,
-) -> io::Result<()> {
-    if dst.exists() {
-        fs::remove_file(dst)?;
-    }
-    let mut data = Vec::new();
-    content.read_to_end(&mut data)?;
-    reuse::write(dst, &data, previous)?;
-    #[cfg(unix)]
-    if let Some(mode) = mode {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dst, fs::Permissions::from_mode(mode & 0o777))?;
-    }
-    Ok(())
-}
-
-/// A trait for archive formats that can be extracted.
-///
-/// Implementers of this trait can extract files from an archive to the filesystem,
-/// using a mapper function to determine whether and where to extract each file.
-pub trait Archive {
-    /// Extracts the archive contents.
-    ///
-    /// # Parameters
-    ///
-    /// * `mapper` - A function that takes a path from the archive and returns either a destination
-    ///   path to extract the file to, or `None` to skip extracting this file.
-    /// * `previous` - A function that takes a destination path and returns the previous version of
-    ///   the file, see [`reuse::write`].
-    ///
-    /// # Returns
-    ///
-    /// A `Result` indicating success or failure of the extraction.
-    fn extract(
-        self,
-        ui: ProgressBar,
-        mapper: impl FnMut(&Path) -> Option<PathBuf>,
-        previous: impl Fn(&Path) -> Option<PathBuf>,
-    ) -> Result<()>;
-}
-
-/// A wrapper for archive files that can be extracted.
-pub struct ArchiveFile<'a> {
-    path: &'a Path,
-    previous: Option<(&'a Path, &'a Path)>,
-}
-
-impl<'a> ArchiveFile<'a> {
-    /// Create a new archive file wrapper.
-    pub fn new(path: &'a Path) -> Self {
+impl<'a, M: FnMut(&Path) -> Option<PathBuf>> Extractor<'a, M> {
+    pub fn new(progress: ProgressBar, mapper: M) -> Self {
         Self {
-            path,
-            previous: None,
+            progress,
+            mapper,
+            files: None,
         }
     }
 
-    /// Shares the files under `root` that have the same content in the directory `previous`.
-    ///
-    /// See [`reuse::write`] for how they are shared.
-    pub fn with_previous(mut self, root: &'a Path, previous: &'a Path) -> Self {
-        self.previous = Some((root, previous));
+    /// Reuses immutable files and writes an index in the new snapshot on successful extraction.
+    /// Map regular files under `root/resource` or `root/lib` to keep the two sources separate.
+    pub fn with_reuse(mut self, root: &'a Path, sources: Sources) -> Self {
+        self.files = Some(ArchiveFiles::new(root, sources));
         self
     }
 
-    /// Extract the archive using the provided mapper function.
-    pub fn extract(
-        self,
-        ui: ProgressBar,
-        mapper: impl FnMut(&Path) -> Option<PathBuf>,
-    ) -> Result<()> {
-        let file = File::open(self.path)
-            .then_with_desc(|| format!("Failed to open archive: {}", self.path.display()))?;
-        let previous = |dst: &Path| {
-            let (root, previous) = self.previous?;
-            Some(previous.join(dst.strip_prefix(root).ok()?))
-        };
-
-        // Check for compound extensions like .tar.gz
-        let file_name = self.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-
-        match () {
-            #[cfg(feature = "zip")]
-            _ if file_name.ends_with(".zip") => {
-                let archive =
-                    ::zip::ZipArchive::new(file).with_desc("Failed to read zip archive")?;
-                archive.extract(ui, mapper, previous)
+    /// Saves the snapshot index only after all entries have been extracted.
+    pub fn extract(mut self, path: &Path) -> Result<()> {
+        let file = File::open(path)
+            .then_with_desc(|| format!("Failed to open archive: {}", path.display()))?;
+        match path.file_name().and_then(|n| n.to_str()).unwrap_or("") {
+            name if name.ends_with(".zip") => self.extract_zip(file),
+            name if name.ends_with(".tar.gz") || name.ends_with(".tgz") => {
+                self.extract_tar(flate2::read::GzDecoder::new(file))
             }
-            #[cfg(feature = "gz")]
-            _ if file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") => {
-                let decoder = flate2::read::GzDecoder::new(file);
-                let archive = ::tar::Archive::new(decoder);
-                archive.extract(ui, mapper, previous)
-            }
-            #[cfg(feature = "tar")]
-            _ if file_name.ends_with(".tar") => {
-                let archive = ::tar::Archive::new(file);
-                archive.extract(ui, mapper, previous)
-            }
+            name if name.ends_with(".tar") => self.extract_tar(file),
             _ => {
-                let extension = self.path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
                 Err(Error::new(ErrorKind::Extract)
-                    .with_desc(format!("Unsupported archive format: {}", extension)))
+                    .with_desc(format!("Unsupported archive format: {extension}")))
             }
+        }?;
+        if let Some(files) = self.files {
+            files.finish()?;
         }
+        self.progress
+            .finish_with_message("Extraction completed successfully!");
+        Ok(())
     }
-}
 
-#[cfg(feature = "zip")]
-mod zip {
-    use std::io::{Read, Seek};
+    fn destination(&mut self, src: &Path) -> Result<Option<PathBuf>> {
+        let Some(dst) = (self.mapper)(src) else {
+            return Ok(None);
+        };
+        self.progress
+            .set_message(format!("Extracting {} to {}", src.display(), dst.display()));
+        self.progress.tick();
+        if let Some(dir) = dst.parent()
+            && !dir.exists()
+        {
+            fs::create_dir_all(dir).with_desc("Failed to create directory")?;
+        }
+        Ok(Some(dst))
+    }
 
-    use ::zip::{ZipArchive, result::ZipError};
+    fn write_file(&mut self, content: &mut impl Read, dst: &Path, mode: Option<u32>) -> Result<()> {
+        let mut data = Vec::new();
+        content
+            .read_to_end(&mut data)
+            .then_with_desc(|| format!("Failed to read file for {}", dst.display()))?;
+        if dst.exists() {
+            fs::remove_file(dst)?;
+        }
+        match &mut self.files {
+            Some(files) => files.write(dst, &data, mode),
+            None => reuse::write(dst, &data, mode),
+        }
+        .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))
+    }
 
-    use super::*;
+    fn extract_zip(&mut self, file: File) -> Result<()> {
+        let mut archive = zip::ZipArchive::new(file).with_desc("Failed to read zip archive")?;
+        for i in 0..archive.len() {
+            let mut entry = archive
+                .by_index(i)
+                .with_desc("Failed to get file from zip archive")?;
+            let src = entry.enclosed_name().ok_or_else(|| {
+                Error::new(ErrorKind::Extract).with_desc("Bad file path in zip archive")
+            })?;
+            if entry.is_dir() {
+                continue;
+            }
+            let Some(dst) = self.destination(&src)? else {
+                continue;
+            };
+            #[cfg(unix)]
+            if entry.is_symlink() {
+                use std::os::unix::{ffi::OsStringExt, fs::symlink};
 
-    impl<R: Read + Seek> Archive for ZipArchive<R> {
-        fn extract(
-            mut self,
-            ui: ProgressBar,
-            mut mapper: impl FnMut(&Path) -> Option<PathBuf>,
-            previous: impl Fn(&Path) -> Option<PathBuf>,
-        ) -> Result<()> {
-            for i in 0..self.len() {
-                let mut file = self
-                    .by_index(i)
-                    .with_desc("Failed to get file from zip archive")?;
-
-                let src_path = file.enclosed_name().ok_or_else(|| {
-                    Error::new(ErrorKind::Extract).with_desc("Bad file path in zip archive")
-                })?;
-                let dst = match mapper(&src_path) {
-                    Some(path) => {
-                        ui.set_message(format!(
-                            "Extracting {} to {}",
-                            src_path.display(),
-                            path.display()
-                        ));
-                        ui.tick();
-                        path
-                    }
-                    None => continue,
-                };
-                let dst = dst.as_path();
-
-                if file.is_dir() {
-                    continue;
+                let mut contents = Vec::new();
+                entry.read_to_end(&mut contents)?;
+                if dst.exists() {
+                    fs::remove_file(&dst)?;
                 }
-
-                if let Some(dir) = dst.parent() {
-                    ensure_dir_exists(dir)?;
-                }
-
-                // Resolve symlinks
-                #[cfg(unix)]
-                {
-                    use std::os::unix::{ffi::OsStringExt, fs::symlink};
-
-                    const S_IFLNK: u32 = 0o120000;
-
-                    if let Some(mode) = file.unix_mode()
-                        && mode & S_IFLNK == S_IFLNK
-                    {
-                        let mut contents = Vec::new();
-                        file.read_to_end(&mut contents)?;
-                        let link_target = std::ffi::OsString::from_vec(contents);
-                        if dst.exists() {
-                            std::fs::remove_file(dst)?;
-                        }
-                        symlink(link_target, dst).then_with_desc(|| {
-                            format!("Failed to extract file: {}", dst.display())
-                        })?;
-                        continue;
-                    }
-                }
-
-                let mode = file.unix_mode();
-                write_file(&mut file, mode, dst, previous(dst).as_deref())
+                symlink(std::ffi::OsString::from_vec(contents), &dst)
                     .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))?;
+                continue;
             }
-
-            Ok(())
+            let mode = entry.unix_mode();
+            self.write_file(&mut entry, &dst, mode)?;
         }
+        Ok(())
     }
 
-    impl From<ZipError> for Error {
-        fn from(err: ZipError) -> Self {
-            match err {
-                ZipError::Io(e) => Error::new(ErrorKind::Io).with_source(e),
-                err => Error::new(ErrorKind::Extract).with_source(err),
+    fn extract_tar(&mut self, reader: impl Read) -> Result<()> {
+        let mut archive = tar::Archive::new(reader);
+        for entry in archive
+            .entries()
+            .with_desc("Failed to read file entry in archive")?
+        {
+            let mut entry = entry.with_desc("Invalid file entry in archive")?;
+            let src = entry.path().with_desc("Invalid file path in archive")?;
+            let Some(dst) = self.destination(&src)? else {
+                continue;
+            };
+            if entry.header().entry_type().is_file() {
+                let mode = entry.header().mode()?;
+                self.write_file(&mut entry, &dst, Some(mode))?;
+            } else {
+                entry.unpack(&dst)?;
             }
         }
+        Ok(())
     }
 }
 
-#[cfg(feature = "tar")]
-mod tar {
-    use std::io::Read;
-
-    use super::*;
-
-    impl<R: Read> Archive for ::tar::Archive<R> {
-        fn extract(
-            mut self,
-            ui: ProgressBar,
-            mut mapper: impl FnMut(&Path) -> Option<PathBuf>,
-            previous: impl Fn(&Path) -> Option<PathBuf>,
-        ) -> Result<()> {
-            for entry in self
-                .entries()
-                .with_desc("Failed to read file entry in archive")?
-            {
-                let mut entry = entry.with_desc("Invalid file entry in archive")?;
-                let entry_path = entry.path().with_desc("Invalid file path in archive")?;
-                let dst = match mapper(entry_path.as_ref()) {
-                    Some(path) => {
-                        ui.set_message(format!(
-                            "Extracting {} to {}",
-                            entry_path.display(),
-                            path.display()
-                        ));
-                        ui.tick();
-                        path
-                    }
-                    None => continue,
-                };
-
-                if let Some(parent) = dst.parent() {
-                    ensure_dir_exists(parent)?;
-                }
-
-                if entry.header().entry_type().is_file() {
-                    let mode = entry.header().mode()?;
-                    write_file(&mut entry, Some(mode), &dst, previous(&dst).as_deref())
-                        .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))?;
-                } else {
-                    entry.unpack(&dst)?;
-                }
-            }
-
-            Ok(())
+impl From<ZipError> for Error {
+    fn from(err: ZipError) -> Self {
+        match err {
+            ZipError::Io(e) => Error::new(ErrorKind::Io).with_source(e),
+            err => Error::new(ErrorKind::Extract).with_source(err),
         }
     }
 }
@@ -279,7 +167,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(all(feature = "zip", feature = "tar", feature = "gz"))]
     fn normal_extraction_handles_formats_modes_and_symlinks() {
         use std::io::{Cursor, Write};
 
@@ -317,7 +204,7 @@ mod tests {
             header.set_size(0);
             header.set_mode(0o777);
             header.set_link_name("file1.txt").unwrap();
-            tar.append_data(&mut header, "link.txt", io::empty())
+            tar.append_data(&mut header, "link.txt", std::io::empty())
                 .unwrap();
         }
         let tar_bytes = tar.into_inner().unwrap();
@@ -336,8 +223,8 @@ mod tests {
             fs::write(&archive_path, &bytes).unwrap();
             let dest = tmp.path().join("extract");
 
-            ArchiveFile::new(&archive_path)
-                .extract(ProgressBar::hidden(), |path| Some(dest.join(path)))
+            Extractor::new(ProgressBar::hidden(), |path| Some(dest.join(path)))
+                .extract(&archive_path)
                 .unwrap();
 
             assert_eq!(
@@ -365,9 +252,8 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "zip")]
     #[test]
-    fn unsafe_zip_paths_are_rejected() {
+    fn unsafe_zip_paths_abort_extraction_without_saving_an_index() {
         use std::io::Write;
 
         use ::zip::{ZipWriter, write::SimpleFileOptions};
@@ -380,12 +266,18 @@ mod tests {
 
             let file = fs::File::create(&archive_path).unwrap();
             let mut zip = ZipWriter::new(file);
+            zip.start_file("resource/valid", SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(b"valid").unwrap();
             zip.start_file(entry, SimpleFileOptions::default()).unwrap();
             zip.write_all(b"evil").unwrap();
             zip.finish().unwrap();
 
-            let result = ArchiveFile::new(&archive_path)
-                .extract(ProgressBar::hidden(), |path| Some(dest.join(path)));
+            let result = Extractor::new(ProgressBar::hidden(), |path| Some(dest.join(path)))
+                .with_reuse(&dest, Sources::default())
+                .extract(&archive_path);
+            assert!(dest.join("resource/valid").is_file());
+            assert!(!dest.join("files.index").exists());
             let err = result.unwrap_err();
             assert_eq!(err.kind(), ErrorKind::Extract);
             assert!(!tmp.path().join("escaped.txt").exists());
@@ -394,7 +286,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "zip")]
     #[test]
     fn mapper_filters_and_remaps_files() {
         use std::io::Write;
@@ -418,15 +309,15 @@ mod tests {
             zip.finish().unwrap();
         }
 
-        ArchiveFile::new(&archive_path)
-            .extract(ProgressBar::hidden(), |path| {
-                if path == Path::new("keep.txt") {
-                    Some(dest.join("mapped/renamed.txt"))
-                } else {
-                    None
-                }
-            })
-            .unwrap();
+        Extractor::new(ProgressBar::hidden(), |path| {
+            if path == Path::new("keep.txt") {
+                Some(dest.join("mapped/renamed.txt"))
+            } else {
+                None
+            }
+        })
+        .extract(&archive_path)
+        .unwrap();
 
         assert_eq!(
             fs::read_to_string(dest.join("mapped/renamed.txt")).unwrap(),
@@ -438,7 +329,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(feature = "zip", feature = "tar", feature = "gz"))]
     fn broken_unsupported_and_missing_archives_fail() {
         for (name, bytes, expected_kind) in [
             ("broken.zip", b"not a zip".as_slice(), None),
@@ -459,8 +349,8 @@ mod tests {
             let archive_path = tmp.path().join(name);
             fs::write(&archive_path, bytes).unwrap();
 
-            let result = ArchiveFile::new(&archive_path)
-                .extract(ProgressBar::hidden(), |path| Some(path.to_path_buf()));
+            let result = Extractor::new(ProgressBar::hidden(), |path| Some(path.to_path_buf()))
+                .extract(&archive_path);
             let err = result.unwrap_err();
             if let Some(kind) = expected_kind {
                 assert_eq!(err.kind(), kind, "archive: {name}");
@@ -468,8 +358,8 @@ mod tests {
         }
 
         let tmp = TempDir::new().unwrap();
-        let result = ArchiveFile::new(&tmp.path().join("nonexistent.zip"))
-            .extract(ProgressBar::hidden(), |path| Some(path.to_path_buf()));
+        let result = Extractor::new(ProgressBar::hidden(), |path| Some(path.to_path_buf()))
+            .extract(&tmp.path().join("nonexistent.zip"));
         assert_eq!(result.unwrap_err().kind(), ErrorKind::Io);
     }
 
@@ -478,17 +368,28 @@ mod tests {
     fn extracted_files_replace_existing_ones_and_share_unchanged_ones() {
         use std::os::unix::fs::MetadataExt;
 
+        use crate::index::read_index;
+
         let tmp = TempDir::new().unwrap();
         let (previous, root) = (tmp.path().join("previous"), tmp.path().join("root"));
-        fs::create_dir(&previous).unwrap();
-        fs::create_dir(&root).unwrap();
-        for name in ["same", "changed"] {
-            fs::write(previous.join(name), "same").unwrap();
-            fs::write(root.join(name), "existing").unwrap();
+        let mut files = ArchiveFiles::new(&previous, Sources::default());
+        let old = previous.join("resource");
+        let new = root.join("resource");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        for name in ["same", "changed", "mode"] {
+            let mode = if name == "mode" { 0o644 } else { 0o600 };
+            let data = if name == "changed" { "old" } else { name };
+            files
+                .write(&old.join(name), data.as_bytes(), Some(mode))
+                .unwrap();
+            fs::write(new.join(name), "existing").unwrap();
         }
+        files.finish().unwrap();
+        let sources = Sources::new(read_index(&previous), None);
         let path = tmp.path().join("test.tar");
         let mut tar = ::tar::Builder::new(File::create(&path).unwrap());
-        for name in ["same", "changed"] {
+        for name in ["same", "changed", "mode"] {
             let mut header = ::tar::Header::new_gnu();
             header.set_size(name.len() as u64);
             header.set_mode(0o600);
@@ -496,18 +397,23 @@ mod tests {
         }
         tar.finish().unwrap();
 
-        ArchiveFile::new(&path)
-            .with_previous(&root, &previous)
-            .extract(ProgressBar::hidden(), |path| Some(root.join(path)))
+        Extractor::new(ProgressBar::hidden(), |path| Some(new.join(path)))
+            .with_reuse(&root, sources)
+            .extract(&path)
             .unwrap();
-        for name in ["same", "changed"] {
-            assert_eq!(fs::read_to_string(root.join(name)).unwrap(), name);
-            let metadata = fs::metadata(root.join(name)).unwrap();
+        assert_eq!(read_index(&root).unwrap().len(), 3);
+        for name in ["same", "changed", "mode"] {
+            assert_eq!(fs::read_to_string(new.join(name)).unwrap(), name);
+            let metadata = fs::metadata(new.join(name)).unwrap();
             assert_eq!(metadata.mode() & 0o777, 0o600);
             // macOS clones files instead of linking them.
             let shared = cfg!(not(target_os = "macos")) && name == "same";
             assert_eq!(metadata.nlink(), if shared { 2 } else { 1 });
         }
-        assert_eq!(fs::read(previous.join("changed")).unwrap(), b"same");
+        assert_eq!(fs::read(old.join("changed")).unwrap(), b"old");
+        assert_eq!(
+            fs::metadata(old.join("mode")).unwrap().mode() & 0o777,
+            0o644
+        );
     }
 }

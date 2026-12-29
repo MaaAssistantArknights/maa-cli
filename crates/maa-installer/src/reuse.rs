@@ -1,4 +1,4 @@
-//! Installation of a new version of files without writing the unchanged ones again.
+//! Writing immutable files in a new snapshot.
 
 use std::{
     fs::{self, File},
@@ -6,36 +6,59 @@ use std::{
     path::Path,
 };
 
-/// Creates the file `dest` with the content `data`.
-///
-/// If the file `previous` has the same content, `dest` becomes a clone of it on macOS and a hard
-/// link to it on other platforms, which takes no additional space. Neither of them must be edited
-/// in place after that. Where the file system does not support this, the content is written.
-///
-/// # Errors
-///
-/// Fails if `dest` already exists or cannot be written.
-pub fn write(dest: &Path, data: &[u8], previous: Option<&Path>) -> io::Result<()> {
-    if let Some(previous) = previous
-        && has_content(previous, data)
-        && share(previous, dest).is_ok()
-    {
-        return Ok(());
+/// Creates a file with the requested Unix permissions.
+pub fn write(dest: &Path, data: &[u8], mode: Option<u32>) -> io::Result<()> {
+    File::create_new(dest)?.write_all(data)?;
+    set_mode(dest, mode)
+}
+
+/// Tries to share an immutable regular file known to have the required content.
+/// Returns false if the caller should write the file instead.
+pub fn share(source: &Path, dest: &Path, mode: Option<u32>) -> io::Result<bool> {
+    let Ok(metadata) = source.symlink_metadata() else {
+        return Ok(false);
+    };
+    if !metadata.is_file() {
+        return Ok(false);
     }
-    File::create_new(dest)?.write_all(data)
-}
 
-fn has_content(path: &Path, data: &[u8]) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == data.len() as u64)
-        && fs::read(path).is_ok_and(|content| content == data)
-}
-
-fn share(src: &Path, dest: &Path) -> io::Result<()> {
-    // On macOS, `fs::copy` clones the file if the file system supports it.
     #[cfg(target_os = "macos")]
-    return fs::copy(src, dest).map(|_| ());
+    {
+        // APFS clones have independent permissions. Unlike hard_link, copy can overwrite.
+        if dest.symlink_metadata().is_ok() || fs::copy(source, dest).is_err() {
+            return Ok(false);
+        }
+        set_mode(dest, mode)?;
+        Ok(true)
+    }
     #[cfg(not(target_os = "macos"))]
-    fs::hard_link(src, dest)
+    {
+        // A chmod on a hard link would change the source as well.
+        #[cfg(unix)]
+        if let Some(mode) = mode {
+            use std::os::unix::fs::PermissionsExt;
+            if metadata.permissions().mode() & 0o7777 != mode & 0o777 {
+                return Ok(false);
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+        Ok(fs::hard_link(source, dest).is_ok())
+    }
+}
+
+#[cfg(unix)]
+fn set_mode(dest: &Path, mode: Option<u32>) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(mode) = mode {
+        fs::set_permissions(dest, fs::Permissions::from_mode(mode & 0o777))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn set_mode(_: &Path, _: Option<u32>) -> io::Result<()> {
+    Ok(())
 }
 
 #[cfg(test)]
@@ -44,31 +67,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_unchanged_files_are_shared() {
+    fn existing_destinations_are_not_overwritten() {
         let tmp = tempfile::tempdir().unwrap();
-        let (previous, dest) = (tmp.path().join("previous"), tmp.path().join("dest"));
-        fs::write(&previous, "same").unwrap();
-        for (data, shared) in [("same", true), ("diff", false), ("longer", false)] {
-            write(&dest, data.as_bytes(), Some(&previous)).unwrap();
-            assert_eq!(fs::read_to_string(&dest).unwrap(), data);
-
-            // Clones are separate files, so only a hard link shows the change.
-            fs::write(&previous, "edited").unwrap();
-            let edited = fs::read_to_string(&dest).unwrap() == "edited";
-            assert_eq!(edited, shared && cfg!(not(target_os = "macos")));
-            fs::remove_file(&dest).unwrap();
-            fs::write(&previous, "same").unwrap();
-        }
-        write(&dest, b"new", Some(&tmp.path().join("missing"))).unwrap();
-        assert_eq!(fs::read(&dest).unwrap(), b"new");
-    }
-
-    #[test]
-    fn existing_files_are_not_overwritten() {
-        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
         let dest = tmp.path().join("dest");
-        write(&dest, b"first", None).unwrap();
+        fs::write(&source, b"second").unwrap();
+        fs::write(&dest, b"first").unwrap();
+        assert!(!share(&source, &dest, None).unwrap());
         assert!(write(&dest, b"second", None).is_err());
-        assert_eq!(fs::read(&dest).unwrap(), b"first");
+        assert_eq!(fs::read(dest).unwrap(), b"first");
     }
 }

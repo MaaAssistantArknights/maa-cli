@@ -18,10 +18,26 @@ const VERSION: &str = "v1.0.2";
 
 /// Returns the library root if a build is available for this host.
 pub async fn extras(cx: &AppContext) -> Option<String> {
-    let sha256 = match (consts::OS, consts::ARCH) {
-        ("linux", "x86_64") => "a13cc23d95316cbfcbcaf491addbfe51cf610eafce1b5822725538ba61ea57fa",
-        ("macos", "aarch64") => "2837442bf8c101bf788ab1851f4da129832199c5e0026b9aaa0b3dccd2fc693c",
-        ("windows", "x86_64") => "e6afae1a809304a2c03ef1c7c7ef2cf73fab86f3a17870972ae725a2c1a65a54",
+    #[rustfmt::skip]
+    let sha256: [u8; 32] = match (consts::OS, consts::ARCH) {
+        ("linux", "x86_64") => [
+            0xa1, 0x3c, 0xc2, 0x3d, 0x95, 0x31, 0x6c, 0xbf,
+            0xcb, 0xca, 0xf4, 0x91, 0xad, 0xdb, 0xfe, 0x51,
+            0xcf, 0x61, 0x0e, 0xaf, 0xce, 0x1b, 0x58, 0x22,
+            0x72, 0x55, 0x38, 0xba, 0x61, 0xea, 0x57, 0xfa,
+        ],
+        ("macos", "aarch64") => [
+            0x28, 0x37, 0x44, 0x2b, 0xf8, 0xc1, 0x01, 0xbf,
+            0x78, 0x8a, 0xb1, 0x85, 0x1f, 0x4d, 0xa1, 0x29,
+            0x83, 0x21, 0x99, 0xc5, 0xe0, 0x02, 0x6b, 0x9a,
+            0xaa, 0x0b, 0x3d, 0xcc, 0xd2, 0xfc, 0x69, 0x3c,
+        ],
+        ("windows", "x86_64") => [
+            0xe6, 0xaf, 0xae, 0x1a, 0x80, 0x93, 0x04, 0xa2,
+            0xc0, 0x3e, 0xf1, 0xc7, 0xc7, 0xef, 0x2c, 0xf7,
+            0x3f, 0xab, 0x86, 0xf3, 0xa1, 0x78, 0x70, 0x97,
+            0x2a, 0xe7, 0x25, 0xa2, 0xc1, 0xa6, 0x5a, 0x54,
+        ],
         _ => return None,
     };
     match install(cx, sha256).await {
@@ -36,7 +52,7 @@ pub async fn extras(cx: &AppContext) -> Option<String> {
     }
 }
 
-async fn install(cx: &AppContext, sha256: &str) -> Result<String> {
+async fn install(cx: &AppContext, sha256: [u8; 32]) -> Result<String> {
     let root = cx.dirs().data().join("modavd").join(VERSION);
     let dir = root.join("extras");
     let name = format!("{}modavd_extras{}", consts::DLL_PREFIX, consts::DLL_SUFFIX);
@@ -60,7 +76,7 @@ async fn install(cx: &AppContext, sha256: &str) -> Result<String> {
             options,
             &file,
             &InstallerStyle::default(),
-            DigestVerifier::<Sha256>::from_hex_str(sha256)?,
+            DigestVerifier::<Sha256>::new(sha256.into()),
         )
         .await?;
         maa_atomic_fs::copy(file, library)?;
@@ -75,7 +91,13 @@ mod tests {
 
     #[tokio::test]
     async fn verifies_before_installing_and_reuses_the_library() -> Result<()> {
-        const SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        #[rustfmt::skip]
+        const SHA256: [u8; 32] = [
+            0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+            0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+            0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+            0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad,
+        ];
         let tmp = tempfile::tempdir()?;
         let cx = AppContext::for_test_at(tmp.path());
         let root = cx.dirs().data().join("modavd").join(VERSION);

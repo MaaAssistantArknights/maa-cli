@@ -9,7 +9,11 @@ use log::warn;
 use maa_executor::DeviceLock;
 use maa_question::{Confirm, Resolver};
 
-use crate::{context::AppContext, dirs::Dirs, installer};
+use crate::{
+    context::AppContext,
+    dirs::Dirs,
+    installer::{self, resource},
+};
 
 pub trait PathProvider {
     /// Path to a directory to be cleaned up
@@ -124,7 +128,11 @@ where
     } else {
         Vec::new()
     };
-    remove(collect(targets, cx.dirs(), &devices), &mut cx.resolver())
+    remove(
+        collect(targets, cx.dirs(), &devices),
+        cx.dirs(),
+        &mut cx.resolver(),
+    )
 }
 
 /// Lock all devices that are not in use, so that none of them is used before the end of the cleanup
@@ -167,24 +175,37 @@ fn entries(dir: &Path) -> impl Iterator<Item = DirEntry> + use<> {
     read_dir(dir).into_iter().flatten().flatten()
 }
 
-/// List the paths, ask for confirmation and delete them
-fn remove(target_paths: Vec<PathBuf>, resolver: &mut Resolver<'_>) -> Result<()> {
+/// List the cleanup actions and run them after confirmation.
+fn remove(mut target_paths: Vec<PathBuf>, dirs: &Dirs, resolver: &mut Resolver<'_>) -> Result<()> {
     if target_paths.is_empty() {
         println!("No files or directories to clean up.");
         return Ok(());
     }
 
+    let cache = dirs.cache().join(resource::GIT_CACHE);
+    let gc = target_paths.contains(&cache);
+    if gc {
+        target_paths.retain(|p| p != &cache);
+        println!(
+            "Keep {} and run git gc --auto if Git is installed.",
+            cache.display()
+        );
+    }
     for (i, p) in target_paths.iter().enumerate() {
         println!("{}. {}", i + 1, p.display());
     }
 
     if !Confirm::new()
-        .with_description("clear files or folders mentioned above")
+        .with_description("proceed with cleanup")
         .with_default(true)
         .resolve(resolver)?
     {
         println!("Canceled.");
         return Ok(());
+    }
+
+    if gc && let Err(error) = resource::gc(dirs, &cache) {
+        warn!("Failed to maintain {}: {error}", cache.display());
     }
 
     let mut has_err = false;
@@ -307,6 +328,7 @@ mod tests {
         let ask = |mut input: &[u8]| {
             remove(
                 vec![path.clone()],
+                AppContext::for_test_at(dir.path()).dirs(),
                 &mut Resolver::io(&mut input, &mut Vec::new()),
             )
         };

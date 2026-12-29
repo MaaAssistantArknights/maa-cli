@@ -212,6 +212,39 @@ fn failed_updates_do_not_prevent_runs() {
 }
 
 #[test]
+fn cleanup_keeps_the_git_cache() {
+    let sandbox = Sandbox::new();
+    let cache = sandbox.dir("cache/MaaResource.git");
+    gix::init_bare(&cache).unwrap();
+    let trace = sandbox.dir("git.trace");
+    let run = |args: &[&str]| {
+        let status = sandbox
+            .command(args)
+            .env("GIT_TRACE", &trace)
+            .arg("--batch")
+            .output()
+            .unwrap();
+        assert!(status.status.success(), "{status:?}");
+    };
+    run(&["cleanup", "log"]);
+    assert!(!trace.exists());
+    run(&["cleanup"]);
+    assert!(fs::read_to_string(&trace).unwrap().contains("gc --auto"));
+    assert!(gix::open(&cache).is_ok());
+
+    let other = sandbox.dir("cache/other.zip");
+    touch(&other);
+    let output = sandbox
+        .command(&["cleanup", "cli-cache", "--batch"])
+        .env("PATH", sandbox.dir("empty"))
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(!other.exists());
+    assert!(gix::open(cache).is_ok());
+}
+
+#[test]
 fn cleanup() {
     let sandbox = Sandbox::new();
     let cli_cache = sandbox.dir("cache").join("foo.zip");
