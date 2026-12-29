@@ -16,7 +16,7 @@ use semver::Version;
 use crate::{
     download::{DownloadOptions, download, etag::download_with_etag},
     error::{Error, ErrorKind, Result, WithDesc},
-    extract::ArchiveFile,
+    extract::Extractor,
     index::{ArchiveFiles, Sources},
     manifest::{Asset, Manifest},
 };
@@ -202,9 +202,12 @@ where
         .await?;
 
         // Extract asset
-        let extract_ui = self.progress_style.init_spinner();
-        ArchiveFile::new(&dest).extract_with(extract_ui.clone(), self.extractor, self.files)?;
-        extract_ui.finish_with_message("Extraction completed successfully!");
+        Extractor::new(
+            self.progress_style.init_spinner(),
+            self.extractor,
+            self.files,
+        )
+        .extract(&dest)?;
 
         Ok(Some(manifest.version().clone()))
     }
