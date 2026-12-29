@@ -1506,6 +1506,8 @@ mod tests {
         const START: &str = "waydroid session start\n";
         const STOP: &str = "waydroid session stop\n";
         const LAUNCH: &str = "waydroid app launch com.YoStarEN.Arknights\n";
+        const DISCONNECT: &str = "/custom path/adb disconnect 192.168.240.112:5555\n";
+        const DEVICES: &str = "/custom path/adb devices\n";
         const CLOSE: &str = "/custom path/adb connect 192.168.240.112:5555\n\
             /custom path/adb -s 192.168.240.112:5555 shell am force-stop com.YoStarEN.Arknights\n";
         const AUTO: EnvPlan = EnvPlan {
@@ -1530,20 +1532,17 @@ mod tests {
             plan.environment = AUTO;
             let status = execute(&mut device, plan).await;
             assert_eq!(outcome(&status), Outcome::Succeeded, "{status:?}");
-            let disconnect = "/custom path/adb disconnect 192.168.240.112:5555\n";
-            assert_eq!(fake.calls(), format!("{START}{LAUNCH}{disconnect}{STOP}"));
-            assert_eq!(
-                fake.queries().matches("/custom path/adb devices").count(),
-                2
-            );
+            assert_eq!(fake.calls(), format!("{START}{LAUNCH}{DISCONNECT}{STOP}"));
+            assert_eq!(fake.queries().matches(DEVICES).count(), 2);
             device.close().await;
         }
 
         #[tokio::test]
-        async fn uses_the_reported_address_without_preparing_android() {
+        async fn direct_run_prepares_adb_without_starting_android() {
             let program = Program::new();
             let fake = FakeWaydroid::running("FROZEN", "192.168.240.112");
             fake.write("adb", "192.168.240.112:5555 offline");
+            fake.write("disconnect", ": > adb");
             let env = Environment::Waydroid(fake.waydroid.clone());
             let mut device = program.executor.lock(waydroid_spec(), env).unwrap();
             let status = execute(&mut device, plan(&[("", &["a"])])).await;
@@ -1553,15 +1552,44 @@ mod tests {
                     .calls("waydroid")
                     .contains("connect 192.168.240.112:5555")
             );
-            assert_eq!(fake.calls(), "");
-            assert_eq!(fake.queries(), "waydroid status\n");
+            assert_eq!(fake.calls(), DISCONNECT);
+            let queries = format!("waydroid status\n{DEVICES}{DEVICES}");
+            assert_eq!(fake.queries(), queries);
 
             fake.write("ip", "UNKNOWN");
             let status = execute(&mut device, plan(&[("", &["a"])])).await;
             assert!(only_error(&status).message.contains("IP address"));
             assert!(!device.is_connected());
-            assert_eq!(fake.queries().lines().count(), 2);
+            assert_eq!(fake.queries(), format!("{queries}waydroid status\n"));
+            assert_eq!(fake.calls(), DISCONNECT);
+            device.close().await;
+        }
+
+        #[tokio::test]
+        async fn screenshot_and_click_prepare_adb_only_for_new_connections() {
+            let program = Program::new();
+            let fake = FakeWaydroid::running("RUNNING", "192.168.240.112");
+            let env = Environment::Waydroid(fake.waydroid.clone());
+            let mut device = program.executor.lock(waydroid_spec(), env).unwrap();
+
+            device.screenshot().await.unwrap();
+            assert_eq!(fake.queries(), format!("waydroid status\n{DEVICES}"));
+            device.click(640, 360).await.unwrap();
+            assert_eq!(fake.queries().matches(DEVICES).count(), 1);
+
+            fake.write("ip", "192.168.240.120");
+            fake.write("adb", "192.168.240.120:5555 unauthorized");
+            assert!(matches!(
+                device.click(640, 360).await,
+                Err(Error::Env(EnvError::Adb { .. }))
+            ));
+            assert!(!device.is_connected());
+            assert_eq!(fake.queries().matches(DEVICES).count(), 2);
             assert_eq!(fake.calls(), "");
+            assert_eq!(
+                program.calls("waydroid").matches("click 640 360").count(),
+                1
+            );
             device.close().await;
         }
 
@@ -1584,15 +1612,12 @@ mod tests {
             keep.close_game = false;
             keep.environment.stop = StopEnv::Never;
             execute(&mut device, keep).await;
-            let queries = fake.queries().matches("/custom path/adb devices").count();
-            assert_eq!(queries, 2);
+            assert_eq!(fake.queries().matches(DEVICES).count(), 2);
             program.take_calls("waydroid");
             let status = execute(&mut device, plan.clone()).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
-            assert_eq!(
-                fake.queries().matches("/custom path/adb devices").count(),
-                queries
-            );
+            // Only the separate adb connection to close the game needs preparation.
+            assert_eq!(fake.queries().matches(DEVICES).count(), 3);
             assert_eq!(fake.calls(), format!("{START}{STOP}{START}{CLOSE}"));
             let calls = program.take_calls("waydroid");
             assert!(!calls.contains(&"append CloseDown".to_owned()));
@@ -1633,9 +1658,14 @@ mod tests {
 
             execute(&mut device, start).await;
             fake.write("ip", "192.168.240.120");
+            fake.write("adb", "192.168.240.120:5555 offline");
+            fake.write("disconnect", ": > adb");
             let status = execute(&mut device, close.clone()).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
-            assert!(fake.calls().ends_with(&CLOSE.replace(".112", ".120")));
+            assert!(
+                fake.calls()
+                    .ends_with(&format!("{DISCONNECT}{CLOSE}").replace(".112", ".120"))
+            );
             assert!(program.take_calls("waydroid").is_empty());
 
             fake.write("sticky", "");

@@ -165,6 +165,8 @@ type = "Waydroid"
 
 需要启动游戏时，maa-cli 先用 `waydroid app launch` 打开客户端，再由 MaaCore 登录和切换账号。单独关闭游戏时使用 ADB。
 
+即使设置了 `start_game: false`，maa-cli 也会在新建 ADB 连接前检查 Waydroid 的地址。若该地址在 `adb devices` 中显示为 `offline`，maa-cli 会断开该地址的旧连接并复查。其他设备的连接不受影响。
+
 启动 Waydroid 需要图形桌面会话。请在图形桌面的终端中添加定时计划或安装后台服务，详见[运行环境](07-background.md#运行环境)。
 
 ### Android Emulator

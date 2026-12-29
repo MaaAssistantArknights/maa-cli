@@ -6,6 +6,7 @@ use std::{
 };
 
 use log::warn;
+use maa_run_types::Controller;
 use maa_worker::{Error as WorkerError, Event, Events, Launcher, Task, Worker};
 use tokio::time::timeout;
 
@@ -104,7 +105,7 @@ impl Drop for DeviceLock {
 impl Control {
     /// Lets MaaCore check the parameters of tasks.
     pub async fn check(&mut self, tasks: &[Task], on_message: OnMessage<'_>) -> Result<()> {
-        let loaded = self.load().await?;
+        let (loaded, _) = self.load().await?;
         let check = loaded.worker.check(tasks);
         let result = listen(&mut loaded.events, on_message, check).await;
         if matches!(result, Err(WorkerError::Rejected(_))) {
@@ -189,8 +190,7 @@ impl Control {
         started_env: &mut bool,
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
-        let starting = may_start.env || may_start.game;
-        let target = if starting {
+        let target = if may_start.env || may_start.game {
             self.ensure_running(may_start, started_env).await?
         } else {
             self.current_target().await?
@@ -211,20 +211,18 @@ impl Control {
                 loaded.state = State::Broken;
             }
         }
-        if starting
-            && self.connected().is_none()
-            && let (Environment::Waydroid(device), Target::Waydroid { address }) =
-                (&self.env, &target)
-        {
-            device.prepare_adb(address).await?;
-        }
         self.connect(target, on_message).await
     }
 
     async fn connect(&mut self, target: Target, on_message: OnMessage<'_>) -> Result<&mut Loaded> {
         let connection = connect_to(&self.spec, &target)?;
-        let loaded = self.load().await?;
+        let (loaded, env) = self.load().await?;
         if loaded.state == State::New {
+            if let (Environment::Waydroid(device), Controller::Adb(controller)) =
+                (env, &connection.controller)
+            {
+                device.prepare_adb(&controller.adb.address).await?;
+            }
             loaded.state = State::Broken;
             let connect = loaded.worker.connect(&connection);
             listen(&mut loaded.events, on_message, connect).await?;
@@ -281,28 +279,29 @@ impl Control {
         }
     }
 
-    /// Returns the worker if it can still be used, or starts another one.
-    async fn load(&mut self) -> Result<&mut Loaded> {
+    /// Loads or reuses the worker and borrows the environment for connection preparation.
+    async fn load(&mut self) -> Result<(&mut Loaded, &Environment)> {
         if let Some(loaded) = &mut self.loaded
             && (loaded.state == State::Broken || loaded.worker.is_lost())
         {
             // The next one uses the same log file.
             self.unload().await;
         }
-        match &mut self.loaded {
-            Some(loaded) => Ok(loaded),
+        let loaded = match &mut self.loaded {
+            Some(loaded) => loaded,
             loaded => {
                 let (worker, events) = self
                     .launcher
                     .launch(&self.spec.core, &self.user_dir, self.reporter.handler())
                     .await?;
-                Ok(loaded.insert(Loaded {
+                loaded.insert(Loaded {
                     worker,
                     events,
                     state: State::New,
-                }))
+                })
             }
-        }
+        };
+        Ok((loaded, &self.env))
     }
 }
 

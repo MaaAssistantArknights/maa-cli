@@ -60,6 +60,7 @@ impl Waydroid {
 
     pub async fn close_game(&self, address: &str, client: ClientType) -> Result<()> {
         super::limited(super::STOP_LIMIT, "the game to close", async {
+            self.prepare_adb(address).await?;
             run(self.adb(&["connect", address])).await?;
             let close = self.adb(&[
                 "-s",
