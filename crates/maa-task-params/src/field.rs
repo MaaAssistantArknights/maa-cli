@@ -113,20 +113,20 @@ pub(crate) fn extra_inputs<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 
 #[cfg(feature = "schema")]
 pub(crate) fn parameter_keys(schema: &mut schemars::Schema) {
-    let object = schema.ensure_object();
-    for key in PROFILE_PARAMS {
-        object["properties"][key] = false.into();
-    }
-    object.insert(
+    exclude_keys(schema, &[]);
+    schema.insert(
         "additionalProperties".into(),
         serde_json::json!({ "not": { "type": "null" } }),
     );
 }
 
 #[cfg(feature = "schema")]
-pub(crate) fn input_keys(schema: &mut schemars::Schema, fields: &[&'static str]) {
-    let object = schema.ensure_object();
+pub(crate) fn exclude_keys(schema: &mut schemars::Schema, fields: &[&'static str]) {
+    let properties = schema
+        .ensure_object()
+        .entry("properties")
+        .or_insert_with(|| serde_json::json!({}));
     for name in excluded_inputs(fields) {
-        object["properties"][name] = false.into();
+        properties[name] = false.into();
     }
 }

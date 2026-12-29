@@ -411,6 +411,8 @@ fn invalid_task_files() {
         "if: { divisor: 2, timezone: Official }",
         "if: { all: [] }",
         "if: { any: [{}] }",
+        "params: { enable: null }",
+        "inputs: { enable: null }",
         // Inputs
         "inputs: { a: 1 }",
         "inputs: { a: { type: int, default: null } }",
@@ -444,6 +446,7 @@ fn task_files_that_only_the_parser_rejects() {
         "{ type: Mall, if: { time_from: '25:00' } }",
         "{ type: Mall, inputs: { a: { options: [1], default_index: 2 } } }",
         "{ type: Mall, params: { a: 1 }, inputs: { a: { default: 1 } } }",
+        "{ type: Mall, params: { enable: true }, inputs: { enable: { type: bool } } }",
     ]
     .map(|task| format!("version: 2\ntasks: [{task}]"));
     assert_accepted::<TaskFile>(files, true, false);

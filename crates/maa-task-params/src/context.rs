@@ -102,7 +102,6 @@ mod tests {
         let mut resolver = maa_question::Resolver::batch();
         let resolved = template
             .resolve(&inputs, &mut resolver, Path::new(""), |_, _| {})
-            .unwrap()
             .unwrap();
 
         for (client, server) in [(ClientType::Official, "CN"), (ClientType::YoStarKR, "KR")] {

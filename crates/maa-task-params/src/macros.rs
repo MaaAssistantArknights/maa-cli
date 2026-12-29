@@ -99,8 +99,8 @@ macro_rules! task_inputs {
 
             /// IDs which can be answered by a preset.
             pub fn ids(&self) -> impl Iterator<Item = &str> {
-                [$(self.$field.as_ref().and_then(|input| input.id())),*]
-                    .into_iter().flatten()
+                let ids: [Option<&str>; _] = [$(self.$field.as_ref().and_then(|input| input.id())),*];
+                ids.into_iter().flatten()
                     .chain(self.extra.values().filter_map(crate::AnyInput::id))
             }
 
@@ -109,28 +109,21 @@ macro_rules! task_inputs {
                 params: &mut Params,
                 resolver: &mut maa_question::Resolver<'_>,
                 mut answered: impl FnMut(&str, Option<&str>),
-            ) -> Result<bool, maa_question::Error> {
+            ) -> Result<(), maa_question::Error> {
                 $(if params.$field.is_none() && let Some(input) = &self.$field {
                     params.$field = Some(input.resolve(resolver)?);
                     answered(wire_name!($field $(=> $key)?), input.id());
-                }
-                task_inputs!(@check_enabled params $field);)*
+                })*
                 for (key, input) in &self.extra {
                     if !params.extra.contains_key(key) {
                         params.extra.insert(key.clone(), input.resolve(resolver)?);
                         answered(key, input.id());
                     }
                 }
-                Ok(true)
+                Ok(())
             }
         }
     };
-    (@check_enabled $params:ident enable) => {
-        if $params.enable == Some(false) {
-            return Ok(false);
-        }
-    };
-    (@check_enabled $params:ident $field:ident) => {};
 }
 
 macro_rules! task {
@@ -158,8 +151,6 @@ macro_rules! task {
                 /// Parameters supplied by a preset or task file.
                 #[cfg_attr(all(feature = "template", feature = "schema"), schemars(transform = crate::field::parameter_keys))]
                 Params {
-                    /// Whether to execute the task.
-                    enable: bool,
                     $($(#[$doc])* $field: $ty $(=> $key)?,)*
                 }
                 /// Parameters supported by newer versions of MaaCore.
@@ -194,7 +185,7 @@ macro_rules! task {
 
             #[cfg(feature = "template")]
             task_inputs! {
-                [] (enable: bool)
+                []
                 $($(@$marker)* ($(#[$doc])* $field: $ty $(=> $key)?))*
             }
 
@@ -203,9 +194,8 @@ macro_rules! task {
                 type Inputs = Inputs;
 
                 fn merge(&mut self, other: &Self) {
-                    use crate::field::{FieldType, merge};
-                    merge(&mut self.enable, &other.enable);
-                    $(merge(&mut self.$field, &other.$field);)*
+                    use crate::field::FieldType;
+                    $(crate::field::merge(&mut self.$field, &other.$field);)*
                     self.extra.merge(&other.extra);
                 }
 
@@ -219,15 +209,13 @@ macro_rules! task {
                     resolver: &mut maa_question::Resolver<'_>,
                     config_dir: &std::path::Path,
                     answered: impl FnMut(&str, Option<&str>),
-                ) -> Result<Option<Self>, crate::ResolveError> {
-                    if !inputs.resolve(&mut self, resolver, answered)? {
-                        return Ok(None);
-                    }
+                ) -> Result<Self, crate::ResolveError> {
+                    inputs.resolve(&mut self, resolver, answered)?;
                     let _base = std::cell::LazyCell::new(|| {
                         config_dir.join(<Self as crate::Parameters>::KIND.to_str().to_lowercase())
                     });
                     $(task!(@resolve self.$field, _base; $($marker)*);)*
-                    Ok(Some(self))
+                    Ok(self)
                 }
             }
 
@@ -242,7 +230,7 @@ macro_rules! task {
 
             #[cfg(all(feature = "template", feature = "schema"))]
             fn input_keys(schema: &mut schemars::Schema) {
-                crate::field::input_keys(schema, NO_INPUT);
+                crate::field::exclude_keys(schema, NO_INPUT);
             }
         }
     };
@@ -256,8 +244,6 @@ macro_rules! task {
         parameter_struct! { @values
             #[doc = concat!("Parameters of the MaaCore `", stringify!($name), "` task.")]
             $name {
-                /// Whether to execute the task.
-                enable: bool,
                 $($fields)*
             }
             /// Additional parameters supported by newer versions of MaaCore.
@@ -269,7 +255,6 @@ macro_rules! task {
             /// Combines resolved parameters with this task's profile settings.
             pub fn new(params: $module::Params, context: &crate::TaskContext) -> Self {
                 Self {
-                    enable: params.enable,
                     $($field: params.$field,)*
                     $($context: context.$context(),)*
                     extra: params.extra,

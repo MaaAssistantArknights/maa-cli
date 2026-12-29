@@ -38,7 +38,7 @@ tasks:
 
 Each entry in `tasks` has a `type`, an optional display `name`, and parameters in `params`. See the [MAA integration guide][task-types] for the full list.
 
-- To skip a task temporarily, set `enable: false` in its `params`.
+- Tasks are enabled by default. To skip a task temporarily, set `enable: false` in its `params`.
 - For `filename`, you can use just the filename. Put base plans in `$MAA_CONFIG_DIR/infrast` and Stationary Security Service plans in `$MAA_CONFIG_DIR/ssscopilot`. Both use JSON.
 - For `Copilot`, relative paths in `filename`, `copilot_list` and `operbox_data_path` start at `$MAA_CONFIG_DIR/copilot`. For `ParadoxCopilot`, paths in `filename` and `list` start at `$MAA_CONFIG_DIR/paradoxcopilot`. Absolute paths stay unchanged.
 - Set the client and reporting options in your [profile](03-profile.md#profile). Task parameters don't accept `client_type`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, or `yituliu_id`.

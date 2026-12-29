@@ -38,7 +38,7 @@ tasks:
 
 `tasks`의 각 항목에서 `type`으로 작업 유형을, `name`으로 표시 이름을, `params`로 매개변수를 지정합니다. 전체 목록은 [MAA 연동 문서][task-types]를 참고하세요.
 
-- 작업을 잠시 건너뛰려면 해당 작업의 `params`에 `enable: false`를 설정하세요.
+- 작업은 기본적으로 활성화됩니다. 작업을 잠시 건너뛰려면 해당 작업의 `params`에 `enable: false`를 설정하세요.
 - `filename`에는 파일 이름만 입력해도 됩니다. 기반시설 배치 계획은 `$MAA_CONFIG_DIR/infrast`에, 보안 파견 공략은 `$MAA_CONFIG_DIR/ssscopilot`에 넣으세요. 둘 다 JSON 형식입니다.
 - `Copilot`의 `filename`, `copilot_list`, `operbox_data_path`에 지정한 상대 경로는 `$MAA_CONFIG_DIR/copilot`을 기준으로 합니다. `ParadoxCopilot`의 `filename`과 `list`는 `$MAA_CONFIG_DIR/paradoxcopilot`을 기준으로 합니다. 절대 경로는 그대로 사용합니다.
 - 클라이언트와 데이터 전송은 [프로필](03-profile.md#프로필)에서 일괄 설정합니다. 작업 매개변수에는 `client_type`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, `yituliu_id`를 사용할 수 없습니다.

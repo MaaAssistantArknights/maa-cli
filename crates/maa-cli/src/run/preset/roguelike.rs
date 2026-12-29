@@ -129,7 +129,6 @@ impl super::Preset for RoguelikeParams {
         let seeded = theme == RoguelikeTheme::Sarkaz && mode == RoguelikeMode::Investment;
 
         Ok(roguelike::Params {
-            enable: None,
             theme: Some(theme),
             mode: Some(mode),
             start_with_elite_two: self.start_with_elite_two.then_some(true),

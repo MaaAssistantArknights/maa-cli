@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, ensure};
+use maa_config::task::TaskFields;
 use maa_task_params::{
     BlackFlowAnimal, BlackFlowReward, PlaytimeTarget, RoguelikeMode, StartingOperator, roguelike,
 };
@@ -35,7 +36,7 @@ struct CliRoguelikeTask {
     task_type: TaskType,
     #[serde(skip_serializing_if = "str::is_empty")]
     name: String,
-    params: roguelike::Params,
+    params: TaskFields<roguelike::Params>,
 }
 
 /// Newer GUI exports list starting operators here instead of flat `CoreChar` /
@@ -324,10 +325,9 @@ impl TryFrom<&WpfRoguelikeTask> for CliRoguelikeTask {
                 "BlackFlowStartUtopia requires a valid BlackFlowStartRewardPriority"
             );
         }
-        Ok(CliRoguelikeTask {
-            task_type: TaskType::Roguelike,
-            name: task.name.clone(),
-            params: roguelike::Params {
+        let params = TaskFields {
+            enable: (!task.is_enable).then_some(false),
+            fields: roguelike::Params {
                 theme: (!task.theme.is_empty())
                     .then(|| task.theme.parse())
                     .transpose()
@@ -391,9 +391,13 @@ impl TryFrom<&WpfRoguelikeTask> for CliRoguelikeTask {
                     .flatten(),
                 start_with_seed: (task.start_with_seed && !task.seed.is_empty())
                     .then(|| task.seed.clone()),
-                enable: (!task.is_enable).then_some(false),
                 ..Default::default()
             },
+        };
+        Ok(CliRoguelikeTask {
+            task_type: TaskType::Roguelike,
+            name: task.name.clone(),
+            params,
         })
     }
 }

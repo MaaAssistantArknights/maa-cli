@@ -319,11 +319,13 @@ impl Evaluation<'_> {
             ))));
         }
 
-        let mut template = task.params.clone();
+        let mut enable = task.params.enable;
+        let mut params = task.params.fields.clone();
         let mut overrides = Vec::new();
         for (index, item) in task.overrides.iter().enumerate() {
             if self.is_met(&item.condition)? {
-                template.merge(&item.params);
+                enable = item.params.enable.or(enable);
+                params.merge(&item.params.fields);
                 overrides.push(index);
                 if task.override_strategy == OverrideStrategy::First {
                     break;
@@ -332,33 +334,49 @@ impl Evaluation<'_> {
         }
 
         let mut answers = Vec::new();
-        let resolved = template
-            .resolve(&task.inputs, resolver, self.args.config_dir, |name, id| {
-                answers.push(Answer {
-                    param: name.to_owned(),
-                    id: id.map(str::to_owned),
-                    source: match id {
-                        Some(id) if self.args.answers.contains_key(id) => AnswerSource::CommandLine,
-                        Some(id) if set.contains_key(id) => AnswerSource::Session,
-                        _ => AnswerSource::Resolver,
-                    },
-                });
-            })
-            .map_err(|err| match err {
-                ResolveError::Input(source) => EvaluateError::Input {
-                    task: location,
-                    source,
+        let mut answered = |name: &str, id: Option<&str>| {
+            answers.push(Answer {
+                param: name.to_owned(),
+                id: id.map(str::to_owned),
+                source: match id {
+                    Some(id) if self.args.answers.contains_key(id) => AnswerSource::CommandLine,
+                    Some(id) if set.contains_key(id) => AnswerSource::Session,
+                    _ => AnswerSource::Resolver,
                 },
+            });
+        };
+        let input_error = |source| EvaluateError::Input {
+            task: location,
+            source,
+        };
+        let enabled = match (enable, &task.inputs.enable) {
+            (Some(value), _) => value,
+            (None, Some(input)) => {
+                let value = input.question.resolve(resolver).map_err(input_error)?;
+                answered("enable", input.question.id());
+                value
+            }
+            (None, None) => true,
+        };
+        if !enabled {
+            return Ok(evaluated(TaskOutcome::Skipped(SkipReason::Disabled(
+                answers.pop(),
+            ))));
+        }
+        let resolved = params
+            .resolve(
+                &task.inputs.fields,
+                resolver,
+                self.args.config_dir,
+                answered,
+            )
+            .map_err(|err| match err {
+                ResolveError::Input(source) => input_error(source),
                 ResolveError::Filename(source) => EvaluateError::Filename {
                     task: location,
                     source,
                 },
             })?;
-        let Some(resolved) = resolved else {
-            return Ok(evaluated(TaskOutcome::Skipped(SkipReason::Disabled(
-                answers.pop(),
-            ))));
-        };
         Ok(evaluated(TaskOutcome::Planned {
             params: resolved
                 .build(context)
@@ -608,7 +626,7 @@ tasks:
         assert_eq!(
             json!(params.as_params()),
             json!({
-                "enable": true, "stage": "CE-6", "medicine": 1, "times": 2, "stone": 0,
+                "stage": "CE-6", "medicine": 1, "times": 2, "stone": 0,
                 "a": true, "extra": 3.5, "z": 4, "client_type": "Official", "server": "CN"
             })
         );
@@ -885,6 +903,33 @@ sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
     }
 
     #[test]
+    fn overrides_decide_whether_to_ask_or_run() {
+        let yaml = "
+version: 2
+tasks:
+  - type: Depot
+    inputs: { enable: { id: run, type: bool } }
+    override_strategy: merge
+    overrides:
+      - if: { weekdays: [Tue], timezone: Game }
+        params: { enable: false }
+      - if: { weekdays: [Tue], timezone: Game }
+        params: { enable: true }
+";
+        let accounts = Run::new(yaml).answer("run", "false").batch();
+        assert!(!accounts[0].uses_answer("run"));
+        assert_eq!(sessions(&accounts)[0].tasks, [task(
+            TaskType::Depot,
+            json!({})
+        )]);
+        let accounts = Run::new(&yaml.replace("merge", "first")).batch();
+        assert_eq!(
+            accounts[0].tasks[0].outcome,
+            TaskOutcome::Skipped(SkipReason::Disabled(None))
+        );
+    }
+
+    #[test]
     fn disabled_task_asks_for_nothing_else() {
         let yaml = r#"
 version: 2
@@ -912,7 +957,7 @@ tasks:
         let TaskParams::Fight(params) = &sessions(&accounts)[0].tasks[0].params else {
             panic!("expected Fight");
         };
-        assert_eq!(params.enable, Some(true));
+        assert!(json!(params).get("enable").is_none());
         assert_eq!(params.stage.as_deref(), Some("CE-6"));
     }
 

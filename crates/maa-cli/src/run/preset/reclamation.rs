@@ -49,7 +49,6 @@ impl super::Preset for ReclamationParams {
     async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Params> {
         let craft = self.mode == ReclamationMode::InSave;
         Ok(reclamation::Params {
-            enable: None,
             theme: Some(self.theme),
             mode: Some(self.mode),
             tools_to_craft: craft.then_some(self.tools_to_craft),

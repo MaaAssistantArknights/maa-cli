@@ -16,17 +16,17 @@ pub trait Template: crate::Parameters + Clone {
     /// Fields not yet known to maa-cli.
     fn extra(&self) -> &Map<String, Value>;
 
-    /// Consumes the merged template and returns resolved parameters, or `None` if disabled.
+    /// Fills in answers and resolves file paths for an enabled task.
     fn resolve(
         self,
         inputs: &Self::Inputs,
         resolver: &mut Resolver<'_>,
         config_dir: &Path,
         answered: impl FnMut(&str, Option<&str>),
-    ) -> Result<Option<Self>, ResolveError>;
+    ) -> Result<Self, ResolveError>;
 }
 
-/// A failure while resolving an enabled task or asking whether to enable it.
+/// A failure while resolving an enabled task.
 #[derive(Debug, thiserror::Error)]
 pub enum ResolveError {
     #[error("failed to get an input")]

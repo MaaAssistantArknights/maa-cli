@@ -30,8 +30,8 @@ pub use evaluate::{
     SkipReason, TaskLocation, TaskOutcome, sessions,
 };
 use log::warn;
-use maa_task_params::Template;
-use serde::{Deserialize, Deserializer, de::Error as _};
+use maa_task_params::{InputFields, Template};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use serde_json::Value;
 
 use crate::version::Version;
@@ -125,7 +125,7 @@ struct RawSession {
     tasks: Option<Vec<TaskDefinition>>,
 }
 
-// Serde buffers internally tagged variants, so each new deserializer needs its own path.
+// Serde buffers internally tagged variants and flattened fields. Track paths inside both.
 fn with_path<'de, D: Deserializer<'de>, T: Deserialize<'de>>(de: D) -> Result<T, D::Error> {
     serde_path_to_error::deserialize(de).map_err(D::Error::custom)
 }
@@ -179,8 +179,14 @@ macro_rules! task_definitions {
                     Self::StartUp => Err("StartUp is not supported, use `start_game` instead".to_owned()),
                     Self::CloseDown => Err("CloseDown is not supported, use `close_game` instead".to_owned()),
                     $(Self::$kind(mut task) => {
-                        task.inputs.prepare(&task.params)?;
-                        task.check_extensions(task.inputs.extra.keys())?;
+                        if let Some(input) = &mut task.inputs.enable {
+                            if task.params.enable.is_some() {
+                                return Err("`enable`: a parameter cannot be in both `params` and `inputs`".into());
+                            }
+                            input.question.set_default_description("enable");
+                        }
+                        task.inputs.fields.prepare(&task.params.fields)?;
+                        task.check_extensions(task.inputs.fields.extra.keys())?;
                         Ok(Task::$kind(task))
                     },)*
                 }
@@ -193,6 +199,37 @@ maa_task_params::for_each_task!(task_definitions);
 
 mod evaluate;
 
+/// Fixed values or questions in a task file, including the decision to run the task.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(bound(deserialize = "T: Deserialize<'de>, E: Deserialize<'de>"))]
+pub struct TaskFields<T, E = bool> {
+    /// Whether to run this task. Omit to keep the current setting.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(any(test, feature = "schema"), schemars(required))]
+    pub enable: Option<E>,
+    /// Task-specific parameters or questions.
+    #[serde(flatten, deserialize_with = "with_path")]
+    pub fields: T,
+}
+
+impl<T: Default, E> Default for TaskFields<T, E> {
+    fn default() -> Self {
+        Self {
+            enable: None,
+            fields: T::default(),
+        }
+    }
+}
+
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(de: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(de).map(Some)
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -204,10 +241,10 @@ struct TaskTemplate<P: Default, I: Default> {
     condition: Option<Condition>,
     /// The parameters of MaaCore, see <https://docs.maa.plus/en-us/protocol/integration.html>.
     #[serde(default)]
-    params: P,
+    params: TaskFields<P>,
     /// The parameters to ask for before the run.
     #[serde(default)]
-    inputs: I,
+    inputs: TaskFields<I, InputFields<bool>>,
     /// Fixed values to apply before asking for inputs.
     #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     #[serde(default, deserialize_with = "deserialize_overrides")]
@@ -223,7 +260,7 @@ struct TaskTemplate<P: Default, I: Default> {
 struct Override<P> {
     #[serde(rename = "if")]
     condition: Condition,
-    params: P,
+    params: TaskFields<P>,
 }
 
 fn deserialize_overrides<'de, D: Deserializer<'de>, P: Deserialize<'de>>(
@@ -317,7 +354,12 @@ fn convert<T, U>(
 fn input_ids(tasks: &[Task]) -> BTreeSet<&str> {
     let mut ids = BTreeSet::new();
     for task in tasks {
-        with_task!(task, |task| ids.extend(task.inputs.ids()));
+        with_task!(task, |task| {
+            if let Some(input) = &task.inputs.enable {
+                ids.extend(input.question.id());
+            }
+            ids.extend(task.inputs.fields.ids());
+        });
     }
     ids
 }
@@ -331,7 +373,7 @@ impl<P: Template + Default, I: Default> TaskTemplate<P, I> {
             std::iter::once(&self.params).chain(self.overrides.iter().map(|item| &item.params));
         let mut names = BTreeSet::from_iter(inputs);
         for params in fixed {
-            for (name, value) in params.extra() {
+            for (name, value) in params.fields.extra() {
                 if maa_task_params::PROFILE_PARAMS.contains(&name.as_str()) {
                     return Err(format!("`{name}` is set by the profile"));
                 }
@@ -548,7 +590,7 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
             ),
             (
                 "{ type: Fight, params: { stage: null } }",
-                "tasks[0]: tasks: params.stage: invalid type",
+                "tasks[0]: tasks: params: stage: invalid type",
             ),
             (
                 "{ type: Fight, overrides: [{ params: {} }] }",
@@ -566,7 +608,7 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
             (
                 "{ type: Fight, overrides: [{ if: { weekdays: [Mon] }, params: {} }, \
                  { if: { weekdays: [Tue] }, params: { medicine: '1' } }] }",
-                "tasks[0]: tasks: overrides[1].params.medicine: invalid type: string \"1\", expected i32",
+                "tasks[0]: tasks: overrides[1].params: medicine: invalid type: string \"1\", expected i32",
             ),
         ] {
             assert_error(&format!("{{ version: 2, tasks: [{task}] }}"), expected);
@@ -598,23 +640,23 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
         for (params, expected) in [
             (
                 "params: { times: '1' }",
-                "tasks[0]: tasks: params.times: invalid type: string \"1\", expected i32",
+                "tasks[0]: tasks: params: times: invalid type: string \"1\", expected i32",
             ),
             (
                 "params: { stone: 0.5 }",
-                "tasks[0]: tasks: params.stone: invalid type: floating point `0.5`, expected i32",
+                "tasks[0]: tasks: params: stone: invalid type: floating point `0.5`, expected i32",
             ),
             (
                 "params: { drops: ['30012'] }",
-                "tasks[0]: tasks: params.drops: invalid type: sequence, expected a map",
+                "tasks[0]: tasks: params: drops: invalid type: sequence, expected a map",
             ),
             (
                 "inputs: { medicine: { default: '1' } }",
-                "tasks[0]: tasks: inputs.medicine: unknown variant `string`, expected `int`",
+                "tasks[0]: tasks: inputs: medicine: unknown variant `string`, expected `int`",
             ),
             (
                 "overrides: [{ if: { weekdays: [Mon] }, params: { stage: 1 } }]",
-                "tasks[0]: tasks: overrides[0].params.stage: invalid type: integer `1`, expected a string",
+                "tasks[0]: tasks: overrides[0].params: stage: invalid type: integer `1`, expected a string",
             ),
         ] {
             let yaml = |kind| format!("{{ version: 2, tasks: [{{ type: {kind}, {params} }}] }}");

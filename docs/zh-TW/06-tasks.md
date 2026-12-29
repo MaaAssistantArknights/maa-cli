@@ -38,7 +38,7 @@ tasks:
 
 `tasks` 中的每一項用 `type` 指定任務類型，`name` 指定顯示名稱，`params` 設定參數。完整清單見 [MAA 整合文件][task-types]。
 
-- 臨時跳過任務：在該任務的 `params` 中設定 `enable: false`。
+- 任務預設為啟用。若要暫時跳過某項任務，請在該任務的 `params` 中設定 `enable: false`。
 - 指定檔案：`filename` 可以只寫檔名。基建排班表放在 `$MAA_CONFIG_DIR/infrast`，保全派駐作業放在 `$MAA_CONFIG_DIR/ssscopilot`，均使用 JSON 格式。
 - `Copilot` 的 `copilot_list` 中每個 `filename` 和 `operbox_data_path` 都以 `$MAA_CONFIG_DIR/copilot` 為基準。`ParadoxCopilot` 的 `filename` 和 `list` 中的作業路徑則以 `$MAA_CONFIG_DIR/paradoxcopilot` 為基準。絕對路徑維持不變。
 - 設定用戶端和回報：統一在 [profile](03-profile.md#profile) 中設定。任務參數不接受 `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。

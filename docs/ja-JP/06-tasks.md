@@ -38,7 +38,7 @@ tasks:
 
 `tasks` の各項目には `type` で種類、`name` で表示名、`params` でパラメーターを指定します。一覧は [MAA 連携ガイド][task-types]を参照してください。
 
-- 一時的にスキップするには、そのタスクの `params` に `enable: false` を設定します。
+- タスクは既定で有効です。一時的にスキップするには、そのタスクの `params` に `enable: false` を設定します。
 - `filename` はファイル名だけでも指定できます。基地の配置プランは `$MAA_CONFIG_DIR/infrast`、保全駐在の作戦ファイルは `$MAA_CONFIG_DIR/ssscopilot` に JSON 形式で保存します。
 - `Copilot` の `filename`、`copilot_list`、`operbox_data_path` の相対パスは `$MAA_CONFIG_DIR/copilot` を基準とします。`ParadoxCopilot` の `filename` と `list` では `$MAA_CONFIG_DIR/paradoxcopilot` が基準です。絶対パスはそのまま使用します。
 - クライアントとデータ送信は[プロファイル](03-profile.md#プロファイル)で一括設定します。タスクのパラメーターに `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu`、`yituliu_id` は指定できません。
