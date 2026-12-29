@@ -198,7 +198,6 @@ mod tests {
         assert!(asset.mirror_opts().is_none());
     }
 
-    #[cfg(feature = "digest")]
     #[test]
     fn asset_with_digest() {
         use sha2::Sha256;

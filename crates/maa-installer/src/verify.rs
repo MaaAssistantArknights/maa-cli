@@ -146,7 +146,6 @@ impl Verifier for SizeVerifier {
     }
 }
 
-#[cfg(feature = "digest")]
 pub mod digest {
     use ::digest::Digest;
 
@@ -320,8 +319,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "digest")]
-    #[cfg(test)]
     mod digest_verifier {
         use sha2::Sha256;
 
