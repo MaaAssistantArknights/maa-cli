@@ -53,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/
 .\install.ps1 -InstallDir "C:\Tools"
 ```
 
-如需試用預發行版，請先查看對應版本的[發行說明](https://github.com/MaaAssistantArknights/maa-cli/releases)。在上述指令末尾加上 `--channel beta`（Linux、macOS）或 `-Channel beta`（Windows）即可選擇 Beta 通道。
+如需試用預發行版，請先查看對應版本的[發行說明](https://github.com/MaaAssistantArknights/maa-cli/releases)。在上述指令末尾加上 `--channel beta`（Linux、macOS）或 `-Channel beta`（Windows）即可選擇 Beta 通道。安裝 Nightly 版時，請將 `beta` 換成 `nightly`。舊腳本使用的通道名稱 `alpha` 仍然可用。
 
 </details>
 

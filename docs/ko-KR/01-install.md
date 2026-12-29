@@ -53,7 +53,7 @@ Windows에서는 `install.ps1`을 다운로드한 뒤 `-InstallDir`로 설치 �
 .\install.ps1 -InstallDir "C:\Tools"
 ```
 
-시험판을 사용하려면 먼저 해당 버전의 [릴리스 노트](https://github.com/MaaAssistantArknights/maa-cli/releases)를 확인하세요. 위 명령 끝에 Linux와 macOS에서는 `--channel beta`를, Windows에서는 `-Channel beta`를 추가하세요.
+시험판을 사용하려면 먼저 해당 버전의 [릴리스 노트](https://github.com/MaaAssistantArknights/maa-cli/releases)를 확인하세요. 위 명령 끝에 Linux와 macOS에서는 `--channel beta`를, Windows에서는 `-Channel beta`를 추가하세요. Nightly 버전을 설치하려면 `beta`를 `nightly`로 바꾸세요. 이전 채널 이름인 `alpha`도 계속 사용할 수 있습니다.
 
 </details>
 
