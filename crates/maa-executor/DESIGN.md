@@ -24,11 +24,11 @@ flowchart LR
 
 ## 2. 一次运行
 
-以登录后刷理智为例：
+以普通 ADB 设备登录后刷理智为例：
 
 ```text
 检查计划    由 login 生成 StartUp → 启动或复用 Worker → MaaCore 检查 StartUp 和 Fight 的参数
-准备设备    启动环境或 PlayCover 的游戏 → 连接
+准备设备    连接
 StartUp     start → 消息 → Finished
 Fight       start → 消息 → Finished
 收尾        CloseDown
@@ -39,6 +39,14 @@ Fight       start → 消息 → Finished
 
 - **提交之前：** 丢弃正在进行的操作。`Worker` 的操作被丢弃时，子进程随之结束。
 - **提交之后：** 调用 `Worker::stop`，等待任务结束，超过时限则结束子进程。游戏掉线和设备连接断开时，也用这种方式停止任务。
+
+### 游戏的启停
+
+设备决定如何打开和关闭游戏。默认由 MaaCore 的 `StartUp` 和 `CloseDown` 完成。PlayCover 的连接端口在游戏打开后才可用，因此由执行器先打开应用，关闭仍交给 PlayTools。
+
+Waydroid 的会话、容器和应用各有自己的状态。执行器先按计划启动会话或解冻容器，再用当前地址执行 `adb -s <address> shell am start -W`，等 Android 确认启动成功后才连接控制器。这样，即使控制器需要游戏窗口才能截图，也能从冷启动开始运行。直接使用 `waydroid app launch` 可能隐式启动已停止的会话，绕过计划对启动环境的限制。
+
+Waydroid 的 `StartUp` 设置 `start_game_enabled = false`，避免重复启动。即使复用已有连接，每次登录前仍要把游戏切到前台。只关闭游戏时使用 `am force-stop`，不依赖截图和输入。
 
 ### AVD 的识别和停止
 

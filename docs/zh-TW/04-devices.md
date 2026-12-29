@@ -103,7 +103,7 @@ version = 2
 type = "Waydroid"
 ```
 
-maa-cli 會自動啟動 Waydroid 並取得連線位址。
+maa-cli 會自動啟動 Waydroid 並取得連線位址，透過 ADB 開啟和關閉遊戲。MaaCore 負責登入和切換帳號，切換失敗時不會自動重新啟動遊戲。
 
 設定排程任務或背景服務時，請在圖形桌面的終端機中操作，詳見[執行環境](07-background.md#執行環境)。
 

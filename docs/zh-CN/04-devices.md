@@ -163,6 +163,8 @@ version = 2
 type = "Waydroid"
 ```
 
+maa-cli 通过 ADB 打开和关闭游戏。MaaCore 负责登录和切换账号，切号失败时不会自动重启游戏。
+
 启动 Waydroid 需要图形桌面会话。请在图形桌面的终端中添加定时计划或安装后台服务，详见[运行环境](07-background.md#运行环境)。
 
 ### Android Emulator

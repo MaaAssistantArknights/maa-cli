@@ -1,6 +1,7 @@
 use std::{net::Ipv4Addr, time::Duration};
 
 use log::info;
+use maa_types::ClientType;
 use tokio::{
     process::Command,
     time::{sleep, timeout},
@@ -46,6 +47,44 @@ impl Waydroid {
                 limit,
             })
         })
+    }
+
+    /// Opens the game before the controller needs a window to capture.
+    pub async fn start_game(&self, address: &str, client: ClientType) -> Result<()> {
+        super::limited(super::START_LIMIT, "the game to start", async {
+            let activity = format!("{}/com.u8.sdk.U8UnityContext", client.to_package());
+            // Keep the windowing mode of MaaCore's Waydroid preset.
+            let args = ["start", "-W", "--windowingMode", "4", "-n", &activity];
+            let output = self.am(address, &args).await?;
+            // Android may report an activity resolution error with a successful exit status.
+            if !output.lines().any(|line| line.trim() == "Status: ok") {
+                return Err(EnvError::Adb {
+                    address: address.to_owned(),
+                    reason: "Android did not start the game",
+                });
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn close_game(&self, client: ClientType) -> Result<()> {
+        let address = self
+            .ensure_running(false, &mut false, super::START_LIMIT)
+            .await?;
+        super::limited(super::STOP_LIMIT, "the game to close", async {
+            self.am(&address, &["force-stop", client.to_package()])
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    async fn am(&self, address: &str, args: &[&str]) -> Result<String> {
+        run(self.adb(&["connect", address])).await?;
+        let mut command = self.adb(&["-s", address, "shell", "am"]);
+        command.args(args);
+        run(command).await
     }
 
     /// Prepares adb for connecting to the session.
@@ -308,6 +347,15 @@ case "$0 $*" in
         echo List of devices attached
         if test -f adb; then cat adb; fi ;;
     "/custom path/adb disconnect "*) . ./disconnect ;;
+    "/custom path/adb connect "*) echo "$2" > address ;;
+    "/custom path/adb -s "*)
+        test "$2" = "$(cat address)"
+        test "$2" = "$(cat ip):5555"
+        case "$5" in
+            start) if test -f missing; then echo 'Error type 3'; else echo 'Status: ok'; fi ;;
+            force-stop) test ! -f sticky ;;
+            *) exit 2 ;;
+        esac ;;
     *) exit 2 ;;
 esac"#;
 
@@ -335,7 +383,7 @@ esac"#;
                 fake
             }
 
-            fn running(container: &str, ip: &str) -> Self {
+            pub fn running(container: &str, ip: &str) -> Self {
                 let fake = Self::stopped("exit 2");
                 fake.write("container", container);
                 fake.write("ip", ip);
@@ -348,7 +396,7 @@ esac"#;
                 self.dir.path()
             }
 
-            fn write(&self, name: &str, content: &str) {
+            pub fn write(&self, name: &str, content: &str) {
                 fs::write(self.path().join(name), content).unwrap();
             }
 

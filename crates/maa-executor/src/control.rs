@@ -179,6 +179,12 @@ impl Control {
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
         let target = self.ensure_running(may_start, started_env).await?;
+        if may_start.game
+            && let (Environment::Waydroid(device), Target::Waydroid { address }) =
+                (&self.env, &target)
+        {
+            device.start_game(address, self.spec.client_type).await?;
+        }
 
         if let Some(loaded) = self.connected() {
             let screenshot = loaded.worker.screenshot();

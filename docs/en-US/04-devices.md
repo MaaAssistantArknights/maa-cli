@@ -103,7 +103,7 @@ version = 2
 type = "Waydroid"
 ```
 
-maa-cli starts Waydroid and finds its address automatically.
+maa-cli starts Waydroid and finds its address automatically. It opens and closes the game over ADB. MaaCore handles login and account switching. If an account switch fails, MaaCore won't restart the game automatically.
 
 Set up schedules and the background service from a terminal in your graphical desktop session. See [Runtime environment](07-background.md#runtime-environment).
 
