@@ -10,10 +10,11 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use jiff::tz::TimeZone;
 use log::{error, info, warn};
 use maa_daemon::{Daemon, Notification, RemoteRun, Submission, SubmittedRun};
 use maa_executor::Error;
-use maa_run_types::{Outcome, Phase, RunInfo, RunStatus, Waiting};
+use maa_run_types::{Outcome, Phase, RunError, RunInfo, RunStatus, Waiting};
 use tokio::{select, time::sleep};
 
 use super::{super::interrupt_flag, messages};
@@ -73,7 +74,7 @@ impl ActiveRun {
         let mut progress = Progress::default();
         let mut run = self.info().clone();
         progress.update(&run);
-        while !run.finished {
+        while !run.status.is_finished() {
             let notification = select! {
                 notification = self.recv() => notification?,
                 () = &mut interrupted, if !cancelled => {
@@ -139,7 +140,7 @@ impl Progress {
             }
         }
         for error in &run.status.errors[self.errors..] {
-            error!("{error}");
+            error!("{}", describe_error(&run.status, error));
         }
         self.errors = run.status.errors.len();
     }
@@ -153,12 +154,64 @@ impl Progress {
     }
 }
 
+/// Includes the original time and position even when subscribing after the run has ended.
+fn describe_error(status: &RunStatus, error: &RunError) -> String {
+    let time = error.time.to_zoned_datetime(TimeZone::system());
+    let time = time.strftime("%H:%M:%S");
+    let message = &error.message;
+    let Some(at) = error.at else {
+        return format!("{time} {message}");
+    };
+    let session = &status.sessions[at.session];
+    let task = &session.tasks[at.task];
+    let account = match &session.name {
+        Some(name) => format!("Account {name}"),
+        None => format!("Session {}", at.session + 1),
+    };
+    let name = task.display_name();
+    format!("{time} {account}, task {} ({name}): {message}", at.task + 1)
+}
+
 /// Converts the status at the end of a run to the result of the command.
 pub fn result(status: &RunStatus) -> Result<()> {
     match status.phase {
         Phase::Finished(Outcome::Succeeded) => Ok(()),
-        Phase::Finished(Outcome::Failed) => bail!("Some error occurred during running task!"),
+        Phase::Finished(Outcome::Failed) => bail!("Run failed"),
         Phase::Finished(Outcome::Cancelled) => bail!("Interrupted by user!"),
         _ => Err(Error::Interrupted.into()),
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use maa_run_types::{RunErrorKind, SessionStatus, TaskPosition, TaskStatus, TaskType};
+
+    use super::*;
+
+    #[test]
+    fn failure_identifies_the_account_and_task_even_after_the_run() {
+        let session = |name: &str| SessionStatus {
+            name: Some(name.into()),
+            relogins: 0,
+            tasks: vec![TaskStatus::new(None, TaskType::Fight); 2],
+        };
+        let status = RunStatus {
+            phase: Phase::Finished(Outcome::Failed),
+            sessions: vec![session("main"), session("alt")],
+            errors: vec![RunError::new(
+                Some(TaskPosition {
+                    session: 1,
+                    task: 1,
+                }),
+                RunErrorKind::Reconnect,
+                "login failed",
+            )],
+        };
+        let error = describe_error(&status, &status.errors[0]);
+        assert!(
+            error.contains("Account alt, task 2 (Fight): login failed"),
+            "{error}"
+        );
     }
 }

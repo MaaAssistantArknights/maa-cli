@@ -80,8 +80,12 @@ Pressing `Ctrl+C` in the terminal running `maa daemon serve` stops all tasks and
 | Command | Action |
 | --- | --- |
 | `maa ps` | List running, queued, and recently finished tasks and their IDs. |
-| `maa watch [id]` | Follow a task from its current point and print a summary when it finishes. |
+| `maa watch [id]` | Show current progress and results, then follow the run until it finishes. |
 | `maa cancel [id]...` | Cancel one or more tasks without closing the game. |
+
+For example, `maa watch 3` shows completed tasks for each account and the current battle progress in run 3. If the game went offline, it also shows how many times each account logged back in successfully. After the run ends, use the same command to see the summary and any errors.
+
+The service keeps the last 100 finished runs in memory. Restarting it clears this history.
 
 Omit the ID if only one task is unfinished. Pressing `Ctrl+C` in `maa watch` stops monitoring without canceling the task.
 
@@ -118,7 +122,7 @@ After a successful update, `maa self update` reminds you to restart the backgrou
 
 The next time maa-cli connects, it warns you if the versions differ but the protocol is compatible, then continues using the service. If the protocol is incompatible, the command fails without running the task locally. Even if the connection succeeds, the old service may fail to start a task if it can't communicate with the new Worker.
 
-Wait for all running and queued tasks to finish, then restart the service to use the new version of maa-cli.
+Before updating, use `maa ps` to check that all running and queued tasks have finished. Restart the service after the update.
 
 - System service: Run `maa daemon restart`.
 - Manually started service: Press `Ctrl+C`, then run `maa daemon serve` again.

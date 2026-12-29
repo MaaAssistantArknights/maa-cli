@@ -27,15 +27,16 @@ pub use controller::{
     ScreencapMode,
 };
 pub use detail::{
-    DetectedTags, Exploration, ExplorationOutcome, FightDetail, InfrastDetail, InfrastRoom,
-    ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, TaskDetail,
+    DepotDetail, DetectedTags, Exploration, ExplorationOutcome, FightDetail, InfrastDetail,
+    InfrastRoom, ItemDrop, OperBoxDetail, RecruitAction, RecruitDetail, RoguelikeDetail, Sanity,
+    Settlement, TaskDetail,
 };
 #[cfg(feature = "device")]
 pub use device::{
     AvdController, AvdLaunch, CoreSpec, DeviceKind, DeviceSpec, LdPlayerController, MuMuController,
     OcrDevice, WindowsInstance,
 };
-pub use info::{RunId, RunInfo, RunMessage, Waiting};
+pub use info::{CurrentTask, RunId, RunInfo, RunMessage, RunSummary, Waiting};
 pub use maa_callback as callback;
 #[cfg(feature = "plan")]
 pub use maa_task_params::TaskParams;
@@ -48,5 +49,6 @@ pub use plan::{
     WhenBusy,
 };
 pub use status::{
-    Outcome, Phase, RunEvent, RunStatus, SessionStatus, TaskPosition, TaskState, TaskStatus,
+    Outcome, Phase, RunError, RunErrorKind, RunEvent, RunStatus, SessionStatus, TaskPosition,
+    TaskState, TaskStatus,
 };

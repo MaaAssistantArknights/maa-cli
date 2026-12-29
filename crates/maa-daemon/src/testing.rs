@@ -170,7 +170,7 @@ pub(crate) async fn finish(run: &mut SubmittedRun) -> Arc<RunInfo> {
         }
     }
     let info = last.unwrap();
-    assert!(info.finished && info.waiting.is_none());
+    assert!(info.status.is_finished() && info.waiting.is_none());
     info
 }
 

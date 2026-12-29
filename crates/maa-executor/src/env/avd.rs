@@ -209,7 +209,7 @@ esac
             run.environment.start = !close_game;
             run.close_game = close_game;
             let status = execute(&mut device, run).await;
-            assert!(status.errors[0].contains("found `other`"));
+            assert!(status.errors[0].message.contains("found `other`"));
             assert!(matches!(
                 device.click(640, 360).await,
                 Err(Error::Env(EnvError::OtherAvd { .. }))

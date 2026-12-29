@@ -7,7 +7,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use log::{error, warn};
 use maa_daemon::{Client, ClientError, Daemon, Listener};
 use maa_executor::Executor;
-use maa_run_types::{Outcome, Phase, RunId, RunInfo, TaskState, Waiting};
+use maa_run_types::{CurrentTask, Outcome, Phase, RunId, RunSummary, Waiting};
 use prettytable::{Table, format, row};
 use tokio::select;
 
@@ -115,13 +115,18 @@ pub fn watch(app: &AppContext, id: Option<RunId>) -> Result<()> {
             }
         };
         let run = client.subscribe(id).await?;
-        if !run.info.finished {
-            println!("{}", describe(&run.info));
+        if !run.info.status.is_finished() {
+            println!("{}", describe(&run.info.summary()));
+            if matches!(run.info.status.phase, Phase::Running | Phase::Finishing)
+                && !run.info.status.sessions.is_empty()
+            {
+                print!("{}", Summary::new(&run.info.status));
+            }
         }
         // The run goes on if this is interrupted.
         let run = ActiveRun::Remote(run);
         let info = run.follow(std::future::pending()).await?;
-        println!("{}", describe(&info));
+        println!("{}", describe(&info.summary()));
         if !info.status.sessions.is_empty() {
             print!("{}", Summary::new(&info.status));
         }
@@ -140,7 +145,7 @@ pub fn cancel(app: &AppContext, ids: Vec<RunId>) -> Result<()> {
         if runs.is_empty() {
             println!("There is no active run");
         }
-        for RunInfo { id, name, .. } in runs {
+        for RunSummary { id, name, .. } in runs {
             client.cancel(*id).await?;
             println!("Cancelling run {id} ({name})");
         }
@@ -149,7 +154,7 @@ pub fn cancel(app: &AppContext, ids: Vec<RunId>) -> Result<()> {
 }
 
 /// Returns the runs that have to be cancelled, in this order.
-fn runs_to_cancel(runs: &[RunInfo], mut ids: Vec<RunId>) -> Result<Vec<&RunInfo>> {
+fn runs_to_cancel(runs: &[RunSummary], mut ids: Vec<RunId>) -> Result<Vec<&RunSummary>> {
     if ids.is_empty() {
         return Ok(active_run(runs)?.into_iter().collect());
     }
@@ -161,17 +166,17 @@ fn runs_to_cancel(runs: &[RunInfo], mut ids: Vec<RunId>) -> Result<Vec<&RunInfo>
         run.with_context(|| format!("There is no run {id}"))
     };
     let mut found = ids.into_iter().map(find).collect::<Result<Vec<_>>>()?;
-    found.retain(|run| !run.finished);
+    found.retain(|run| !run.is_finished());
     Ok(found)
 }
 
 /// Returns the only run that has not ended, if there is one.
-fn active_run(runs: &[RunInfo]) -> Result<Option<&RunInfo>> {
-    let active: Vec<_> = runs.iter().filter(|run| !run.finished).collect();
+fn active_run(runs: &[RunSummary]) -> Result<Option<&RunSummary>> {
+    let active: Vec<_> = runs.iter().filter(|run| !run.is_finished()).collect();
     if active.len() > 1 {
         let active: Vec<_> = active
             .iter()
-            .map(|RunInfo { id, name, .. }| format!("{id} ({name})"))
+            .map(|RunSummary { id, name, .. }| format!("{id} ({name})"))
             .collect();
         bail!(
             "There are several active runs, add an ID: {}",
@@ -181,7 +186,7 @@ fn active_run(runs: &[RunInfo]) -> Result<Option<&RunInfo>> {
     Ok(active.first().copied())
 }
 
-fn runs_table(runs: &[RunInfo], timezone: &TimeZone) -> Table {
+fn runs_table(runs: &[RunSummary], timezone: &TimeZone) -> Table {
     let mut table = Table::new();
     table.set_format(*format::consts::FORMAT_NO_LINESEP_WITH_TITLE);
     table.set_titles(row!["ID", "RUN", "DEVICE", "SUBMITTED", "STATE"]);
@@ -193,29 +198,21 @@ fn runs_table(runs: &[RunInfo], timezone: &TimeZone) -> Table {
     table
 }
 
-fn describe(run: &RunInfo) -> String {
-    let RunInfo {
+fn describe(run: &RunSummary) -> String {
+    let RunSummary {
         id, name, device, ..
     } = run;
     format!("Run {id} ({name}) on {device}: {}", state(run))
 }
 
-fn state(run: &RunInfo) -> String {
-    let state = match (run.waiting, run.status.phase) {
+fn state(run: &RunSummary) -> String {
+    let state = match (run.waiting, run.phase) {
         (Some(Waiting::Program), _) => "Waiting for another program",
         (Some(Waiting::Runs), _) | (None, Phase::Waiting) => "Waiting",
         (None, Phase::Preparing) => "Preparing",
         (None, Phase::Running) => {
-            let tasks = run
-                .status
-                .sessions
-                .iter()
-                .flat_map(|session| &session.tasks);
-            let count = tasks.clone().count();
-            let mut tasks = tasks.zip(1..);
-            if let Some((task, index)) = tasks.find(|(task, _)| task.state == TaskState::Running) {
-                let name = task.name.as_deref().unwrap_or(task.kind.to_str());
-                return format!("Running: {name} ({index}/{count})");
+            if let Some(CurrentTask { name, index, total }) = &run.task {
+                return format!("Running: {name} ({index}/{total})");
             }
             "Running"
         }
@@ -230,25 +227,17 @@ fn state(run: &RunInfo) -> String {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_run_types::{RunStatus, SessionStatus, TaskStatus};
-    use maa_types::TaskType;
-
     use super::*;
 
-    fn run(id: RunId, name: &str, phase: Phase) -> RunInfo {
-        RunInfo {
+    fn run(id: RunId, name: &str, phase: Phase) -> RunSummary {
+        RunSummary {
             id,
             name: name.to_owned(),
             device: "waydroid".to_owned(),
-            finished: matches!(phase, Phase::Finished(_)),
-            client: NAME.to_owned(),
             submitted_at: "2026-12-21T10:00:59Z".parse().unwrap(),
             waiting: None,
-            status: RunStatus {
-                phase,
-                sessions: Vec::new(),
-                errors: Vec::new(),
-            },
+            phase,
+            task: None,
         }
     }
 
@@ -276,32 +265,17 @@ mod tests {
 
     #[test]
     fn list_of_runs() {
-        let task = |name: Option<&str>, kind, state| TaskStatus {
-            name: name.map(str::to_owned),
-            kind,
-            state,
-            started_at: None,
-            ended_at: None,
-            detail: None,
-        };
-        let running = |state| {
-            let session = |tasks| SessionStatus { name: None, tasks };
-            vec![
-                session(vec![task(None, TaskType::StartUp, TaskState::Succeeded)]),
-                session(vec![
-                    task(None, TaskType::Fight, state),
-                    task(Some("shop"), TaskType::Mall, TaskState::Pending),
-                ]),
-            ]
-        };
         let mut runs = [
             run(9, "run daily", Phase::Finished(Outcome::Failed)),
             run(10, "run daily", Phase::Running),
             run(11, "run daily", Phase::Running),
             run(12, "run daily", Phase::Waiting),
         ];
-        runs[1].status.sessions = running(TaskState::Running);
-        runs[2].status.sessions = running(TaskState::Pending);
+        runs[1].task = Some(CurrentTask {
+            name: "Fight".to_owned(),
+            index: 2,
+            total: 3,
+        });
         runs[3].waiting = Some(Waiting::Program);
         assert_eq!(describe(&runs[0]), "Run 9 (run daily) on waydroid: Failed");
         let table = runs_table(&runs, &TimeZone::UTC).to_string();

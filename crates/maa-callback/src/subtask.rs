@@ -58,6 +58,8 @@ pub enum StepName {
     OfflineConfirmAfterBattle,
     AnnihilationConfirm,
     StartButton2,
+    EndOfAction,
+    EndOfActionAnnihilation,
     UseMedicine,
     StoneConfirm,
     AbandonAction,

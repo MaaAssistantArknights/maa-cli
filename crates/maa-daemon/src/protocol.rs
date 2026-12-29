@@ -7,9 +7,9 @@ use serde_json::{Value, value::RawValue};
 use crate::{Error, RunId};
 
 /// The version of the protocol. It increases with every incompatible change.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
-/// The maximum length of a message in bytes, including the line break.
+/// The maximum length of a request in bytes, including the line break.
 pub(crate) const MAX_LENGTH: u64 = 32 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -225,7 +225,7 @@ mod tests {
 
     /// Clients in other languages rely on these names.
     #[test]
-    fn protocol_one_submission() {
+    fn protocol_two_submission() {
         let submission = json!({
             "name": "run daily",
             "device": {
@@ -281,18 +281,19 @@ mod tests {
     }
 
     #[test]
-    fn protocol_one_run_info() {
+    fn protocol_two_run_info() {
         let info = json!({
-            "id": 1, "name": "run daily", "device": "waydroid", "finished": true,
+            "id": 1, "name": "run daily", "device": "waydroid",
             "client": "maa-cli/0.8.0", "submitted_at": "2026-12-21T10:00:59Z", "waiting": null,
             "status": {
                 "phase": {"finished": "succeeded"}, "errors": [],
-                "sessions": [{"name": null, "tasks": [{
-                    "name": "battle", "type": "Fight", "state": "succeeded",
+                "sessions": [{"name": null, "relogins": 0, "tasks": [{
+                    "name": "battle", "state": "succeeded",
                     "started_at": "2026-12-21T10:01:00Z", "ended_at": "2026-12-21T10:03:00Z",
                     "detail": {"Fight": {
-                        "stage": "1-7", "times": 1, "series": 1, "medicine": 0,
-                        "expiring_medicine": 0, "stone": 0, "drops": [[]], "total_drops": []
+                        "target": 1, "times": 1, "completed": 1, "series": 1, "medicine": 0,
+                        "expiring_medicine": 0, "stone": 0, "sanity": null,
+                        "settlements": [{"stage": "1-7", "times": 1, "drops": []}]
                     }}
                 }]}]
             }
