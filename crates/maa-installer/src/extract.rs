@@ -12,7 +12,7 @@ use zip::result::ZipError;
 
 use crate::{
     error::{Error, ErrorKind, Result, WithDesc},
-    index::ArchiveFiles,
+    index::{ArchiveFiles, Sources},
     reuse,
 };
 
@@ -24,12 +24,19 @@ pub struct Extractor<'a, M> {
 }
 
 impl<'a, M: FnMut(&Path) -> Option<PathBuf>> Extractor<'a, M> {
-    pub fn new(progress: ProgressBar, mapper: M, files: Option<ArchiveFiles<'a>>) -> Self {
+    pub fn new(progress: ProgressBar, mapper: M) -> Self {
         Self {
             progress,
             mapper,
-            files,
+            files: None,
         }
+    }
+
+    /// Reuses immutable files and writes an index in the new snapshot on successful extraction.
+    /// Map regular files under `root/resource` or `root/lib` to keep the two sources separate.
+    pub fn with_reuse(mut self, root: &'a Path, sources: Sources) -> Self {
+        self.files = Some(ArchiveFiles::new(root, sources));
+        self
     }
 
     /// Saves the snapshot index only after all entries have been extracted.
@@ -224,7 +231,7 @@ mod tests {
             fs::write(&archive_path, &bytes).unwrap();
             let dest = tmp.path().join("extract");
 
-            Extractor::new(ProgressBar::hidden(), |path| Some(dest.join(path)), None)
+            Extractor::new(ProgressBar::hidden(), |path| Some(dest.join(path)))
                 .extract(&archive_path)
                 .unwrap();
 
@@ -275,13 +282,9 @@ mod tests {
             zip.write_all(b"evil").unwrap();
             zip.finish().unwrap();
 
-            let files = ArchiveFiles::new(&dest, Default::default());
-            let result = Extractor::new(
-                ProgressBar::hidden(),
-                |path| Some(dest.join(path)),
-                Some(files),
-            )
-            .extract(&archive_path);
+            let result = Extractor::new(ProgressBar::hidden(), |path| Some(dest.join(path)))
+                .with_reuse(&dest, Sources::default())
+                .extract(&archive_path);
             assert!(dest.join("resource/valid").is_file());
             assert!(!dest.join("files.index").exists());
             let err = result.unwrap_err();
@@ -316,17 +319,13 @@ mod tests {
             zip.finish().unwrap();
         }
 
-        Extractor::new(
-            ProgressBar::hidden(),
-            |path| {
-                if path == Path::new("keep.txt") {
-                    Some(dest.join("mapped/renamed.txt"))
-                } else {
-                    None
-                }
-            },
-            None,
-        )
+        Extractor::new(ProgressBar::hidden(), |path| {
+            if path == Path::new("keep.txt") {
+                Some(dest.join("mapped/renamed.txt"))
+            } else {
+                None
+            }
+        })
         .extract(&archive_path)
         .unwrap();
 
@@ -361,9 +360,8 @@ mod tests {
             let archive_path = tmp.path().join(name);
             fs::write(&archive_path, bytes).unwrap();
 
-            let result =
-                Extractor::new(ProgressBar::hidden(), |path| Some(path.to_path_buf()), None)
-                    .extract(&archive_path);
+            let result = Extractor::new(ProgressBar::hidden(), |path| Some(path.to_path_buf()))
+                .extract(&archive_path);
             let err = result.unwrap_err();
             if let Some(kind) = expected_kind {
                 assert_eq!(err.kind(), kind, "archive: {name}");
@@ -371,7 +369,7 @@ mod tests {
         }
 
         let tmp = TempDir::new().unwrap();
-        let result = Extractor::new(ProgressBar::hidden(), |path| Some(path.to_path_buf()), None)
+        let result = Extractor::new(ProgressBar::hidden(), |path| Some(path.to_path_buf()))
             .extract(&tmp.path().join("nonexistent.zip"));
         assert_eq!(result.unwrap_err().kind(), ErrorKind::Io);
     }
@@ -381,7 +379,7 @@ mod tests {
     fn extracted_files_replace_existing_ones_and_share_unchanged_ones() {
         use std::os::unix::fs::MetadataExt;
 
-        use crate::index::{Sources, read_index};
+        use crate::index::read_index;
 
         let tmp = TempDir::new().unwrap();
         let (previous, root) = (tmp.path().join("previous"), tmp.path().join("root"));
@@ -410,13 +408,10 @@ mod tests {
         }
         tar.finish().unwrap();
 
-        Extractor::new(
-            ProgressBar::hidden(),
-            |path| Some(new.join(path)),
-            Some(ArchiveFiles::new(&root, sources)),
-        )
-        .extract(&path)
-        .unwrap();
+        Extractor::new(ProgressBar::hidden(), |path| Some(new.join(path)))
+            .with_reuse(&root, sources)
+            .extract(&path)
+            .unwrap();
         assert_eq!(read_index(&root).unwrap().len(), 3);
         for name in ["same", "changed", "mode"] {
             assert_eq!(fs::read_to_string(new.join(name)).unwrap(), name);

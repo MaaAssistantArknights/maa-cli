@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use maa_dirs::{Ensure, MAA_CLI_EXE};
 use maa_installer::{
     error::{Error, ErrorKind, WithDesc},
+    installer::Installer,
     manifest::{Asset, Manifest},
     verify::{SizeVerifier, digest::DigestVerifier},
 };
@@ -84,47 +85,37 @@ impl Asset for AssetWithBaseUrl<'_> {
 pub async fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
     let config = args.apply(cx.config()?.cli_config());
 
-    let url = config.download_url();
+    let installer = Installer::new(cx.http()?, config.api_url())
+        .with_github_proxy(cx.config()?.github_proxy())
+        .with_current_version(&CLI_VERSION)
+        .with_allow_downgrade(force);
 
-    // Create a temp directory for extraction
-    let tmp_dir = tempfile::tempdir().context("Failed to create temp directory")?;
-    let tmp_exe = tmp_dir.path().join(MAA_CLI_EXE);
-
-    let installer = maa_installer::installer::Installer::new(
-        cx.http()?,
-        config.api_url(),
-        |file| {
-            use maa_installer::error::{Error, ErrorKind};
-            let manifest: VersionManifest<Details> =
-                serde_json::from_reader(file).map_err(|e| {
-                    Error::new(ErrorKind::Other)
-                        .with_source(e)
-                        .with_desc("Failed to parse manifest")
-                })?;
-            Ok(ManifestWithBaseUrl { manifest, url })
-        },
-        |src| {
-            // Extract mapper for maa-cli binary to temp directory
-            let file_name = src.file_name()?;
-            if file_name == MAA_CLI_EXE {
-                Some(tmp_exe.clone())
-            } else {
-                None
-            }
-        },
-    )
-    .with_github_proxy(cx.config()?.github_proxy())
-    .with_current_version(&CLI_VERSION)
-    .with_allow_downgrade(force);
-
-    let version = installer
-        .exec(
+    if let Some((version, archive)) = installer
+        .download(
             cx.dirs().cache().ensure()?,
             &format!("cli-manifest-{}.json", config.channel()),
+            |file| {
+                let manifest: VersionManifest<Details> =
+                    serde_json::from_reader(file).map_err(|e| {
+                        Error::new(ErrorKind::Other)
+                            .with_source(e)
+                            .with_desc("Failed to parse manifest")
+                    })?;
+                Ok(ManifestWithBaseUrl {
+                    manifest,
+                    url: config.download_url(),
+                })
+            },
         )
         .await
-        .context("Failed to install maa-cli")?;
-    if let Some(version) = version {
+        .context("Failed to install maa-cli")?
+    {
+        let tmp_dir = tempfile::tempdir().context("Failed to create temp directory")?;
+        let tmp_exe = tmp_dir.path().join(MAA_CLI_EXE);
+        installer
+            .extractor(|src| (src.file_name()? == MAA_CLI_EXE).then(|| tmp_exe.clone()))
+            .extract(&archive)
+            .context("Failed to install maa-cli")?;
         check_binary(&tmp_exe)?;
         // Perform self-replacement
         self_replace::self_replace(&tmp_exe).context("Failed to replace maa-cli binary")?;

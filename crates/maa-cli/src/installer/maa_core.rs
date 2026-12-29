@@ -181,6 +181,24 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
         )?),
     };
 
+    let mut installer = Installer::new(cx.http()?, config.api_url())
+        .with_github_proxy(cx.config()?.github_proxy())
+        .with_test_duration(config.test_time());
+    if let Some((version, _)) = &current {
+        installer = installer.with_current_version(version);
+    }
+    let Some((version, archive)) = installer
+        .download(
+            dirs.cache().ensure()?,
+            &format!("core-manifest-{}.json", config.channel()),
+            CoreManifest::from_reader,
+        )
+        .await
+        .context("Failed to install MaaCore")?
+    else {
+        return Ok(writer.confirm()?);
+    };
+
     let staging = writer.stage()?;
     let root = staging.path();
     let (lib_dir, resource_dir) = (root.join(LIBRARY), root.join(RESOURCE));
@@ -190,30 +208,11 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     let source = resources
         .as_ref()
         .and_then(|(version, snapshot)| version.index(dirs, snapshot.path()));
-    let mut installer = Installer::new(
-        cx.http()?,
-        config.api_url(),
-        CoreManifest::from_reader,
-        |src| extract_mapper(src, &lib_dir, &resource_dir),
-    )
-    .with_github_proxy(cx.config()?.github_proxy())
-    .with_test_duration(config.test_time())
-    .with_reuse(root, Sources::new(source, previous));
-    if let Some((version, _)) = &current {
-        installer = installer.with_current_version(version);
-    }
-    let version = installer
-        .exec(
-            dirs.cache().ensure()?,
-            &format!("core-manifest-{}.json", config.channel()),
-        )
-        .await
+    installer
+        .extractor(|src| extract_mapper(src, &lib_dir, &resource_dir))
+        .with_reuse(root, Sources::new(source, previous))
+        .extract(&archive)
         .context("Failed to install MaaCore")?;
-    let Some(version) = version else {
-        drop(staging);
-        return Ok(writer.confirm()?);
-    };
-
     core_files::check_package(root)?;
     writer.publish(staging, version.clone())?;
     println!("Installed MaaCore v{version}");
@@ -599,6 +598,23 @@ mod tests {
             fixture.update().unwrap();
             assert_eq!(fixture.count_versions(), 1);
             assert_eq!(read(&fixture.core()), ["lib 2", "config 2"]);
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn up_to_date_core_does_not_need_a_staging_directory() {
+            use std::os::unix::fs::PermissionsExt;
+
+            let fixture = Fixture::new();
+            fixture.release("1.0.0", &[(MAA_CORE_LIB, "lib"), (CONFIG, "config")]);
+            fixture.install(false).unwrap();
+
+            let versions = fixture.root.path().join("data/core/versions");
+            let permissions = fs::metadata(&versions).unwrap().permissions();
+            fs::set_permissions(&versions, fs::Permissions::from_mode(0o555)).unwrap();
+            let result = fixture.update();
+            fs::set_permissions(&versions, permissions).unwrap();
+            result.unwrap();
         }
 
         #[test]

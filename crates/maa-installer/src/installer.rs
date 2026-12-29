@@ -13,27 +13,23 @@ use std::{
 use indicatif::{ProgressBar, ProgressStyle};
 use semver::Version;
 
+#[cfg(any(feature = "zip", feature = "tar"))]
+use crate::extract::Extractor;
 use crate::{
     download::{DownloadOptions, download, etag::download_with_etag},
     error::{Error, ErrorKind, Result, WithDesc},
-    extract::Extractor,
-    index::{ArchiveFiles, Sources},
     manifest::{Asset, Manifest},
 };
 
-pub struct Installer<'a, M, MP, E> {
+pub struct Installer<'a> {
     agent: &'a reqwest::Client,
     github_proxy: Option<&'a str>,
     manifest_url: Cow<'a, str>,
-    manifest_processor: MP,
     test_duration: u64,
     current_version: Option<&'a Version>,
     allow_downgrade: bool,
-    extractor: E,
     progress_style: InstallerStyle,
-    files: Option<ArchiveFiles<'a>>,
     min_check_interval: Option<Duration>,
-    _marker: std::marker::PhantomData<M>,
 }
 
 pub struct InstallerStyle {
@@ -74,44 +70,23 @@ impl InstallerStyle {
     }
 }
 
-impl<'a, M, MP, E> Installer<'a, M, MP, E>
-where
-    M: Manifest,
-    MP: FnOnce(File) -> Result<M>,
-    E: FnMut(&Path) -> Option<PathBuf>,
-{
-    pub fn new(
-        agent: &'a reqwest::Client,
-        manifest_url: impl Into<Cow<'a, str>>,
-        manifest_processor: MP,
-        extractor: E,
-    ) -> Self {
+impl<'a> Installer<'a> {
+    pub fn new(agent: &'a reqwest::Client, manifest_url: impl Into<Cow<'a, str>>) -> Self {
         Self {
             agent,
             github_proxy: None,
             manifest_url: manifest_url.into(),
-            manifest_processor,
-            extractor,
             test_duration: 0,
             current_version: None,
             allow_downgrade: false,
             progress_style: InstallerStyle::default(),
-            files: None,
             min_check_interval: None,
-            _marker: std::marker::PhantomData,
         }
     }
 
     /// Sets the proxy prefix without trailing slashes for GitHub release downloads.
     pub fn with_github_proxy(mut self, proxy: Option<&'a str>) -> Self {
         self.github_proxy = proxy;
-        self
-    }
-
-    /// Reuses immutable files and writes an index in the new snapshot on successful extraction.
-    /// Map regular files under `root/resource` or `root/lib` to keep the two sources separate.
-    pub fn with_reuse(mut self, root: &'a Path, sources: Sources) -> Self {
-        self.files = Some(ArchiveFiles::new(root, sources));
         self
     }
 
@@ -141,10 +116,13 @@ where
         self
     }
 
-    /// Downloads and extracts the package.
-    ///
-    /// Returns its version, or `None` if there is nothing to install.
-    pub async fn exec(self, cache_dir: &Path, manifest_name: &str) -> Result<Option<Version>> {
+    /// Checks the manifest and downloads the package only if an installation is needed.
+    pub async fn download<M: Manifest>(
+        &self,
+        cache_dir: &Path,
+        manifest_name: &str,
+        parse: impl FnOnce(File) -> Result<M>,
+    ) -> Result<Option<(Version, PathBuf)>> {
         let fetching_ui = self.progress_style.init_spinner();
 
         // Fetch and process manifest
@@ -161,7 +139,7 @@ where
         .with_desc("Failed to fetch version manifest")?;
 
         let manifest_file = File::open(&manifest_path)?;
-        let manifest = (self.manifest_processor)(manifest_file)?;
+        let manifest = parse(manifest_file)?;
 
         // Check if we need update
         if let Some(current_version) = self.current_version
@@ -201,15 +179,13 @@ where
         )
         .await?;
 
-        // Extract asset
-        Extractor::new(
-            self.progress_style.init_spinner(),
-            self.extractor,
-            self.files,
-        )
-        .extract(&dest)?;
+        Ok(Some((manifest.version().clone(), dest)))
+    }
 
-        Ok(Some(manifest.version().clone()))
+    /// Creates an extractor with this installer's progress style.
+    #[cfg(any(feature = "zip", feature = "tar"))]
+    pub fn extractor<'r, M: FnMut(&Path) -> Option<PathBuf>>(&self, mapper: M) -> Extractor<'r, M> {
+        Extractor::new(self.progress_style.init_spinner(), mapper)
     }
 }
 
@@ -349,44 +325,6 @@ mod tests {
         );
     }
 
-    // Test helper types
-    struct TestManifest {
-        version: Version,
-    }
-
-    impl Manifest for TestManifest {
-        type Asset<'a>
-            = TestAsset
-        where
-            Self: 'a;
-
-        fn version(&self) -> &Version {
-            &self.version
-        }
-
-        fn asset(&self) -> Option<Self::Asset<'_>> {
-            None
-        }
-    }
-
-    struct TestAsset;
-
-    impl Asset for TestAsset {
-        type Verifier = crate::verify::SizeVerifier;
-
-        fn name(&self) -> &str {
-            "test.zip"
-        }
-
-        fn url(&self) -> Cow<'_, str> {
-            Cow::Borrowed("https://example.com/test.zip")
-        }
-
-        fn verifier(&self) -> Result<Self::Verifier> {
-            Ok(crate::verify::SizeVerifier::new(1024))
-        }
-    }
-
     #[test]
     fn test_installer_builder() {
         let agent = reqwest::Client::new();
@@ -394,50 +332,30 @@ mod tests {
         let version_2_0_0 = Version::new(2, 0, 0);
 
         // Test default values after construction
-        let installer = Installer::new(
-            &agent,
-            "https://example.com/manifest.json",
-            |_body| -> Result<TestManifest> { unreachable!() },
-            |_path| None,
-        );
+        let installer = Installer::new(&agent, "https://example.com/manifest.json");
         assert_eq!(installer.test_duration, 0);
         assert_eq!(installer.current_version, None);
         assert!(!installer.allow_downgrade);
         assert!(installer.min_check_interval.is_none());
 
         // Test with_test_duration sets the correct value
-        let installer = Installer::new(
-            &agent,
-            "https://example.com/manifest.json",
-            |_body| -> Result<TestManifest> { unreachable!() },
-            |_path| None,
-        )
-        .with_test_duration(10);
+        let installer =
+            Installer::new(&agent, "https://example.com/manifest.json").with_test_duration(10);
         assert_eq!(installer.test_duration, 10);
 
         // Test with_current_version sets the correct reference
-        let installer = Installer::new(
-            &agent,
-            "https://example.com/manifest.json",
-            |_body| -> Result<TestManifest> { unreachable!() },
-            |_path| None,
-        )
-        .with_current_version(&version_1_2_3);
+        let installer = Installer::new(&agent, "https://example.com/manifest.json")
+            .with_current_version(&version_1_2_3);
         assert_eq!(installer.current_version, Some(&version_1_2_3));
         assert_eq!(installer.current_version.unwrap(), &Version::new(1, 2, 3));
 
         // Test method chaining preserves all configured values
-        let installer = Installer::new(
-            &agent,
-            "https://example.com/manifest.json",
-            |_body| -> Result<TestManifest> { unreachable!() },
-            |_path| None,
-        )
-        .with_test_duration(5)
-        .with_current_version(&version_2_0_0)
-        .with_allow_downgrade(true)
-        .with_progress_style(InstallerStyle::default())
-        .with_min_check_interval(Duration::from_secs(300));
+        let installer = Installer::new(&agent, "https://example.com/manifest.json")
+            .with_test_duration(5)
+            .with_current_version(&version_2_0_0)
+            .with_allow_downgrade(true)
+            .with_progress_style(InstallerStyle::default())
+            .with_min_check_interval(Duration::from_secs(300));
 
         assert_eq!(installer.test_duration, 5);
         assert_eq!(installer.current_version, Some(&version_2_0_0));
