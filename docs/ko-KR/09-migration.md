@@ -108,6 +108,8 @@ maa --version을 실행하고 <ref>를 해당 버전 태그(Nightly는 nightly)�
 
 ## `cli.toml` 리소스 설정 이전
 
+`cli.toml`에서 `[core.components]`와 `[cli.components]`를 삭제하고 설치 및 업데이트 스크립트에서 `--no-resource`를 제거하세요. 두 설정은 더 이상 적용되지 않습니다. MaaCore 동적 라이브러리와 기본 리소스는 함께 업데이트됩니다. `binary = false`를 지정해도 `maa self update`는 실행 파일을 업데이트합니다.
+
 0.8에서도 `resource.backend`와 `[resource.remote]`를 지원합니다. 새 [`[resource.source]`](08-update.md#리소스)로 전환하려면 기존 설정 두 개를 모두 삭제하세요. 두 방식은 함께 사용할 수 없습니다.
 
 다음은 시스템 Git으로 리소스를 다운로드하는 예입니다.

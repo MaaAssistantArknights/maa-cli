@@ -66,10 +66,8 @@ For slow MaaCore or maa-cli downloads, set `github_proxy` at the top of `cli.tom
 | `channel` | `"Stable"` | `"Stable"`, `"Beta"`, or `"Alpha"` (Windows only) |
 | `test_time` | `3` | Seconds to test each mirror. Set to `0` to skip testing. |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | Latest version endpoint |
-| `components.library` | `true` | Install the MaaCore shared library |
-| `components.resource` | `true` | Install bundled MaaCore resources |
 
-Change `components` only if you build or manage the library and resources yourself. Incompatible versions may prevent tasks from running.
+maa-cli installs the MaaCore shared library and base resources from the same release. To update additional resources separately, run `maa hot-update`.
 
 ## maa-cli
 
@@ -80,7 +78,6 @@ Change `components` only if you build or manage the library and resources yourse
 | `channel` | `"Stable"` | `"Stable"`, `"Beta"`, or `"Nightly"` |
 | `api_url` | `"https://github.com/MaaAssistantArknights/maa-cli/raw/version/"` | Latest version endpoint |
 | `download_url` | `"https://github.com/MaaAssistantArknights/maa-cli/releases/download/"` | Package download URL |
-| `components.binary` | `true` | Install the maa-cli executable |
 
 ## Resources
 

@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use super::{normalize_url, return_true};
+use super::normalize_url;
 
 /// Release channel of MaaCore.
 ///
@@ -51,8 +51,6 @@ pub struct Config {
     test_time: u64,
     #[serde(default = "default_api_url")]
     api_url: String,
-    #[serde(default)]
-    components: Components,
 }
 
 impl Default for Config {
@@ -61,7 +59,6 @@ impl Default for Config {
             channel: Default::default(),
             test_time: default_test_time(),
             api_url: default_api_url(),
-            components: Default::default(),
         }
     }
 }
@@ -93,15 +90,6 @@ impl Config {
         self.api_url = api_url.to_string();
         self
     }
-
-    pub fn components(&self) -> &Components {
-        &self.components
-    }
-
-    pub fn set_components(&mut self, f: impl FnOnce(&mut Components)) -> &Self {
-        f(&mut self.components);
-        self
-    }
 }
 
 fn default_test_time() -> u64 {
@@ -110,26 +98,6 @@ fn default_test_time() -> u64 {
 
 fn default_api_url() -> String {
     String::from("https://api.maa.plus/MaaAssistantArknights/api/version/")
-}
-
-/// Components of MaaCore to install.
-#[cfg_attr(test, derive(Debug, PartialEq))]
-#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
-#[derive(Deserialize, Clone)]
-pub struct Components {
-    #[serde(default = "return_true")]
-    pub library: bool,
-    #[serde(default = "return_true")]
-    pub resource: bool,
-}
-
-impl Default for Components {
-    fn default() -> Self {
-        Components {
-            library: true,
-            resource: true,
-        }
-    }
 }
 
 #[cfg(test)]

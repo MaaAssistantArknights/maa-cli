@@ -66,10 +66,8 @@ MaaCore や maa-cli のダウンロードが遅い場合は `cli.toml` の最上
 | `channel` | `"Stable"` | 更新チャネル。`"Stable"`、`"Beta"`、`"Alpha"`（Windows のみ） |
 | `test_time` | `3` | 各ミラーの速度測定時間（秒）。`0` で測定なし |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 最新バージョンの問い合わせ先 |
-| `components.library` | `true` | MaaCore の動的ライブラリをインストールするか |
-| `components.resource` | `true` | MaaCore 付属リソースをインストールするか |
 
-`components` の変更はライブラリとリソースを自分でビルド・管理する場合に限ってください。バージョンが合わないとタスクが動作しないことがあります。
+maa-cli は同じリリースの MaaCore 動的ライブラリと基本リソースを一緒にインストールします。追加リソースだけを更新するには `maa hot-update` を実行してください。
 
 ## maa-cli
 
@@ -80,7 +78,6 @@ MaaCore や maa-cli のダウンロードが遅い場合は `cli.toml` の最上
 | `channel` | `"Stable"` | 更新チャネル。`"Stable"`、`"Beta"`、`"Nightly"` |
 | `api_url` | `"https://github.com/MaaAssistantArknights/maa-cli/raw/version/"` | 最新バージョンの問い合わせ先 |
 | `download_url` | `"https://github.com/MaaAssistantArknights/maa-cli/releases/download/"` | パッケージのダウンロード元 |
-| `components.binary` | `true` | maa-cli 実行ファイルをインストールするか |
 
 ## リソース
 

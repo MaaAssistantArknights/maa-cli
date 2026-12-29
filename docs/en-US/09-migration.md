@@ -108,6 +108,8 @@ Preview the old files with --dry-run -vv and the new files with --dry-run. Use t
 
 ## Migrate resource settings in `cli.toml`
 
+Remove `[core.components]` and `[cli.components]` from `cli.toml` and drop `--no-resource` from installation and update scripts. Both sections are ignored. The MaaCore library and base resources now update together. Setting `binary = false` no longer prevents `maa self update` from updating the executable.
+
 0.8 still supports `resource.backend` and `[resource.remote]`. If you switch to the new [`[resource.source]`](08-update.md#resources) format, remove both old settings. You can't mix the two formats.
 
 For example, to download resources with the system Git executable:

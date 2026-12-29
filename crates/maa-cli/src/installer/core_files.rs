@@ -21,6 +21,23 @@ pub(super) fn store(dirs: &Dirs) -> Store {
     Store::new(dirs.data().join("core"))
 }
 
+fn library_dir(root: &Path) -> Option<PathBuf> {
+    let dir = root.join(LIBRARY);
+    dir.join(MAA_CORE_LIB).is_file().then_some(dir)
+}
+
+fn resource_dir(root: &Path) -> Option<PathBuf> {
+    let dir = root.join(RESOURCE);
+    dir.join("config.json").is_file().then_some(dir)
+}
+
+/// Checks both parts before publishing a snapshot or removing the previous installation.
+pub(super) fn check_package(root: &Path) -> Result<()> {
+    library_dir(root).with_context(|| format!("The package is missing {MAA_CORE_LIB}"))?;
+    resource_dir(root).context("The package is missing resource/config.json")?;
+    Ok(())
+}
+
 /// The library and the basic resources of MaaCore, which stay on disk until this is dropped.
 pub struct CoreFiles {
     library: Option<PathBuf>,
@@ -34,13 +51,14 @@ impl CoreFiles {
     /// [`Dirs`] finds what `maa install` did not install or what it installed before 0.8.
     pub fn find(dirs: &Dirs) -> Result<Self> {
         let snapshot = store(dirs).current()?.map(|(_, snapshot)| snapshot);
-        let installed = |name| {
-            let dir = snapshot.as_ref()?.path().join(name);
-            dir.is_dir().then_some(dir)
-        };
+        let root = snapshot.as_ref().map(Snapshot::path);
         Ok(Self {
-            library: installed(LIBRARY).or_else(|| Some(dirs.find_library()?.into_owned())),
-            resource: installed(RESOURCE).or_else(|| Some(dirs.find_resource()?.into_owned())),
+            library: root
+                .and_then(library_dir)
+                .or_else(|| dirs.find_library().map(|dir| dir.into_owned())),
+            resource: root
+                .and_then(resource_dir)
+                .or_else(|| dirs.find_resource().map(|dir| dir.into_owned())),
             snapshot,
         })
     }

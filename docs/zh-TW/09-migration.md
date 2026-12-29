@@ -110,6 +110,8 @@ v1 需要先安裝 MaaCore 和資源。摘要中的 `Unstarted` 表示任務並�
 
 ## 移轉 `cli.toml` 中的資源設定
 
+請從 `cli.toml` 中刪除 `[core.components]` 和 `[cli.components]`，並從安裝或更新指令碼中移除 `--no-resource`。這兩節設定已不再生效。MaaCore 的動態連結庫和基本資源會一併更新，`binary = false` 也不再阻止 `maa self update` 更新執行檔。
+
 0.8 仍支援 `resource.backend` 和 `[resource.remote]`。如果改用新的 [`[resource.source]`](08-update.md#資源)，請同時刪除這兩項舊設定。兩種寫法不能混用。
 
 例如，使用系統的 Git 下載資源：

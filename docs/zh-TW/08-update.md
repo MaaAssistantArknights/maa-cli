@@ -66,10 +66,8 @@ maa-cli 和資源預設從 GitHub 下載。MaaCore 還提供多個鏡像，下�
 | `channel` | `"Stable"` | 更新通道，可選 `"Stable"`、`"Beta"` 和 `"Alpha"`（僅 Windows） |
 | `test_time` | `3` | 各鏡像的測速時間（秒），`0` 表示不測速 |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 最新版本查詢網址 |
-| `components.library` | `true` | 是否安裝 MaaCore 動態連結庫 |
-| `components.resource` | `true` | 是否安裝 MaaCore 內附資源 |
 
-僅在自行編譯或管理動態連結庫和資源時修改 `components`。動態連結庫和資源版本不相符可能導致任務無法執行。
+安裝或更新 MaaCore 時，maa-cli 會一併安裝相同版本的動態連結庫和基本資源。若只需更新額外資源，請執行 `maa hot-update`。
 
 ## maa-cli
 
@@ -80,7 +78,6 @@ maa-cli 和資源預設從 GitHub 下載。MaaCore 還提供多個鏡像，下�
 | `channel` | `"Stable"` | 更新通道，可選 `"Stable"`、`"Beta"` 和 `"Nightly"` |
 | `api_url` | `"https://github.com/MaaAssistantArknights/maa-cli/raw/version/"` | 最新版本查詢網址 |
 | `download_url` | `"https://github.com/MaaAssistantArknights/maa-cli/releases/download/"` | 安裝套件下載網址 |
-| `components.binary` | `true` | 是否安裝 maa-cli 執行檔 |
 
 ## 資源
 

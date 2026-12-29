@@ -5,13 +5,11 @@ use std::{
     path::{self, Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail, ensure};
-use maa_config::cli::maa_core::Components;
+use anyhow::{Context, Result, bail};
 use maa_dirs::{Dirs, Ensure};
 use maa_installer::{
     installer::Installer,
     manifest::{Asset, Manifest},
-    reuse,
     verify::SizeVerifier,
 };
 use maa_version::{VersionManifest, core};
@@ -129,18 +127,12 @@ pub fn installed_package(dirs: &Dirs) -> Option<String> {
     Some(this_asset_name(&version))
 }
 
-fn extract_mapper(
-    src: &Path,
-    lib_dir: &Path,
-    resource_dir: &Path,
-    config: &Components,
-) -> Option<PathBuf> {
-    // debug!("Extracting file: {}", src.display());
+fn extract_mapper(src: &Path, lib_dir: &Path, resource_dir: &Path) -> Option<PathBuf> {
     let mut path_components = src.components();
     for c in path_components.by_ref() {
         match c {
             path::Component::Normal(c) => {
-                if config.resource && c == "resource" {
+                if c == "resource" {
                     // The components.as_path() is not working
                     // because it return a path with / as separator on windows
                     // I don't know why
@@ -150,7 +142,7 @@ fn extract_mapper(
                     }
                     return Some(dest);
                 }
-                if config.library && c
+                if c
                     .to_str() // The DLL suffix may not the last part of the file name
                     .is_some_and(|s| s.starts_with(DLL_PREFIX) && s.contains(DLL_SUFFIX))
                 {
@@ -167,11 +159,6 @@ fn extract_mapper(
 /// Installs the latest version next to the current one, which is not changed.
 async fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) -> Result<()> {
     let config = args.apply(cx.config()?.core_config());
-    let components = config.components();
-    if !(components.library || components.resource) {
-        bail!("No component specified, aborting");
-    }
-
     let dirs = cx.dirs();
     let store = core_files::store(dirs);
     let writer = store.lock()?;
@@ -195,7 +182,7 @@ async fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) ->
         cx.http()?,
         config.api_url(),
         CoreManifest::from_reader,
-        |src| extract_mapper(src, &lib_dir, &resource_dir, components),
+        |src| extract_mapper(src, &lib_dir, &resource_dir),
     )
     .with_github_proxy(cx.config()?.github_proxy())
     .with_test_duration(config.test_time())
@@ -215,20 +202,7 @@ async fn install_latest(cx: &AppContext, args: &CommonArgs, only_newer: bool) ->
         return Ok(writer.confirm()?);
     };
 
-    for (selected, name) in [
-        (components.library, LIBRARY),
-        (components.resource, RESOURCE),
-    ] {
-        let dest = root.join(name);
-        if selected {
-            ensure!(dest.is_dir(), "The package has no directory `{name}`");
-        } else if let Some(dir) = installed.as_ref().map(|installed| installed.join(name))
-            && dir.is_dir()
-        {
-            reuse::copy_dir(&dir, &dest)
-                .with_context(|| format!("Failed to copy {}", dir.display()))?;
-        }
-    }
+    core_files::check_package(root)?;
     writer.publish(staging, version.clone())?;
     println!("Installed MaaCore v{version}");
     Ok(())
@@ -250,16 +224,12 @@ pub async fn install(cx: &AppContext, force: bool, args: &CommonArgs) -> Result<
 }
 
 pub async fn update(cx: &AppContext, args: &CommonArgs) -> Result<()> {
-    let config = args.apply(cx.config()?.core_config());
-    let components = config.components();
-    // Check if MaaCore is installed and installed by maa
     let core = CoreFiles::find(cx.dirs())?;
-    for (selected, name, dir) in [
-        (components.library, "MaaCore", core.library()),
-        (components.resource, "MaaCore resource", core.resource()),
+    for (name, dir) in [
+        ("MaaCore", core.library()),
+        ("MaaCore resource", core.resource()),
     ] {
-        if selected
-            && let Some(dir) = dir
+        if let Some(dir) = dir
             && !dir.starts_with(cx.dirs().data())
         {
             bail!(
@@ -284,12 +254,11 @@ mod tests {
 
     #[test]
     fn test_extract_mapper() {
-        let config = Components::default();
         let lib_dir = Path::new("/home/user/.local/share/maa/lib");
         let resource_dir = Path::new("/home/user/.local/share/maa/resource");
 
         assert_eq!(
-            extract_mapper(Path::new(MAA_CORE_LIB), lib_dir, resource_dir, &config),
+            extract_mapper(Path::new(MAA_CORE_LIB), lib_dir, resource_dir),
             Some(lib_dir.join(MAA_CORE_LIB))
         );
 
@@ -297,13 +266,12 @@ mod tests {
             extract_mapper(
                 &Path::new("resource").join("config.json"),
                 lib_dir,
-                resource_dir,
-                &config
+                resource_dir
             ),
             Some(resource_dir.join("config.json"))
         );
         assert_eq!(
-            extract_mapper(Path::new("misc"), lib_dir, resource_dir, &config),
+            extract_mapper(Path::new("misc"), lib_dir, resource_dir),
             None
         );
     }
@@ -578,13 +546,16 @@ mod tests {
                 *self.release.lock().unwrap() = (version.to_owned(), package(files));
             }
 
-            fn install(&self, force: bool, args: &CommonArgs) -> Result<()> {
+            fn install(&self, force: bool) -> Result<()> {
                 let cx = AppContext::for_test_at(self.root.path());
-                crate::worker::block_on(super::super::install(&cx, force, args))?
+                crate::worker::block_on(super::super::install(&cx, force, &CommonArgs::default()))?
             }
 
-            fn update(&self, args: &CommonArgs) -> Result<()> {
-                crate::worker::block_on(update(&AppContext::for_test_at(self.root.path()), args))?
+            fn update(&self) -> Result<()> {
+                crate::worker::block_on(update(
+                    &AppContext::for_test_at(self.root.path()),
+                    &CommonArgs::default(),
+                ))?
             }
 
             fn core(&self) -> CoreFiles {
@@ -611,59 +582,49 @@ mod tests {
         fn read(core: &CoreFiles) -> [String; 2] {
             [
                 core.library().unwrap().join(MAA_CORE_LIB),
-                core.resource().unwrap().join("tasks.json"),
+                core.resource().unwrap().join("config.json"),
             ]
             .map(|path| fs::read_to_string(path).unwrap())
         }
 
-        const TASKS: &str = "resource/tasks.json";
-        const ALL: CommonArgs = CommonArgs {
-            channel: None,
-            no_resource: false,
-            test_time: None,
-            api_url: None,
-        };
-        const NO_RESOURCE: CommonArgs = CommonArgs {
-            no_resource: true,
-            ..ALL
-        };
+        const CONFIG: &str = "resource/config.json";
 
         #[test]
         fn updates_do_not_change_the_version_in_use() {
             let fixture = Fixture::new();
             fixture.release("1.0.0", &[
                 (MAA_CORE_LIB, "lib 1"),
-                (TASKS, "tasks 1"),
+                (CONFIG, "config 1"),
                 ("resource/old.png", "old"),
                 ("README.md", "ignored"),
             ]);
-            fixture.install(false, &ALL).unwrap();
-            assert!(fixture.install(false, &ALL).is_err());
+            fixture.install(false).unwrap();
+            assert!(fixture.install(false).is_err());
 
             let running = fixture.core();
-            fixture.release("1.1.0", &[(MAA_CORE_LIB, "lib 2"), (TASKS, "tasks 2")]);
-            fixture.update(&ALL).unwrap();
-            assert_eq!(read(&running), ["lib 1", "tasks 1"]);
+            fixture.release("1.1.0", &[(MAA_CORE_LIB, "lib 2"), (CONFIG, "config 2")]);
+            fixture.update().unwrap();
+            assert_eq!(read(&running), ["lib 1", "config 1"]);
             assert!(running.resource().unwrap().join("old.png").exists());
-            assert_eq!(read(&fixture.core()), ["lib 2", "tasks 2"]);
+            assert_eq!(read(&fixture.core()), ["lib 2", "config 2"]);
             assert!(!fixture.core().resource().unwrap().join("old.png").exists());
 
             assert_eq!(fixture.count_versions(), 2);
             drop(running);
-            fixture.update(&ALL).unwrap();
+            fixture.update().unwrap();
             assert_eq!(fixture.count_versions(), 1);
-            assert_eq!(read(&fixture.core()), ["lib 2", "tasks 2"]);
+            assert_eq!(read(&fixture.core()), ["lib 2", "config 2"]);
         }
 
         #[test]
         fn cleanup_keeps_the_package_of_the_installed_version() {
             let fixture = Fixture::new();
             let cx = AppContext::for_test_at(fixture.root.path());
-            let files = [(MAA_CORE_LIB, "lib"), (TASKS, "tasks")];
+            let files = [(MAA_CORE_LIB, "lib"), (CONFIG, "config")];
             fixture.release("1.0.0", &files);
-            fixture.install(false, &ALL).unwrap();
+            fixture.install(false).unwrap();
             fixture.release("1.1.0", &files);
-            fixture.update(&ALL).unwrap();
+            fixture.update().unwrap();
             let cached = || {
                 let entries = fs::read_dir(cx.dirs().cache()).unwrap();
                 let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
@@ -680,17 +641,27 @@ mod tests {
         #[test]
         fn failed_updates_keep_the_installed_version() {
             let fixture = Fixture::new();
-            let files = [(MAA_CORE_LIB, "lib"), (TASKS, "tasks")];
+            let files = [(MAA_CORE_LIB, "lib"), (CONFIG, "config")];
             fixture.release("1.0.0", &files);
-            fixture.install(false, &ALL).unwrap();
+            fixture.install(false).unwrap();
 
-            for (version, files) in [("1.1.0", &files[..1]), ("1.2.0", &files[1..])] {
-                fixture.release(version, files);
-                assert!(fixture.update(&ALL).is_err());
-            }
+            let dependency = format!("{DLL_PREFIX}Other{DLL_SUFFIX}");
+            fixture.release("1.1.0", &[(&dependency, "dependency"), (CONFIG, "config")]);
+            assert!(
+                fixture
+                    .update()
+                    .unwrap_err()
+                    .to_string()
+                    .contains(MAA_CORE_LIB)
+            );
+            fixture.release("1.2.0", &[
+                (MAA_CORE_LIB, "lib"),
+                ("resource/other.json", "{}"),
+            ]);
+            assert!(fixture.update().unwrap_err().to_string().contains(CONFIG));
             *fixture.release.lock().unwrap() = ("1.3.0".to_owned(), b"no archive".to_vec());
-            assert!(fixture.update(&ALL).is_err());
-            assert_eq!(read(&fixture.core()), ["lib", "tasks"]);
+            assert!(fixture.update().is_err());
+            assert_eq!(read(&fixture.core()), ["lib", "config"]);
             assert_eq!(fixture.count_versions(), 1);
         }
 
@@ -701,38 +672,18 @@ mod tests {
             fs::create_dir_all(data.join("lib")).unwrap();
             fs::create_dir_all(data.join("resource")).unwrap();
             fs::write(data.join("lib").join(MAA_CORE_LIB), "lib 0").unwrap();
-            fs::write(data.join(TASKS), "tasks 0").unwrap();
-            assert_eq!(read(&fixture.core()), ["lib 0", "tasks 0"]);
+            fs::write(data.join(CONFIG), "config 0").unwrap();
+            assert_eq!(read(&fixture.core()), ["lib 0", "config 0"]);
 
-            fixture.release("1.0.0", &[(MAA_CORE_LIB, "lib 1"), (TASKS, "tasks 1")]);
-            assert!(fixture.install(false, &ALL).is_err());
-            fixture.install(true, &ALL).unwrap();
-            assert_eq!(read(&fixture.core()), ["lib 1", "tasks 1"]);
-            assert_eq!(fs::read_to_string(data.join(TASKS)).unwrap(), "tasks 0");
+            fixture.release("1.0.0", &[(MAA_CORE_LIB, "lib 1"), (CONFIG, "config 1")]);
+            assert!(fixture.install(false).is_err());
+            fixture.install(true).unwrap();
+            assert_eq!(read(&fixture.core()), ["lib 1", "config 1"]);
+            assert_eq!(fs::read_to_string(data.join(CONFIG)).unwrap(), "config 0");
 
             fixture.clean_old_install();
             assert!(!data.join("lib").exists() && !data.join("resource").exists());
-            assert_eq!(read(&fixture.core()), ["lib 1", "tasks 1"]);
-        }
-
-        #[test]
-        fn resources_that_are_not_selected_are_kept() {
-            let fixture = Fixture::new();
-            let own = fixture.root.path().join("data/resource");
-            fs::create_dir_all(&own).unwrap();
-            fs::write(own.join("tasks.json"), "own").unwrap();
-            let release =
-                |version| fixture.release(version, &[(MAA_CORE_LIB, version), (TASKS, version)]);
-            release("1.0.0");
-            fixture.install(false, &NO_RESOURCE).unwrap();
-            fixture.clean_old_install();
-            assert_eq!(read(&fixture.core()), ["1.0.0", "own"]);
-            release("1.1.0");
-            fixture.update(&ALL).unwrap();
-            assert_eq!(read(&fixture.core()), ["1.1.0", "1.1.0"]);
-            release("1.2.0");
-            fixture.update(&NO_RESOURCE).unwrap();
-            assert_eq!(read(&fixture.core()), ["1.2.0", "1.1.0"]);
+            assert_eq!(read(&fixture.core()), ["lib 1", "config 1"]);
         }
     }
 }

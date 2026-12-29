@@ -1,7 +1,7 @@
 pub use maa_version::cli::Channel;
 use serde::Deserialize;
 
-use super::{normalize_url, return_true};
+use super::normalize_url;
 
 /// `cli` section of `cli.toml`.
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -14,8 +14,6 @@ pub struct Config {
     api_url: String,
     #[serde(default = "default_download_url")]
     download_url: String,
-    #[serde(default)]
-    components: CLIComponents,
 }
 
 impl Default for Config {
@@ -24,7 +22,6 @@ impl Default for Config {
             channel: Default::default(),
             api_url: default_api_url(),
             download_url: default_download_url(),
-            components: Default::default(),
         }
     }
 }
@@ -58,10 +55,6 @@ impl Config {
         self.download_url = download_url.to_string();
         self
     }
-
-    pub fn components(&self) -> &CLIComponents {
-        &self.components
-    }
 }
 
 fn default_api_url() -> String {
@@ -72,52 +65,33 @@ fn default_download_url() -> String {
     String::from("https://github.com/MaaAssistantArknights/maa-cli/releases/download/")
 }
 
-/// Components of maa-cli to install.
-#[cfg_attr(test, derive(Debug, PartialEq))]
-#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
-#[derive(Deserialize, Clone)]
-pub struct CLIComponents {
-    #[serde(default = "return_true")]
-    pub binary: bool,
-}
-
-impl Default for CLIComponents {
-    fn default() -> Self {
-        Self { binary: true }
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
     #[test]
-    fn urls_and_component_defaults_from_toml() {
-        for (toml, api_url, download_url, binary) in [
+    fn urls_from_toml() {
+        for (toml, api_url, download_url) in [
             (
                 "",
                 "https://github.com/MaaAssistantArknights/maa-cli/raw/version/stable.json",
                 "https://github.com/MaaAssistantArknights/maa-cli/releases/download",
-                true,
             ),
             (
                 "channel = 'Beta'",
                 "https://github.com/MaaAssistantArknights/maa-cli/raw/version/beta.json",
                 "https://github.com/MaaAssistantArknights/maa-cli/releases/download",
-                true,
             ),
             (
-                "channel = 'nightly'\napi_url = 'https://foo.bar/cli/'\ndownload_url = 'https://foo.bar/download/'\n[components]\nbinary = false",
+                "channel = 'nightly'\napi_url = 'https://foo.bar/cli/'\ndownload_url = 'https://foo.bar/download/'",
                 "https://foo.bar/cli/nightly.json",
                 "https://foo.bar/download",
-                false,
             ),
         ] {
             let config: Config = toml::from_str(toml).unwrap();
             assert_eq!(config.api_url(), api_url, "toml: {toml}");
             assert_eq!(config.download_url(), download_url, "toml: {toml}");
-            assert_eq!(config.components().binary, binary, "toml: {toml}");
         }
     }
 }

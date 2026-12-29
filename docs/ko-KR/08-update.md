@@ -66,10 +66,8 @@ MaaCore나 maa-cli 다운로드가 느리면 `cli.toml` 최상위(모든 `[테�
 | `channel` | `"Stable"` | 업데이트 채널: `"Stable"`, `"Beta"`, `"Alpha"`(Windows 전용) |
 | `test_time` | `3` | 미러별 속도 측정 시간(초). `0`이면 측정 생략 |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 최신 버전 조회 주소 |
-| `components.library` | `true` | MaaCore 동적 라이브러리 설치 여부 |
-| `components.resource` | `true` | MaaCore 기본 리소스 설치 여부 |
 
-동적 라이브러리와 리소스를 직접 빌드하거나 관리하는 경우에만 `components`를 변경하세요. 라이브러리와 리소스 버전이 맞지 않으면 작업이 실행되지 않을 수 있습니다.
+maa-cli는 같은 버전의 MaaCore 동적 라이브러리와 기본 리소스를 함께 설치합니다. 추가 리소스만 업데이트하려면 `maa hot-update`를 실행하세요.
 
 ## maa-cli
 
@@ -80,7 +78,6 @@ MaaCore나 maa-cli 다운로드가 느리면 `cli.toml` 최상위(모든 `[테�
 | `channel` | `"Stable"` | 업데이트 채널: `"Stable"`, `"Beta"`, `"Nightly"` |
 | `api_url` | `"https://github.com/MaaAssistantArknights/maa-cli/raw/version/"` | 최신 버전 조회 주소 |
 | `download_url` | `"https://github.com/MaaAssistantArknights/maa-cli/releases/download/"` | 설치 패키지 다운로드 주소 |
-| `components.binary` | `true` | maa-cli 실행 파일 설치 여부 |
 
 ## 리소스
 
