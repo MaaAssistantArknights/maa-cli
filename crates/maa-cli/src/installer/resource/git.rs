@@ -9,15 +9,32 @@ use maa_config::cli::{
     resource::{Certificate, GitBackend, GitConfig, Remote},
     secret::Secret,
 };
+use maa_installer::index::{FileId, Index, RESOURCE, relative_path};
 use maa_str_ext::ToUtf8String;
 
-use super::{Sources, Store, Version, index::FileId};
+use super::{Sources, Store, Version};
 use crate::context::AppContext;
 
 mod builtin;
 
 /// The reference in the cache that points to the fetched commit.
 const FETCHED: &str = "refs/maa/resource";
+
+pub(super) fn index(cache: &Path, root: &Path, id: &str) -> Option<Index> {
+    let repo = gix::open(cache).ok()?;
+    let tree = repo.find_tree(id.parse::<gix::ObjectId>().ok()?).ok()?;
+    let dir = root.join(RESOURCE);
+    let mut index = Index::new();
+    for entry in tree.traverse().breadthfirst.files().ok()? {
+        if entry.mode.is_blob() {
+            index.insert(
+                FileId::Resource(entry.oid),
+                dir.join(relative_path(entry.filepath.as_bytes())?),
+            );
+        }
+    }
+    Some(index)
+}
 
 pub(super) fn update(cx: &AppContext, config: &GitConfig, store: &Store) -> Result<()> {
     let writer = store.lock()?;

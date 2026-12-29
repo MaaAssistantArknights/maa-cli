@@ -5,6 +5,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use maa_config::cli::resource::MirrorChyanConfig;
 use maa_installer::{
     download::{DownloadOptions, download},
+    index::ArchiveFiles,
     installer::InstallerStyle,
 };
 use reqwest::Client;
@@ -105,7 +106,7 @@ fn install_archive(
     sources: Sources,
 ) -> Result<()> {
     let staging = writer.stage()?;
-    let mut resources = super::ArchiveFiles::new(staging.path(), sources);
+    let mut resources = ArchiveFiles::new(staging.path(), sources);
     let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index)?;
@@ -354,7 +355,7 @@ mod tests {
         install_archive(&download, store.lock().unwrap(), "v1", Sources::default()).unwrap();
         assert_unchanged(&store);
         let (_, snapshot) = store.current().unwrap().unwrap();
-        let index = crate::installer::index::read_index(snapshot.path()).unwrap();
+        let index = maa_installer::index::read_index(snapshot.path()).unwrap();
         assert_eq!(index.len(), snapshot_entries().len());
     }
 

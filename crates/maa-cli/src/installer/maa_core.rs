@@ -8,6 +8,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use maa_dirs::{Dirs, Ensure};
 use maa_installer::{
+    index::{LIBRARY, RESOURCE, Sources},
     installer::Installer,
     manifest::{Asset, Manifest},
     verify::SizeVerifier,
@@ -15,11 +16,7 @@ use maa_installer::{
 use maa_version::{VersionManifest, core};
 use semver::Version;
 
-use super::{
-    core_files::{self, LIBRARY, RESOURCE},
-    index::{ArchiveFiles, Sources},
-    resource,
-};
+use super::{core_files, resource};
 use crate::{config::cli::maa_core::CommonArgs, context::AppContext};
 
 struct CoreManifest(VersionManifest<core::Details>);
@@ -193,8 +190,6 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     let source = resources
         .as_ref()
         .and_then(|(version, snapshot)| version.index(dirs, snapshot.path()));
-    let mut index = ArchiveFiles::new(root, Sources::new(source, previous));
-    let mut write = |dest: &Path, data: &[u8], mode| index.write(dest, data, mode);
     let mut installer = Installer::new(
         cx.http()?,
         config.api_url(),
@@ -203,7 +198,7 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     )
     .with_github_proxy(cx.config()?.github_proxy())
     .with_test_duration(config.test_time())
-    .with_writer(&mut write);
+    .with_reuse(root, Sources::new(source, previous));
     if let Some((version, _)) = &current {
         installer = installer.with_current_version(version);
     }
@@ -220,7 +215,6 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     };
 
     core_files::check_package(root)?;
-    index.finish()?;
     writer.publish(staging, version.clone())?;
     println!("Installed MaaCore v{version}");
     Ok(())

@@ -10,6 +10,8 @@ license.workspace = true
 base16ct = { workspace = true, features = ["alloc"] }
 digest = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
+gix-hash = { workspace = true }
+gix-object = { workspace = true }
 indicatif = { workspace = true }
 log = { workspace = true }
 maa-atomic-fs = { workspace = true }

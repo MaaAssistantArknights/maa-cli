@@ -10,11 +10,9 @@ use indicatif::ProgressBar;
 
 use crate::{
     error::{Error, ErrorKind, Result, WithDesc},
+    index::ArchiveFiles,
     reuse,
 };
-
-/// Writes a regular file after its archive path has been mapped.
-pub type WriteFile<'a> = dyn FnMut(&Path, &[u8], Option<u32>) -> io::Result<()> + 'a;
 
 fn ensure_dir_exists(path: &Path) -> Result<()> {
     if !path.exists() {
@@ -28,14 +26,17 @@ fn write_file(
     content: &mut impl Read,
     mode: Option<u32>,
     dst: &Path,
-    write: &mut WriteFile<'_>,
+    files: Option<&mut ArchiveFiles<'_>>,
 ) -> io::Result<()> {
     if dst.exists() {
         fs::remove_file(dst)?;
     }
     let mut data = Vec::new();
     content.read_to_end(&mut data)?;
-    write(dst, &data, mode)
+    match files {
+        Some(files) => files.write(dst, &data, mode),
+        None => reuse::write(dst, &data, mode),
+    }
 }
 
 /// A trait for archive formats that can be extracted.
@@ -49,7 +50,7 @@ pub trait Archive {
     ///
     /// * `mapper` - A function that takes a path from the archive and returns either a destination
     ///   path to extract the file to, or `None` to skip extracting this file.
-    /// * `write` - Writes a mapped file with its archive permissions.
+    /// * `files` - Optional reuse sources and index for the new snapshot.
     ///
     /// # Returns
     ///
@@ -58,7 +59,7 @@ pub trait Archive {
         self,
         ui: ProgressBar,
         mapper: impl FnMut(&Path) -> Option<PathBuf>,
-        write: &mut WriteFile<'_>,
+        files: Option<&mut ArchiveFiles<'_>>,
     ) -> Result<()>;
 }
 
@@ -79,45 +80,50 @@ impl<'a> ArchiveFile<'a> {
         ui: ProgressBar,
         mapper: impl FnMut(&Path) -> Option<PathBuf>,
     ) -> Result<()> {
-        self.extract_with(ui, mapper, &mut reuse::write)
+        self.extract_with(ui, mapper, None)
     }
 
-    /// Extracts the archive with a custom writer for regular files.
+    /// Extracts a snapshot and saves its optional file index only after extraction succeeds.
     pub fn extract_with(
         self,
         ui: ProgressBar,
         mapper: impl FnMut(&Path) -> Option<PathBuf>,
-        write: &mut WriteFile<'_>,
+        mut files: Option<ArchiveFiles<'_>>,
     ) -> Result<()> {
         let file = File::open(self.path)
             .then_with_desc(|| format!("Failed to open archive: {}", self.path.display()))?;
         // Check for compound extensions like .tar.gz
         let file_name = self.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
 
+        let index = files.as_mut();
         match () {
             #[cfg(feature = "zip")]
             _ if file_name.ends_with(".zip") => {
                 let archive =
                     ::zip::ZipArchive::new(file).with_desc("Failed to read zip archive")?;
-                archive.extract(ui, mapper, write)
+                archive.extract(ui, mapper, index)
             }
             #[cfg(feature = "gz")]
             _ if file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") => {
                 let decoder = flate2::read::GzDecoder::new(file);
                 let archive = ::tar::Archive::new(decoder);
-                archive.extract(ui, mapper, write)
+                archive.extract(ui, mapper, index)
             }
             #[cfg(feature = "tar")]
             _ if file_name.ends_with(".tar") => {
                 let archive = ::tar::Archive::new(file);
-                archive.extract(ui, mapper, write)
+                archive.extract(ui, mapper, index)
             }
             _ => {
                 let extension = self.path.extension().and_then(|e| e.to_str()).unwrap_or("");
                 Err(Error::new(ErrorKind::Extract)
                     .with_desc(format!("Unsupported archive format: {}", extension)))
             }
+        }?;
+        if let Some(files) = files {
+            files.finish()?;
         }
+        Ok(())
     }
 }
 
@@ -134,7 +140,7 @@ mod zip {
             mut self,
             ui: ProgressBar,
             mut mapper: impl FnMut(&Path) -> Option<PathBuf>,
-            write: &mut WriteFile<'_>,
+            mut files: Option<&mut ArchiveFiles<'_>>,
         ) -> Result<()> {
             for i in 0..self.len() {
                 let mut file = self
@@ -190,7 +196,7 @@ mod zip {
                 }
 
                 let mode = file.unix_mode();
-                write_file(&mut file, mode, dst, write)
+                write_file(&mut file, mode, dst, files.as_deref_mut())
                     .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))?;
             }
 
@@ -219,7 +225,7 @@ mod tar {
             mut self,
             ui: ProgressBar,
             mut mapper: impl FnMut(&Path) -> Option<PathBuf>,
-            write: &mut WriteFile<'_>,
+            mut files: Option<&mut ArchiveFiles<'_>>,
         ) -> Result<()> {
             for entry in self
                 .entries()
@@ -246,7 +252,7 @@ mod tar {
 
                 if entry.header().entry_type().is_file() {
                     let mode = entry.header().mode()?;
-                    write_file(&mut entry, Some(mode), &dst, write)
+                    write_file(&mut entry, Some(mode), &dst, files.as_deref_mut())
                         .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))?;
                 } else {
                     entry.unpack(&dst)?;
@@ -462,26 +468,30 @@ mod tests {
         assert_eq!(result.unwrap_err().kind(), ErrorKind::Io);
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "tar"))]
     #[test]
     fn extracted_files_replace_existing_ones_and_share_unchanged_ones() {
         use std::os::unix::fs::MetadataExt;
 
+        use crate::index::{Sources, read_index};
+
         let tmp = TempDir::new().unwrap();
         let (previous, root) = (tmp.path().join("previous"), tmp.path().join("root"));
-        fs::create_dir(&previous).unwrap();
-        fs::create_dir(&root).unwrap();
+        let mut files = ArchiveFiles::new(&previous, Sources::default());
+        let old = previous.join("resource");
+        let new = root.join("resource");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&new).unwrap();
         for name in ["same", "changed", "mode"] {
-            use std::os::unix::fs::PermissionsExt;
-            fs::write(
-                previous.join(name),
-                if name == "mode" { "mode" } else { "same" },
-            )
-            .unwrap();
             let mode = if name == "mode" { 0o644 } else { 0o600 };
-            fs::set_permissions(previous.join(name), fs::Permissions::from_mode(mode)).unwrap();
-            fs::write(root.join(name), "existing").unwrap();
+            let data = if name == "changed" { "old" } else { name };
+            files
+                .write(&old.join(name), data.as_bytes(), Some(mode))
+                .unwrap();
+            fs::write(new.join(name), "existing").unwrap();
         }
+        files.finish().unwrap();
+        let sources = Sources::new(read_index(&previous), None);
         let path = tmp.path().join("test.tar");
         let mut tar = ::tar::Builder::new(File::create(&path).unwrap());
         for name in ["same", "changed", "mode"] {
@@ -495,27 +505,22 @@ mod tests {
         ArchiveFile::new(&path)
             .extract_with(
                 ProgressBar::hidden(),
-                |path| Some(root.join(path)),
-                &mut |dest, data, mode| {
-                    let old = previous.join(dest.file_name().unwrap());
-                    if fs::read(&old)? == data && reuse::share(&old, dest, mode)? {
-                        return Ok(());
-                    }
-                    reuse::write(dest, data, mode)
-                },
+                |path| Some(new.join(path)),
+                Some(ArchiveFiles::new(&root, sources)),
             )
             .unwrap();
+        assert_eq!(read_index(&root).unwrap().len(), 3);
         for name in ["same", "changed", "mode"] {
-            assert_eq!(fs::read_to_string(root.join(name)).unwrap(), name);
-            let metadata = fs::metadata(root.join(name)).unwrap();
+            assert_eq!(fs::read_to_string(new.join(name)).unwrap(), name);
+            let metadata = fs::metadata(new.join(name)).unwrap();
             assert_eq!(metadata.mode() & 0o777, 0o600);
             // macOS clones files instead of linking them.
             let shared = cfg!(not(target_os = "macos")) && name == "same";
             assert_eq!(metadata.nlink(), if shared { 2 } else { 1 });
         }
-        assert_eq!(fs::read(previous.join("changed")).unwrap(), b"same");
+        assert_eq!(fs::read(old.join("changed")).unwrap(), b"old");
         assert_eq!(
-            fs::metadata(previous.join("mode")).unwrap().mode() & 0o777,
+            fs::metadata(old.join("mode")).unwrap().mode() & 0o777,
             0o644
         );
     }

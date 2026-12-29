@@ -5,7 +5,6 @@ pub mod maa_core;
 
 pub mod core_files;
 pub mod hot_update;
-mod index;
 pub mod modavd;
 pub mod resource;
 

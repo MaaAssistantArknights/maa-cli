@@ -16,9 +16,9 @@ use semver::Version;
 use crate::{
     download::{DownloadOptions, download, etag::download_with_etag},
     error::{Error, ErrorKind, Result, WithDesc},
-    extract::{ArchiveFile, WriteFile},
+    extract::ArchiveFile,
+    index::{ArchiveFiles, Sources},
     manifest::{Asset, Manifest},
-    reuse,
 };
 
 pub struct Installer<'a, M, MP, E> {
@@ -31,7 +31,7 @@ pub struct Installer<'a, M, MP, E> {
     allow_downgrade: bool,
     extractor: E,
     progress_style: InstallerStyle,
-    write: Option<&'a mut WriteFile<'a>>,
+    files: Option<ArchiveFiles<'a>>,
     min_check_interval: Option<Duration>,
     _marker: std::marker::PhantomData<M>,
 }
@@ -96,7 +96,7 @@ where
             current_version: None,
             allow_downgrade: false,
             progress_style: InstallerStyle::default(),
-            write: None,
+            files: None,
             min_check_interval: None,
             _marker: std::marker::PhantomData,
         }
@@ -108,9 +108,10 @@ where
         self
     }
 
-    /// Sets the writer for regular files during extraction.
-    pub fn with_writer(mut self, write: &'a mut WriteFile<'a>) -> Self {
-        self.write = Some(write);
+    /// Reuses immutable files and writes an index in the new snapshot on successful extraction.
+    /// Map regular files under `root/resource` or `root/lib` to keep the two sources separate.
+    pub fn with_reuse(mut self, root: &'a Path, sources: Sources) -> Self {
+        self.files = Some(ArchiveFiles::new(root, sources));
         self
     }
 
@@ -202,11 +203,7 @@ where
 
         // Extract asset
         let extract_ui = self.progress_style.init_spinner();
-        ArchiveFile::new(&dest).extract_with(
-            extract_ui.clone(),
-            self.extractor,
-            self.write.unwrap_or(&mut reuse::write),
-        )?;
+        ArchiveFile::new(&dest).extract_with(extract_ui.clone(), self.extractor, self.files)?;
         extract_ui.finish_with_message("Extraction completed successfully!");
 
         Ok(Some(manifest.version().clone()))

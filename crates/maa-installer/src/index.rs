@@ -7,15 +7,19 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use gix::{ObjectId, bstr::ByteSlice};
-use maa_installer::reuse;
+use gix_hash::ObjectId;
+use gix_object::bstr::ByteSlice;
 
-use super::core_files::{LIBRARY, RESOURCE};
+use crate::reuse;
+
+pub const LIBRARY: &str = "lib";
+pub const RESOURCE: &str = "resource";
 
 const INDEX: &str = "files.index";
 
+/// Keeps executable libraries separate from resources even when their content is identical.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum FileId {
+pub enum FileId {
     Resource(ObjectId),
     Library(ObjectId),
 }
@@ -32,32 +36,19 @@ impl FileId {
     }
 }
 
-pub(super) type Index = HashMap<FileId, PathBuf>;
+pub type Index = HashMap<FileId, PathBuf>;
 
-fn relative_path(name: &[u8]) -> Option<&Path> {
+/// Accepts only UTF-8 paths within a snapshot, from either a Git tree or a saved index.
+pub fn relative_path(name: &[u8]) -> Option<&Path> {
     let path = Path::new(std::str::from_utf8(name).ok()?);
     path.components()
         .all(|part| matches!(part, Component::Normal(_)))
         .then_some(path)
 }
 
-pub(super) fn tree_index(root: &Path, tree: &gix::Tree<'_>) -> Option<Index> {
-    let dir = root.join(RESOURCE);
-    let mut index = Index::new();
-    for entry in tree.traverse().breadthfirst.files().ok()? {
-        if entry.mode.is_blob() {
-            index.insert(
-                FileId::Resource(entry.oid),
-                dir.join(relative_path(entry.filepath.as_bytes())?),
-            );
-        }
-    }
-    Some(index)
-}
-
-// Archive indexes contain a raw SHA-1 blob ID followed by a NUL-terminated UTF-8 path relative to
-// the snapshot root.
-pub(super) fn read_index(root: &Path) -> Option<Index> {
+/// Reads the raw SHA-1 blob IDs and NUL-terminated UTF-8 paths in a snapshot.
+/// A missing or malformed index disables reuse from this snapshot.
+pub fn read_index(root: &Path) -> Option<Index> {
     let bytes = fs::read(root.join(INDEX)).ok()?;
     let mut rest = bytes.as_slice();
     let mut index = Index::new();
@@ -71,21 +62,23 @@ pub(super) fn read_index(root: &Path) -> Option<Index> {
     Some(index)
 }
 
+/// Immutable snapshots to try in order. Only the previous core may supply libraries.
 #[derive(Default)]
-pub(super) struct Sources {
+pub struct Sources {
     resource: Index,
     core: Index,
 }
 
 impl Sources {
-    pub(super) fn new(resource: Option<Index>, core: Option<&Path>) -> Self {
+    pub fn new(resource: Option<Index>, core: Option<&Path>) -> Self {
         Self {
             resource: resource.unwrap_or_default(),
             core: core.and_then(read_index).unwrap_or_default(),
         }
     }
 
-    pub(super) fn write_blob<T: AsRef<[u8]>>(
+    /// Writes a known blob, loading its contents only if no source could supply it.
+    pub fn write_blob<T: AsRef<[u8]>>(
         &self,
         dest: &Path,
         id: FileId,
@@ -105,14 +98,14 @@ impl Sources {
 }
 
 /// Records only the final ID for each path, even if an archive replaces a file.
-pub(super) struct ArchiveFiles<'a> {
+pub struct ArchiveFiles<'a> {
     root: &'a Path,
     sources: Sources,
     files: HashMap<PathBuf, ObjectId>,
 }
 
 impl<'a> ArchiveFiles<'a> {
-    pub(super) fn new(root: &'a Path, sources: Sources) -> Self {
+    pub fn new(root: &'a Path, sources: Sources) -> Self {
         Self {
             root,
             sources,
@@ -120,8 +113,8 @@ impl<'a> ArchiveFiles<'a> {
         }
     }
 
-    pub(super) fn write(&mut self, dest: &Path, data: &[u8], mode: Option<u32>) -> io::Result<()> {
-        let oid = gix::objs::compute_hash(gix::hash::Kind::Sha1, gix::objs::Kind::Blob, data)
+    pub fn write(&mut self, dest: &Path, data: &[u8], mode: Option<u32>) -> io::Result<()> {
+        let oid = gix_object::compute_hash(gix_hash::Kind::Sha1, gix_object::Kind::Blob, data)
             .map_err(io::Error::other)?;
         let relative = dest.strip_prefix(self.root).map_err(io::Error::other)?;
         let id = FileId::from_path(relative, oid).ok_or(io::ErrorKind::InvalidInput)?;
@@ -130,7 +123,7 @@ impl<'a> ArchiveFiles<'a> {
         Ok(())
     }
 
-    pub(super) fn finish(self) -> io::Result<()> {
+    pub fn finish(self) -> io::Result<()> {
         let mut bytes = Vec::new();
         for (path, id) in self.files {
             let path = path.to_str().ok_or(io::ErrorKind::InvalidData)?;

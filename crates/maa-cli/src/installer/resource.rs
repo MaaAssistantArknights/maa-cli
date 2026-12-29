@@ -7,13 +7,11 @@ pub(crate) use git::gc;
 use log::warn;
 use maa_config::cli::resource::ResourceSource;
 use maa_dirs::Dirs;
+use maa_installer::index::{self, Sources};
 use maa_snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
-use super::{
-    core_files,
-    index::{self, ArchiveFiles, Sources},
-};
+use super::core_files;
 use crate::context::AppContext;
 
 mod git;
@@ -34,11 +32,7 @@ pub(crate) const GIT_CACHE: &str = "MaaResource.git";
 impl Version {
     pub(super) fn index(&self, dirs: &Dirs, root: &Path) -> Option<index::Index> {
         match self {
-            Self::Git(id) => {
-                let repo = gix::open(dirs.cache().join(GIT_CACHE)).ok()?;
-                let tree = repo.find_tree(id.parse::<gix::ObjectId>().ok()?).ok()?;
-                index::tree_index(root, &tree)
-            }
+            Self::Git(id) => git::index(&dirs.cache().join(GIT_CACHE), root, id),
             Self::MirrorChyan(_) => index::read_index(root),
         }
     }

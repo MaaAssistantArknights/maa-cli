@@ -2407,6 +2407,8 @@ dependencies = [
  "base16ct",
  "digest",
  "flate2",
+ "gix-hash",
+ "gix-object",
  "indicatif",
  "log",
  "maa-atomic-fs",
