@@ -40,6 +40,7 @@ Each entry in `tasks` has a `type`, an optional display `name`, and parameters i
 
 - To skip a task temporarily, set `enable: false` in its `params`.
 - For `filename`, you can use just the filename. Put base plans in `$MAA_CONFIG_DIR/infrast` and Stationary Security Service plans in `$MAA_CONFIG_DIR/ssscopilot`. Both use JSON.
+- For `Copilot`, relative paths in `filename`, `copilot_list` and `operbox_data_path` start at `$MAA_CONFIG_DIR/copilot`. For `ParadoxCopilot`, paths in `filename` and `list` start at `$MAA_CONFIG_DIR/paradoxcopilot`. Absolute paths stay unchanged.
 - Set the client and reporting options in your [profile](03-profile.md#profile). Task parameters don't accept `client_type`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, or `yituliu_id`.
 
 maa-cli checks the types, ranges and list entries of known parameters. For example, `formation_index` keeps the current squad at `0` or selects squad `1` through `4`. Copilot requires `loop_times` of at least `1`. The base morale `threshold` ranges from `0` to `1`. Recruitment times in `recruitment_time` range from 60 to 540 minutes for rarities 3 through 6. The same limits apply to fixed values, overrides, input defaults, choices and answers. For an unknown parameter name, maa-cli warns you and passes the parameter to MaaCore.

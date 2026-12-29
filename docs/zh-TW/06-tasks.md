@@ -40,6 +40,7 @@ tasks:
 
 - 臨時跳過任務：在該任務的 `params` 中設定 `enable: false`。
 - 指定檔案：`filename` 可以只寫檔名。基建排班表放在 `$MAA_CONFIG_DIR/infrast`，保全派駐作業放在 `$MAA_CONFIG_DIR/ssscopilot`，均使用 JSON 格式。
+- `Copilot` 的 `copilot_list` 中每個 `filename` 和 `operbox_data_path` 都以 `$MAA_CONFIG_DIR/copilot` 為基準。`ParadoxCopilot` 的 `filename` 和 `list` 中的作業路徑則以 `$MAA_CONFIG_DIR/paradoxcopilot` 為基準。絕對路徑維持不變。
 - 設定用戶端和回報：統一在 [profile](03-profile.md#profile) 中設定。任務參數不接受 `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。
 
 maa-cli 會檢查已知參數的型別、取值範圍與清單項目。例如，`formation_index` 用 `0` 表示目前編隊，`1` 到 `4` 指定編隊。作業的 `loop_times` 至少為 `1`，基建的 `threshold` 介於 `0` 和 `1` 之間。公招的 `recruitment_time` 只接受 3 到 6 星，每項為 60 到 540 分鐘。固定值、條件覆寫、提問的預設值、選項和回答都遵守相同的限制。遇到未知參數名稱時，maa-cli 會發出警告，仍將參數傳給 MaaCore。

@@ -354,16 +354,20 @@ impl Evaluation<'_> {
                 answers.pop(),
             ))));
         }
-        if let Some(filename) = params.filename_mut() {
-            // An absolute path replaces the directory.
-            let dir = self.args.config_dir.join(P::KIND.to_str().to_lowercase());
-            let path = dir.join(&*filename).to_utf8_string();
-            *filename = path.map_err(|source| EvaluateError::Filename {
+        let mut params: TaskParams = params.into();
+        let dir =
+            std::cell::LazyCell::new(|| self.args.config_dir.join(P::KIND.to_str().to_lowercase()));
+        params
+            .resolve_paths(|filename| {
+                if !filename.is_empty() && Path::new(filename).is_relative() {
+                    *filename = dir.join(&*filename).to_utf8_string()?;
+                }
+                Ok(())
+            })
+            .map_err(|source| EvaluateError::Filename {
                 task: location,
                 source,
             })?;
-        }
-        let mut params: TaskParams = params.into();
         params
             .validate()
             .map_err(|reason| EvaluateError::Parameters {
@@ -952,6 +956,46 @@ tasks:
         assert_eq!(
             run.error(),
             "client type `YoStarEN` does not support switching accounts, remove `sessions`"
+        );
+    }
+
+    #[test]
+    fn only_declared_paths_are_resolved_in_task_lists() {
+        let absolute = std::env::temp_dir().join("second.json");
+        let file = json!({
+            "version": 2,
+            "tasks": [
+                {"type": "Copilot", "params": {
+                    "copilot_list": [{"filename": "first.json"}, {"filename": absolute}],
+                    "operbox_data_path": "box.json"
+                }},
+                {"type": "ParadoxCopilot", "params": {"list": ["a.json", "b.json"]}},
+                {"type": "ParadoxCopilot", "params": {"list": [{"id": 1, "filename": "c.json"}]}},
+                {"type": "Mall", "params": {"filename": "unknown.json"}}
+            ]
+        });
+        let plan = sessions(&Run::new(&file.to_string()).batch());
+        let tasks = &plan[0].tasks;
+        let copilot = Path::new("/config").join("copilot");
+        let paradox = Path::new("/config").join("paradoxcopilot");
+        assert_eq!(
+            json!(tasks[0].params.as_params()),
+            json!({
+                "copilot_list": [{"filename": copilot.join("first.json")}, {"filename": absolute}],
+                "operbox_data_path": copilot.join("box.json")
+            })
+        );
+        assert_eq!(
+            json!(tasks[1].params.as_params())["list"],
+            json!([paradox.join("a.json"), paradox.join("b.json")])
+        );
+        assert_eq!(
+            json!(tasks[2].params.as_params())["list"],
+            json!([{"id": 1, "filename": paradox.join("c.json")}])
+        );
+        assert_eq!(
+            json!(tasks[3].params.as_params())["filename"],
+            "unknown.json"
         );
     }
 

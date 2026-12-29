@@ -40,6 +40,7 @@ tasks:
 
 - 一時的にスキップするには、そのタスクの `params` に `enable: false` を設定します。
 - `filename` はファイル名だけでも指定できます。基地の配置プランは `$MAA_CONFIG_DIR/infrast`、保全駐在の作戦ファイルは `$MAA_CONFIG_DIR/ssscopilot` に JSON 形式で保存します。
+- `Copilot` の `filename`、`copilot_list`、`operbox_data_path` の相対パスは `$MAA_CONFIG_DIR/copilot` を基準とします。`ParadoxCopilot` の `filename` と `list` では `$MAA_CONFIG_DIR/paradoxcopilot` が基準です。絶対パスはそのまま使用します。
 - クライアントとデータ送信は[プロファイル](03-profile.md#プロファイル)で一括設定します。タスクのパラメーターに `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu`、`yituliu_id` は指定できません。
 
 maa-cli は既知のパラメーターの型、範囲、リストの各項目を検証します。たとえば `formation_index` は `0` で現在の編成を維持し、`1`～`4` で編成を指定します。自動戦闘の `loop_times` は `1` 以上、基地の `threshold` は `0`～`1` です。公開求人の `recruitment_time` は星 3～6 ごとに 60～540 分を指定します。固定値、条件による上書き、質問の既定値、選択肢、回答に同じ制限が適用されます。未知のパラメーター名の場合は警告を出し、そのまま MaaCore に渡します。

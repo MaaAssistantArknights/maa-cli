@@ -56,6 +56,8 @@ maa run rock --dry-run
 
 任务的 `filename` 可以使用绝对路径或相对路径。相对路径从配置目录下对应的子目录开始查找，基建计划为 `infrast/`，自动战斗作业为 `copilot/`，保全派驻作业为 `ssscopilot/`。这些文件均为 JSON 格式。
 
+自动战斗的 `copilot_list` 中，每个 `filename` 都相对于 `copilot/`，干员数据文件 `operbox_data_path` 也使用这个目录。悖论模拟的 `filename` 和 `list` 中的作业路径相对于 `paradoxcopilot/`。绝对路径保持不变。
+
 ## 启动和关闭游戏
 
 默认情况下，maa-cli 在第一项任务开始前启动游戏并登录，全部任务结束后关闭游戏。这两个步骤由任务文件的顶层字段控制。在 `tasks` 列表中添加 `StartUp` 或 `CloseDown` 会报错。

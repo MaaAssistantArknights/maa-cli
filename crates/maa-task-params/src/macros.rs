@@ -207,10 +207,6 @@ macro_rules! task {
                     &self.extra
                 }
 
-                fn filename_mut(&mut self) -> Option<&mut String> {
-                    task!(@filename self $($field)*)
-                }
-
                 fn resolve(
                     &mut self,
                     inputs: &Inputs,
@@ -234,14 +230,6 @@ macro_rules! task {
                 crate::field::input_keys(schema, NO_INPUT);
             }
 
-        }
-    };
-    (@filename $this:ident filename $($rest:ident)*) => { $this.filename.as_mut() };
-    (@filename $this:ident $field:ident $($rest:ident)*) => { task!(@filename $this $($rest)*) };
-    (@filename $this:ident) => {
-        match $this.extra.get_mut("filename") {
-            Some(Value::String(path)) => Some(path),
-            _ => None,
         }
     };
 }

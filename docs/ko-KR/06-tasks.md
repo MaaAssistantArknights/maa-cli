@@ -40,6 +40,7 @@ tasks:
 
 - 작업을 잠시 건너뛰려면 해당 작업의 `params`에 `enable: false`를 설정하세요.
 - `filename`에는 파일 이름만 입력해도 됩니다. 기반시설 배치 계획은 `$MAA_CONFIG_DIR/infrast`에, 보안 파견 공략은 `$MAA_CONFIG_DIR/ssscopilot`에 넣으세요. 둘 다 JSON 형식입니다.
+- `Copilot`의 `filename`, `copilot_list`, `operbox_data_path`에 지정한 상대 경로는 `$MAA_CONFIG_DIR/copilot`을 기준으로 합니다. `ParadoxCopilot`의 `filename`과 `list`는 `$MAA_CONFIG_DIR/paradoxcopilot`을 기준으로 합니다. 절대 경로는 그대로 사용합니다.
 - 클라이언트와 데이터 전송은 [프로필](03-profile.md#프로필)에서 일괄 설정합니다. 작업 매개변수에는 `client_type`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, `yituliu_id`를 사용할 수 없습니다.
 
 maa-cli는 알려진 매개변수의 자료형, 범위, 목록 항목을 검사합니다. 예를 들어 `formation_index`가 `0`이면 현재 편성을 유지하고 `1`부터 `4`까지는 해당 편성을 선택합니다. 작전의 `loop_times`는 `1` 이상이고 기반시설의 `threshold`는 `0`부터 `1`까지입니다. 공개모집의 `recruitment_time`에는 3~6성별로 60~540분을 지정합니다. 고정값, 조건별 덮어쓰기, 질문의 기본값과 선택지, 답변에 같은 제한이 적용됩니다. 알 수 없는 매개변수 이름은 경고를 출력한 뒤 MaaCore에 그대로 전달합니다.
