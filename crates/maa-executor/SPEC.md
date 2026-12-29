@@ -248,7 +248,7 @@ MaaCore 可能在子任务报错后自行恢复。只有任务最终失败且 Ma
 
 ### MaaCore 的消息
 
-`RunEvent::Message` 带有 Worker 转发的 `maa_callback::Event` 和所属任务的位置。没有位置的消息不属于特定任务，只能用于显示。
+`RunEvent::Message` 带有 Worker 转发的 `maa_callback::Event` 和所属任务的位置。没有位置的消息不属于特定任务，只能用于显示。执行器自行处理任务链的开始、完成、停止、失败和 `AllTasksCompleted` 回调，不将它们作为消息转发。任务状态变化通过 `RunEvent::Task` 通知，掉线后续跑同一任务不会再次通知任务开始。
 
 上报请求不进入运行事件和状态。
 

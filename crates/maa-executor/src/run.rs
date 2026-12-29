@@ -160,7 +160,17 @@ impl Progress {
     }
 
     fn message(&self, at: Option<TaskPosition>, message: callback::Event) {
-        self.emit(Event::Message { at, message });
+        // One attempt may end while the task continues after re-login.
+        if !matches!(
+            message.kind,
+            EventKind::TaskChainStart
+                | EventKind::TaskChainCompleted
+                | EventKind::TaskChainError { .. }
+                | EventKind::TaskChainStopped
+                | EventKind::AllTasksCompleted { .. }
+        ) {
+            self.emit(Event::Message { at, message });
+        }
     }
 
     /// Sets the state of a task unless it has already ended.
@@ -168,7 +178,8 @@ impl Progress {
     /// The first final state is kept: MaaCore reports a task as stopped even if it has just
     /// completed, and a login may be repeated.
     fn task(&self, at: TaskPosition, state: TaskState) {
-        if !self.state(at).is_final() {
+        let current = self.state(at);
+        if current != state && !current.is_final() {
             let time = Timestamp::now();
             self.emit(Event::Task { at, state, time });
         }
@@ -604,7 +615,7 @@ impl Execution {
         }
     }
 
-    /// Publishes the observation before any resulting change of task state.
+    /// Interprets task chain callbacks for this attempt and forwards other observations.
     fn message(&self, attempt: &mut Attempt, message: callback::Event) {
         let of_task = message.task_id.is_some();
         let state = match &message.kind {
@@ -632,7 +643,7 @@ impl Execution {
             }
             _ => None,
         };
-        attempt.offline |= message.is_game_offline();
+        attempt.offline |= message.offline_prompt();
         self.progress
             .message(attempt.at.filter(|_| of_task), message);
         // MaaCore reports a task as completed even if the game has gone offline.
@@ -1146,9 +1157,9 @@ mod tests {
                 Always,
                 "offline",
                 &["a"],
-                &[Failed, Skipped],
+                &[Succeeded; 2],
                 0,
-                Some(("went offline", 0)),
+                None,
             ),
         ] {
             let mut device = program.open(address);
@@ -1206,22 +1217,21 @@ mod tests {
         };
         fight.times = Some(10.try_into().unwrap());
         let (run, mut events) = device.run(plan).unwrap();
-        let mut started = Vec::new();
+        let mut transitions = Vec::new();
         while let Some(event) = events.recv().await {
-            if let Event::Message {
-                at,
-                message:
-                    callback::Event {
-                        kind: EventKind::TaskChainStart,
-                        ..
-                    },
-            } = event
-            {
-                started.push(at.unwrap().task);
+            match event {
+                Event::Task { at, state, .. } if at.task == 2 => transitions.push(state),
+                Event::LoggedInAgain { session: 0 } => assert_eq!(transitions, [Running]),
+                Event::Message { message, .. } => assert!(!matches!(
+                    message.kind,
+                    EventKind::TaskChainCompleted | EventKind::AllTasksCompleted { .. }
+                )),
+                _ => {}
             }
         }
         assert_eq!(outcome(&run.status()), Outcome::Succeeded);
-        assert_eq!(started, [0, 1, 2, 0, 2, 3]);
+        assert_eq!(run.status().sessions[0].relogins, 1);
+        assert_eq!(transitions, [Running, Succeeded]);
 
         let mut calls = program.take_calls("good");
         calls.retain(|call| call.starts_with("append"));
@@ -1346,7 +1356,7 @@ mod tests {
         plan.behavior.auto_reconnect = AutoReconnect::Always;
         let (run, mut events) = device.run(plan).unwrap();
         wait_for_task(&mut events, 1).await;
-        while !matches!(events.recv().await.unwrap(), Event::Message { message, .. } if message.is_game_offline())
+        while !matches!(events.recv().await.unwrap(), Event::Message { message, .. } if message.offline_prompt())
         {
         }
         let status = cancel(&run).await;
@@ -1397,14 +1407,7 @@ mod tests {
         plan.sessions[0].tasks.push(report);
         let (_, mut events) = device.run(plan).unwrap();
         while let Some(event) = events.recv().await {
-            if let Event::Message { message, .. } = event {
-                assert!(matches!(
-                    message.kind,
-                    EventKind::TaskChainStart
-                        | EventKind::TaskChainCompleted
-                        | EventKind::AllTasksCompleted { .. }
-                ));
-            }
+            assert!(!matches!(event, Event::Message { .. }), "{event:?}");
         }
 
         let answer = std::thread::spawn(move || {

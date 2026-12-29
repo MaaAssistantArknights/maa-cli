@@ -37,55 +37,61 @@ pub enum SubTask {
     Unknown(String),
 }
 
-/// Start, completion or cancellation of a subtask.
+/// An observation at the start of a MaaCore process step.
+/// The aliases are input names. Worker and daemon messages use the semantic names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SubTaskInfo {
-    pub subtask: Option<SubTask>,
-    pub details: Option<Step>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Step {
-    pub task: Option<StepName>,
-    pub exec_times: Option<u32>,
-    pub max_times: Option<i64>,
-}
-
-/// A process step as named in `details.task`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum StepName {
-    OfflineConfirm,
-    OfflineConfirmAfterBattle,
-    AnnihilationConfirm,
-    StartButton2,
-    EndOfAction,
-    EndOfActionAnnihilation,
-    UseMedicine,
-    StoneConfirm,
-    AbandonAction,
-    RecruitRefreshConfirm,
-    RecruitConfirm,
-    InfrastDormDoubleConfirmButton,
-    StartExplore,
-    ExitThenAbandon,
-    AbandonConfirm,
-    ExitThenConfirm,
-    GamePass,
-    MissionFailedFlag2,
-    MissionCompletedFlag,
-    MissionFailedFlag,
-    StageTraderEnter,
-    StageSafeHouseEnter,
-    StageCombatDpsEnter,
-    StageCombatOpsEnter,
-    StageEmergencyDps,
-    StageEmergencyOps,
-    #[serde(rename = "StageDreadfulFoe-5Enter")]
-    StageDreadfulFoe5Enter,
-    StageDreadfulFoe,
-    StageTraderInvestSystemFull,
-    StageTraderSpecialShoppingAfterRefresh,
-    BattleStartAll,
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    #[serde(alias = "OfflineConfirm")]
+    OfflinePrompt,
+    #[serde(alias = "OfflineConfirmAfterBattle")]
+    OfflinePromptAfterBattle,
+    #[serde(alias = "StartButton2", alias = "AnnihilationConfirm")]
+    BattleStarted,
+    #[serde(alias = "EndOfAction", alias = "EndOfActionAnnihilation")]
+    BattleSettled,
+    #[serde(alias = "StoneConfirm")]
+    StoneUsed,
+    #[serde(alias = "AbandonAction")]
+    AutoDeployFailed,
+    #[serde(alias = "RecruitRefreshConfirm")]
+    TagsRefreshed,
+    #[serde(alias = "RecruitConfirm")]
+    Recruited,
+    #[serde(alias = "InfrastDormDoubleConfirmButton")]
+    DormAssignmentConfirmed,
+    #[serde(alias = "StartExplore")]
+    ExplorationStarted,
+    #[serde(alias = "ExitThenAbandon")]
+    ExplorationAbandoned,
+    #[serde(alias = "AbandonConfirm")]
+    AbandonmentConfirmed,
+    #[serde(alias = "ExitThenConfirm")]
+    ExplorationExited,
+    #[serde(alias = "GamePass")]
+    ExplorationPassed,
+    #[serde(alias = "MissionFailedFlag2")]
+    ExplorationFailed,
+    #[serde(alias = "MissionCompletedFlag")]
+    MissionCompleted,
+    #[serde(alias = "MissionFailedFlag")]
+    MissionFailed,
+    #[serde(alias = "StageTraderEnter")]
+    TraderEntered,
+    #[serde(alias = "StageSafeHouseEnter")]
+    SafeHouseEntered,
+    #[serde(alias = "StageCombatDpsEnter", alias = "StageCombatOpsEnter")]
+    CombatEntered,
+    #[serde(alias = "StageEmergencyDps", alias = "StageEmergencyOps")]
+    EmergencyEntered,
+    #[serde(alias = "StageDreadfulFoe-5Enter", alias = "StageDreadfulFoe")]
+    BossEntered,
+    #[serde(alias = "StageTraderInvestSystemFull")]
+    InvestmentFull,
+    #[serde(alias = "StageTraderSpecialShoppingAfterRefresh")]
+    SpecialItemBought,
+    #[serde(alias = "BattleStartAll")]
+    MissionStarted,
     #[serde(untagged)]
     Unknown(String),
 }

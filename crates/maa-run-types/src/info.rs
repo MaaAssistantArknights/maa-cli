@@ -3,7 +3,7 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{Phase, RunStatus, TaskPosition};
+use crate::{Phase, RunEvent, RunStatus};
 
 /// The number of a run, starting at 1 for each daemon.
 pub type RunId = u64;
@@ -80,8 +80,6 @@ pub enum Waiting {
 pub struct RunMessage {
     /// The number of the run.
     pub id: RunId,
-    /// The task that the message belongs to, or `None` if it does not belong to a particular one.
-    pub at: Option<TaskPosition>,
-    /// The same typed event as in the local run.
-    pub message: maa_callback::Event,
+    /// An executor event for display. Use the snapshot for durable progress and errors.
+    pub event: RunEvent,
 }

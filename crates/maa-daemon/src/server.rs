@@ -433,16 +433,23 @@ mod tests {
         let last = notifications.last().unwrap();
         assert_eq!(last["method"], "run.updated");
         assert_eq!(outcome(&last["params"]), "succeeded");
-        let message = notifications
+        let tasks: Vec<_> = notifications
             .iter()
-            .find(|notification| notification["method"] == "run.message")
-            .unwrap();
-        assert_eq!(
-            message["params"],
-            json!({
-                "id": 1, "at": {"session": 0, "task": 0}, "message": {"type":"task_chain_start", "task_id":2, "task_chain":"Custom"}
-            })
-        );
+            .filter_map(|notification| notification.pointer("/params/event/task"))
+            .collect();
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(tasks[0]["state"], "running");
+        assert_eq!(tasks[1]["state"], "succeeded");
+        for task in tasks {
+            assert_eq!(task["at"], json!({"session": 0, "task": 0}));
+            assert!(task["time"].is_string());
+        }
+        for notification in notifications
+            .iter()
+            .filter(|n| n["method"] == "run.message")
+        {
+            assert_eq!(notification["params"]["id"], 1);
+        }
 
         // Another client can see it, but receives no more notifications.
         let mut other = server.client().await;

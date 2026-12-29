@@ -14,7 +14,9 @@ use jiff::tz::TimeZone;
 use log::{error, info, warn};
 use maa_daemon::{Daemon, Notification, RemoteRun, Submission, SubmittedRun};
 use maa_executor::Error;
-use maa_run_types::{Outcome, Phase, RunError, RunInfo, RunStatus, TaskDetail, Waiting};
+use maa_run_types::{
+    Outcome, Phase, RunError, RunEvent, RunInfo, RunStatus, TaskDetail, TaskState, Waiting,
+};
 use tokio::{select, time::sleep};
 
 use super::{super::interrupt_flag, messages};
@@ -89,12 +91,7 @@ impl ActiveRun {
                     run = info;
                     progress.update(&run);
                 }
-                Some(Notification::Message(message)) => {
-                    if let Some(at) = message.at {
-                        progress.enter_session(&run, at.session);
-                    }
-                    messages::log(&message.message);
-                }
+                Some(Notification::Message(message)) => progress.log(&run, &message.event),
                 Some(Notification::Lagged(count)) => warn!("{count} messages are missing"),
                 None => return Err(Error::Interrupted.into()),
             }
@@ -146,6 +143,35 @@ impl Progress {
             error!("{}", describe_error(&run.status, error));
         }
         self.errors = run.status.errors.len();
+    }
+
+    fn log(&mut self, run: &RunInfo, event: &RunEvent) {
+        match event {
+            RunEvent::Task { at, state, .. } => {
+                self.enter_session(run, at.session);
+                let task = run.status.sessions[at.session].tasks[at.task].display_name();
+                match state {
+                    TaskState::Running => info!("{task} Start"),
+                    TaskState::Succeeded => info!("{task} Completed"),
+                    TaskState::Stopped => warn!("{task} Stopped"),
+                    TaskState::Skipped => info!("{task} Skipped"),
+                    // Failures are reported once from the snapshot, even after a lag.
+                    TaskState::Pending | TaskState::Failed | TaskState::Unknown => {}
+                }
+            }
+            RunEvent::LoggedInAgain { session } => {
+                self.enter_session(run, *session);
+                info!("Logged in again");
+            }
+            RunEvent::Message { at, message } => {
+                if let Some(at) = at {
+                    self.enter_session(run, at.session);
+                }
+                messages::log(message);
+            }
+            RunEvent::Phase(Phase::Finishing) => info!("Finishing run"),
+            RunEvent::Phase(_) | RunEvent::Error(_) => {}
+        }
     }
 
     fn enter_session(&mut self, run: &RunInfo, session: usize) {

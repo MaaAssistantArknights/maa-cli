@@ -25,7 +25,7 @@ const FINISHED: usize = 100;
 pub enum Notification {
     /// The run has changed.
     Updated(Arc<RunInfo>),
-    /// MaaCore has sent a message, which is only useful for display.
+    /// An executor event for display. Use the latest snapshot for progress.
     Message(RunMessage),
     /// This many messages are missing, because they were not received in time.
     Lagged(u64),
@@ -227,9 +227,15 @@ impl Runs {
                 true
             });
         }
-        if let Event::Message { at, message } = event {
+        if matches!(
+            event,
+            Event::Task { .. }
+                | Event::Message { .. }
+                | Event::LoggedInAgain { .. }
+                | Event::Phase(Phase::Finishing)
+        ) {
             // Nobody may be interested.
-            let _ = run.messages.send(RunMessage { id, at, message });
+            let _ = run.messages.send(RunMessage { id, event });
         }
     }
 
@@ -374,9 +380,7 @@ mod tests {
     fn message() -> Event {
         Event::Message {
             at: None,
-            message: callback::Event::new(callback::EventKind::AllTasksCompleted {
-                finished_tasks: vec![],
-            }),
+            message: callback::Event::new(callback::EventKind::Step(callback::Step::BattleStarted)),
         }
     }
 
@@ -429,7 +433,7 @@ mod tests {
 
         assert!(matches!(
             events.recv().await,
-            Some(Notification::Lagged(10))
+            Some(Notification::Lagged(12))
         ));
         for _ in 0..MESSAGES {
             let next = events.recv().await;

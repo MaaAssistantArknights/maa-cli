@@ -228,13 +228,15 @@ Rust 类型按以下规则转换为 JSON：
 | 通知 | 内容 | 用途 |
 | --- | --- | --- |
 | `run.updated` | 完整的 `RunInfo` | 状态、掉落等详情或错误改变时发送 |
-| `run.message` | `RunMessage`，包含 `id`、`at` 和 `message` | 显示日志 |
+| `run.message` | `RunMessage`，包含 `id` 和 `event` | 显示日志 |
 | `run.lagged` | `id`、`count` | 有 `count` 条消息因读取缓慢而没有发送 |
 
-`run.message` 的 `at` 是从 0 开始的会话和任务位置，消息不属于特定任务时为 `null`。`message` 是 Worker 转发的 `maa_callback::Event`。以下通知表示运行 3 的首个任务开始。
+`run.message` 中的 `event` 是执行器发出的 `RunEvent`。其中 `task` 表示任务状态变化，`logged_in_again` 表示重登成功，`phase` 只在进入 `finishing` 时发送，`message` 携带步骤、连接信息等实时消息。失败原因从 `RunInfo.status.errors` 读取。
+
+`task.at` 和 `message.at` 中的会话和任务位置从 0 开始。不属于特定任务的消息中，`message.at` 为 `null`。以下通知表示运行 3 的首个任务开始。
 
 ```json
-{"jsonrpc":"2.0","method":"run.message","params":{"id":3,"at":{"session":0,"task":0},"message":{"task_id":7,"task_chain":"Fight","type":"task_chain_start"}}}
+{"jsonrpc":"2.0","method":"run.message","params":{"id":3,"event":{"task":{"at":{"session":0,"task":0},"state":"running","time":"2026-12-29T10:00:00Z"}}}}
 ```
 
 - 通知在 `run.submit` 或 `run.subscribe` 的结果之后开始，两者之间没有遗漏。订阅之前的消息不补发。

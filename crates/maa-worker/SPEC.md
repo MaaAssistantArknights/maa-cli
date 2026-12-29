@@ -100,7 +100,9 @@ let (worker, events) = launcher.launch(&core, &user_dir, report).await?;
 | `AsyncCallInfo`、`Destroyed` | 仅在子进程内处理 |
 | `ReportRequest` | 只交给 `launch` 指定的上报处理函数，不进入事件流 |
 
-Worker 转发任务链和子任务的开始、完成、停止、错误与附加信息。无法解析的 JSON 和无效的回调头会被丢弃。任务编号有效但必需的消息内容无法解码时，事件保留编号并标记为 `Malformed`。
+Worker 转发任务链事件、子任务错误和附加信息。对于 `ProcessTask`，只有步骤开始时才发出 `EventKind::Step`。普通作战和剿灭作战分别使用不同的按钮，Worker 将两者都识别为 `BattleStarted`。进入结算时发出 `BattleSettled`，战斗失败也可能进入结算。未知步骤保留名称，供诊断使用。
+
+Worker 忽略子任务的完成和停止通知，以及 `StartUp` 自行处理的掉线弹窗。无法解析的 JSON 和无效的回调头会被丢弃。任务编号有效但必需的消息内容无法解码时，事件保留编号并标记为 `Malformed`。
 
 事件携带 MaaCore 提供的设备标识、任务链和原因等字段。任务编号匹配时，Worker 用当前任务类型补全缺失的任务链名称。回调原文留在子进程内。
 

@@ -1,6 +1,6 @@
 use std::fmt;
 
-use maa_callback::{Event, EventKind, ExtraInfo, StepName};
+use maa_callback::{Event, EventKind, ExtraInfo, Step};
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
@@ -119,16 +119,14 @@ pub struct ItemDrop {
 
 impl FightDetail {
     fn update(&mut self, message: &Event) {
-        if message.is_battle_start() {
-            self.times += self.series.max(1);
-        }
-        match message.step_name() {
+        match &message.kind {
+            EventKind::Step(Step::BattleStarted) => self.times += self.series.max(1),
             // FightTimes.times_finished restarts at zero after re-login. Count the same
             // steps as MaaCore so a failed drop recognition does not erase progress.
-            Some(StepName::EndOfAction | StepName::EndOfActionAnnihilation) => {
+            EventKind::Step(Step::BattleSettled) => {
                 self.completed += self.series.max(1);
             }
-            Some(StepName::StoneConfirm) => self.stone += 1,
+            EventKind::Step(Step::StoneUsed) => self.stone += 1,
             _ => {}
         }
         let EventKind::SubTaskExtraInfo(info) = &message.kind else {
@@ -308,9 +306,9 @@ impl RecruitDetail {
             });
             return;
         }
-        let action = match message.step_name() {
-            Some(StepName::RecruitRefreshConfirm) => RecruitAction::Refreshed,
-            Some(StepName::RecruitConfirm) => RecruitAction::Recruited,
+        let action = match &message.kind {
+            EventKind::Step(Step::TagsRefreshed) => RecruitAction::Refreshed,
+            EventKind::Step(Step::Recruited) => RecruitAction::Recruited,
             _ => return,
         };
         if let Some(last) = self.detected.last_mut() {
@@ -478,24 +476,23 @@ pub enum ExplorationOutcome {
 
 impl RoguelikeDetail {
     fn update(&mut self, message: &Event) {
-        match message.step_name() {
-            Some(StepName::StartExplore) => self.explorations.push(Exploration::default()),
-            Some(StepName::GamePass) => {
+        match &message.kind {
+            EventKind::Step(Step::ExplorationStarted) => {
+                self.explorations.push(Exploration::default())
+            }
+            EventKind::Step(Step::ExplorationPassed) => {
                 self.current().outcome = Some(ExplorationOutcome::Passed);
             }
             // An exploration left over from before is abandoned without the first step.
-            Some(StepName::ExitThenAbandon | StepName::AbandonConfirm) => {
+            EventKind::Step(Step::ExplorationAbandoned | Step::AbandonmentConfirmed) => {
                 self.current().outcome = Some(ExplorationOutcome::Abandoned);
             }
             // This also appears after abandoning. A lost battle alone does not end the exploration.
-            Some(StepName::MissionFailedFlag2) => {
+            EventKind::Step(Step::ExplorationFailed) => {
                 self.current()
                     .outcome
                     .get_or_insert(ExplorationOutcome::Failed);
             }
-            _ => {}
-        }
-        match &message.kind {
             EventKind::SubTaskExtraInfo(ExtraInfo::RoguelikeInvestment { count, .. }) => {
                 *self.current().invested.get_or_insert_default() += count;
             }
@@ -569,19 +566,12 @@ fn outcome_name(outcome: Option<ExplorationOutcome>) -> &'static str {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_callback::{DropItem, Step, StepName::*, SubTask, SubTaskInfo};
+    use maa_callback::{DropItem, Step::*};
 
     use super::*;
 
-    fn step(task: StepName) -> Event {
-        Event::new(EventKind::SubTaskStart(SubTaskInfo {
-            subtask: Some(SubTask::ProcessTask),
-            details: Some(Step {
-                task: Some(task),
-                exec_times: None,
-                max_times: None,
-            }),
-        }))
+    fn step(task: Step) -> Event {
+        Event::new(EventKind::Step(task))
     }
 
     fn extra(info: ExtraInfo) -> Event {
@@ -668,14 +658,14 @@ mod tests {
                 medicines: vec![],
             }),
             fight_times(Some(2)),
-            step(StartButton2),
-            step(EndOfAction),
+            step(BattleStarted),
+            step(BattleSettled),
             drops("TS-9", Some(2), &[("B", 2), ("A", 1)]),
-            step(StoneConfirm),
-            step(StoneConfirm),
+            step(StoneUsed),
+            step(StoneUsed),
             fight_times(Some(2)),
-            step(StartButton2),
-            step(EndOfAction),
+            step(BattleStarted),
+            step(BattleSettled),
             drops("TS-9", Some(2), &[("A", 1), ("C", 3)]),
         ]);
         assert_eq!(
@@ -703,10 +693,9 @@ mod tests {
         for message in [
             sanity(Some(100), "12:00"),
             fight_times(Some(3)),
-            step(StartButton2),
-            step(EndOfAction),
+            step(BattleStarted),
+            step(BattleSettled),
             // Drop recognition failed and the game went offline.
-            Event::new(EventKind::TaskChainStart),
             sanity(Some(82), "12:10"),
             extra(ExtraInfo::FightTimes {
                 times_finished: Some(0),
@@ -714,10 +703,10 @@ mod tests {
                 series: Some(1),
                 sanity_cost: None,
             }),
-            step(AnnihilationConfirm),
-            step(EndOfActionAnnihilation),
+            step(BattleStarted),
+            step(BattleSettled),
             sanity(None, "12:20"),
-            step(StartButton2),
+            step(BattleStarted),
         ] {
             detail.update(&message);
         }
@@ -775,16 +764,16 @@ mod tests {
     #[test]
     fn fight_with_unrecognized_values() {
         let detail = collect(TaskType::Fight, [
-            step(StartButton2),
-            step(EndOfAction),
+            step(BattleStarted),
+            step(BattleSettled),
             drops("", None, &[]),
             fight_times(Some(3)),
-            step(StartButton2),
-            step(EndOfAction),
+            step(BattleStarted),
+            step(BattleSettled),
             drops("", None, &[("A", 1), ("A", 2)]),
             fight_times(None),
-            step(StartButton2),
-            step(EndOfAction),
+            step(BattleStarted),
+            step(BattleSettled),
             drops("1-7", None, &[]),
         ]);
         assert_eq!(
@@ -801,13 +790,13 @@ mod tests {
     fn recruit() {
         let detail = collect(TaskType::Recruit, [
             tags(3, ["A", "B"]),
-            step(RecruitRefreshConfirm),
+            step(TagsRefreshed),
             tags(4, ["C", "D"]),
-            step(RecruitConfirm),
+            step(Recruited),
             tags(3, ["E", "F"]),
-            step(RecruitRefreshConfirm),
+            step(TagsRefreshed),
             tags(4, ["G", "H"]),
-            step(RecruitConfirm),
+            step(Recruited),
             tags(5, ["I", "J"]),
         ]);
         assert_eq!(
@@ -822,10 +811,7 @@ mod tests {
              Refreshed 2 times\n",
         );
 
-        let detail = collect(TaskType::Recruit, [
-            tags(3, ["A", "B"]),
-            step(RecruitConfirm),
-        ]);
+        let detail = collect(TaskType::Recruit, [tags(3, ["A", "B"]), step(Recruited)]);
         assert_eq!(
             detail.to_string(),
             "Detected tags:\n\
@@ -835,7 +821,7 @@ mod tests {
 
         let detail = collect(TaskType::Recruit, [
             tags(3, ["A", "B"]),
-            step(RecruitRefreshConfirm),
+            step(TagsRefreshed),
             tags(4, ["C", "D"]),
         ]);
         assert_eq!(
@@ -879,7 +865,7 @@ mod tests {
     #[test]
     fn roguelike() {
         let detail = collect(TaskType::Roguelike, [
-            step(StartExplore),
+            step(ExplorationStarted),
             invest(10),
             extra(ExtraInfo::RoguelikeSettlement(Box::new(
                 maa_callback::Settlement {
@@ -887,21 +873,21 @@ mod tests {
                     ..Default::default()
                 },
             ))),
-            step(MissionFailedFlag2),
-            step(StartExplore),
+            step(ExplorationFailed),
+            step(ExplorationStarted),
             invest(17),
             // The exploration continues after a lost battle.
-            step(MissionFailedFlag),
+            step(MissionFailed),
             invest(1),
-            step(GamePass),
+            step(ExplorationPassed),
             extra(ExtraInfo::RoguelikeSettlement(Box::new(
                 maa_callback::Settlement {
                     exp: Some(200),
                     ..Default::default()
                 },
             ))),
-            step(StartExplore),
-            step(MissionFailedFlag),
+            step(ExplorationStarted),
+            step(MissionFailed),
         ]);
         assert_eq!(
             detail.to_string(),
@@ -918,15 +904,15 @@ mod tests {
         // This one was in progress already.
         let detail = collect(TaskType::Roguelike, [
             invest(5),
-            step(ExitThenAbandon),
-            step(AbandonConfirm),
+            step(ExplorationAbandoned),
+            step(AbandonmentConfirmed),
             extra(ExtraInfo::RoguelikeSettlement(Box::new(
                 maa_callback::Settlement {
                     exp: None,
                     ..Default::default()
                 },
             ))),
-            step(MissionFailedFlag2),
+            step(ExplorationFailed),
         ]);
         assert_eq!(
             detail.to_string(),
@@ -940,9 +926,9 @@ mod tests {
 
         // This one was abandoned right at the beginning.
         let TaskDetail::Roguelike(detail) = collect(TaskType::Roguelike, [
-            step(AbandonConfirm),
-            step(MissionFailedFlag2),
-            step(StartExplore),
+            step(AbandonmentConfirmed),
+            step(ExplorationFailed),
+            step(ExplorationStarted),
         ]) else {
             panic!("not a roguelike detail");
         };
@@ -954,10 +940,10 @@ mod tests {
     fn nothing_to_record() {
         assert_eq!(TaskDetail::new(TaskType::Copilot), TaskDetail::Copilot);
         for (kind, messages) in [
-            (TaskType::Fight, vec![step(RecruitConfirm)]),
-            (TaskType::Recruit, vec![step(RecruitConfirm)]),
+            (TaskType::Fight, vec![step(Recruited)]),
+            (TaskType::Recruit, vec![step(Recruited)]),
             (TaskType::Infrast, vec![product(Facility::Dorm, 0)]),
-            (TaskType::Roguelike, vec![step(MissionFailedFlag)]),
+            (TaskType::Roguelike, vec![step(MissionFailed)]),
         ] {
             let detail = collect(kind, messages);
             assert_eq!(detail, TaskDetail::new(kind));

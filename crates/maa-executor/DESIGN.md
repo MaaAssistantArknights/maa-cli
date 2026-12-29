@@ -75,7 +75,7 @@ stateDiagram-v2
 
 ## 4. 掉线后继续
 
-执行器和 CLI 共用 `Event::is_game_offline`，根据开始的步骤和任务链判断掉线。`StartUp` 会处理该提示并重新登录，其他任务则在此结束，而且 MaaCore 通常仍报告完成。因此检测到掉线后，不再采用 MaaCore 报告的结局。
+Worker 过滤掉 `StartUp` 自行处理的掉线弹窗。其他任务出现掉线提示后，MaaCore 仍可能报告任务链完成。执行器忽略这次尝试的结局，按剩余任务量和重登策略决定是否继续。续跑沿用原任务的 `Running` 状态。
 
 `TaskPlan` 用 `TaskParams` 将任务类型和参数保存在一起。向 Worker 提交任务时，执行器从同一个变体取得任务类型，并只将其中的参数对象序列化给 MaaCore。
 

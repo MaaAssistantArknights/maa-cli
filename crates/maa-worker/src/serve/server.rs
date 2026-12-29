@@ -195,7 +195,7 @@ impl<C: Core, W: Write> Server<C, W> {
                 }
                 return;
             }
-            Ok(Callback::Destroyed) => return,
+            Ok(Callback::Destroyed | Callback::Ignored) => return,
             Err(_) => {
                 match kind {
                     MessageKind::AsyncCallInfo => self.finish_call(false),
@@ -220,6 +220,12 @@ impl<C: Core, W: Write> Server<C, W> {
                 event.kind,
                 EventKind::AllTasksCompleted { .. } | EventKind::TaskChainStopped
             );
+        }
+        // StartUp dismisses the offline prompt itself. Its steps can have no task ID.
+        if event.offline_prompt()
+            && event.task_chain.as_deref().and_then(|s| s.parse().ok()) == Some(TaskType::StartUp)
+        {
+            return;
         }
         if let EventKind::ConnectionInfo(info) = &event.kind {
             self.connection_info(info, event.why.as_deref());
