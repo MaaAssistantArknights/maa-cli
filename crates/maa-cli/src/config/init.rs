@@ -2,7 +2,7 @@
 
 use anyhow::{Result, bail};
 
-use super::{Filetype, find_config_file};
+use super::{config_path, find_config_file, split_config_filename};
 use crate::context::AppContext;
 
 /// The settings that do not depend on the device, with a mark where those of the device belong.
@@ -57,15 +57,17 @@ impl Device {
 /// Creates a profile from the template of the device.
 pub fn init(cx: &AppContext, device: Device, name: &str) -> Result<()> {
     let dir = cx.dirs().config().join("profiles");
-    let format = Filetype::Toml;
-    let path = format.normalize_filename(&dir.join(name));
+    let path = dir.join(match split_config_filename(name) {
+        Some((stem, "toml")) => stem,
+        _ => name,
+    });
     if let Some(path) = find_config_file(&path) {
         bail!(
             "The profile {} already exists, remove it or choose another name with `--name`",
             path.display()
         );
     }
-    let path = path.with_added_extension(format.to_str());
+    let path = config_path(&path, "toml");
     std::fs::create_dir_all(dir)?;
     maa_atomic_fs::write(&path, device.template())?;
     eprintln!("Created {}", path.display());

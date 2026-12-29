@@ -31,15 +31,6 @@ pub enum Filetype {
 }
 
 impl Filetype {
-    /// Removes only this format's suffix, preserving dots in the name.
-    fn normalize_filename(self, path: &Path) -> PathBuf {
-        if path.extension().is_some_and(|ext| ext == self.to_str()) {
-            path.with_extension("")
-        } else {
-            path.to_owned()
-        }
-    }
-
     fn parse_filetype(path: impl AsRef<Path>) -> Option<Self> {
         path.as_ref()
             .extension()
@@ -114,15 +105,26 @@ pub trait FromFile: Sized + serde::de::DeserializeOwned {
 
 impl<T> FromFile for T where T: serde::de::DeserializeOwned {}
 
+/// Splits off only a supported suffix, preserving dots and the original casing.
+fn split_config_filename(name: &str) -> Option<(&str, &str)> {
+    Filetype::parse_filetype(name)?;
+    name.rsplit_once('.')
+}
+
 fn is_config_file(path: &Path) -> bool {
     Filetype::parse_filetype(path).is_some() && path.is_file()
 }
 
-/// Appends each supported extension to the full name, including any dots.
+/// Append literally so even the stem of `..json` stays in its own directory.
+fn config_path(name: &Path, ext: &str) -> PathBuf {
+    let mut path = name.as_os_str().to_owned();
+    path.push(".");
+    path.push(ext);
+    path.into()
+}
+
 fn config_paths(name: &Path) -> impl Iterator<Item = PathBuf> {
-    SUPPORTED_EXTENSION
-        .iter()
-        .map(|ext| name.with_added_extension(ext))
+    SUPPORTED_EXTENSION.iter().map(|ext| config_path(name, ext))
 }
 
 /// Prefers an explicit configuration file, then tries the name in format order.
@@ -136,14 +138,14 @@ pub fn find_config_file(path: impl AsRef<Path>) -> Option<PathBuf> {
 
 /// Returns a name that can be passed back to the config file lookup.
 pub fn config_name(path: &Path) -> Option<&str> {
-    if !is_config_file(path) {
+    let name = path.file_name()?.to_str()?;
+    let (stem, ext) = split_config_filename(name)?;
+    if !path.is_file() {
         return None;
     }
-    let stem = path.file_stem()?.to_str()?;
     // Keep the extension if the stem names another file or the suffix needs exact casing.
-    let ext = path.extension()?.to_str()?;
     if !SUPPORTED_EXTENSION.contains(&ext) || is_config_file(&path.with_file_name(stem)) {
-        path.file_name()?.to_str()
+        Some(name)
     } else {
         Some(stem)
     }

@@ -6,7 +6,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use maa_dirs::Ensure;
 
-use super::{Filetype, SUPPORTED_EXTENSION, config_paths};
+use super::{SUPPORTED_EXTENSION, config_paths, split_config_filename};
 use crate::context::AppContext;
 
 /// Represents the source of a configuration file to import
@@ -114,11 +114,6 @@ pub enum ConfigType {
 }
 
 impl ConfigType {
-    fn read_by_cli(self) -> bool {
-        use ConfigType::*;
-        matches!(self, Cli | Profile | Task)
-    }
-
     fn config_dir(self, root: &Path) -> PathBuf {
         use ConfigType::*;
         match self {
@@ -133,44 +128,25 @@ impl ConfigType {
         }
     }
 
-    fn validate_file(self, filename: &Path) -> Result<()> {
-        if matches!(self, ConfigType::Cli)
-            && filename
-                .file_stem()
-                .is_none_or(|s| s.to_str() != Some("cli"))
-        {
-            bail!("A CLI configuration file should be named as `cli`.")
+    /// Only files read by the CLI share a name across different formats.
+    fn config_stem(self, filename: &str) -> Result<Option<&str>> {
+        if !matches!(self, Self::Cli | Self::Profile | Self::Task) {
+            return Ok(None);
         }
-
-        if self.read_by_cli() && Filetype::parse_filetype(filename).is_none() {
+        let Some((stem, _)) = split_config_filename(filename) else {
             bail!(
-                "File {} with unsupported extension: {}, supported extensions: {}",
-                filename.display(),
-                filename.extension().unwrap_or_default().to_string_lossy(),
+                "File {filename} with unsupported extension: {}, supported extensions: {}",
+                Path::new(filename)
+                    .extension()
+                    .unwrap_or_default()
+                    .to_string_lossy(),
                 SUPPORTED_EXTENSION.join(", ")
             )
+        };
+        if matches!(self, ConfigType::Cli) && stem != "cli" {
+            bail!("A CLI configuration file should be named as `cli`.")
         }
-
-        Ok(())
-    }
-
-    fn check_duplication(self, filename: &Path) -> bool {
-        filename.exists()
-            || (self.read_by_cli()
-                && config_paths(&filename.with_extension("")).any(|p| p.exists()))
-    }
-
-    fn clear_duplicate(self, filename: &Path) -> std::io::Result<()> {
-        if self.read_by_cli() {
-            let target = fs::canonicalize(filename)?;
-            for path in config_paths(&filename.with_extension("")) {
-                // `x.JSON` and `x.json` can be the same file
-                if path.exists() && fs::canonicalize(&path)? != target {
-                    fs::remove_file(path)?;
-                }
-            }
-        }
-        Ok(())
+        Ok(Some(stem))
     }
 }
 
@@ -233,45 +209,37 @@ pub async fn import(cx: &AppContext, opts: ImportOptions) -> Result<()> {
         config_type,
     } = opts;
 
-    // Parse the source
     let source = ImportSource::from_str(&src)?;
-
-    // Determine the filename
-    let filename = match name {
-        Some(ref n) => n.as_str(),
+    let filename = match name.as_deref() {
+        Some(name) => name,
         None => source.filename()?,
     };
-
-    // Validate the filename
     validate_filename(filename)?;
 
-    let file = Path::new(filename);
-
-    // Validate the file for this config type
-    config_type.validate_file(file)?;
-
-    // Determine the target directory
-    let target_dir = config_type.config_dir(cx.dirs().config());
-
-    // Ensure directory exists
-    target_dir.ensure()?;
-
-    let dest = target_dir.join(file);
-
-    // Check for duplicates
-    if !force && config_type.check_duplication(&dest) {
+    let dir = config_type.config_dir(cx.dirs().config());
+    let dest = dir.join(filename);
+    let stem = config_type
+        .config_stem(filename)?
+        .map(|name| dir.join(name));
+    let mut variants = stem.as_deref().into_iter().flat_map(config_paths);
+    if !force && (dest.exists() || variants.any(|path| path.exists())) {
         bail!(
             "Configuration file {} already exists, use --force to overwrite",
             dest.display()
         );
     }
 
-    // Copy the file
+    dir.ensure()?;
     source.copy_to(&dest, cx).await?;
 
-    // Clear duplicates if force is enabled
-    if force {
-        config_type.clear_duplicate(&dest)?;
+    if force && stem.is_some() {
+        let target = fs::canonicalize(&dest)?;
+        for path in variants {
+            // `x.JSON` and `x.json` can be the same file.
+            if path.exists() && fs::canonicalize(&path)? != target {
+                fs::remove_file(path)?;
+            }
+        }
     }
 
     Ok(())
@@ -544,6 +512,13 @@ mod tests {
         );
         assert!(!tasks_dir.join("test.json.json").exists());
         assert!(!tasks_dir.join("test.json.toml").exists());
+
+        let sibling = cx.dirs().config().join("tasks.json");
+        fs::write(&sibling, "{}").unwrap();
+        run(&cx, &yml_src, Some("..yml"), true, ConfigType::Task)
+            .await
+            .unwrap();
+        assert!(sibling.exists());
     }
 
     #[tokio::test]
