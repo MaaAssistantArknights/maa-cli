@@ -29,33 +29,26 @@
 
 ## 功能
 
-- **预定义任务**：一条命令执行一个任务，例如 `maa fight 1-7` 进行理智作战，`maa copilot prts://12345` 按照作业自动战斗。
-- **自定义任务**：将日常任务写在一个文件中，用 `maa run daily` 依次执行。支持条件、运行时输入和多个账号。
-- **多种设备**：支持 Windows 上的 MuMu 和雷电模拟器、macOS 上的 MuMu 模拟器 Pro 和 PlayCover、Linux 上的 Waydroid，以及 Android Emulator，也可以通过 ADB 连接其他模拟器和真机。
-- **安装和更新**：安装和更新 MaaCore、资源以及 maa-cli 自身。
+maa-cli 支持 Windows、macOS 和 Linux。除了在命令行执行理智作战、自动战斗等单项任务，还可以将基建换班、作战、公开招募和领取奖励编排为一份日常任务，按日期、活动或账号调整执行内容。
+
+- [设备管理](docs/zh-CN/04-devices.md)支持安卓真机、模拟器和 PlayCover。Windows 版 MuMu、雷电模拟器及 Android Emulator 提供专用控制器，支持截图加速。
+- [定时计划](docs/zh-CN/07-background.md#定时运行)可在每天指定的时间执行任务，配合模拟器自动启停实现无人值守运行。
+- [后台服务](docs/zh-CN/07-background.md#后台服务)支持同一设备上的任务排队、多设备并行和设备连接复用。任务提交后可在其他终端查看进度或取消执行。
+- [安装和更新](docs/zh-CN/08-update.md)支持分别管理 maa-cli、MaaCore 和游戏资源。
 
 ## 快速开始
 
-以下命令适用于 Linux 和 macOS，其中 Linux 需要 glibc 2.39 或更高版本。Windows 和其他安装方式见[安装](docs/zh-CN/01-install.md)。
+[安装 maa-cli 和 MaaCore](docs/zh-CN/01-install.md) 后，根据设备类型[创建 profile](docs/zh-CN/02-quickstart.md#创建-profile)。例如，在 Windows 版 MuMu 模拟器中运行官服客户端，已开启本地 ADB 调试并手动登录过游戏时，可执行以下命令：
 
-```bash
-# 安装 maa-cli
-curl -fsSL https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/install.sh | bash
-# 安装 MaaCore 和资源
-maa install
-# 创建 profile，这里以 macOS 上的 MuMu 模拟器 Pro 为例
-maa init MuMuPro
-# 启动游戏并登录
+```sh
+maa init MuMu
 maa startup
+maa fight 1-7 --times 1
 ```
 
-`maa init` 后面是设备类型，按你的设备选择。完整的设备列表和接下来的步骤见[快速开始](docs/zh-CN/02-quickstart.md)。
+`maa startup` 启动模拟器并登录游戏，`maa fight` 在 1-7 作战一次。关卡须已解锁代理指挥。
 
-如果你使用 AI agent，可以复制以下内容发送给它，让它按照[这份说明](docs/agent.md)帮你完成设置：
-
-```text
-阅读 https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/main/docs/agent.md，帮我设置 maa-cli。
-```
+[快速开始](docs/zh-CN/02-quickstart.md#自定义任务)还介绍了如何把作战和领取奖励写入 `tasks/daily.yaml`，以后通过 `maa run daily` 一次执行。使用 AI 助手时，可将[安装与配置说明](docs/agent.md)交给助手。
 
 ## 文档
 

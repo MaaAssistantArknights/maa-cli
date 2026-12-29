@@ -1,116 +1,151 @@
 # 从 0.7 升级
 
-升级到 0.8 后，原来安装的 MaaCore 和资源仍然可用。是否需要立即迁移配置，取决于你平时用哪些命令：
+0.8 可以继续使用 0.7 安装的 MaaCore 和游戏资源。配置文件的兼容范围取决于任务的运行方式。
 
-- **用 `maa run` 执行任务**：0.8 仍能读取 0.7 的 v1 配置。旧 profile 和旧任务文件可以继续搭配使用，但不能和 v2 文件混用。
-- **直接运行 `maa fight` 等预定义任务**：需要 v2 profile。可以[迁移旧配置](#迁移-v1-配置)，也可以用 `maa init <设备类型>` [新建一份](02-quickstart.md#创建-profile)。
+| 运行方式 | 升级到 0.8 后的配置要求 |
+| --- | --- |
+| `maa run` 执行自定义任务 | 可继续使用 v1，也可迁移到 v2。每次运行的 profile 和任务文件必须使用同一版本 |
+| `maa startup`、`maa fight` 等预定义命令 | 需要 v2 profile，见[创建 profile](02-quickstart.md#创建-profile) |
+| 通过[后台服务](07-background.md#后台服务)运行自定义任务，或在一次运行中切换多个账号 | profile 和任务文件均需[迁移到 v2](#迁移-v1-配置) |
 
-v2 支持依次登录多个账号，并在执行任务前检查配置。0.9 将不再支持 v1，请在升级到 0.9 前完成迁移。旧版用法见 [0.7.9 文档][v1-doc]。
+v1 和 v2 文件可以在同一配置目录中共存。0.9 将移除 v1 支持，升级到 0.9 前需完成迁移。v1 的配置格式见 [0.7.9 文档][v1-doc]。
+
+从 Windows 图形界面导入任务的步骤见[迁移 WPF GUI 的任务](#迁移-wpf-gui-的任务)。
 
 ## 不兼容的变化
 
 ### 命令和脚本
 
-| 0.7 中的用法 | 0.8 中的变化 |
+以下变化也适用于脚本和定时任务中的命令。即使继续使用 v1，仍需移除 `-a` 和 `--addr`。
+
+| 0.7 中的用法 | 0.8 中的替代方式 |
 | --- | --- |
-| `maa startup`、`maa closedown` 或 `maa fight` 的客户端、账号或上报参数 | 改在 [profile](03-profile.md#profile) 中设置 |
-| `-a` 或 `--addr` | v1 和 v2 都已移除这两个选项。v1 用 `connection.address`，v2 按[设备类型](04-devices.md#连接地址)设置地址。脚本和定时任务用 `-p <名称>` 选择 profile |
-| `overlays/` 中的参数文件 | 把仍需使用的参数写进命令行或[自定义任务](06-tasks.md)，再移走原文件。运行对应的预定义任务时，如果旧文件仍在，命令会报错 |
-| `maa init` | 现在用 `maa init <设备类型>` 生成 TOML 格式的 v2 profile。要保留原来的 v1 配置，用 `--name` 指定新名称 |
-| `maa migrate wpf` | 生成的任务文件是 v2 格式，需搭配 v2 profile |
+| `-a`、`--addr` | 将地址写入 v1 profile 的 `connection.address`，或按 v2 的[设备类型](04-devices.md#连接地址)设置地址。命令行通过 `-p <名称>` 选择 profile |
+| `maa startup`、`maa closedown` 或 `maa fight` 的客户端、账号和上报参数 | 移至 [profile](03-profile.md#profile) |
+| `overlays/` 下的参数文件 | 将参数改为命令行选项，或写入[自定义任务](06-tasks.md)。确认作战次数、理智药用量等限制后，将旧文件移出该目录。对应的预定义命令检测到旧文件时会报错 |
+| `maa init` | 改用 `maa init <设备类型>` 创建 TOML 格式的 v2 profile。用 `--name` 指定新名称以保留原文件 |
+| `maa migrate wpf` | 生成 v2 任务文件，需搭配 v2 profile |
 
 ### 安装和更新
 
-- **Linux 预编译版**需要 glibc 2.39 或更高版本。旧系统可以用 [Homebrew](01-install.md#包管理器) 安装或[从源码编译](01-install.md#从源码编译)。
-- **从源码编译**时，移除 `--features` 中的 `git2`。内置 Git 现在始终启用。
-- **通过 SSH 更新资源**时，系统需要安装 `ssh`。删除旧配置中的 `passphrase`，改用 ssh-agent 或在终端输入密码。
-- **脚本中引用安装路径**时，用 `maa dir library`、`maa dir resource` 和 `maa dir hot-update` 获取当前路径。更新后，MaaCore 和资源所在的目录可能会变。
+Linux 预编译包要求 glibc 2.39 或更高版本。旧系统可通过 [Homebrew](01-install.md#包管理器) 安装或[从源码编译](01-install.md#从源码编译)。从源码编译时，请从 `--features` 中移除 `git2`，0.8 的所有构建均包含内置 Git 支持。
 
-首次更新时，0.8 会把 MaaCore 和资源装到新目录，保留旧文件以便回退到 0.7。确认不再需要回退后，再运行 `maa cleanup` 清理旧文件。
+通过 SSH 更新资源需要系统提供 `ssh`。旧配置中的 `passphrase` 应删除，改为使用 ssh-agent 或在终端中输入密码。
+
+首次更新时，0.8 会将 MaaCore 和资源安装到新目录。脚本中如有固定的安装路径，请改用 `maa dir library`、`maa dir resource` 和 `maa dir hot-update` 获取当前路径。原目录中的文件仍可用于回退到 0.7，确认不再需要回退后可通过 `maa cleanup` 清理。
 
 ## 迁移 v1 配置
 
-用 `maa dir config` 找到配置目录。保留原文件，给新文件取不同的名称。新的 profile 和任务文件都要在顶层写 `version: 2`（TOML 用 `version = 2`）。
+v2 将运行环境和任务内容分开配置。设备、客户端、默认账号及上报设置归入 profile，任务文件负责安排任务顺序、执行条件和参数。
+
+配置目录由 `maa dir config` 给出。迁移时保留原文件，为新 profile 和任务文件分别取新名称。两份新文件都要在顶层声明版本号，YAML 写作 `version: 2`，TOML 写作 `version = 2`。仅转换文件格式或修改版本号不会迁移字段。
 
 ### 写入 [profile](03-profile.md)（`profiles/`）
 
-| v1 中的位置 | v2 profile |
+设备类型决定可用的控制器。普通 ADB 设备使用 `device.type = "Generic"`。显式配置 ADB 控制器时，设置 `device.controller.type = "ADB"`。使用模拟器专用控制器时，参见[设备配置](04-devices.md)。
+
+| v1 profile | v2 profile |
 | --- | --- |
-| `connection.preset` | `device.type`。普通 ADB 连接用 `Generic`，其他预设见[设备](04-devices.md) |
+| `connection.preset` | `device.type` |
 | `connection.address`、`connection.adb_path` | `device.address`、`device.adb_path`。设备自动获取地址时省略 `address` |
 | `connection.config` | `device.controller.config` |
-| `instance_options.touch_mode` | `device.controller.touch_mode`。`MacPlayTools` 改用 `device.type = "PlayCover"`，省略 `touch_mode` |
+| `instance_options.touch_mode` | `device.controller.touch_mode`。原来使用 `MacPlayTools` 时，设置 `device.type = "PlayCover"` 并省略 `touch_mode` |
 | `instance_options.adb_lite_enabled` | `device.controller.adb_lite` |
-| `instance_options.kill_adb_on_exit` | 删除，v2 没有对应设置 |
+| `instance_options.kill_adb_on_exit` | 删除，v2 无对应设置 |
 | `instance_options.deployment_with_pause` | `behavior.deployment_with_pause` |
 | `resource.global_resource`、`resource.platform_diff_resource` | 删除，由 `client_type` 和 `device.type` 决定 |
 | `resource.user_resource` | `advanced.user_resource` |
-| `static_options.cpu_ocr`、`static_options.gpu_ocr` | `advanced.inference_engine`。CPU 用 `"cpu"`，GPU 选择器写成字符串，如 `"webgpu:0"` |
-| `behavior.auto_reconnect` | `true` 改为 `"always"`，`false` 改为 `"never"`。省略时从每次重连变为[每个账号最多一次](03-profile.md#掉线后重新登录) |
-| 任务文件中的 `client_type` 或 `params.client_type` | `client_type`。删除任务中的 `params.server`，上报服务器由客户端决定 |
-| `StartUp` 的 `params.account_name` | [`account`](03-profile.md#账号)。多个账号改在任务文件的 [`sessions`](06-tasks.md#多个账号) 中分别写 `account`，并启用 `start_game` |
+| `static_options.cpu_ocr`、`static_options.gpu_ocr` | `advanced.inference_engine`。CPU 使用 `"cpu"`，GPU 选择器写成字符串，如 `"webgpu:0"` |
+| `behavior.auto_reconnect` | `true` 改为 `"always"`，`false` 改为 `"never"`。默认行为从每次掉线都重连改为[每个账号最多重连一次](03-profile.md#掉线后重新登录) |
+
+v2 不再支持 `MaaFwAdb` 触控模式。触控可改用 `MaaTouch`，截图加速可使用[模拟器专用控制器](04-devices.md#截图和触控)。
+
+以下字段原本写在任务文件中，迁移后也由 profile 管理。使用不同客户端、[上报](03-profile.md#上报)开关或上报 ID 时，分别建立 profile，通过 `-p` 选择。
+
+| v1 任务文件 | v2 profile |
+| --- | --- |
+| 顶层 `client_type` 或 `params.client_type` | `client_type`。删除 `params.server`，上报服务器由客户端决定 |
+| `StartUp` 的 `params.account_name` | [`account`](03-profile.md#账号)。需依次登录多个账号时，在任务文件的 [`sessions`](06-tasks.md#多个账号) 中分别指定 `account`，并启用 `start_game` |
 | `params.report_to_penguin`、`params.penguin_id` | `report.penguin.enable`、`report.penguin.id` |
 | `params.report_to_yituliu`、`params.yituliu_id` | `report.yituliu.enable`、`report.yituliu.id` |
 
-使用 ADB 控制器时，设置 `device.controller.type` 为 `ADB`。客户端、[上报](03-profile.md#上报)开关或 ID 不同时，分别建 profile，用 `-p` 选择。
-
-v2 不再支持 `MaaFwAdb` 触控模式。请改用 `MaaTouch`。如果原来使用 `MaaFwAdb` 加速模拟器截图，请在 profile 中选择[对应的模拟器类型](04-devices.md)。
-
 ### 写入[任务文件](06-tasks.md)（`tasks/`）
 
-| v1 中的位置 | v2 任务文件 |
+v2 默认启动游戏并在全部任务结束后关闭游戏。原先只操作已打开的游戏且运行后保留游戏界面的任务，需要在文件顶层同时设置 `start_game: false` 和 `close_game: false`。
+
+| v1 任务文件 | v2 任务文件 |
 | --- | --- |
-| `StartUp` 和 `CloseDown` 任务，或 `startup` 和 `closedown` | 删除这两类任务，在文件顶层设置 `start_game` 和 `close_game`。两者默认都是 `true`，原来不启动或不关闭游戏的要显式设为 `false` |
-| `params` | 固定值留在 `params`。需要提问的参数移到同级的 [`inputs`](06-tasks.md#运行时输入参数)，同一参数只写一处 |
-| `alternatives` | 改为 `options`。`default_index` 仍从 1 开始，原来省略且想默认选第一项的要写 `default_index: 1` |
-| `deps` | 删除 `deps`。v2 不能按其他参数的回答决定是否提问，请把不同的选择分开配置。 |
-| `variants` | 只有一个分支时，把条件写在任务的 [`if`](06-tasks.md#条件)，参数并入 `params`。多个分支用 [`overrides`](06-tasks.md#根据条件修改参数)，每项写 `if` 和 `params` |
-| `strategy` | `override_strategy` (`first` / `merge`) |
+| `startup`、`closedown` 及任务列表中的 `StartUp`、`CloseDown` | 分别改为顶层的 `start_game`、`close_game`，两者默认均为 `true`。从任务列表中删除这两类任务 |
+| `params` | 固定值保留在 `params`，需交互输入的参数移至同级的 [`inputs`](06-tasks.md#运行时输入参数)。同一参数只能出现在其中一处 |
+| `alternatives` | 改为 `options`。`default_index` 仍从 1 开始。若要默认选中第一项，需显式指定 `default_index: 1` |
+| `deps` | 删除。v2 不支持根据另一项的回答决定是否提问，需将相关选择分开配置 |
+| `variants` | 单个分支可将条件移至任务的 [`if`](06-tasks.md#条件)，参数并入 `params`。多个分支改用 [`overrides`](06-tasks.md#根据条件修改参数)，每项包含 `if` 和 `params` |
+| `strategy` | 改为 `override_strategy`，取值仍为 `first` 或 `merge` |
 
-**注意跳过条件。** v1 没有匹配的分支时跳过任务。v2 没有匹配的 `overrides` 时仍会执行基础参数。要保留跳过行为，在任务的 `if` 中用 `any` 列出所有分支的条件。如果某个分支始终生效，省略任务的 `if`。
+### 条件和分支
 
-`overrides` 只能设置固定值。各分支要问的问题不同时，拆成 `if` 互斥的任务。
+v1 的 `variants` 同时决定任务是否执行以及使用哪些参数。v2 由任务的 `if` 决定是否执行，`overrides` 只修改参数。**没有分支匹配时，v1 跳过任务，v2 仍按基础参数执行。**
 
-| 条件中的 `type` | `if` 中的写法（删除 `type`） |
+要保留原来的跳过行为，只有一个分支时，将条件直接写入任务的 `if`。例如，只在每周一打剿灭，可在 `Fight` 任务上设置 `if: { weekdays: [Mon], timezone: Game }`。
+
+有多个分支时，在任务的 `if` 中用 `any` 列出所有分支的条件。如果其中有一个无条件执行的分支，可省略任务的 `if`。
+
+分支中的 `params` 只能设置固定值。若各分支需要不同的输入选项，应拆成多个任务，分别设置互斥的 `if` 条件。
+
+| v1 的 `condition.type` | v2 的 `if`（删除 `type`） |
 | --- | --- |
-| `Always` | 任务本身省略 `if`。使用 `first` 时，最后的默认分支用 `any` 汇总前面的条件，再用 `not` 取反 |
+| `Always` | 任务本身省略 `if`。使用 `first` 时，若最后一个分支是默认分支，可用 `not` 对前面所有条件的 `any` 取反 |
 | `Weekday` | `weekdays` |
 | `DayMod` | `divisor`、`remainder` |
-| `Time` + `start`、`end` | `time_from`、`time_until` |
-| `DateTime` + `start`、`end` | `date_from`、`date_until` |
-| `OnSideStory` | `on_side_story: true`。删除 `client`，活动按 profile 的 `client_type` 判断 |
-| `And` / `Combined` + `conditions` | `all` |
-| `Or` + `conditions` | `any` |
-| `Not` + `condition` | `not` |
+| `Time` 的 `start`、`end` | `time_from`、`time_until` |
+| `DateTime` 的 `start`、`end` | `date_from`、`date_until` |
+| `OnSideStory` | `on_side_story: true`。删除 `client`，按 profile 的 `client_type` 判断活动 |
+| `And` 或 `Combined` 的 `conditions` | `all` |
+| `Or` 的 `conditions` | `any` |
+| `Not` 的 `condition` | `not` |
 
-`timezone` 原来填客户端名称的改为 `Game`，按 profile 中的客户端计算。原来省略或填整数的保持不变。
+### 时区
+
+省略 `timezone` 或使用整数时，保留原有写法。如果原来用客户端名称指定时区，需区分[游戏日期和服务器时间](06-tasks.md#时区)。
+
+- `Weekday` 和 `DayMod` 改用 `timezone: Game`，按 profile 对应区服的凌晨 4 点换日。`Weekday` 中的旧字段 `client` 也改为 `timezone: Game`。
+- `Time` 和 `DateTime` 在 v1 中按服务器时间减去 4 小时判断，v2 的 `Game` 直接使用服务器时间。例如，官服 v1 的 12:00 对应 v2 游戏时间的 16:00。
+
+若要保持 `Time` 和 `DateTime` 原有的生效时段且不修改起止时间，可将客户端名称替换为对应的整数偏移。官服、B 服和繁中服填 `4`，国际服填 `-11`，日服和韩服填 `5`。
 
 ### 对照试运行结果
 
-在 0.8 中分别预览新旧组合。以下命令用 `--batch` 选择默认答案。没有默认值或需要核对其他选项时，去掉 `--batch`，在终端里给出相同的答案。通过管道传入答案时，v2 会自动进入批处理模式，忽略管道输入。
+`--dry-run` 不连接设备。以 v1 的 `default` 和 `daily`、v2 的 `default-v2` 和 `daily-v2` 为例，在 0.8 中分别预览两份配置。
 
 ```bash
 maa run daily -p default --dry-run --batch -vv
 maa run daily-v2 -p default-v2 --dry-run --batch
 ```
 
-v1 需要已安装的 MaaCore 和资源。摘要里的 `Unstarted` 表示没有实际执行，参数见 `-vv` 输出到标准错误的 `Adding task` 日志。v2 直接打印计划。按顺序核对任务、关卡、次数、客户端和上报设置，无需逐行比较文本。预览只反映当前条件，记得分别检查执行、覆盖和跳过的情况。
+`--batch` 使用默认答案。没有默认值或需要核对其他选项时，去掉 `--batch` 并在终端输入相同的答案。v2 在标准输入来自管道时会自动进入批处理模式，忽略管道传入的答案。
 
-`--dry-run` 不会连接设备。另行核对触控模式。v2 只有在本次运行中启动游戏才会自动重新登录，`start_game: false` 时即使设为 `"always"` 也不会重登。确认后再更新脚本和定时任务中的任务名及 `-p` 参数。
+v1 的预览需要已安装的 MaaCore 和资源。摘要中的 `Unstarted` 表示未实际执行，任务参数见标准错误中的 `Adding task` 日志。v2 直接打印[执行计划](05-commands.md#执行计划)。核对以下内容后，再切换脚本和定时计划中的任务名及 `-p` 参数。
+
+- 任务顺序、关卡、作战次数、理智药和源石用量上限是否一致。
+- 条件满足时是否应用预期参数，不满足时是否按预期跳过任务。每次预览只反映当前条件。
+- 客户端、账号和上报设置是否对应。预览不验证设备连接和触控方式，需另行核对设备设置。
+- 游戏启停和掉线重连是否符合预期。只有在本次运行中启动游戏，v2 才能自动重新登录。设置 `start_game: false` 时，`auto_reconnect = "always"` 也不会触发重登。
 
 ### 让 Agent 协助迁移
 
+以下提示词适用于保留原文件、另存 v2 配置并对照预览的迁移方式。
+
 ```text
-先运行 maa --version，用对应的版本标签（Nightly 用 nightly）替换 <ref>，再阅读 https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/<ref>/docs/zh-CN/09-migration.md 帮我把 maa-cli 的 v1 配置迁移到 v2。先用 maa dir config 找到并阅读整个配置目录，检查相关脚本和定时任务，列出任务与 profile 的实际搭配。
-保留全部原文件，另取新名称写入 v2 配置。遇到账号、登录、上报或消耗理智药、源石等资源的设置，先问我再决定。不要在回复中贴出完整账号或上报 ID。
-分别用 --dry-run -vv 预览旧配置、用 --dry-run 预览新配置，使用相同的答案，逐项对照任务和参数。列出差异、未覆盖的条件和无法从预览验证的行为。不要实际执行任务，也不要修改脚本或定时任务。
+运行 maa --version，用对应的版本标签（Nightly 用 nightly）替换 <ref>，按 https://raw.githubusercontent.com/MaaAssistantArknights/maa-cli/<ref>/docs/zh-CN/09-migration.md 将我的 v1 配置迁移到 v2。
+用 maa dir config 定位配置目录，检查相关脚本和定时任务，列出实际搭配的 profile 与任务文件。保留原文件并为新文件另取名称。涉及账号、登录、上报、理智药或源石用量时，先征求我的意见。不要在回复中贴出完整账号或上报 ID。
+用相同的输入分别预览两份配置，旧版使用 --dry-run -vv，新版使用 --dry-run。列出差异、未覆盖的条件和预览无法验证的行为。不要实际执行任务，也不要修改脚本或定时任务。
 ```
 
 ## 迁移 `cli.toml` 中的资源设置
 
-0.8 仍支持 `resource.backend` 和 `[resource.remote]`。如果改用新的 [`[resource.source]`](08-update.md#资源)，请同时删除这两项旧设置。两种写法不能混用。
+0.8 仍接受 `resource.backend` 和 `[resource.remote]`。原先指定 `libgit2` 的配置会自动改用内置的 `gix` 后端。
 
-例如，使用系统的 Git 下载资源：
+改用 [`[resource.source]`](08-update.md#资源) 时，需同时移除 `resource.backend` 和 `[resource.remote]`，新旧设置不能混用。以下配置使用系统 Git 更新资源。
 
 ```toml
 [resource]
@@ -122,31 +157,32 @@ backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 ```
 
-`libgit2` 后端已移除。旧配置如果指定了 `libgit2`，maa-cli 会自动改用内置的 `gix`。
-
 ## 迁移 WPF GUI 的任务
 
-从 MAA 的 Windows 图形界面导出 `gui.json`，再将它转换为 v2 任务文件并导入：
+`maa migrate wpf` 将 Windows 图形界面导出的 JSON 配置中的任务队列转换为 v2 任务文件。此功能仍处于试验阶段，仅转换任务，需要另行[创建 v2 profile](02-quickstart.md#创建-profile)。
+
+### 转换与导入
+
+将 GUI 导出的文件保存为 `gui.json`，执行以下命令生成 `wpf.yaml` 并导入 `tasks/`。输出文件和导入的任务名均不能与已有文件重名。
 
 ```bash
-maa migrate wpf gui.json daily.yaml
-maa import daily.yaml
+maa migrate wpf gui.json wpf.yaml
+maa import wpf.yaml
 ```
 
-如果 `gui.json` 包含多份配置，转换时会提示你选择。也可以在 `maa migrate wpf` 命令中加上 `--profile-name Default`，直接选择名为 `Default` 的配置。
+若导出文件包含多份配置，转换时可交互选择，也可通过 `--profile-name Default` 指定名为 `Default` 的配置。转换结束后，终端会列出未能转换的任务和设置。
 
-这项功能仍在试验阶段。首次运行前，请检查以下几项：
+### 核对转换结果
 
-- **客户端**：按命令提示，在 v2 profile 中设置与 GUI 一致的 [`client_type`](03-profile.md#客户端)。
-- **已停用的任务**：除已停用的“开始唤醒”外，其余任务都会保留，停用状态在 YAML 中写作 `enable: false`。
-- **活动关卡**：文件中记录的是转换时查到的活动时间，之后不会自动更新。
-- **自定义基建计划**：检查 `filename`。相对路径以 `$MAA_CONFIG_DIR/infrast` 为基准，也可以在转换时用 `--custom-schedule <文件>` 指定计划文件。
-- **黑流树海刷开局**需要 `blackflow_start_animals` 和 `blackflow_start_rewards`。没有指定动物或奖励时，转换结果会保留 `[]` 和 `0`。
+| 项目 | 核对内容 |
+| --- | --- |
+| 客户端 | 按转换结果在 profile 中设置 [`client_type`](03-profile.md#客户端)，与 GUI 使用的客户端保持一致 |
+| 启动和关闭游戏 | 已启用的“开始唤醒”会转换为 `start_game: true`。生成的任务默认设置 `close_game: false`，如需自动关闭游戏请修改此项 |
+| 已停用的任务 | 已停用的“开始唤醒”会被忽略。其余支持转换的已停用任务会保留，并设置 `params.enable: false` |
+| 活动关卡 | 转换结果记录转换时查到的活动时间，之后不会随活动更新 |
+| 自定义基建计划 | 确认 `filename` 指向可用的 JSON 文件。运行时相对路径以 `$MAA_CONFIG_DIR/infrast` 为基准。原配置启用了自定义排班时，可在转换命令中通过 `--custom-schedule <文件>` 指定计划文件 |
+| 黑流树海刷开局 | 检查 `blackflow_start_animals` 和 `blackflow_start_rewards`。未指定动物或奖励时，转换结果会保留 `[]` 和 `0` |
 
-最后，预览导入的任务：
-
-```bash
-maa run daily --dry-run
-```
+最后通过 `maa run wpf --dry-run` 预览任务。若新建的 v2 profile 名称不是 `default`，请加上 `-p <名称>`。
 
 [v1-doc]: https://github.com/MaaAssistantArknights/maa-cli/blob/v0.7.9/crates/maa-cli/docs/zh-CN/config.md
