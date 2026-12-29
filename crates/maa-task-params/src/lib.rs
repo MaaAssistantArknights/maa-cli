@@ -15,28 +15,36 @@
 //! assert_eq!(json!(task), json!({ "type": "Fight", "params": { "times": 3 } }));
 //! ```
 //!
+//! For tasks with constraints across fields, construct the task from its template. Deserializing
+//! execution parameters applies the same constraints.
+//!
+//! ```
+//! use maa_task_params::{Copilot, copilot};
+//!
+//! let mut plan = copilot::Template::default();
+//! assert!(Copilot::try_from(plan.clone()).is_err());
+//! plan.filename = Some("plan.json".into());
+//! assert!(Copilot::try_from(plan).is_ok());
+//! ```
+//!
 //! ## Feature flags
 //!
-//! - `template` adds the task files' parameter, input and override types and their resolution.
+//! - `template` adds questions, overrides and task file resolution.
 //! - `schema` derives JSON Schemas of the enabled types.
 
 #[macro_use]
 mod macros;
+mod constraints;
 mod records;
 mod tasks;
-mod validate;
 mod values;
 
 pub use records::*;
 pub use tasks::*;
 pub use values::*;
 
-/// A parameter object with the task type expected by MaaCore.
-pub trait Task: Into<TaskParams> + serde::Serialize {
-    /// The task type sent alongside the parameter object.
-    const KIND: maa_types::TaskType;
-}
-
+#[cfg(feature = "template")]
+mod context;
 #[cfg(feature = "template")]
 mod field;
 #[cfg(feature = "template")]
@@ -47,9 +55,11 @@ mod schema;
 pub mod template;
 
 #[cfg(feature = "template")]
+pub use context::{Report, TaskContext};
+#[cfg(feature = "template")]
 pub use input::*;
 #[cfg(feature = "template")]
-pub use template::Parameters;
+pub use template::{ResolveError, Template};
 
 // Serde otherwise treats an explicit null like an omitted field.
 fn present<'de, T: serde::Deserialize<'de>, D: serde::Deserializer<'de>>(

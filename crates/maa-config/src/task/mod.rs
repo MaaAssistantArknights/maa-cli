@@ -30,7 +30,7 @@ pub use evaluate::{
     SkipReason, TaskLocation, TaskOutcome, sessions,
 };
 use log::warn;
-use maa_task_params::Parameters;
+use maa_task_params::Template;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::Value;
 
@@ -155,14 +155,14 @@ macro_rules! task_definitions {
             CloseDown,
             $(#[serde($(alias = $alias),+)]
             $kind(#[serde(deserialize_with = "with_path")] Box<TaskTemplate<
-                maa_task_params::$module::Params,
+                maa_task_params::$module::Template,
                 maa_task_params::$module::Inputs,
             >>),)*
         }
 
         #[derive(Clone, Debug, PartialEq)]
         enum Task {
-            $($kind(Box<TaskTemplate<maa_task_params::$module::Params, maa_task_params::$module::Inputs>>),)*
+            $($kind(Box<TaskTemplate<maa_task_params::$module::Template, maa_task_params::$module::Inputs>>),)*
         }
 
         macro_rules! with_task {
@@ -180,7 +180,7 @@ macro_rules! task_definitions {
                     Self::CloseDown => Err("CloseDown is not supported, use `close_game` instead".to_owned()),
                     $(Self::$kind(mut task) => {
                         task.inputs.prepare(&task.params)?;
-                        task.warn_unknown(task.inputs.extra.keys());
+                        task.check_extensions(task.inputs.extra.keys())?;
                         Ok(Task::$kind(task))
                     },)*
                 }
@@ -322,19 +322,32 @@ fn input_ids(tasks: &[Task]) -> BTreeSet<&str> {
     ids
 }
 
-impl<P: Parameters + Default, I: Default> TaskTemplate<P, I> {
-    fn warn_unknown<'a>(&'a self, inputs: impl Iterator<Item = &'a String>) {
-        let overrides = self
-            .overrides
-            .iter()
-            .flat_map(|item| item.params.extra().keys());
-        let names = self.params.extra().keys().chain(inputs).chain(overrides);
-        for name in names.collect::<BTreeSet<_>>() {
+impl<P: Template + Default, I: Default> TaskTemplate<P, I> {
+    fn check_extensions<'a>(
+        &'a self,
+        inputs: impl Iterator<Item = &'a String>,
+    ) -> Result<(), String> {
+        let fixed =
+            std::iter::once(&self.params).chain(self.overrides.iter().map(|item| &item.params));
+        let mut names = BTreeSet::from_iter(inputs);
+        for params in fixed {
+            for (name, value) in params.extra() {
+                if maa_task_params::PROFILE_PARAMS.contains(&name.as_str()) {
+                    return Err(format!("`{name}` is set by the profile"));
+                }
+                if value.is_null() {
+                    return Err(format!("`{name}`: null is not supported"));
+                }
+                names.insert(name);
+            }
+        }
+        for name in names {
             warn!(
                 "{} has no parameter `{name}`, passing it to MaaCore anyway",
                 P::KIND
             );
         }
+        Ok(())
     }
 }
 
@@ -525,6 +538,10 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
                 "tasks[0]: tasks: overrides: `overrides` cannot be empty",
             ),
             ("{ type: Fight, if: {} }", "a condition cannot be empty"),
+            (
+                "{ type: Copilot, overrides: [{ if: { weekdays: [Mon] }, params: { future: null } }] }",
+                "`future`: null is not supported",
+            ),
             (
                 "{ type: Fight, params: { DrGrandet: false }, inputs: { DrGrandet: { default: true } } }",
                 "`DrGrandet`: a parameter cannot be in both `params` and `inputs`",

@@ -13,7 +13,6 @@
 //! resources is up to the caller.
 
 pub mod cli;
-mod context;
 pub mod profile;
 #[cfg(any(test, feature = "schema"))]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -21,6 +20,6 @@ mod schema;
 pub mod task;
 mod version;
 
-pub use context::{Report, TaskContext};
+pub use maa_task_params::{Report, TaskContext};
 #[cfg(feature = "schema")]
 pub use schema::schemas;

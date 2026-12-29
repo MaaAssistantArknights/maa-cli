@@ -156,12 +156,13 @@ task_definitions! {
             /// Whether to send clues to friends.
             reception_send_clue: bool,
             /// Path to the custom staffing plan file.
-            @resolve filename: TaskPath,
+            @path filename: String,
             /// Zero-based index of the plan in the file.
             plan_index: Count,
             /// Whether to continue unfinished skill mastery training.
             continue_training: bool,
         }
+        requires infrast
     }
 
     Mall => mall ["mall", "MALL"] {
@@ -297,14 +298,15 @@ task_definitions! {
             /// Target node in the JieGarden theme.
             find_play_time_target: PlaytimeTarget => "find_playTime_target",
         }
+        requires roguelike
     }
 
     Copilot => copilot ["copilot", "COPILOT"] {
         params {
             /// Path to a single battle plan. Takes precedence over `copilot_list`.
-            @resolve filename: TaskPath,
+            @path filename: String,
             /// Battle plans to run in order.
-            @resolve @no_input copilot_list: Vec<CopilotEntry>,
+            @path @no_input copilot_list: Vec<CopilotEntry>,
             /// Number of repetitions.
             loop_times: PositiveCount,
             /// Whether to use Sanity Potions.
@@ -324,14 +326,15 @@ task_definitions! {
             /// Support operator to borrow.
             support_unit_name: String,
             /// Path to operator data for automatic squad formation.
-            @resolve operbox_data_path: TaskPath,
+            @path operbox_data_path: String,
         }
+        requires copilot
     }
 
     SSSCopilot => sss_copilot ["ssscopilot", "SSSCOPILOT"] {
         params {
             /// Path to the Stationary Security Service battle plan.
-            @resolve filename: TaskPath,
+            @path filename: String,
             /// Number of repetitions.
             loop_times: PositiveCount,
         }
@@ -340,10 +343,11 @@ task_definitions! {
     ParadoxCopilot => paradox_copilot ["paradoxcopilot", "PARADOXCOPILOT"] {
         params {
             /// Path to a single Paradox Simulation battle plan.
-            @resolve filename: TaskPath,
+            @path filename: String,
             /// Battle plan files or records.
-            @resolve @no_input list: ParadoxList,
+            @path @no_input list: ParadoxList,
         }
+        requires paradox_copilot
     }
 
     Depot => depot ["depot", "DEPOT"] { params {} }
@@ -365,6 +369,7 @@ task_definitions! {
             /// Maximum number of crafting batches at a time.
             num_craft_batches: Count,
         }
+        requires reclamation
     }
 
     Custom => custom ["custom", "CUSTOM"] {
@@ -385,12 +390,13 @@ task_definitions! {
             /// Parameters specific to this operation.
             @no_input details: Map<String, Value>,
         }
+        requires single_step
     }
 
     VideoRecognition => video_recognition ["videorecognition", "VIDEORECOGNITION"] {
         params {
             /// Video file to analyze.
-            @resolve filename: TaskPath,
+            @path filename: String,
         }
     }
 
@@ -421,6 +427,20 @@ task_definitions! {
             /// Attempt limit. Zero allows unlimited attempts.
             attempts: Count,
         }
+    }
+}
+
+impl Infrast {
+    /// Base staffing mode selected for this task.
+    pub fn mode(&self) -> Option<InfrastMode> {
+        self.0.mode
+    }
+}
+
+impl Roguelike {
+    /// Limits that may be lowered after a disconnect without changing the mode.
+    pub fn limits_mut(&mut self) -> (&mut Option<Count>, &mut Option<Count>) {
+        (&mut self.0.starts_count, &mut self.0.investments_count)
     }
 }
 
@@ -474,6 +494,5 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<fight::Inputs>(invalid).is_err());
         }
-        assert!(serde_json::from_value::<fight::Params>(json!({"server": "CN"})).is_err());
     }
 }

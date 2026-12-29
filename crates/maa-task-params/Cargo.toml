@@ -15,13 +15,14 @@ schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_path_to_error = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 yaml_serde = { workspace = true }
 
 [features]
 default = []
-template = ["dep:maa-question", "dep:maa-str-ext", "dep:serde_path_to_error"]
+template = ["dep:maa-question", "dep:maa-str-ext", "dep:serde_path_to_error", "dep:thiserror"]
 schema = ["dep:schemars", "maa-question?/schema"]
 
 [lints]

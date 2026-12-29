@@ -4,7 +4,7 @@ use maa_str_ext::ToUtf8String;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::{Map, Value};
 
-use crate::{CopilotEntry, PROFILE_PARAMS, ParadoxEntry, ParadoxList, TaskPath};
+use crate::{CopilotEntry, PROFILE_PARAMS, ParadoxEntry, ParadoxList};
 
 pub(crate) trait FieldType: Clone {
     fn merge(&mut self, other: &Self) {
@@ -20,9 +20,12 @@ pub(crate) trait ResolvePaths: Sized {
     fn resolve_paths(self, base: &Path) -> maa_str_ext::Result<Self>;
 }
 
-impl ResolvePaths for TaskPath {
+impl ResolvePaths for String {
     fn resolve_paths(self, base: &Path) -> maa_str_ext::Result<Self> {
-        Ok(Self(self.resolve(base).to_utf8_string()?))
+        if self.is_empty() || Path::new(&self).is_absolute() {
+            return Ok(self);
+        }
+        base.join(self).to_utf8_string()
     }
 }
 
@@ -91,22 +94,6 @@ pub(crate) fn merge<T: FieldType>(current: &mut Option<T>, other: &Option<T>) {
 
 fn excluded_inputs<'a>(fields: &'a [&'static str]) -> impl Iterator<Item = &'static str> + 'a {
     PROFILE_PARAMS.into_iter().chain(fields.iter().copied())
-}
-
-pub(crate) fn extra_params<'de, D: Deserializer<'de>>(
-    de: D,
-) -> Result<Map<String, Value>, D::Error> {
-    let extra = Map::deserialize(de)?;
-    if let Some(name) = PROFILE_PARAMS
-        .into_iter()
-        .find(|key| extra.contains_key(*key))
-    {
-        return Err(D::Error::custom(format!("`{name}` is set by the profile")));
-    }
-    if let Some((name, _)) = extra.iter().find(|(_, v)| v.is_null()) {
-        return Err(D::Error::custom(format!("`{name}`: null is not supported")));
-    }
-    Ok(extra)
 }
 
 pub(crate) fn extra_inputs<'de, D: Deserializer<'de>, T: Deserialize<'de>>(

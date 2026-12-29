@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt, path::Path};
 use jiff::{Timestamp, tz};
 use maa_question::Resolver;
 use maa_run_types::{Login, SessionPlan, TaskPlan};
-use maa_task_params::{Parameters, TaskParams};
+use maa_task_params::{ResolveError, TaskParams, Template};
 use maa_types::{ClientType, TaskType};
 
 use super::{
@@ -303,7 +303,7 @@ impl Evaluation<'_> {
         resolver: &mut Resolver<'_>,
     ) -> Result<EvaluatedTask, EvaluateError>
     where
-        P: Parameters<Inputs = I> + Default,
+        P: Template<Inputs = I> + Default,
         I: Default,
     {
         let evaluated = |outcome| EvaluatedTask {
@@ -319,11 +319,11 @@ impl Evaluation<'_> {
             ))));
         }
 
-        let mut params = task.params.clone();
+        let mut template = task.params.clone();
         let mut overrides = Vec::new();
         for (index, item) in task.overrides.iter().enumerate() {
             if self.is_met(&item.condition)? {
-                params.merge(&item.params);
+                template.merge(&item.params);
                 overrides.push(index);
                 if task.override_strategy == OverrideStrategy::First {
                     break;
@@ -332,40 +332,45 @@ impl Evaluation<'_> {
         }
 
         let mut answers = Vec::new();
-        let enabled = params
-            .resolve(&task.inputs, resolver, |name, id| {
-                answers.push(Answer {
-                    param: name.to_owned(),
-                    id: id.map(str::to_owned),
-                    source: match id {
-                        Some(id) if self.args.answers.contains_key(id) => AnswerSource::CommandLine,
-                        Some(id) if set.contains_key(id) => AnswerSource::Session,
-                        _ => AnswerSource::Resolver,
-                    },
-                });
-            })
-            .map_err(|source| EvaluateError::Input {
-                task: location,
-                source,
+        let params = template
+            .resolve(
+                &task.inputs,
+                resolver,
+                context,
+                self.args.config_dir,
+                |name, id| {
+                    answers.push(Answer {
+                        param: name.to_owned(),
+                        id: id.map(str::to_owned),
+                        source: match id {
+                            Some(id) if self.args.answers.contains_key(id) => {
+                                AnswerSource::CommandLine
+                            }
+                            Some(id) if set.contains_key(id) => AnswerSource::Session,
+                            _ => AnswerSource::Resolver,
+                        },
+                    });
+                },
+            )
+            .map_err(|err| match err {
+                ResolveError::Input(source) => EvaluateError::Input {
+                    task: location,
+                    source,
+                },
+                ResolveError::Filename(source) => EvaluateError::Filename {
+                    task: location,
+                    source,
+                },
+                ResolveError::Parameters(reason) => EvaluateError::Parameters {
+                    task: location,
+                    reason,
+                },
             })?;
-        if !enabled {
+        let Some(params) = params else {
             return Ok(evaluated(TaskOutcome::Skipped(SkipReason::Disabled(
                 answers.pop(),
             ))));
-        }
-        let mut params = params
-            .into_task_params(self.args.config_dir)
-            .map_err(|source| EvaluateError::Filename {
-                task: location,
-                source,
-            })?;
-        params
-            .validate()
-            .map_err(|reason| EvaluateError::Parameters {
-                task: location,
-                reason,
-            })?;
-        context.fill(&mut params);
+        };
         Ok(evaluated(TaskOutcome::Planned {
             params,
             overrides,
@@ -987,6 +992,30 @@ tasks:
         assert_eq!(
             json!(tasks[3].params.as_params())["filename"],
             "unknown.json"
+        );
+    }
+
+    #[test]
+    fn copilot_can_get_its_only_plan_from_an_override() {
+        let file = "
+version: 2
+tasks:
+  - type: Copilot
+    overrides:
+      - if: { weekdays: [Tue], timezone: Game }
+        params: { filename: plan.json }
+";
+        let plan = sessions(&Run::new(file).batch());
+        assert_eq!(
+            json!(plan[0].tasks[0].params.as_params()),
+            json!({
+                "filename": Path::new("/config").join("copilot").join("plan.json"),
+            })
+        );
+        let error = Run::new(&file.replace("[Tue]", "[Wed]")).error();
+        assert!(
+            error.contains("Copilot requires `filename` or `copilot_list`"),
+            "{error}"
         );
     }
 

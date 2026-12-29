@@ -1316,16 +1316,14 @@ mod tests {
             let mut plan = plan(&[("login", tasks)]);
             plan.behavior.auto_reconnect = AutoReconnect::Once;
             let interrupted = &mut plan.sessions[0].tasks[0];
-            interrupted.params = crate::TaskParams::from_params(
-                kind,
-                [
-                    ("name".to_owned(), "offline".into()),
-                    ("times".to_owned(), times.into()),
-                ]
-                .into_iter()
-                .collect(),
-            )
-            .unwrap();
+            let mut params = serde_json::Map::from_iter([
+                ("name".to_owned(), "offline".into()),
+                ("times".to_owned(), times.into()),
+            ]);
+            if kind == TaskType::Copilot {
+                params.insert("filename".to_owned(), "plan.json".into());
+            }
+            interrupted.params = crate::TaskParams::from_params(kind, params).unwrap();
             let status = execute(&mut device, plan).await;
             let expected = [Succeeded, state, Succeeded];
             assert_eq!(states(&status), [&expected[..=tasks.len()]], "{address}");

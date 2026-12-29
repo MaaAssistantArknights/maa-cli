@@ -132,9 +132,6 @@ impl InputSpec for i64 {
 impl InputSpec for String {
     type Fields = Ask<StringTag, String>;
 }
-impl InputSpec for crate::TaskPath {
-    type Fields = Ask<StringTag, Self>;
-}
 impl InputSpec for i32 {
     type Fields = Ask<IntTag, i32>;
 }

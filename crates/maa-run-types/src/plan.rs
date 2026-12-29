@@ -201,9 +201,19 @@ mod tests {
     use crate::TaskState;
 
     fn task(kind: TaskType) -> TaskPlan {
+        let params = match kind {
+            TaskType::Copilot | TaskType::ParadoxCopilot => {
+                Map::from_iter([("filename".into(), "plan.json".into())])
+            }
+            TaskType::SingleStep => Map::from_iter([
+                ("type".into(), "copilot".into()),
+                ("subtype".into(), "start".into()),
+            ]),
+            _ => Map::new(),
+        };
         TaskPlan {
             name: Some(format!("my {kind}")),
-            params: crate::TaskParams::from_params(kind, Map::new()).unwrap(),
+            params: TaskParams::from_params(kind, params).unwrap(),
         }
     }
 

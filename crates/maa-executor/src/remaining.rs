@@ -43,12 +43,13 @@ pub(crate) fn rest(task: &TaskPlan, done: &TaskDetail) -> Rest {
         (TaskParams::Roguelike(params), TaskDetail::Roguelike(done)) => {
             let explorations = &done.explorations;
             // The last one may be continued even if no other one can be started.
-            lower(params.starts_count.as_mut(), explorations.len() as i64);
+            let (starts, investments) = params.limits_mut();
+            lower(starts.as_mut(), explorations.len() as i64);
             let invested = explorations.iter().filter_map(|e| e.invested).sum();
-            lower(params.investments_count.as_mut(), invested)
+            lower(investments.as_mut(), invested)
         }
         // This would change the shifts again.
-        (TaskParams::Infrast(params), _) if params.mode == Some(InfrastMode::Rotation) => {
+        (TaskParams::Infrast(params), _) if params.mode() == Some(InfrastMode::Rotation) => {
             return Rest::Unknown;
         }
         (TaskParams::Mall(params), _) => {
@@ -217,8 +218,10 @@ mod tests {
     #[test]
     fn other_tasks() {
         let infrast = TaskDetail::Infrast(InfrastDetail::default());
-        for mode in [0, 10000] {
-            let params = json!({ "mode": mode });
+        for params in [
+            json!({"mode": 0}),
+            json!({"mode": 10000, "filename": "base.json"}),
+        ] {
             check(&infrast, params.clone(), params);
         }
         let rotation = json!({ "mode": 20000 });
@@ -233,7 +236,11 @@ mod tests {
         for kind in [TaskType::Award, TaskType::Depot, TaskType::OperBox] {
             check(&TaskDetail::new(kind), json!({ "a": 1 }), json!({ "a": 1 }));
         }
-        for kind in [TaskType::Copilot, TaskType::StartUp, TaskType::Custom] {
+        assert_eq!(
+            rest_of(&TaskDetail::Copilot, json!({"filename":"plan.json"})),
+            Rest::Unknown
+        );
+        for kind in [TaskType::StartUp, TaskType::Custom] {
             assert_eq!(rest_of(&TaskDetail::new(kind), json!({})), Rest::Unknown);
         }
     }
