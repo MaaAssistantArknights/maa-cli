@@ -1,8 +1,6 @@
 use anyhow::bail;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
-use maa_task_params::{
-    Count, Difficulty, RoguelikeMode, RoguelikeTheme, roguelike::Template as RoguelikeTemplate,
-};
+use maa_task_params::{Count, Difficulty, Roguelike, RoguelikeMode, RoguelikeTheme, roguelike};
 
 #[derive(clap::Args)]
 pub struct RoguelikeParams {
@@ -110,16 +108,13 @@ pub struct RoguelikeParams {
 }
 
 impl super::Preset for RoguelikeParams {
-    type Template = RoguelikeTemplate;
+    type Resolved = Roguelike;
 
-    async fn into_template(
-        self,
-        _: &super::PresetContext<'_>,
-    ) -> anyhow::Result<RoguelikeTemplate> {
+    async fn into_resolved(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Resolved> {
         let theme = self.theme;
         let mode = self.mode;
 
-        let mut params = RoguelikeTemplate {
+        let mut params = roguelike::Template {
             theme: Some(theme),
             mode: Some(mode),
             squad: self.squad,
@@ -181,7 +176,7 @@ impl super::Preset for RoguelikeParams {
             _ => {}
         }
 
-        Ok(params)
+        Roguelike::try_from(params).map_err(anyhow::Error::msg)
     }
 }
 

@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt, path::Path};
 use jiff::{Timestamp, tz};
 use maa_question::Resolver;
 use maa_run_types::{Login, SessionPlan, TaskPlan};
-use maa_task_params::{ResolveError, TaskParams, Template};
+use maa_task_params::{ResolveError, Resolved, TaskParams, Template};
 use maa_types::{ClientType, TaskType};
 
 use super::{
@@ -332,26 +332,18 @@ impl Evaluation<'_> {
         }
 
         let mut answers = Vec::new();
-        let params = template
-            .resolve(
-                &task.inputs,
-                resolver,
-                context,
-                self.args.config_dir,
-                |name, id| {
-                    answers.push(Answer {
-                        param: name.to_owned(),
-                        id: id.map(str::to_owned),
-                        source: match id {
-                            Some(id) if self.args.answers.contains_key(id) => {
-                                AnswerSource::CommandLine
-                            }
-                            Some(id) if set.contains_key(id) => AnswerSource::Session,
-                            _ => AnswerSource::Resolver,
-                        },
-                    });
-                },
-            )
+        let resolved = template
+            .resolve(&task.inputs, resolver, self.args.config_dir, |name, id| {
+                answers.push(Answer {
+                    param: name.to_owned(),
+                    id: id.map(str::to_owned),
+                    source: match id {
+                        Some(id) if self.args.answers.contains_key(id) => AnswerSource::CommandLine,
+                        Some(id) if set.contains_key(id) => AnswerSource::Session,
+                        _ => AnswerSource::Resolver,
+                    },
+                });
+            })
             .map_err(|err| match err {
                 ResolveError::Input(source) => EvaluateError::Input {
                     task: location,
@@ -366,13 +358,13 @@ impl Evaluation<'_> {
                     reason,
                 },
             })?;
-        let Some(params) = params else {
+        let Some(resolved) = resolved else {
             return Ok(evaluated(TaskOutcome::Skipped(SkipReason::Disabled(
                 answers.pop(),
             ))));
         };
         Ok(evaluated(TaskOutcome::Planned {
-            params,
+            params: resolved.inject(context),
             overrides,
             answers,
         }))

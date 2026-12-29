@@ -7,12 +7,14 @@
 //! newer versions survive a round trip in `extra`.
 //!
 //! ```
-//! use maa_task_params::{Fight, TaskParams};
+//! use maa_task_params::{Fight, TaskContext, TaskParams, fight};
 //! use serde_json::json;
 //!
-//! let task = TaskParams::from(Fight { times: Some(3.try_into().unwrap()), ..Fight::default() });
-//! assert_eq!(json!(task.as_params()), json!({ "times": 3 }));
-//! assert_eq!(json!(task), json!({ "type": "Fight", "params": { "times": 3 } }));
+//! let resolved = fight::Resolved { times: Some(3.try_into().unwrap()), ..Default::default() };
+//! let task = TaskParams::from(Fight::new(resolved, &TaskContext::default()));
+//! let params = json!({ "times": 3, "client_type": "Official", "server": "CN" });
+//! assert_eq!(json!(task.as_params()), params);
+//! assert_eq!(json!(task), json!({ "type": "Fight", "params": params }));
 //! ```
 //!
 //! For tasks with constraints across fields, construct the task from its template. Deserializing
@@ -35,16 +37,16 @@
 #[macro_use]
 mod macros;
 mod constraints;
+mod context;
 mod records;
 mod tasks;
 mod values;
 
+pub use context::{Report, Resolved, TaskContext};
 pub use records::*;
 pub use tasks::*;
 pub use values::*;
 
-#[cfg(feature = "template")]
-mod context;
 #[cfg(feature = "template")]
 mod field;
 #[cfg(feature = "template")]
@@ -54,8 +56,6 @@ mod schema;
 #[cfg(feature = "template")]
 pub mod template;
 
-#[cfg(feature = "template")]
-pub use context::{Report, TaskContext};
 #[cfg(feature = "template")]
 pub use input::*;
 #[cfg(feature = "template")]

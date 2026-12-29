@@ -1,4 +1,4 @@
-use maa_task_params::{Count, Series, fight::Template as FightTemplate};
+use maa_task_params::{Count, Series, fight};
 
 fn parse_drop(drop: &str) -> Result<(String, Count), String> {
     let (id, count) = drop.split_once('=').ok_or("expected item_id=count")?;
@@ -54,14 +54,14 @@ pub struct FightParams {
 }
 
 impl super::Preset for FightParams {
-    type Template = FightTemplate;
+    type Resolved = fight::Resolved;
 
-    async fn into_template(self, _: &super::PresetContext<'_>) -> anyhow::Result<FightTemplate> {
+    async fn into_resolved(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Resolved> {
         if self.expiring_medicine.is_some() {
             log::warn!("--expiring-medicine is deprecated; use --medicine-expire-days instead");
         }
 
-        Ok(FightTemplate {
+        Ok(fight::Resolved {
             stage: Some(self.stage.unwrap_or_default()),
             dr_grandet: Some(self.dr_grandet),
             medicine: self.medicine,

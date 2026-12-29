@@ -2,7 +2,6 @@
 // reserved in all templates come from the same list.
 macro_rules! injected_fields {
     ($($name:ident: $ty:ty),* $(,)?) => {
-        #[cfg(feature = "template")]
         /// Parameters supplied by the profile, reserved in all task files.
         pub const PROFILE_PARAMS: [&str; [$(stringify!($name)),*].len()] = [$(stringify!($name)),*];
 
@@ -184,6 +183,8 @@ macro_rules! task {
                 }
             )?
 
+            task!(@resolved $name { $($field: $ty,)* } $(injected { $($context,)* })?);
+
             #[cfg(feature = "template")]
             task_inputs! {
                 [] (enable: bool)
@@ -193,7 +194,7 @@ macro_rules! task {
             #[cfg(feature = "template")]
             impl crate::Template for Template {
                 type Inputs = Inputs;
-                const KIND: maa_types::TaskType = maa_types::TaskType::$name;
+                type Resolved = Resolved;
 
                 fn merge(&mut self, other: &Self) {
                     use crate::field::{FieldType, merge};
@@ -206,18 +207,13 @@ macro_rules! task {
                     &self.extra
                 }
 
-                fn build(self, _context: &crate::TaskContext) -> Result<TaskParams, &'static str> {
-                    task!(@build self $name [$($rule)?] _context { $($field,)* } $({ $($context,)* })?)
-                }
-
                 fn resolve(
                     mut self,
                     inputs: &Inputs,
                     resolver: &mut maa_question::Resolver<'_>,
-                    context: &crate::TaskContext,
                     config_dir: &std::path::Path,
                     answered: impl FnMut(&str, Option<&str>),
-                ) -> Result<Option<TaskParams>, crate::ResolveError> {
+                ) -> Result<Option<Resolved>, crate::ResolveError> {
                     if !inputs.resolve(&mut self, resolver, answered)? {
                         return Ok(None);
                     }
@@ -225,7 +221,7 @@ macro_rules! task {
                         config_dir.join(Self::KIND.to_str().to_lowercase())
                     });
                     $(task!(@resolve self.$field, _base; $($marker)*);)*
-                    self.build(context).map(Some).map_err(crate::ResolveError::Parameters)
+                    task!(@finish self [$($rule)?] { $($field,)* })
                 }
             }
 
@@ -260,16 +256,56 @@ macro_rules! task {
             pub extra: serde_json::Map<String, serde_json::Value>,
         }
     };
-    (@build $this:ident $name:ident [$rule:ident] $ctx:ident { $($field:ident,)* }) => {
-        $name::try_from($this).map(TaskParams::from)
+    (@resolved $name:ident { $($fields:tt)* }) => {
+        /// This task has no profile settings.
+        pub type Resolved = $name;
+
+        impl crate::Resolved for $name {
+            const KIND: maa_types::TaskType = maa_types::TaskType::$name;
+
+            fn inject(self, _: &crate::TaskContext) -> TaskParams {
+                self.into()
+            }
+        }
     };
-    (@build $this:ident $name:ident [] $ctx:ident { $($field:ident,)* } $({ $($context:ident,)* })?) => {
-        Ok($name {
+    (@resolved $name:ident { $($field:ident: $ty:ty,)* } injected { $($context:ident,)* }) => {
+        /// Task parameters before the profile supplies client and reporting settings.
+        #[derive(Clone, Debug, Default, PartialEq)]
+        pub struct Resolved {
+            pub enable: Option<bool>,
+            $(pub $field: Option<$ty>,)*
+            pub extra: Map<String, Value>,
+        }
+
+        impl $name {
+            /// Combines resolved parameters with this task's profile settings.
+            pub fn new(params: Resolved, context: &crate::TaskContext) -> Self {
+                Self {
+                    enable: params.enable,
+                    $($field: params.$field,)*
+                    $($context: context.$context(),)*
+                    extra: params.extra,
+                }
+            }
+        }
+
+        impl crate::Resolved for Resolved {
+            const KIND: maa_types::TaskType = maa_types::TaskType::$name;
+
+            fn inject(self, context: &crate::TaskContext) -> TaskParams {
+                $name::new(self, context).into()
+            }
+        }
+    };
+    (@finish $this:ident [$rule:ident] { $($field:ident,)* }) => {
+        Resolved::try_from($this).map(Some).map_err(crate::ResolveError::Parameters)
+    };
+    (@finish $this:ident [] { $($field:ident,)* }) => {
+        Ok(Some(Resolved {
             enable: $this.enable,
             $($field: $this.$field,)*
-            $($($context: $ctx.$context(),)*)?
             extra: $this.extra,
-        }.into())
+        }))
     };
     (@resolve $value:expr, $base:ident; path $(no_input)?) => {
         $value = $value.map(|v| crate::field::ResolvePaths::resolve_paths(v, &$base)).transpose()?;

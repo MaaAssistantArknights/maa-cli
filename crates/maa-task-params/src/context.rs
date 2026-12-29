@@ -1,4 +1,15 @@
-use maa_types::ClientType;
+use maa_types::{ClientType, TaskType};
+
+use crate::TaskParams;
+
+/// Task parameters after resolving inputs and paths, before applying the profile.
+pub trait Resolved {
+    /// The corresponding MaaCore task.
+    const KIND: TaskType;
+
+    /// Supplies the profile settings accepted by this task.
+    fn inject(self, context: &TaskContext) -> TaskParams;
+}
 
 /// The settings of a profile that become parameters of tasks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,7 +69,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::{PROFILE_PARAMS, Template, copilot, fight, mall, recruit};
+    use crate::{PROFILE_PARAMS, copilot, fight, mall, recruit};
 
     fn context(client_type: ClientType) -> TaskContext {
         TaskContext {
@@ -71,8 +82,32 @@ mod tests {
         }
     }
 
-    fn filled(context: &TaskContext, task: impl Template) -> Value {
-        json!(task.build(context).unwrap().as_params())
+    fn filled(context: &TaskContext, task: impl Resolved) -> Value {
+        json!(task.inject(context).as_params())
+    }
+
+    #[cfg(feature = "template")]
+    #[test]
+    fn resolved_fight_can_use_different_profiles() {
+        use std::path::Path;
+
+        use crate::{Fight, Template};
+
+        let template: fight::Template = serde_json::from_value(json!({"stage": "1-7"})).unwrap();
+        let inputs = serde_json::from_value(json!({"times": {"default": 3}})).unwrap();
+        let mut resolver = maa_question::Resolver::batch();
+        let resolved = template
+            .resolve(&inputs, &mut resolver, Path::new(""), |_, _| {})
+            .unwrap()
+            .unwrap();
+
+        for (client, server) in [(ClientType::Official, "CN"), (ClientType::YoStarKR, "KR")] {
+            let params = Fight::new(resolved.clone(), &context(client));
+            assert_eq!(params.stage.as_deref(), Some("1-7"));
+            assert_eq!(params.times.unwrap().get(), 3);
+            assert_eq!(params.client_type.as_deref(), Some(client.to_str()));
+            assert_eq!(params.server.as_deref(), Some(server));
+        }
     }
 
     #[test]
@@ -84,14 +119,15 @@ mod tests {
             "penguin_id": "p",
             "report_to_yituliu": true,
         });
-        assert_eq!(filled(&context, recruit::Template::default()), reports);
+        assert_eq!(filled(&context, recruit::Resolved::default()), reports);
         reports["client_type"] = json!("YoStarKR");
-        assert_eq!(filled(&context, fight::Template::default()), reports);
-        assert_eq!(filled(&context, mall::Template::default()), json!({}));
-        let copilot = copilot::Template {
+        assert_eq!(filled(&context, fight::Resolved::default()), reports);
+        assert_eq!(filled(&context, mall::Resolved::default()), json!({}));
+        let copilot = copilot::Resolved::try_from(copilot::Template {
             filename: Some("plan.json".into()),
             ..Default::default()
-        };
+        })
+        .unwrap();
         assert_eq!(filled(&context, copilot), json!({"filename": "plan.json"}));
     }
 
@@ -99,7 +135,7 @@ mod tests {
     fn disabled_settings_are_omitted() {
         let context = TaskContext::default();
         assert_eq!(
-            filled(&context, fight::Template::default()),
+            filled(&context, fight::Resolved::default()),
             json!({ "client_type": "Official", "server": "CN" })
         );
     }
@@ -108,10 +144,10 @@ mod tests {
     fn nothing_is_reported_without_a_report_server() {
         let context = context(ClientType::Txwy);
         assert_eq!(
-            filled(&context, fight::Template::default()),
+            filled(&context, fight::Resolved::default()),
             json!({ "client_type": "txwy" })
         );
-        assert_eq!(filled(&context, recruit::Template::default()), json!({}));
+        assert_eq!(filled(&context, recruit::Resolved::default()), json!({}));
     }
 
     #[test]
@@ -119,7 +155,7 @@ mod tests {
         let context = context(ClientType::Official);
         let mut context_with_ids = context.clone();
         context_with_ids.yituliu = context.penguin.clone();
-        let Value::Object(params) = filled(&context_with_ids, fight::Template::default()) else {
+        let Value::Object(params) = filled(&context_with_ids, fight::Resolved::default()) else {
             panic!("expected task parameters");
         };
         let mut filled: Vec<_> = params.keys().map(String::as_str).collect();

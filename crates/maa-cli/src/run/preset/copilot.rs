@@ -10,9 +10,9 @@ use log::{debug, trace, warn};
 use maa_question::{Confirm, Resolver};
 use maa_str_ext::ToUtf8String;
 use maa_task_params::{
-    CopilotEntry, FormationIndex, ParadoxList, PositiveCount, SupportUnitUsage,
-    copilot::Template as CopilotTemplate, paradox_copilot::Template as ParadoxCopilotTemplate,
-    sss_copilot::Template as SSSCopilotTemplate,
+    Copilot, CopilotEntry, FormationIndex, ParadoxCopilot, ParadoxList, PositiveCount, SSSCopilot,
+    SupportUnitUsage, copilot::Template as CopilotTemplate,
+    paradox_copilot::Template as ParadoxCopilotTemplate,
 };
 use prettytable::{Table, format, row};
 use reqwest::{Client, StatusCode};
@@ -242,9 +242,9 @@ fn wait_for_confirmation(resolver: &mut Resolver<'_>, action: &str) -> Result<()
 }
 
 impl Preset for CopilotParams {
-    type Template = CopilotTemplate;
+    type Resolved = Copilot;
 
-    async fn into_template(self, cx: &PresetContext<'_>) -> Result<CopilotTemplate> {
+    async fn into_resolved(self, cx: &PresetContext<'_>) -> Result<Self::Resolved> {
         let app = cx.app;
         self.into_params_with_paths(
             cx.resources,
@@ -252,7 +252,9 @@ impl Preset for CopilotParams {
             app.http()?,
             &mut app.resolver(),
         )
-        .await
+        .await?
+        .try_into()
+        .map_err(anyhow::Error::msg)
     }
 }
 
@@ -363,9 +365,9 @@ pub struct SSSCopilotParams {
 }
 
 impl Preset for SSSCopilotParams {
-    type Template = SSSCopilotTemplate;
+    type Resolved = SSSCopilot;
 
-    async fn into_template(self, cx: &PresetContext<'_>) -> Result<SSSCopilotTemplate> {
+    async fn into_resolved(self, cx: &PresetContext<'_>) -> Result<Self::Resolved> {
         let app = cx.app;
         self.into_params_with_cache(app.dirs().copilot(), app.http()?, &mut app.resolver())
             .await
@@ -378,7 +380,7 @@ impl SSSCopilotParams {
         copilot_dir: &Path,
         http: &Client,
         resolver: &mut Resolver<'_>,
-    ) -> Result<SSSCopilotTemplate> {
+    ) -> Result<SSSCopilot> {
         let copilot_dir = copilot_dir.ensure()?;
 
         let files = CopilotFile::from_uri(&self.uri)?
@@ -409,7 +411,7 @@ impl SSSCopilotParams {
 
         wait_for_confirmation(resolver, "set up your formation")?;
 
-        Ok(SSSCopilotTemplate {
+        Ok(SSSCopilot {
             filename: Some(file.as_path().to_utf8_string()?),
             loop_times: Some(self.loop_times),
             ..Default::default()
@@ -653,11 +655,13 @@ pub struct ParadoxCopilotParams {
 }
 
 impl Preset for ParadoxCopilotParams {
-    type Template = ParadoxCopilotTemplate;
+    type Resolved = ParadoxCopilot;
 
-    async fn into_template(self, cx: &PresetContext<'_>) -> Result<ParadoxCopilotTemplate> {
+    async fn into_resolved(self, cx: &PresetContext<'_>) -> Result<Self::Resolved> {
         self.into_params_with_cache(cx.app.dirs().copilot(), cx.app.http()?)
-            .await
+            .await?
+            .try_into()
+            .map_err(anyhow::Error::msg)
     }
 }
 
@@ -758,7 +762,7 @@ mod tests {
         block_on(params.into_params_with_paths(base_dirs, cache, &http(), &mut Resolver::batch()))?
     }
 
-    fn run_sss(params: SSSCopilotParams, cache: &Path) -> Result<SSSCopilotTemplate> {
+    fn run_sss(params: SSSCopilotParams, cache: &Path) -> Result<SSSCopilot> {
         block_on(params.into_params_with_cache(cache, &http(), &mut Resolver::batch()))?
     }
 

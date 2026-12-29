@@ -6,12 +6,14 @@ use maa_question::Resolver;
 use maa_types::TaskType;
 use serde_json::{Map, Value};
 
-use crate::{TaskContext, TaskParams};
+use crate::Resolved;
 
 /// Parameters of one task type, before applying the profile.
 pub trait Template: Clone {
     /// The corresponding MaaCore task.
-    const KIND: TaskType;
+    const KIND: TaskType = Self::Resolved::KIND;
+    /// Parameters ready to receive profile settings.
+    type Resolved: Resolved;
     /// The questions allowed for this task.
     type Inputs;
 
@@ -21,18 +23,14 @@ pub trait Template: Clone {
     /// Fields not yet known to maa-cli.
     fn extra(&self) -> &Map<String, Value>;
 
-    /// Constructs execution parameters when the caller has already resolved inputs and paths.
-    fn build(self, context: &TaskContext) -> Result<TaskParams, &'static str>;
-
-    /// Consumes the merged template and returns execution parameters, or `None` if disabled.
+    /// Consumes the merged template and returns resolved parameters, or `None` if disabled.
     fn resolve(
         self,
         inputs: &Self::Inputs,
         resolver: &mut Resolver<'_>,
-        context: &TaskContext,
         config_dir: &Path,
         answered: impl FnMut(&str, Option<&str>),
-    ) -> Result<Option<TaskParams>, ResolveError>;
+    ) -> Result<Option<Self::Resolved>, ResolveError>;
 }
 
 /// A failure while resolving an enabled task or asking whether to enable it.

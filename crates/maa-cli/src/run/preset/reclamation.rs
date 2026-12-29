@@ -1,8 +1,7 @@
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use color_print::cstr;
 use maa_task_params::{
-    Count, IncrementMode, ReclamationMode, ReclamationTheme,
-    reclamation::Template as ReclamationTemplate,
+    Count, IncrementMode, Reclamation, ReclamationMode, ReclamationTheme, reclamation,
 };
 
 #[derive(clap::Args)]
@@ -47,14 +46,11 @@ pub struct ReclamationParams {
 }
 
 impl super::Preset for ReclamationParams {
-    type Template = ReclamationTemplate;
+    type Resolved = Reclamation;
 
-    async fn into_template(
-        self,
-        _: &super::PresetContext<'_>,
-    ) -> anyhow::Result<ReclamationTemplate> {
+    async fn into_resolved(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Resolved> {
         let craft = self.mode == ReclamationMode::InSave;
-        Ok(ReclamationTemplate {
+        Reclamation::try_from(reclamation::Template {
             theme: Some(self.theme),
             mode: Some(self.mode),
             tools_to_craft: craft.then_some(self.tools_to_craft),
@@ -62,6 +58,7 @@ impl super::Preset for ReclamationParams {
             num_craft_batches: craft.then_some(self.num_craft_batches),
             ..Default::default()
         })
+        .map_err(anyhow::Error::msg)
     }
 }
 
