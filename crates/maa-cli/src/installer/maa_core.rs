@@ -15,7 +15,10 @@ use maa_installer::{
 use maa_version::{VersionManifest, core};
 use semver::Version;
 
-use super::core_files::{self, LIBRARY, RESOURCE};
+use super::{
+    core_files::{self, LIBRARY, RESOURCE},
+    resource, reuse_sources,
+};
 use crate::{config::cli::maa_core::CommonArgs, context::AppContext};
 
 struct CoreManifest(VersionManifest<core::Details>);
@@ -183,6 +186,9 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     let staging = writer.stage()?;
     let root = staging.path();
     let (lib_dir, resource_dir) = (root.join(LIBRARY), root.join(RESOURCE));
+    // Hold the read lock on the optional source through extraction.
+    let resources = resource::installed(dirs).ok().flatten();
+    let previous = current.as_ref().map(|(_, path)| path.as_path());
     let mut installer = Installer::new(
         cx.http()?,
         config.api_url(),
@@ -190,11 +196,10 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
         |src| extract_mapper(src, &lib_dir, &resource_dir),
     )
     .with_github_proxy(cx.config()?.github_proxy())
-    .with_test_duration(config.test_time());
-    if let Some((version, previous)) = &current {
-        installer = installer
-            .with_current_version(version)
-            .with_previous(root, previous);
+    .with_test_duration(config.test_time())
+    .with_sources(reuse_sources(root, resources.as_ref(), previous));
+    if let Some((version, _)) = &current {
+        installer = installer.with_current_version(version);
     }
     let version = installer
         .exec(

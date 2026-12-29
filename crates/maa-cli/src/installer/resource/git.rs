@@ -9,7 +9,7 @@ use maa_config::cli::{
     resource::{Certificate, GitBackend, GitConfig, Remote},
     secret::Secret,
 };
-use maa_installer::reuse;
+use maa_installer::reuse::Sources;
 use maa_str_ext::ToUtf8String;
 
 use super::{Store, Version};
@@ -47,13 +47,11 @@ pub(super) fn update(cx: &AppContext, config: &GitConfig, store: &Store) -> Resu
     }
 
     let staging = writer.stage()?;
-    let previous = current.map(|(_, path)| path.join("resource"));
-    export(
-        &resource,
-        &staging.path().join("resource"),
-        previous.as_deref(),
-    )
-    .context("Failed to write the resources")?;
+    let core = super::core_snapshot(cx.dirs());
+    let previous = current.as_ref().map(|(_, path)| path.as_path());
+    let sources = super::reuse_sources(staging.path(), core.as_ref(), previous);
+    export(&resource, &staging.path().join("resource"), &sources)
+        .context("Failed to write the resources")?;
     Ok(writer.publish(staging, Version::Git(version))?)
 }
 
@@ -115,9 +113,7 @@ fn ssh_command(remote: &Remote) -> Result<Option<String>> {
 }
 
 /// Creates the directory `dest` with the files of `tree`.
-///
-/// Files that have the same content in the directory `previous` are not written again.
-fn export(tree: &Tree<'_>, dest: &Path, previous: Option<&Path>) -> Result<()> {
+fn export(tree: &Tree<'_>, dest: &Path, sources: &Sources) -> Result<()> {
     fs::create_dir(dest)?;
     for entry in tree.iter() {
         let entry = entry?;
@@ -125,11 +121,11 @@ fn export(tree: &Tree<'_>, dest: &Path, previous: Option<&Path>) -> Result<()> {
         let name = gix::validate::path::component(entry.filename(), None, Default::default())?;
         let name = name.to_str()?;
         let path = dest.join(name);
-        let previous = previous.map(|previous| previous.join(name));
         match entry.kind() {
-            EntryKind::Tree => export(&entry.object()?.into_tree(), &path, previous.as_deref())?,
+            EntryKind::Tree => export(&entry.object()?.into_tree(), &path, sources)?,
             EntryKind::Blob | EntryKind::BlobExecutable => {
-                reuse::write(&path, &entry.object()?.data, previous.as_deref())
+                sources
+                    .write(&path, &entry.object()?.data, None)
                     .with_context(|| format!("Failed to write {}", path.display()))?;
             }
             EntryKind::Link | EntryKind::Commit => {

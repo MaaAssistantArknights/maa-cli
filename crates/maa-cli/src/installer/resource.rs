@@ -9,6 +9,7 @@ use maa_dirs::Dirs;
 use maa_snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
+use super::{core_files, reuse_sources};
 use crate::context::AppContext;
 
 mod git;
@@ -30,6 +31,12 @@ type Writer<'a> = maa_snapshot::Writer<'a, Version>;
 /// Returns the store of MaaResource, which all sources share.
 pub(super) fn store(dirs: &Dirs) -> Store {
     Store::new(dirs.data().join("resources"))
+}
+
+/// A missing or unreadable MaaCore must not prevent a standalone resource update.
+fn core_snapshot(dirs: &Dirs) -> Option<Snapshot> {
+    let (_, snapshot) = core_files::store(dirs).current().ok()??;
+    Some(snapshot)
 }
 
 /// Keeps the installed MaaResource on disk while it is in use.

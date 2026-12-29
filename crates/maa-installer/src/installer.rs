@@ -18,6 +18,7 @@ use crate::{
     error::{Error, ErrorKind, Result, WithDesc},
     extract::ArchiveFile,
     manifest::{Asset, Manifest},
+    reuse::Sources,
 };
 
 pub struct Installer<'a, M, MP, E> {
@@ -30,7 +31,7 @@ pub struct Installer<'a, M, MP, E> {
     allow_downgrade: bool,
     extractor: E,
     progress_style: InstallerStyle,
-    previous: Option<(&'a Path, &'a Path)>,
+    sources: Sources,
     min_check_interval: Option<Duration>,
     _marker: std::marker::PhantomData<M>,
 }
@@ -95,7 +96,7 @@ where
             current_version: None,
             allow_downgrade: false,
             progress_style: InstallerStyle::default(),
-            previous: None,
+            sources: Sources::default(),
             min_check_interval: None,
             _marker: std::marker::PhantomData,
         }
@@ -107,9 +108,9 @@ where
         self
     }
 
-    /// Shares the unchanged files, see [`ArchiveFile::with_previous`].
-    pub fn with_previous(mut self, root: &'a Path, previous: &'a Path) -> Self {
-        self.previous = Some((root, previous));
+    /// Sets the directories to reuse during extraction.
+    pub fn with_sources(mut self, sources: Sources) -> Self {
+        self.sources = sources;
         self
     }
 
@@ -201,11 +202,9 @@ where
 
         // Extract asset
         let extract_ui = self.progress_style.init_spinner();
-        let mut archive = ArchiveFile::new(&dest);
-        if let Some((root, previous)) = self.previous {
-            archive = archive.with_previous(root, previous);
-        }
-        archive.extract(extract_ui.clone(), self.extractor)?;
+        ArchiveFile::new(&dest)
+            .with_sources(self.sources)
+            .extract(extract_ui.clone(), self.extractor)?;
         extract_ui.finish_with_message("Extraction completed successfully!");
 
         Ok(Some(manifest.version().clone()))

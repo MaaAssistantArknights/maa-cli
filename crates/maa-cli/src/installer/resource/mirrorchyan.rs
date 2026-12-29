@@ -6,8 +6,8 @@ use maa_config::cli::resource::MirrorChyanConfig;
 use maa_installer::{
     download::{DownloadOptions, download},
     installer::InstallerStyle,
-    reuse,
 };
+use maa_snapshot::Snapshot;
 use reqwest::Client;
 use serde::Deserialize;
 
@@ -99,9 +99,15 @@ fn validate_snapshot(dest: &Path, version: &str) -> Result<()> {
 }
 
 /// Extracts a full package and makes it the current version of the resources.
-fn install_archive(archive: &Path, writer: Writer<'_>, version: &str) -> Result<()> {
+fn install_archive(
+    archive: &Path,
+    writer: Writer<'_>,
+    version: &str,
+    core: Option<&Snapshot>,
+) -> Result<()> {
     let staging = writer.stage()?;
     let previous = writer.current()?.map(|(_, path)| path);
+    let sources = super::reuse_sources(staging.path(), core, previous.as_deref());
     let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index)?;
@@ -114,10 +120,9 @@ fn install_archive(archive: &Path, writer: Writer<'_>, version: &str) -> Result<
         let mut content = Vec::new();
         entry.read_to_end(&mut content)?;
         let dest = staging.path().join(&path);
-        let previous = previous.as_ref().map(|previous| previous.join(&path));
         dest.parent()
             .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| reuse::write(&dest, &content, previous.as_deref()))
+            .and_then(|()| sources.write(&dest, &content, None))
             .with_context(|| format!("Failed to write {}", dest.display()))?;
     }
     validate_snapshot(staging.path(), version)?;
@@ -131,13 +136,13 @@ pub(super) async fn update(
     is_auto: bool,
 ) -> Result<()> {
     let api = state::http_client(true)?;
-    update_at(config, is_auto, cx.batch(), store, &api, ENDPOINT).await
+    update_at(config, is_auto, cx, store, &api, ENDPOINT).await
 }
 
 async fn update_at(
     config: &MirrorChyanConfig,
     is_auto: bool,
-    batch: bool,
+    cx: &AppContext,
     store: &Store,
     agent: &Client,
     endpoint: &str,
@@ -153,7 +158,7 @@ async fn update_at(
     let writer = store.lock()?;
     let cdk = config
         .cdk
-        .get_with_desc("MirrorChyan CDK", batch)
+        .get_with_desc("MirrorChyan CDK", cx.batch())
         .map_err(|_| anyhow!("Could not resolve MirrorChyan CDK"))?
         .filter(|s| !s.trim().is_empty())
         .context("MirrorChyan CDK is not configured")?;
@@ -179,7 +184,8 @@ async fn update_at(
     let archive = temp.path().join("resource.zip");
     log::info!("Downloading MirrorChyan MaaResource...");
     download_archive(agent, url, &archive).await?;
-    install_archive(&archive, writer, &release.version_name)?;
+    let core = super::core_snapshot(cx.dirs());
+    install_archive(&archive, writer, &release.version_name, core.as_ref())?;
     log::info!("MirrorChyan MaaResource update completed");
     Ok(())
 }
@@ -228,7 +234,7 @@ mod tests {
         let store = Store::new(dir.join("store"));
         let package = dir.join("seed.zip");
         archive(&package, &snapshot_entries());
-        install_archive(&package, store.lock().unwrap(), "v1").unwrap();
+        install_archive(&package, store.lock().unwrap(), "v1", None).unwrap();
         store
     }
 
@@ -290,7 +296,7 @@ mod tests {
         let mut entries = snapshot_entries();
         entries.push(("../../escape", "bad"));
         archive(&package, &entries);
-        let error = install_archive(&package, store.lock().unwrap(), "v1").unwrap_err();
+        let error = install_archive(&package, store.lock().unwrap(), "v1", None).unwrap_err();
         assert!(error.to_string().contains("Unsafe path"));
         assert_unchanged(&store);
         assert!(!tmp.path().join("escape").exists());
@@ -308,7 +314,7 @@ mod tests {
             vec![("resource/tasks.json", "no version file")],
         ] {
             archive(&package, &entries);
-            assert!(install_archive(&package, store.lock().unwrap(), "v1").is_err());
+            assert!(install_archive(&package, store.lock().unwrap(), "v1", None).is_err());
             assert_unchanged(&store);
         }
     }
@@ -341,7 +347,7 @@ mod tests {
             .unwrap();
         worker.join().unwrap();
         let store = Store::new(tmp.path().join("store"));
-        install_archive(&download, store.lock().unwrap(), "v1").unwrap();
+        install_archive(&download, store.lock().unwrap(), "v1", None).unwrap();
         assert_unchanged(&store);
     }
 
@@ -466,7 +472,7 @@ mod tests {
         let store = seed_snapshot(tmp.path());
         let archive = tmp.path().join("bad.zip");
         fs::write(&archive, b"truncated archive").unwrap();
-        assert!(install_archive(&archive, store.lock().unwrap(), "v1").is_err());
+        assert!(install_archive(&archive, store.lock().unwrap(), "v1", None).is_err());
         assert_unchanged(&store);
     }
 
@@ -501,7 +507,7 @@ mod tests {
             update_at(
                 &config,
                 true,
-                true,
+                &AppContext::for_test_at(tmp.path()),
                 &store,
                 &state::http_client(false).unwrap(),
                 &endpoint,
@@ -540,7 +546,7 @@ mod tests {
         let error = update_at(
             &config,
             false,
-            true,
+            &AppContext::for_test_at(tmp.path()),
             &store,
             &state::http_client(false).unwrap(),
             &endpoint,
