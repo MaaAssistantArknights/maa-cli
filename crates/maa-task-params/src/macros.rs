@@ -59,9 +59,6 @@ macro_rules! wire_name {
 // Only parameters that can be asked for have corresponding input fields.
 #[cfg(feature = "template")]
 macro_rules! task_inputs {
-    ([$($excluded:expr,)*] $(($($keep:tt)*))* @checked $($rest:tt)*) => {
-        task_inputs!([$($excluded,)*] $(($($keep)*))* $($rest)*);
-    };
     ([$($excluded:expr,)*] $(($($keep:tt)*))* @path $($rest:tt)*) => {
         task_inputs!([$($excluded,)*] $(($($keep)*))* $($rest)*);
     };
@@ -82,7 +79,7 @@ macro_rules! task_inputs {
         }
         impl Inputs {
             /// Checks for conflicts with fixed parameters and fills in missing descriptions.
-            pub fn prepare(&mut self, params: &Template) -> Result<(), String> {
+            pub fn prepare(&mut self, params: &Params) -> Result<(), String> {
                 let conflict = |key: &str| format!("`{key}`: a parameter cannot be in both `params` and `inputs`");
                 $(if let Some(input) = &mut self.$field {
                     let key = wire_name!($field $(=> $key)?);
@@ -109,7 +106,7 @@ macro_rules! task_inputs {
 
             fn resolve(
                 &self,
-                params: &mut Template,
+                params: &mut Params,
                 resolver: &mut maa_question::Resolver<'_>,
                 mut answered: impl FnMut(&str, Option<&str>),
             ) -> Result<bool, maa_question::Error> {
@@ -139,13 +136,13 @@ macro_rules! task_inputs {
 macro_rules! task {
     ($name:ident $module:ident {
         params { $($(#[$doc:meta])* $(@$marker:ident)* $field:ident: $ty:ty $(=> $key:literal)?),* $(,)? }
-        $(checked $group:ident: $group_ty:ident)?
+        $(validate $rule:ident)?
         $(injected { $($(#[$context_doc:meta])* $context:ident),* $(,)? })?
     }) => {
-        task!(@params $name $module [$($group)?] {
+        task!(@params $name $module { $($field,)* } {
             $($(#[$doc])* $field: $ty $(=> $key)?,)*
             $($($(#[$context_doc])* $context: injected_type!($context),)*)?
-        });
+        } $(validate $rule)? $(injected { $($context,)* })?);
 
         impl From<$name> for TaskParams {
             fn from(params: $name) -> Self {
@@ -153,14 +150,14 @@ macro_rules! task {
             }
         }
 
-        #[doc = concat!("Known fields in a `", stringify!($name), "` task template.")]
+        #[doc = concat!("Parameters and inputs for a `", stringify!($name), "` task.")]
         pub mod $module {
             use super::*;
 
             parameter_struct! { @values
-                /// Fixed parameters a task file can set.
+                /// Parameters supplied by a preset or task file.
                 #[cfg_attr(all(feature = "template", feature = "schema"), schemars(transform = crate::field::parameter_keys))]
-                Template {
+                Params {
                     /// Whether to execute the task.
                     enable: bool,
                     $($(#[$doc])* $field: $ty $(=> $key)?,)*
@@ -169,11 +166,31 @@ macro_rules! task {
                 #[serde(flatten)]
                 pub extra: Map<String, Value>,
             }
-            task!(@partition [$($name $module $group: $group_ty)?] [] []
-                $( ([$($marker)*] ($(#[$doc])* $field: $ty $(=> $key)?)) )*
-            );
+            $(
+                #[doc = concat!("Parameters of the MaaCore `", stringify!($name), "` task.")]
+                #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+                #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+                #[serde(try_from = "Params")]
+                pub struct $name(pub(super) Params);
 
-            task!(@resolved $name { $($field,)* } $(injected { $($context,)* })?);
+                impl TryFrom<Params> for $name {
+                    type Error = &'static str;
+
+                    fn try_from(params: Params) -> Result<Self, Self::Error> {
+                        crate::constraints::$rule(&params)?;
+                        Ok(Self(params))
+                    }
+                }
+            )?
+
+            impl crate::Parameters for Params {
+                const KIND: maa_types::TaskType = maa_types::TaskType::$name;
+
+                fn build(self, _context: &crate::TaskContext) -> Result<TaskParams, &'static str> {
+                    let params = task!(@build $name self _context $(validate $rule)? $(injected { $($context,)* })?);
+                    Ok(params.into())
+                }
+            }
 
             #[cfg(feature = "template")]
             task_inputs! {
@@ -182,9 +199,8 @@ macro_rules! task {
             }
 
             #[cfg(feature = "template")]
-            impl crate::Template for Template {
+            impl crate::Template for Params {
                 type Inputs = Inputs;
-                type Resolved = Resolved;
 
                 fn merge(&mut self, other: &Self) {
                     use crate::field::{FieldType, merge};
@@ -203,15 +219,15 @@ macro_rules! task {
                     resolver: &mut maa_question::Resolver<'_>,
                     config_dir: &std::path::Path,
                     answered: impl FnMut(&str, Option<&str>),
-                ) -> Result<Option<Resolved>, crate::ResolveError> {
+                ) -> Result<Option<Self>, crate::ResolveError> {
                     if !inputs.resolve(&mut self, resolver, answered)? {
                         return Ok(None);
                     }
                     let _base = std::cell::LazyCell::new(|| {
-                        config_dir.join(<Self as crate::Template>::KIND.to_str().to_lowercase())
+                        config_dir.join(<Self as crate::Parameters>::KIND.to_str().to_lowercase())
                     });
                     $(task!(@resolve self.$field, _base; $($marker)*);)*
-                    task!(@finish self { $($field,)* } $(checked $group)? $(injected { $($context,)* })?)
+                    Ok(Some(self))
                 }
             }
 
@@ -230,68 +246,13 @@ macro_rules! task {
             }
         }
     };
-    // Keep the declaration order for prompts. Only the final task groups dependent fields.
-    (@partition [] $($rest:tt)*) => {};
-    (@partition $task:tt [$($checked:tt)*] $plain:tt ([checked $($markers:ident)*] $field:tt) $($rest:tt)*) => {
-        task!(@partition $task [$($checked)* $field] $plain $($rest)*);
+    (@params $name:ident $module:ident $names:tt $fields:tt) => {
+        pub use $module::Params as $name;
     };
-    (@partition $task:tt $checked:tt [$($plain:tt)*] ([$($markers:ident)*] $field:tt) $($rest:tt)*) => {
-        task!(@partition $task $checked [$($plain)* $field] $($rest)*);
-    };
-    (@partition [$name:ident $module:ident $group:ident: $group_ty:ident]
-        [$(($(#[$doc:meta])* $field:ident: $ty:ty $(=> $key:literal)?))*]
-        [$(($(#[$param_doc:meta])* $param:ident: $param_ty:ty $(=> $param_key:literal)?))*]
-    ) => {
-        #[doc = concat!("Interdependent fields of the `", stringify!($name), "` task.")]
-        #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-        pub struct $group_ty {
-            $(
-                $(#[serde(rename = $key)])?
-                #[serde(skip_serializing_if = "Option::is_none")]
-                pub(crate) $field: Option<$ty>,
-            )*
-        }
-
-        #[doc = concat!("Parameters of the MaaCore `", stringify!($name), "` task.")]
-        #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema), schemars(with = "Template"))]
-        #[serde(try_from = "Template")]
-        pub struct $name {
-            /// Whether to execute the task.
-            #[serde(skip_serializing_if = "Option::is_none")]
-            pub enable: Option<bool>,
-            #[serde(flatten)]
-            pub $group: $group_ty,
-            $(
-                $(#[$param_doc])*
-                $(#[serde(rename = $param_key)])?
-                #[serde(skip_serializing_if = "Option::is_none")]
-                pub $param: Option<$param_ty>,
-            )*
-            /// Parameters supported by newer versions of MaaCore.
-            #[serde(flatten)]
-            pub extra: Map<String, Value>,
-        }
-
-        impl TryFrom<Template> for $name {
-            type Error = &'static str;
-
-            fn try_from(params: Template) -> Result<Self, Self::Error> {
-                let $group = $group_ty { $($field: params.$field,)* };
-                crate::constraints::$module(&$group)?;
-                Ok(Self {
-                    enable: params.enable,
-                    $group,
-                    $($param: params.$param,)*
-                    extra: params.extra,
-                })
-            }
-        }
-    };
-    (@params $name:ident $module:ident [$group:ident] { $($fields:tt)* }) => {
+    (@params $name:ident $module:ident $names:tt $fields:tt validate $rule:ident) => {
         pub use $module::$name;
     };
-    (@params $name:ident $module:ident [] { $($fields:tt)* }) => {
+    (@params $name:ident $module:ident { $($field:ident,)* } { $($fields:tt)* } injected { $($context:ident,)* }) => {
         parameter_struct! { @values
             #[doc = concat!("Parameters of the MaaCore `", stringify!($name), "` task.")]
             $name {
@@ -301,28 +262,12 @@ macro_rules! task {
             }
             /// Additional parameters supported by newer versions of MaaCore.
             #[serde(flatten)]
-            pub extra: serde_json::Map<String, serde_json::Value>,
+            pub extra: Map<String, Value>,
         }
-    };
-    (@resolved $name:ident { $($fields:tt)* }) => {
-        /// This task has no profile settings.
-        pub type Resolved = $name;
-
-        impl crate::Resolved for $name {
-            const KIND: maa_types::TaskType = maa_types::TaskType::$name;
-
-            fn inject(self, _: &crate::TaskContext) -> TaskParams {
-                self.into()
-            }
-        }
-    };
-    (@resolved $name:ident { $($field:ident,)* } injected { $($context:ident,)* }) => {
-        /// Task parameters before the profile supplies client and reporting settings.
-        pub type Resolved = Template;
 
         impl $name {
             /// Combines resolved parameters with this task's profile settings.
-            pub fn new(params: Resolved, context: &crate::TaskContext) -> Self {
+            pub fn new(params: $module::Params, context: &crate::TaskContext) -> Self {
                 Self {
                     enable: params.enable,
                     $($field: params.$field,)*
@@ -331,32 +276,14 @@ macro_rules! task {
                 }
             }
         }
-
-        impl crate::Resolved for Resolved {
-            const KIND: maa_types::TaskType = maa_types::TaskType::$name;
-
-            fn inject(self, context: &crate::TaskContext) -> TaskParams {
-                $name::new(self, context).into()
-            }
-        }
     };
-    (@finish $this:ident $fields:tt checked $group:ident) => {
-        Resolved::try_from($this).map(Some).map_err(crate::ResolveError::Parameters)
-    };
-    (@finish $this:ident $fields:tt injected $context:tt) => {
-        Ok(Some($this))
-    };
-    (@finish $this:ident { $($field:ident,)* }) => {
-        Ok(Some(Resolved {
-            enable: $this.enable,
-            $($field: $this.$field,)*
-            extra: $this.extra,
-        }))
-    };
-    (@resolve $value:expr, $base:ident; $(checked)? path $(no_input)?) => {
+    (@build $name:ident $params:ident $context:ident) => { $params };
+    (@build $name:ident $params:ident $context:ident validate $rule:ident) => { $name::try_from($params)? };
+    (@build $name:ident $params:ident $context:ident injected $fields:tt) => { $name::new($params, $context) };
+    (@resolve $value:expr, $base:ident; path $(no_input)?) => {
         $value = $value.map(|v| crate::field::ResolvePaths::resolve_paths(v, &$base)).transpose()?;
     };
-    (@resolve $value:expr, $base:ident; $(checked)? $(no_input)?) => {};
+    (@resolve $value:expr, $base:ident; $(no_input)?) => {};
 }
 
 macro_rules! task_params {

@@ -43,7 +43,7 @@ tasks:
 - `Copilot`의 `filename`, `copilot_list`, `operbox_data_path`에 지정한 상대 경로는 `$MAA_CONFIG_DIR/copilot`을 기준으로 합니다. `ParadoxCopilot`의 `filename`과 `list`는 `$MAA_CONFIG_DIR/paradoxcopilot`을 기준으로 합니다. 절대 경로는 그대로 사용합니다.
 - 클라이언트와 데이터 전송은 [프로필](03-profile.md#프로필)에서 일괄 설정합니다. 작업 매개변수에는 `client_type`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, `yituliu_id`를 사용할 수 없습니다.
 
-maa-cli는 알려진 매개변수의 자료형, 범위, 목록 항목을 검사합니다. 예를 들어 `formation_index`가 `0`이면 현재 편성을 유지하고 `1`부터 `4`까지는 해당 편성을 선택합니다. 작전의 `loop_times`는 `1` 이상이고 기반시설의 `threshold`는 `0`부터 `1`까지입니다. 공개모집의 `recruitment_time`에는 3~6성별로 60~540분을 지정합니다. 고정값, 조건별 덮어쓰기, 질문의 기본값과 선택지, 답변에 같은 제한이 적용됩니다. 알 수 없는 매개변수 이름은 경고를 출력한 뒤 MaaCore에 그대로 전달합니다.
+maa-cli는 알려진 매개변수의 자료형, 범위, 목록 항목을 검사합니다. 예를 들어 `formation_index`가 `0`이면 현재 편성을 유지하고 `1`부터 `4`까지는 해당 편성을 선택합니다. `Copilot`에서 `filename`으로 작전 하나를 지정한 경우에만 `loop_times`를 `1` 이상으로 설정할 수 있습니다. `copilot_list`도 함께 지정하면 `filename`의 작전만 실행합니다. 기반시설의 `threshold`는 `0`부터 `1`까지입니다. 공개모집의 `recruitment_time`에는 3~6성별로 60~540분을 지정합니다. 고정값, 조건별 덮어쓰기, 질문의 기본값과 선택지, 답변에 같은 제한이 적용됩니다. 알 수 없는 매개변수 이름은 경고를 출력한 뒤 MaaCore에 그대로 전달합니다.
 
 `overrides`를 적용하고 답변을 처리한 후 maa-cli는 실행할 작업의 매개변수 조합을 검사합니다. 예를 들어 `Roguelike`의 `mode: 5`는 `theme: Sami`에서만 사용할 수 있습니다. `maa run daily --dry-run`으로 미리 확인할 수 있습니다. 구버전 리소스에서 자동 전투가 최대 6회로 제한되는 등 리소스에 따른 제한은 MaaCore가 검사합니다.
 

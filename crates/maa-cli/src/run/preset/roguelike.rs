@@ -1,6 +1,6 @@
 use anyhow::bail;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
-use maa_task_params::{Count, Difficulty, Roguelike, RoguelikeMode, RoguelikeTheme, roguelike};
+use maa_task_params::{Count, Difficulty, RoguelikeMode, RoguelikeTheme, roguelike};
 
 #[derive(clap::Args)]
 pub struct RoguelikeParams {
@@ -108,9 +108,9 @@ pub struct RoguelikeParams {
 }
 
 impl super::Preset for RoguelikeParams {
-    type Resolved = Roguelike;
+    type Params = roguelike::Params;
 
-    async fn into_resolved(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Resolved> {
+    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Params> {
         let theme = self.theme;
         let mode = self.mode;
 
@@ -127,18 +127,17 @@ impl super::Preset for RoguelikeParams {
         };
         let investment = !self.disable_investment;
         let seeded = theme == RoguelikeTheme::Sarkaz && mode == RoguelikeMode::Investment;
-        let scenario = roguelike::Scenario::new(
-            theme,
-            mode,
-            self.start_with_elite_two
-                .then_some(self.only_start_with_elite_two),
-            (sami && !self.start_foldartals.is_empty()).then_some(self.start_foldartals),
-        )
-        .map_err(anyhow::Error::msg)?;
 
-        Ok(Roguelike {
+        Ok(roguelike::Params {
             enable: None,
-            scenario,
+            theme: Some(theme),
+            mode: Some(mode),
+            start_with_elite_two: self.start_with_elite_two.then_some(true),
+            only_start_with_elite_two: self
+                .start_with_elite_two
+                .then_some(self.only_start_with_elite_two),
+            start_foldartal_list: (sami && !self.start_foldartals.is_empty())
+                .then_some(self.start_foldartals),
             squad: self.squad,
             roles: self.roles,
             core_char: self.core_char,
@@ -171,6 +170,11 @@ impl super::Preset for RoguelikeParams {
             start_with_seed: self.start_with_seed.filter(|_| seeded),
             blackflow_strategy: None,
             blackflow_cultivation_target: None,
+            blackflow_start_animals: None,
+            blackflow_start_rewards: None,
+            blackflow_start_utopia: None,
+            blackflow_start_reward_priority: None,
+            find_play_time_target: None,
             blackflow_diagnostics: None,
             blackflow_diagnostic_image_limit: None,
             extra: serde_json::Map::new(),

@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt, path::Path};
 use jiff::{Timestamp, tz};
 use maa_question::Resolver;
 use maa_run_types::{Login, SessionPlan, TaskPlan};
-use maa_task_params::{ResolveError, Resolved, TaskParams, Template};
+use maa_task_params::{ResolveError, TaskParams, Template};
 use maa_types::{ClientType, TaskType};
 
 use super::{
@@ -353,10 +353,6 @@ impl Evaluation<'_> {
                     task: location,
                     source,
                 },
-                ResolveError::Parameters(reason) => EvaluateError::Parameters {
-                    task: location,
-                    reason,
-                },
             })?;
         let Some(resolved) = resolved else {
             return Ok(evaluated(TaskOutcome::Skipped(SkipReason::Disabled(
@@ -364,7 +360,12 @@ impl Evaluation<'_> {
             ))));
         };
         Ok(evaluated(TaskOutcome::Planned {
-            params: resolved.inject(context),
+            params: resolved
+                .build(context)
+                .map_err(|reason| EvaluateError::Parameters {
+                    task: location,
+                    reason,
+                })?,
             overrides,
             answers,
         }))
@@ -1008,6 +1009,27 @@ tasks:
         assert!(
             error.contains("Copilot requires `filename` or `copilot_list`"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn copilot_checks_loop_times_after_overrides_and_answers() {
+        let file = "
+version: 2
+tasks:
+  - type: Copilot
+    params: { copilot_list: [{ filename: first.json }] }
+    inputs: { loop_times: { default: 2 } }
+    overrides:
+      - if: { weekdays: [Tue], timezone: Game }
+        params: { filename: plan.json }
+";
+        let plan = sessions(&Run::new(file).batch());
+        assert_eq!(json!(plan[0].tasks[0].params.as_params())["loop_times"], 2);
+        let error = Run::new(&file.replace("[Tue]", "[Wed]")).error();
+        assert_eq!(
+            error,
+            "`tasks[0]`: Copilot `loop_times` requires `filename`"
         );
     }
 

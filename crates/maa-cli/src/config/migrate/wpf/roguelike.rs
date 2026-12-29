@@ -35,7 +35,7 @@ struct CliRoguelikeTask {
     task_type: TaskType,
     #[serde(skip_serializing_if = "str::is_empty")]
     name: String,
-    params: roguelike::Template,
+    params: roguelike::Params,
 }
 
 /// Newer GUI exports list starting operators here instead of flat `CoreChar` /
@@ -327,7 +327,7 @@ impl TryFrom<&WpfRoguelikeTask> for CliRoguelikeTask {
         Ok(CliRoguelikeTask {
             task_type: TaskType::Roguelike,
             name: task.name.clone(),
-            params: roguelike::Template {
+            params: roguelike::Params {
                 theme: (!task.theme.is_empty())
                     .then(|| task.theme.parse())
                     .transpose()

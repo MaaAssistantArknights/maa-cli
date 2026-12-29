@@ -10,8 +10,8 @@ use log::{debug, trace, warn};
 use maa_question::{Confirm, Resolver};
 use maa_str_ext::ToUtf8String;
 use maa_task_params::{
-    Copilot, CopilotEntry, FormationIndex, ParadoxCopilot, ParadoxList, PositiveCount, SSSCopilot,
-    SupportUnitUsage, copilot, paradox_copilot,
+    CopilotEntry, FormationIndex, ParadoxList, PositiveCount, SSSCopilot, SupportUnitUsage,
+    copilot, paradox_copilot,
 };
 use prettytable::{Table, format, row};
 use reqwest::{Client, StatusCode};
@@ -167,7 +167,7 @@ pub struct CopilotParams {
     #[arg(long)]
     support_unit_name: Option<String>,
 
-    /// Loop times
+    /// Number of runs for a single plan. Cannot be used with a list of stages.
     #[arg(long)]
     loop_times: Option<PositiveCount>,
 }
@@ -221,9 +221,9 @@ fn wait_for_confirmation(resolver: &mut Resolver<'_>, action: &str) -> Result<()
 }
 
 impl Preset for CopilotParams {
-    type Resolved = Copilot;
+    type Params = copilot::Params;
 
-    async fn into_resolved(self, cx: &PresetContext<'_>) -> Result<Self::Resolved> {
+    async fn into_params(self, cx: &PresetContext<'_>) -> Result<Self::Params> {
         let app = cx.app;
         self.into_params_with_paths(
             cx.resources,
@@ -242,7 +242,7 @@ impl CopilotParams {
         copilot_dir: &Path,
         http: &Client,
         resolver: &mut Resolver<'_>,
-    ) -> Result<Copilot> {
+    ) -> Result<copilot::Params> {
         let files = parse_copilot_uris(&self.uri_list)?;
         let contains_set = files
             .iter()
@@ -284,19 +284,20 @@ impl CopilotParams {
             }
         }
 
-        let loops = self.loop_times.unwrap_or(PositiveCount::MIN);
-        let (source, loop_times) = if list_mode {
-            if loops != PositiveCount::MIN {
-                warn!("loop_times is ignored when using copilot_list mode");
-            }
-            (copilot::Source::list(stage_list), None)
+        let (filename, copilot_list, loop_times) = if list_mode {
+            (None, Some(stage_list), self.loop_times)
         } else {
             let stage = stage_list.pop().context("Copilot task list is empty")?;
-            (copilot::Source::file(stage.filename), Some(loops))
+            (
+                Some(stage.filename),
+                None,
+                Some(self.loop_times.unwrap_or(PositiveCount::MIN)),
+            )
         };
-        Ok(Copilot {
+        Ok(copilot::Params {
             enable: None,
-            source,
+            filename,
+            copilot_list,
             loop_times,
             formation: Some(formation),
             use_sanity_potion: Some(self.use_sanity_potion),
@@ -350,9 +351,9 @@ pub struct SSSCopilotParams {
 }
 
 impl Preset for SSSCopilotParams {
-    type Resolved = SSSCopilot;
+    type Params = SSSCopilot;
 
-    async fn into_resolved(self, cx: &PresetContext<'_>) -> Result<Self::Resolved> {
+    async fn into_params(self, cx: &PresetContext<'_>) -> Result<Self::Params> {
         let app = cx.app;
         self.into_params_with_cache(app.dirs().copilot(), app.http()?, &mut app.resolver())
             .await
@@ -641,9 +642,9 @@ pub struct ParadoxCopilotParams {
 }
 
 impl Preset for ParadoxCopilotParams {
-    type Resolved = ParadoxCopilot;
+    type Params = paradox_copilot::Params;
 
-    async fn into_resolved(self, cx: &PresetContext<'_>) -> Result<Self::Resolved> {
+    async fn into_params(self, cx: &PresetContext<'_>) -> Result<Self::Params> {
         self.into_params_with_cache(cx.app.dirs().copilot(), cx.app.http()?)
             .await
     }
@@ -654,7 +655,7 @@ impl ParadoxCopilotParams {
         self,
         copilot_dir: &Path,
         http: &Client,
-    ) -> Result<ParadoxCopilot> {
+    ) -> Result<paradox_copilot::Params> {
         let files = parse_copilot_uris(&self.uri_list)?;
         let copilot_files = resolve_copilot_files(files, copilot_dir, http).await?;
 
@@ -662,9 +663,10 @@ impl ParadoxCopilotParams {
             .into_iter()
             .map(|(file, _)| file.to_utf8_string())
             .collect::<Result<_, _>>()?;
-        Ok(ParadoxCopilot {
+        Ok(paradox_copilot::Params {
             enable: None,
-            source: paradox_copilot::Source::list(ParadoxList::Paths(paths)),
+            filename: None,
+            list: Some(ParadoxList::Paths(paths)),
             extra: serde_json::Map::new(),
         })
     }
@@ -679,7 +681,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::{state::http_client, worker::block_on};
+    use crate::{run::preset::build_params, state::http_client, worker::block_on};
 
     fn http() -> Client {
         http_client(false).unwrap()
@@ -747,15 +749,16 @@ mod tests {
             &http(),
             &mut Resolver::batch(),
         ))??;
-        Ok(json!(task))
+        build_params(task)
     }
 
     fn run_sss(params: SSSCopilotParams, cache: &Path) -> Result<SSSCopilot> {
         block_on(params.into_params_with_cache(cache, &http(), &mut Resolver::batch()))?
     }
 
-    fn run_paradox(params: ParadoxCopilotParams, cache: &Path) -> Result<ParadoxCopilot> {
-        block_on(params.into_params_with_cache(cache, &http()))?
+    fn run_paradox(params: ParadoxCopilotParams, cache: &Path) -> Result<Value> {
+        let task = block_on(params.into_params_with_cache(cache, &http()))??;
+        build_params(task)
     }
 
     fn resolve(file: CopilotFile, dir: &Path) -> Result<Vec<(PathBuf, CopilotTask)>> {
@@ -1193,7 +1196,7 @@ mod tests {
             uri_list: vec!["rel.json".to_owned(), abs.clone()],
         };
         let params = run_paradox(params, &cache).unwrap();
-        assert_eq!(json!(params), json!({"list": [uri(&rel), abs]}));
+        assert_eq!(params, json!({"list": [uri(&rel), abs]}));
     }
 
     #[test]
@@ -1215,16 +1218,18 @@ mod tests {
             &t2,
             "--raid",
             "both",
-            "--loop-times",
-            "4",
             "--formation-index",
             "3",
         ];
-        let crate::Command::Copilot { params, .. } = crate::command::parse_from(args).command
-        else {
-            panic!("Not a Copilot command")
+        let run = |extra: &[&str]| {
+            let args = args.into_iter().chain(extra.iter().copied());
+            let crate::Command::Copilot { params, .. } = crate::command::parse_from(args).command
+            else {
+                panic!("Not a Copilot command")
+            };
+            run_copilot(params, &base_dirs, &cache)
         };
-        let params = run_copilot(params, &base_dirs, &cache).unwrap();
+        let params = run(&[]).unwrap();
         assert_eq!(
             params["copilot_list"],
             json!([
@@ -1237,6 +1242,9 @@ mod tests {
         assert_eq!(params["formation"], true);
         assert!(params.get("loop_times").is_none());
         assert_eq!(params["formation_index"], 3);
+
+        let error = run(&["--loop-times", "4"]).unwrap_err();
+        assert!(error.to_string().contains("loop_times"), "{error}");
     }
 
     #[test]

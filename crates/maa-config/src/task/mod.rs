@@ -155,14 +155,14 @@ macro_rules! task_definitions {
             CloseDown,
             $(#[serde($(alias = $alias),+)]
             $kind(#[serde(deserialize_with = "with_path")] Box<TaskTemplate<
-                maa_task_params::$module::Template,
+                maa_task_params::$module::Params,
                 maa_task_params::$module::Inputs,
             >>),)*
         }
 
         #[derive(Clone, Debug, PartialEq)]
         enum Task {
-            $($kind(Box<TaskTemplate<maa_task_params::$module::Template, maa_task_params::$module::Inputs>>),)*
+            $($kind(Box<TaskTemplate<maa_task_params::$module::Params, maa_task_params::$module::Inputs>>),)*
         }
 
         macro_rules! with_task {

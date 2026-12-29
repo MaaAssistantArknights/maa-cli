@@ -3,17 +3,10 @@
 use std::path::Path;
 
 use maa_question::Resolver;
-use maa_types::TaskType;
 use serde_json::{Map, Value};
 
-use crate::Resolved;
-
 /// Parameters of one task type, before applying the profile.
-pub trait Template: Clone {
-    /// The corresponding MaaCore task.
-    const KIND: TaskType = Self::Resolved::KIND;
-    /// Parameters ready to receive profile settings.
-    type Resolved: Resolved;
+pub trait Template: crate::Parameters + Clone {
     /// The questions allowed for this task.
     type Inputs;
 
@@ -30,7 +23,7 @@ pub trait Template: Clone {
         resolver: &mut Resolver<'_>,
         config_dir: &Path,
         answered: impl FnMut(&str, Option<&str>),
-    ) -> Result<Option<Self::Resolved>, ResolveError>;
+    ) -> Result<Option<Self>, ResolveError>;
 }
 
 /// A failure while resolving an enabled task or asking whether to enable it.
@@ -40,6 +33,4 @@ pub enum ResolveError {
     Input(#[from] maa_question::Error),
     #[error("the path of a file is not valid UTF-8")]
     Filename(#[from] maa_str_ext::Error),
-    #[error("{0}")]
-    Parameters(&'static str),
 }

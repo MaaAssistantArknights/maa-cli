@@ -50,7 +50,7 @@ maa run rock --dry-run
 
 读取配置时，maa-cli 会检查已知参数的类型和取值范围。固定参数、条件覆盖、输入选项和默认值都遵循同一套规则。例如，`formation_index` 为 `0` 时使用当前编队，`1` 至 `4` 分别指定四个编队。未知参数会触发警告，仍会传给 MaaCore。
 
-有些限制取决于多个参数，需要等参数全部确定后才能检查。例如，肉鸽任务的 `mode: 5` 只能与 `theme: Sami` 搭配。受资源版本限制的功能仍以 MaaCore 实际支持的范围为准。
+有些限制取决于多个参数，需要等参数全部确定后才能检查。例如，肉鸽任务的 `mode: 5` 只能与 `theme: Sami` 搭配。自动战斗（`Copilot`）只有在用 `filename` 指定单份作业时才能设置 `loop_times`，最小值为 `1`。同时指定 `filename` 和 `copilot_list` 时，只执行 `filename` 指定的作业。受资源版本限制的功能仍以 MaaCore 实际支持的范围为准。
 
 客户端和上报设置统一写在 profile 中。任务的 `params` 不接受 `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。
 

@@ -28,7 +28,7 @@ use maa_run_types::{
     SessionPlan, StopEnv, TaskPlan,
 };
 use maa_snapshot::Snapshot;
-use maa_task_params::Resolved;
+use maa_task_params::Parameters;
 use maa_types::{ClientType, TaskType};
 use tokio::select;
 
@@ -166,7 +166,7 @@ impl<'a> Runner<'a> {
 
     /// Runs the task of a preset command in the game as it is.
     pub async fn run_preset<P: Preset>(&self, preset: P) -> Result<()> {
-        let kind = P::Resolved::KIND;
+        let kind = P::Params::KIND;
         self.check_overlay(kind)?;
         self.update_resources().await?;
         let files = self.files()?;
@@ -175,9 +175,10 @@ impl<'a> Runner<'a> {
             resources: &files.resources,
         };
         let params = preset
-            .into_resolved(&cx)
+            .into_params(&cx)
             .await?
-            .inject(self.profile.task_context());
+            .build(self.profile.task_context())
+            .map_err(anyhow::Error::msg)?;
         let session = SessionPlan {
             name: None,
             login: None,

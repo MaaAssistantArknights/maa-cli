@@ -10,25 +10,22 @@
 //! use maa_task_params::{Fight, TaskContext, TaskParams, fight};
 //! use serde_json::json;
 //!
-//! let resolved = fight::Resolved { times: Some(3.try_into().unwrap()), ..Default::default() };
+//! let resolved = fight::Params { times: Some(3.try_into().unwrap()), ..Default::default() };
 //! let task = TaskParams::from(Fight::new(resolved, &TaskContext::default()));
 //! let params = json!({ "times": 3, "client_type": "Official", "server": "CN" });
 //! assert_eq!(json!(task.as_params()), params);
 //! assert_eq!(json!(task), json!({ "type": "Fight", "params": params }));
 //! ```
 //!
-//! Related fields are grouped in Rust and serialized as ordinary MaaCore parameters.
+//! Tasks with cross-field constraints check them when constructing the final parameters.
 //!
 //! ```
-//! use maa_task_params::{ParadoxCopilot, ParadoxList, paradox_copilot::Source};
-//! use serde_json::json;
+//! use maa_task_params::{Copilot, copilot};
 //!
-//! let plan = ParadoxCopilot {
-//!     enable: None,
-//!     source: Source::list(ParadoxList::Paths(vec!["plan.json".into()])),
-//!     extra: serde_json::Map::new(),
-//! };
-//! assert_eq!(json!(plan), json!({"list": ["plan.json"]}));
+//! let mut params = copilot::Params::default();
+//! assert!(Copilot::try_from(params.clone()).is_err());
+//! params.filename = Some("plan.json".into());
+//! assert!(Copilot::try_from(params).is_ok());
 //! ```
 //!
 //! ## Feature flags
@@ -44,7 +41,7 @@ mod records;
 mod tasks;
 mod values;
 
-pub use context::{Report, Resolved, TaskContext};
+pub use context::{Parameters, Report, TaskContext};
 pub use records::*;
 pub use tasks::*;
 pub use values::*;

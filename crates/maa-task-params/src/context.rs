@@ -2,13 +2,17 @@ use maa_types::{ClientType, TaskType};
 
 use crate::TaskParams;
 
-/// Task parameters after resolving inputs and paths, before applying the profile.
-pub trait Resolved {
+/// Task parameters supplied by a preset or task file.
+pub trait Parameters {
     /// The corresponding MaaCore task.
     const KIND: TaskType;
 
-    /// Supplies the profile settings accepted by this task.
-    fn inject(self, context: &TaskContext) -> TaskParams;
+    /// Builds a task with the profile settings it accepts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the combination of parameters is invalid.
+    fn build(self, context: &TaskContext) -> Result<TaskParams, &'static str>;
 }
 
 /// The settings of a profile that become parameters of tasks.
@@ -82,8 +86,8 @@ mod tests {
         }
     }
 
-    fn filled(context: &TaskContext, task: impl Resolved) -> Value {
-        json!(task.inject(context).as_params())
+    fn filled(context: &TaskContext, task: impl Parameters) -> Value {
+        json!(task.build(context).unwrap().as_params())
     }
 
     #[cfg(feature = "template")]
@@ -93,7 +97,7 @@ mod tests {
 
         use crate::{Fight, Template};
 
-        let template: fight::Template = serde_json::from_value(json!({"stage": "1-7"})).unwrap();
+        let template: fight::Params = serde_json::from_value(json!({"stage": "1-7"})).unwrap();
         let inputs = serde_json::from_value(json!({"times": {"default": 3}})).unwrap();
         let mut resolver = maa_question::Resolver::batch();
         let resolved = template
@@ -119,15 +123,14 @@ mod tests {
             "penguin_id": "p",
             "report_to_yituliu": true,
         });
-        assert_eq!(filled(&context, recruit::Resolved::default()), reports);
+        assert_eq!(filled(&context, recruit::Params::default()), reports);
         reports["client_type"] = json!("YoStarKR");
-        assert_eq!(filled(&context, fight::Resolved::default()), reports);
-        assert_eq!(filled(&context, mall::Resolved::default()), json!({}));
-        let copilot = copilot::Resolved::try_from(copilot::Template {
+        assert_eq!(filled(&context, fight::Params::default()), reports);
+        assert_eq!(filled(&context, mall::Params::default()), json!({}));
+        let copilot = copilot::Params {
             filename: Some("plan.json".into()),
             ..Default::default()
-        })
-        .unwrap();
+        };
         assert_eq!(filled(&context, copilot), json!({"filename": "plan.json"}));
     }
 
@@ -135,7 +138,7 @@ mod tests {
     fn disabled_settings_are_omitted() {
         let context = TaskContext::default();
         assert_eq!(
-            filled(&context, fight::Resolved::default()),
+            filled(&context, fight::Params::default()),
             json!({ "client_type": "Official", "server": "CN" })
         );
     }
@@ -144,10 +147,10 @@ mod tests {
     fn nothing_is_reported_without_a_report_server() {
         let context = context(ClientType::Txwy);
         assert_eq!(
-            filled(&context, fight::Resolved::default()),
+            filled(&context, fight::Params::default()),
             json!({ "client_type": "txwy" })
         );
-        assert_eq!(filled(&context, recruit::Resolved::default()), json!({}));
+        assert_eq!(filled(&context, recruit::Params::default()), json!({}));
     }
 
     #[test]
@@ -155,7 +158,7 @@ mod tests {
         let context = context(ClientType::Official);
         let mut context_with_ids = context.clone();
         context_with_ids.yituliu = context.penguin.clone();
-        let Value::Object(params) = filled(&context_with_ids, fight::Resolved::default()) else {
+        let Value::Object(params) = filled(&context_with_ids, fight::Params::default()) else {
             panic!("expected task parameters");
         };
         let mut filled: Vec<_> = params.keys().map(String::as_str).collect();

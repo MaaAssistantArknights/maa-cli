@@ -54,14 +54,14 @@ pub struct FightParams {
 }
 
 impl super::Preset for FightParams {
-    type Resolved = fight::Resolved;
+    type Params = fight::Params;
 
-    async fn into_resolved(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Resolved> {
+    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Params> {
         if self.expiring_medicine.is_some() {
             log::warn!("--expiring-medicine is deprecated; use --medicine-expire-days instead");
         }
 
-        Ok(fight::Resolved {
+        Ok(fight::Params {
             stage: Some(self.stage.unwrap_or_default()),
             dr_grandet: Some(self.dr_grandet),
             medicine: self.medicine,
