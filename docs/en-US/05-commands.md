@@ -139,6 +139,8 @@ These tasks also include detailed stats:
 - Recruitment: tags, rarity, and whether recruitment started for each slot
 - Integrated Strategies: exploration and investment counts
 
+Operator recognition shows only the number of recognized Operators by default. Add `-v` to log the full catalog and the progression of recognized Operators when the run ends. For a finished background run, use its ID, for example `maa watch 3 -v`. An incomplete scan cannot tell you which Operators you do not own.
+
 ## Logs
 
 By default, the terminal shows progress, drops, and other updates. Logs go to standard error and the task summary goes to standard output, so you can redirect them separately.

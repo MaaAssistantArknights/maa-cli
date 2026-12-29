@@ -2,7 +2,9 @@ use std::{fs::File, sync::Arc, time::Duration};
 
 use log::debug;
 use maa_executor::{Device, Error as DeviceError, Executor};
-use maa_run_types::{DeviceSpec, Outcome, Phase, RunEvent as Event, RunPlan, RunStatus, StopEnv};
+use maa_run_types::{
+    DeviceSpec, Outcome, Phase, RunError, RunEvent as Event, RunPlan, RunStatus, StopEnv,
+};
 use tokio::{
     select,
     sync::{mpsc, oneshot},
@@ -151,7 +153,7 @@ impl Queue {
         match status {
             Some(status) => runs.finish(run.id, status),
             None => {
-                let error = Some(DeviceError::Interrupted.to_string());
+                let error = Some(RunError::new(None, DeviceError::Interrupted.to_string()));
                 runs.abandon(run.id, Outcome::Failed, error);
             }
         }
@@ -217,7 +219,7 @@ impl Queue {
                 device.close().await;
             }
             Err(error) => {
-                let error = Some(error.to_string());
+                let error = Some(RunError::new(None, error.to_string()));
                 lock(&self.runs).abandon(run.id, Outcome::Failed, error);
             }
         }
@@ -273,19 +275,18 @@ async fn execute(
     plan: RunPlan,
     run: &mut Handle,
     runs: &SharedRuns,
-) -> Option<RunStatus> {
-    let mut status = RunStatus::new(&plan);
+) -> Option<Arc<RunStatus>> {
     let (execution, mut events) = device.run(plan).ok()?;
     let mut cancelled = false;
     loop {
         select! {
             event = events.recv() => {
                 let event = event?;
-                status.apply(&event);
+                let status = execution.status();
                 if matches!(event, Event::Phase(Phase::Finished(_))) {
                     return Some(status);
                 }
-                lock(runs).progress(run.id, &status, event);
+                lock(runs).progress(run.id, status, event);
             }
             () = run.cancelled(), if !cancelled => {
                 cancelled = true;

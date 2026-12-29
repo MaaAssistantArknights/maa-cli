@@ -619,6 +619,7 @@ fn daemon_of_another_version() {
         for (protocol, server, request) in [
             (PROTOCOL, old, Some(("run.submit", refused))),
             (PROTOCOL, old, Some(("run.list", json!({"result": []})))),
+            (1, "maa-cli/0.8.0-beta.2", None),
             (PROTOCOL + 1, current, None),
             (PROTOCOL, old, Some(("device.click", json!({"result": {}})))),
             // Disconnect before answering the last submission.
@@ -660,9 +661,14 @@ fn daemon_of_another_version() {
     assert!(output.status.success(), "{stderr}");
     assert!(stderr.contains("Using daemon maa-cli/0.0.0"), "{stderr}");
     // A local fallback would succeed because the game is already closed.
-    let stderr = sandbox.fail(&["closedown"]);
-    assert!(stderr.contains("daemon protocol"), "{stderr}");
-    assert!(stderr.contains("maa daemon restart"), "{stderr}");
+    for protocol in [1, PROTOCOL + 1] {
+        let stderr = sandbox.fail(&["closedown"]);
+        assert!(
+            stderr.contains(&format!("daemon protocol {protocol}")),
+            "{stderr}"
+        );
+        assert!(stderr.contains("maa daemon restart"), "{stderr}");
+    }
     let output = sandbox.maa(&["click", "640", "360"]);
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{stderr}");
@@ -1212,7 +1218,7 @@ esac
     let output = command(&["fight", "1-7"]).output().unwrap();
     let summary = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Some error occurred"), "{stderr}");
+    assert!(stderr.contains("Run failed"), "{stderr}");
     assert!(summary.contains("[Fight] "), "{summary}");
     assert!(summary.contains(" Error\n"), "{summary}");
     assert!(!sandbox.dir("closed").exists());
@@ -1249,6 +1255,13 @@ esac
     let list = sandbox.run(&["ps"]);
     assert!(list.contains("run daily"), "{list}");
     assert!(list.contains("Running: StartUp (1/"), "{list}");
+    let watch_log = sandbox.dir("watch_log");
+    let mut watch = command(&["watch", "1"])
+        .stdout(fs::File::create(&watch_log).unwrap())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for_log(&watch_log, "[Fight] Pending", &mut watch);
     assert_eq!(sandbox.run(&["cancel"]), "Cancelling run 1 (run daily)\n");
 
     let output = child.wait_with_output().unwrap();
@@ -1259,8 +1272,14 @@ esac
     let summary = String::from_utf8_lossy(&output.stdout);
     assert!(summary.contains(" Stopped\n"), "{summary}");
     assert!(summary.contains("Account 5678\n"), "{summary}");
-    assert!(summary.contains("[Fight] Unstarted\n"), "{summary}");
-    assert!(sandbox.run(&["watch", "1"]).ends_with(&*summary));
+    assert!(summary.contains("[Fight] Skipped\n"), "{summary}");
+    assert!(watch.wait().unwrap().success());
+    let output = fs::read_to_string(watch_log).unwrap();
+    assert_eq!(output.matches("Summary\n").count(), 1, "{output}");
+    assert!(output.ends_with(&*summary), "{output}");
+    let finished = sandbox.run(&["watch", "1"]);
+    assert!(!finished.contains("Progress\n"), "{finished}");
+    assert!(finished.ends_with(&*summary));
     assert!(!sandbox.dir("closed").exists());
 
     let output = command(&["closedown"]).output().unwrap();

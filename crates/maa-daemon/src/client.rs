@@ -10,7 +10,7 @@ use tokio::{
 };
 
 use crate::{
-    Notification, PROTOCOL, RunId, RunInfo, Submission,
+    Notification, PROTOCOL, RunId, RunInfo, RunSummary, Submission,
     protocol::{
         Answer, Click, Empty, Hello, HelloResult, Lagged, Run, Screenshot, ScreenshotResult,
         request,
@@ -92,7 +92,7 @@ impl Client {
 
     /// Returns all runs that have not finished and the last ones that have, in the order of their
     /// IDs.
-    pub async fn runs(&mut self) -> Result<Vec<RunInfo>> {
+    pub async fn runs(&mut self) -> Result<Vec<RunSummary>> {
         in_time(self.request("run.list", &Empty {})).await
     }
 
@@ -190,16 +190,14 @@ impl Client {
 
 /// A run in the daemon of another process.
 pub struct RemoteRun {
-    /// The state of the run when it was submitted or subscribed to.
+    /// The latest state received for this run.
     pub info: Arc<RunInfo>,
     client: Client,
-    finished: bool,
 }
 
 impl RemoteRun {
     fn new(client: Client, info: RunInfo) -> Self {
         Self {
-            finished: info.finished,
             info: Arc::new(info),
             client,
         }
@@ -219,12 +217,12 @@ impl RemoteRun {
     ///
     /// This method is cancel safe. No notification is lost if the future is dropped.
     pub async fn recv(&mut self) -> Result<Option<Notification>> {
-        while !self.finished {
+        while !self.info.status.phase.is_finished() {
             let message = self.client.receive().await?;
             return Ok(Some(match message.method.as_deref() {
                 Some("run.updated") => {
                     let info: Arc<RunInfo> = parse(message.params)?;
-                    self.finished = info.finished;
+                    self.info = info.clone();
                     Notification::Updated(info)
                 }
                 Some("run.message") => Notification::Message(parse(message.params)?),
@@ -293,7 +291,7 @@ mod tests {
         run.cancel().await.unwrap();
         let info = loop {
             if let Notification::Updated(info) = run.recv().await.unwrap().unwrap()
-                && info.finished
+                && info.status.phase.is_finished()
             {
                 break info;
             }
@@ -302,7 +300,7 @@ mod tests {
         assert!(run.recv().await.unwrap().is_none());
 
         let mut client = connect(dir).await;
-        assert_eq!(client.runs().await.unwrap(), [(*info).clone()]);
+        assert_eq!(client.runs().await.unwrap(), [info.summary()]);
         // Nothing happens any more in a run that has finished.
         let mut run = client.subscribe(1).await.unwrap();
         assert_eq!(run.info, info);

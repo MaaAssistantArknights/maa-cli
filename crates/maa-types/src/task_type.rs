@@ -1,60 +1,57 @@
-/// Available task type for MAA
-#[repr(u8)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum TaskType {
-    StartUp,
-    CloseDown,
-    Fight,
-    Recruit,
-    Infrast,
-    Mall,
-    Award,
-    Roguelike,
-    Copilot,
-    SSSCopilot,
-    ParadoxCopilot,
-    Depot,
-    OperBox,
-    Reclamation,
-    Custom,
-    SingleStep,
-    VideoRecognition,
-    SwitchTheme,
-    OperProgress,
-    StrongholdProtocol,
-}
-
-impl TaskType {
-    impl_enum_utils!(TaskType, 20, Self::StartUp);
-
-    impl_from_str_opt!();
-
-    pub const fn to_str(self) -> &'static str {
-        match self {
-            Self::StartUp => "StartUp",
-            Self::CloseDown => "CloseDown",
-            Self::Fight => "Fight",
-            Self::Recruit => "Recruit",
-            Self::Infrast => "Infrast",
-            Self::Mall => "Mall",
-            Self::Award => "Award",
-            Self::Roguelike => "Roguelike",
-            Self::Copilot => "Copilot",
-            Self::SSSCopilot => "SSSCopilot",
-            Self::ParadoxCopilot => "ParadoxCopilot",
-            Self::Depot => "Depot",
-            Self::OperBox => "OperBox",
-            Self::Reclamation => "Reclamation",
-            Self::Custom => "Custom",
-            Self::SingleStep => "SingleStep",
-            Self::VideoRecognition => "VideoRecognition",
-            Self::SwitchTheme => "SwitchTheme",
-            Self::OperProgress => "OperProgress",
-            Self::StrongholdProtocol => "StrongholdProtocol",
+/// Calls a macro with every task in discriminant order and the name of its
+/// optional result type. The result types are resolved by the consumer.
+#[macro_export]
+macro_rules! task_types {
+    ($callback:ident) => {
+        $callback! {
+            StartUp,
+            CloseDown,
+            Fight(FightDetail),
+            Recruit(RecruitDetail),
+            Infrast(InfrastDetail),
+            Mall,
+            Award,
+            Roguelike(RoguelikeDetail),
+            Copilot,
+            SSSCopilot,
+            ParadoxCopilot,
+            Depot(Depot),
+            OperBox(OperBox),
+            Reclamation,
+            Custom,
+            SingleStep,
+            VideoRecognition,
+            SwitchTheme,
+            OperProgress,
+            StrongholdProtocol,
         }
-    }
+    };
 }
+
+macro_rules! define_task_type {
+    ($($name:ident $(($detail:ident))?,)*) => {
+        /// Available task types for MaaCore.
+        #[repr(u8)]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        pub enum TaskType {
+            $($name,)*
+        }
+
+        impl TaskType {
+            impl_enum_utils!(TaskType, [$(stringify!($name)),*].len(), Self::StartUp);
+            impl_from_str_opt!();
+
+            pub const fn to_str(self) -> &'static str {
+                match self {
+                    $(Self::$name => stringify!($name),)*
+                }
+            }
+        }
+    };
+}
+
+task_types!(define_task_type);
 
 impl_unknown_error!(UnknownTaskType, TaskType, "task type");
 impl_from_str!(TaskType, UnknownTaskType);
@@ -81,9 +78,8 @@ mod tests {
 
     #[test]
     fn parse_accepted_spellings_and_errors() {
-        for (input, expected) in [
+        let names = [
             ("StartUp", TaskType::StartUp),
-            ("startup", TaskType::StartUp),
             ("CloseDown", TaskType::CloseDown),
             ("Fight", TaskType::Fight),
             ("Recruit", TaskType::Recruit),
@@ -91,7 +87,6 @@ mod tests {
             ("Mall", TaskType::Mall),
             ("Award", TaskType::Award),
             ("Roguelike", TaskType::Roguelike),
-            ("roguELike", TaskType::Roguelike),
             ("Copilot", TaskType::Copilot),
             ("SSSCopilot", TaskType::SSSCopilot),
             ("ParadoxCopilot", TaskType::ParadoxCopilot),
@@ -104,9 +99,13 @@ mod tests {
             ("SwitchTheme", TaskType::SwitchTheme),
             ("OperProgress", TaskType::OperProgress),
             ("StrongholdProtocol", TaskType::StrongholdProtocol),
-        ] {
+        ];
+        assert_eq!(TaskType::VARIANTS, names.map(|(_, kind)| kind));
+        for (input, expected) in names {
             assert_eq!(input.parse(), Ok(expected), "input: {input}");
+            assert_eq!(input.to_ascii_lowercase().parse(), Ok(expected));
         }
+        assert_eq!("roguELike".parse(), Ok(TaskType::Roguelike));
         for input in ["", "Unknown", "Fight "] {
             assert!(input.parse::<TaskType>().is_err(), "input: {input}");
         }

@@ -384,6 +384,18 @@ fn run_task(state: &State, messages: &Sender<(MessageKind, Value)>, offline: &Pa
                 sleep(Duration::from_millis(50));
                 std::process::abort();
             }
+            "offline" if params.get("account_name").is_some() => {
+                // StartUp handles the prompt without interrupting the login.
+                messages
+                    .send((
+                        SubTaskStart,
+                        json!({
+                            "taskchain": "StartUp", "subtask": "ProcessTask",
+                            "details": { "task": "OfflineConfirm" },
+                        }),
+                    ))
+                    .unwrap();
+            }
             "offline" if !offline.exists() => {
                 fs::write(offline, "").unwrap();
                 let send = |kind, mut details: Value| {

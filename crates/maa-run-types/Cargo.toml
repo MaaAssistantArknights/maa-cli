@@ -12,7 +12,7 @@ jiff = { workspace = true, features = ["serde"] }
 maa-callback = { workspace = true }
 maa-task-params = { workspace = true, optional = true }
 maa-types = { workspace = true, features = ["serde"] }
-serde = { workspace = true, features = ["derive"] }
+serde = { workspace = true, features = ["derive", "rc"] }
 schemars = { workspace = true, optional = true }
 
 [features]

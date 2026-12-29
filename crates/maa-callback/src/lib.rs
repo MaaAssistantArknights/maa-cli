@@ -36,7 +36,7 @@ pub use maa_types::{
 };
 pub use report::{ReportRequest, ReportTarget};
 use serde::{Deserialize, Deserializer, Serialize, de::IgnoredAny};
-pub use subtask::{ErrorDetails, Failure, Step, StepName, SubTask, SubTaskError, SubTaskInfo};
+pub use subtask::{ErrorDetails, Failure, Step, SubTask, SubTaskError};
 
 /// A [MaaCore callback](https://docs.maa.plus/en-us/protocol/callback-schema.html).
 pub enum Callback {
@@ -49,6 +49,8 @@ pub enum Callback {
         task_id: Option<AsstTaskId>,
         request: ReportRequest,
     },
+    /// A subtask notification that does not describe a new observation.
+    Ignored,
     /// The instance has been destroyed.
     Destroyed,
 }
@@ -93,10 +95,8 @@ pub enum EventKind {
     TaskChainExtraInfo(TaskChainInfo),
     TaskChainStopped,
     SubTaskError(SubTaskError),
-    SubTaskStart(SubTaskInfo),
-    SubTaskCompleted(SubTaskInfo),
+    Step(Step),
     SubTaskExtraInfo(ExtraInfo),
-    SubTaskStopped(SubTaskInfo),
     /// An unrecognized message ID or action.
     Unknown {
         kind: MessageKind,
@@ -133,53 +133,12 @@ impl Event {
         }
     }
 
-    /// Returns a process step only when it starts. A completion does not count twice.
-    pub fn process_step(&self) -> Option<&Step> {
-        if let EventKind::SubTaskStart(SubTaskInfo {
-            subtask: Some(SubTask::ProcessTask),
-            details,
-        }) = &self.kind
-        {
-            details.as_ref()
-        } else {
-            None
-        }
-    }
-
-    /// Returns the task name of a process step as it starts.
-    pub fn step_name(&self) -> Option<&StepName> {
-        self.process_step()?.task.as_ref()
-    }
-
-    /// Returns whether a regular or annihilation battle has started.
-    pub fn is_battle_start(&self) -> bool {
+    /// Whether MaaCore saw the offline prompt. Login handles this prompt itself.
+    pub fn offline_prompt(&self) -> bool {
         matches!(
-            self.step_name(),
-            Some(StepName::StartButton2 | StepName::AnnihilationConfirm)
+            self.kind,
+            EventKind::Step(Step::OfflinePrompt | Step::OfflinePromptAfterBattle)
         )
-    }
-
-    /// Returns the offline prompt, including the one dismissed during login.
-    pub fn offline_prompt(&self) -> Option<&StepName> {
-        let EventKind::SubTaskStart(info) = &self.kind else {
-            return None;
-        };
-        info.details.as_ref()?.task.as_ref().filter(|s| {
-            matches!(
-                s,
-                StepName::OfflineConfirm | StepName::OfflineConfirmAfterBattle
-            )
-        })
-    }
-
-    /// Returns whether the game went offline outside the login task.
-    pub fn is_game_offline(&self) -> bool {
-        self.offline_prompt().is_some()
-            && self
-                .task_chain
-                .as_deref()
-                .and_then(|name| name.parse().ok())
-                != Some(TaskType::StartUp)
     }
 }
 
@@ -243,10 +202,27 @@ impl Callback {
             }
             Id::TaskChainExtraInfo => return read(kind, text, EventKind::TaskChainExtraInfo),
             Id::SubTaskError => return read(kind, text, EventKind::SubTaskError),
-            Id::SubTaskStart => return read(kind, text, EventKind::SubTaskStart),
-            Id::SubTaskCompleted => return read(kind, text, EventKind::SubTaskCompleted),
+            Id::SubTaskStart => {
+                #[derive(Deserialize)]
+                #[serde(tag = "subtask")]
+                enum Start {
+                    ProcessTask {
+                        details: Details,
+                    },
+                    #[serde(other)]
+                    Other,
+                }
+                #[derive(Deserialize)]
+                struct Details {
+                    task: Step,
+                }
+                return read(kind, text, |start| match start {
+                    Start::ProcessTask { details } => Some(EventKind::Step(details.task)),
+                    Start::Other => None,
+                });
+            }
+            Id::SubTaskCompleted | Id::SubTaskStopped => return Ok(Self::Ignored),
             Id::SubTaskExtraInfo => return read(kind, text, EventKind::SubTaskExtraInfo),
-            Id::SubTaskStopped => return read(kind, text, EventKind::SubTaskStopped),
             Id::InternalError => EventKind::InternalError,
             Id::TaskChainStart => EventKind::TaskChainStart,
             Id::TaskChainCompleted => EventKind::TaskChainCompleted,
@@ -269,13 +245,18 @@ struct Envelope<T> {
     body: Option<T>,
 }
 
-fn read<'de, T: Deserialize<'de>>(
+fn read<'de, T: Deserialize<'de>, K: Into<Option<EventKind>>>(
     kind: MessageKind,
     text: &'de str,
-    wrap: impl FnOnce(T) -> EventKind,
+    wrap: impl FnOnce(T) -> K,
 ) -> serde_json::Result<Callback> {
     let data: Envelope<T> = serde_json::from_str(text)?;
-    let payload = data.body.map_or(EventKind::Malformed(kind), wrap);
+    let Some(payload) = data
+        .body
+        .map_or(Some(EventKind::Malformed(kind)), |body| wrap(body).into())
+    else {
+        return Ok(Callback::Ignored);
+    };
     let payload = match payload {
         EventKind::ConnectionInfo(ConnectionInfo::Unknown)
         | EventKind::SubTaskExtraInfo(ExtraInfo::Unknown)
@@ -300,10 +281,6 @@ fn read<'de, T: Deserialize<'de>>(
         EventKind::TaskChainExtraInfo(TaskChainInfo {
             what: Some(TaskChainAction::RoutingRestart),
             node_cost: None,
-        }) => EventKind::Malformed(kind),
-        EventKind::SubTaskStart(SubTaskInfo {
-            subtask: Some(SubTask::ProcessTask),
-            details: None | Some(Step { task: None, .. }),
         }) => EventKind::Malformed(kind),
         EventKind::SubTaskExtraInfo(ExtraInfo::RecruitResult { level, .. }) if level > 6 => {
             EventKind::Malformed(kind)
@@ -339,30 +316,35 @@ mod tests {
     }
 
     #[test]
-    fn process_steps_keep_their_names_and_phase() {
+    fn only_process_starts_become_steps() {
         use MessageKind::{SubTaskCompleted, SubTaskStart, SubTaskStopped};
 
         let step = |name| {
             format!(r#"{{"taskid":7,"subtask":"ProcessTask","details":{{"task":"{name}"}}}}"#)
         };
-        let start = |name| event(SubTaskStart, &step(name));
-        assert!(start("StartButton2").is_battle_start());
-        assert!(start("AnnihilationConfirm").is_battle_start());
-        assert!(!start("UseMedicine").is_battle_start());
-        let other = start("NewStep");
-        assert_eq!(other.task_id, Some(7));
-        assert_eq!(
-            other.step_name(),
-            Some(&StepName::Unknown("NewStep".into()))
-        );
-
+        for (name, expected) in [
+            ("StartButton2", Step::BattleStarted),
+            ("AnnihilationConfirm", Step::BattleStarted),
+            ("EndOfAction", Step::BattleSettled),
+            ("EndOfActionAnnihilation", Step::BattleSettled),
+            ("MissionFailedFlag", Step::MissionFailed),
+            ("MissionFailedFlag2", Step::ExplorationFailed),
+            ("NewStep", Step::Unknown("NewStep".into())),
+        ] {
+            let decoded = event(SubTaskStart, &step(name));
+            assert_eq!(decoded.task_id, Some(7));
+            assert_eq!(decoded.kind, EventKind::Step(expected));
+        }
         let raw = step("StartButton2");
-        let completed = event(SubTaskCompleted, &raw);
-        let stopped = event(SubTaskStopped, &raw);
-        assert!(matches!(completed.kind, EventKind::SubTaskCompleted(_)));
-        assert!(matches!(stopped.kind, EventKind::SubTaskStopped(_)));
-        assert!(completed.process_step().is_none());
-        assert!(stopped.process_step().is_none());
+        let encoded = serde_json::to_value(event(SubTaskStart, &raw)).unwrap();
+        assert_eq!(encoded["data"], "battle_started");
+        for id in [SubTaskCompleted, SubTaskStopped] {
+            assert!(matches!(Callback::decode(id, &raw), Ok(Callback::Ignored)));
+        }
+        assert!(matches!(
+            Callback::decode(SubTaskStart, &raw.replace("ProcessTask", "Other")),
+            Ok(Callback::Ignored)
+        ));
         let missing = event(SubTaskStart, r#"{"subtask":"ProcessTask","details":{}}"#);
         assert_eq!(missing.kind, EventKind::Malformed(SubTaskStart));
     }

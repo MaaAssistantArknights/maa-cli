@@ -110,11 +110,10 @@ struct RunInfo {
     id: RunId,                     // 从 1 开始递增的整数，Daemon 重启后重新计数
     name: String,
     device: String,                // 设备目录名
-    finished: bool,
     client: String,                // 提交者的名称和版本
     submitted_at: Timestamp,
     waiting: Option<Waiting>,      // None 表示没有在等待其他运行或程序
-    status: RunStatus,
+    status: Arc<RunStatus>,
 }
 
 enum Waiting {
@@ -123,7 +122,9 @@ enum Waiting {
 }
 ```
 
-`RunInfo`、`RunStatus` 和 `RunMessage` 由 [maa-run-types](../maa-run-types/SPEC.md) 提供。任务状态和运行结局见 `maa-executor` 的 SPEC 第 6 节。`finished` 为 `true` 时，`status` 的 `phase` 为 `Phase::Finished`，`RunInfo` 不再改变。
+`RunInfo`、`RunStatus` 和 `RunMessage` 由 [maa-run-types](../maa-run-types/SPEC.md) 提供。任务状态和运行结局见 `maa-executor` 的 SPEC 第 6 节。当 `status.phase` 为 `Phase::Finished` 时，运行已经结束，`RunInfo` 不再改变。
+
+`RunSummary` 只包含 `id`、`name`、`device`、`submitted_at`、`waiting`、`phase` 和 `task`。当前任务 `task` 包含名称 `name`、从 1 开始的序号 `index` 和任务总数 `total`，跨会话计数并包含登录。没有正在执行的任务时，`task` 为 `null`。要查看完整结果，使用 `run.subscribe`。
 
 ### 执行过程
 
@@ -183,18 +184,18 @@ flowchart LR
 
 ### 消息
 
-消息使用 JSON-RPC 2.0，每行一条，最长 32 MiB，超过时连接断开。例如：
+消息使用 JSON-RPC 2.0，每行一条。单条请求最长 32 MiB，超过时连接断开。
 
 ```json
-{"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol": 1, "client": "maa-cli/0.8.0"}}
-{"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "server": "maa-cli/0.8.0"}}
+{"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol": 2, "client": "maa-cli/0.8.0"}}
+{"jsonrpc": "2.0", "id": 1, "result": {"protocol": 2, "server": "maa-cli/0.8.0"}}
 {"jsonrpc": "2.0", "id": 2, "method": "run.cancel", "params": {"id": 3}}
 {"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "there is no run 3", "data": "not_found"}}
 ```
 
 Rust 类型按以下规则转换为 JSON：
 
-- 字段名不变，只有 `kind` 写为 `type`。
+- 任务参数使用 `type` 标识任务类型。任务状态中的类型和结果由 [TaskDetail](../maa-run-types/SPEC.md#运行进度) 表示。
 - 枚举的值使用小写字母和下划线，例如 `"queue"` 和 `{"finished": "succeeded"}`。来自 MaaCore 和其他产品的名称保持不变，例如 `"Fight"` 和 `"Waydroid"`。
 - 时间使用 RFC 3339 格式。
 
@@ -206,7 +207,7 @@ Rust 类型按以下规则转换为 JSON：
 | --- | --- | --- | --- |
 | `hello` | `protocol`、`client` | `protocol`、`server` | 交换协议版本，必须是连接上的第一条消息 |
 | `run.submit` | `Submission` | `RunInfo` | 提交运行，并订阅它 |
-| `run.list` | | `RunInfo` 的数组 | 按编号列出排队、执行中和最近结束的运行 |
+| `run.list` | | `RunSummary` 的数组 | 按编号列出排队、执行中和最近结束的运行 |
 | `run.subscribe` | `id` | `RunInfo` | 返回当前状态，并订阅之后的通知 |
 | `run.cancel` | `id` | `{}` | 请求取消，立即返回 |
 | `device.screenshot` | `device` | `png`，Base64 编码 | 截图 |
@@ -216,7 +217,7 @@ Rust 类型按以下规则转换为 JSON：
 
 ### 协议版本
 
-`protocol` 是 `u32` 类型的整数，当前为 1，只在修改不兼容时递增。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
+`protocol` 是 `u32` 类型的整数，当前为 2，只在修改不兼容时递增。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
 
 接口为实验性，协议版本可能随任何一次发布递增。消息格式（每行一条 JSON-RPC 2.0 消息）和 `hello` 的格式保持不变，以便两端判断协议是否兼容。`hello` 的参数为 `protocol: u32`、`client: String`，结果为 `protocol: u32`、`server: String`。
 
@@ -227,17 +228,19 @@ Rust 类型按以下规则转换为 JSON：
 | 通知 | 内容 | 用途 |
 | --- | --- | --- |
 | `run.updated` | 完整的 `RunInfo` | 状态、掉落等详情或错误改变时发送 |
-| `run.message` | `RunMessage`，包含 `id`、`at` 和 `message` | 显示日志 |
+| `run.message` | `RunMessage`，包含 `id` 和 `event` | 显示日志 |
 | `run.lagged` | `id`、`count` | 有 `count` 条消息因读取缓慢而没有发送 |
 
-`run.message` 的 `at` 是从 0 开始的会话和任务位置，消息不属于特定任务时为 `null`。`message` 是 Worker 转发的 `maa_callback::Event`。以下通知表示运行 3 的首个任务开始。
+`run.message` 中的 `event` 是执行器发出的 `RunEvent`。其中 `task` 表示任务状态变化，`logged_in_again` 表示重登成功，`phase` 只在进入 `finishing` 时发送，`message` 携带步骤、连接信息等实时消息。失败原因从 `RunInfo.status.errors` 读取。
+
+`task.at` 和 `message.at` 中的会话和任务位置从 0 开始。不属于特定任务的消息中，`message.at` 为 `null`。以下通知表示运行 3 的首个任务开始。
 
 ```json
-{"jsonrpc":"2.0","method":"run.message","params":{"id":3,"at":{"session":0,"task":0},"message":{"task_id":7,"task_chain":"Fight","type":"task_chain_start"}}}
+{"jsonrpc":"2.0","method":"run.message","params":{"id":3,"event":{"task":{"at":{"session":0,"task":0},"state":"running","time":"2026-12-29T10:00:00Z"}}}}
 ```
 
 - 通知在 `run.submit` 或 `run.subscribe` 的结果之后开始，两者之间没有遗漏。订阅之前的消息不补发。
-- 结果中的 `finished` 为 `true` 时没有订阅，也没有通知。否则最后一条通知是 `finished` 为 `true` 的 `run.updated`。
+- 如果结果中的 `status.phase` 已包含 `finished`，则没有后续通知。否则最后一条通知为带有最终结局的 `run.updated`。
 - 客户端以提交或订阅返回的 `RunInfo` 和之后的 `run.updated` 为准。`run.message` 仅供展示，不包含回调原文和上报请求。
 - 客户端读取缓慢时，`run.updated` 只发送最新的一条，`run.message` 从最早的开始丢弃。Daemon 不因此断开连接，因为断开连接可能取消该客户端提交的运行。
 

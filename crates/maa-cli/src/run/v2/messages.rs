@@ -1,9 +1,12 @@
 //! Display local and subscribed MaaCore events in the same way.
 
 use log::{Level, log, trace};
-use maa_run_types::callback::{
-    ConnectionInfo, Event, EventKind, ExtraInfo, Failure, Resolution, StepName, SubTask,
-    SubTaskError, TaskChainAction, TaskChainInfo,
+use maa_run_types::{
+    ItemDrop,
+    callback::{
+        ConnectionInfo, Event, EventKind, ExtraInfo, Failure, Resolution, Step, SubTask,
+        SubTaskError, TaskChainAction, TaskChainInfo,
+    },
 };
 
 pub fn log(message: &Event) {
@@ -17,7 +20,6 @@ fn describe(event: &Event) -> Option<(Level, String)> {
     use EventKind::*;
     use Level::*;
 
-    let task = event.task_chain.as_deref().unwrap_or("Task");
     let why = event.why.as_deref().filter(|why| !why.is_empty());
     Some(match &event.kind {
         InternalError => (Error, "MaaCore internal error".into()),
@@ -26,14 +28,6 @@ fn describe(event: &Event) -> Option<(Level, String)> {
             None => "InitializationError".into(),
         }),
         ConnectionInfo(info) => return describe_connection(info, why),
-        AllTasksCompleted { .. } => (Info, "AllTasksCompleted".into()),
-        TaskChainStart => (Info, format!("{task} Start")),
-        TaskChainCompleted => (Info, format!("{task} Completed")),
-        TaskChainStopped => (Warn, format!("{task} Stopped")),
-        TaskChainError { error } => (Error, match error.as_deref().or(why) {
-            Some(reason) => format!("{task} Error: {reason}"),
-            None => format!("{task} Error"),
-        }),
         TaskChainExtraInfo(TaskChainInfo {
             what: Some(TaskChainAction::RoutingRestart),
             node_cost: Some(node_cost),
@@ -48,14 +42,10 @@ fn describe(event: &Event) -> Option<(Level, String)> {
                 format!("Restarting exploration: {reason} (node cost {node_cost})"),
             )
         }
-        SubTaskStart(_) => return describe_step(event),
+        Step(step) => return describe_step(step),
         SubTaskError(error) => return describe_failure(error, why),
         SubTaskExtraInfo(info) => return describe_extra(info, why),
-        TaskChainExtraInfo(_)
-        | SubTaskCompleted(_)
-        | SubTaskStopped(_)
-        | Unknown { .. }
-        | Malformed(_) => return None,
+        _ => return None,
     })
 }
 
@@ -83,49 +73,36 @@ fn describe_failure(error: &SubTaskError, why: Option<&str>) -> Option<(Level, S
     Some((Level::Error, text))
 }
 
-fn describe_step(event: &Event) -> Option<(Level, String)> {
+fn describe_step(step: &Step) -> Option<(Level, String)> {
     use Level::*;
-    use StepName::*;
+    use Step::*;
 
-    if event.is_game_offline() {
-        return Some((
-            Warn,
-            if event.offline_prompt() == Some(&OfflineConfirmAfterBattle) {
-                "GameOffline after battle".into()
-            } else {
-                "GameOffline".into()
-            },
-        ));
-    }
-    if event.is_battle_start() {
-        return Some((Info, "Mission started".into()));
-    }
-    let step = event.process_step()?;
-    Some(match step.task.as_ref()? {
-        StoneConfirm => (Info, format!("Use {} stones", step.exec_times?)),
-        AbandonAction => (Warn, "PRTS error".into()),
-        RecruitRefreshConfirm => (Info, "Refresh Tags".into()),
-        RecruitConfirm => (Info, "Recruit".into()),
-        InfrastDormDoubleConfirmButton => (Warn, "InfrastDormDoubleConfirmed".into()),
-        StartExplore => (
-            Info,
-            format!("Start exploration {} times", step.exec_times?),
-        ),
-        ExitThenAbandon => (Info, "Exploration Abandoned".into()),
-        ExitThenConfirm => (Info, "ExplorationConfirmed".into()),
-        GamePass => (Info, "RoguelikeGamePass".into()),
-        MissionCompletedFlag => (Info, "MissionCompleted".into()),
-        MissionFailedFlag => (Info, "MissionFailed".into()),
-        StageTraderEnter => (Info, "StageTraderEnter".into()),
-        StageSafeHouseEnter => (Info, "StageSafeHouseEnter".into()),
-        StageCombatOpsEnter | StageCombatDpsEnter => (Info, "StageCombatOpsEnter".into()),
-        StageEmergencyOps | StageEmergencyDps => (Info, "EmergencyOpsEnter".into()),
-        StageDreadfulFoe | StageDreadfulFoe5Enter => (Info, "DreadfulFoe".into()),
-        StageTraderInvestSystemFull => (Warn, "TraderInvestSystemFull".into()),
-        StageTraderSpecialShoppingAfterRefresh => (Info, "RoguelikeSpecialItemBought".into()),
-        BattleStartAll => (Info, "MissionStart".into()),
-        _ => return None,
-    })
+    let (level, text) = match step {
+        OfflinePrompt => (Warn, "Game offline"),
+        OfflinePromptAfterBattle => (Warn, "Game offline after battle"),
+        BattleStarted => (Info, "Mission started"),
+        StoneUsed => (Info, "Used one Originium"),
+        AutoDeployFailed => (Warn, "Auto deploy failed"),
+        TagsRefreshed => (Info, "Refresh Tags"),
+        Recruited => (Info, "Recruit"),
+        DormAssignmentConfirmed => (Warn, "Dormitory assignment confirmed"),
+        ExplorationStarted => (Info, "Start exploration"),
+        ExplorationAbandoned => (Info, "Exploration abandoned"),
+        ExplorationExited => (Info, "Exploration ended"),
+        ExplorationPassed => (Info, "Exploration passed"),
+        MissionCompleted => (Info, "Mission completed"),
+        MissionFailed => (Info, "Mission failed"),
+        TraderEntered => (Info, "Entered trader"),
+        SafeHouseEntered => (Info, "Entered safe house"),
+        CombatEntered => (Info, "Entered combat"),
+        EmergencyEntered => (Info, "Entered emergency operation"),
+        BossEntered => (Info, "Entered boss stage"),
+        InvestmentFull => (Warn, "Investment limit reached"),
+        SpecialItemBought => (Info, "Special item purchased"),
+        MissionStarted => (Info, "Mission started"),
+        BattleSettled | AbandonmentConfirmed | ExplorationFailed | Unknown(_) => return None,
+    };
+    Some((level, text.into()))
 }
 
 fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)> {
@@ -150,11 +127,8 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
             ..
         } => (Info, format!("Current sanity: {current}/{max}")),
         StageDrops { drops, .. } => {
-            let items: Vec<_> = drops
-                .iter()
-                .map(|item| format!("{} × {}", item.item_name, item.quantity))
-                .collect();
-            (Info, format!("Drops: {}", join(&items)))
+            let items = ItemDrop::collect(drops);
+            (Info, format!("Drops: {}", ItemDrop::display(&items)))
         }
         RecruitSpecialTag { tag, .. } => (Info, format!("RecruitingTips: {tag}")),
         RecruitResult { level, tags, .. } => {
@@ -208,7 +182,7 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
         ),
         OperBoxInfo(result) => (
             Info,
-            format!("OperBox: {}", serde_json::to_string_pretty(result).ok()?),
+            format!("OperBox: {} operators", result.own_opers.len()),
         ),
         ExceededLimit {
             task,
@@ -216,7 +190,7 @@ fn describe_extra(info: &ExtraInfo, why: Option<&str>) -> Option<(Level, String)
             max_times,
         } => (
             Debug,
-            format!("{task:?} reached its execution limit ({exec_times}/{max_times})"),
+            format!("{task} reached its execution limit ({exec_times}/{max_times})"),
         ),
         _ => return None,
     })
@@ -283,7 +257,7 @@ fn join(names: &[String]) -> String {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use log::Level::*;
-    use maa_run_types::callback::{DropItem, ErrorDetails, MessageKind, Step, SubTaskInfo};
+    use maa_run_types::callback::{DropItem, ErrorDetails, MessageKind};
 
     use super::*;
 
@@ -301,23 +275,8 @@ mod tests {
 
     #[test]
     fn task_messages() {
-        use EventKind::{
-            InternalError, TaskChainError, TaskChainExtraInfo, TaskChainStart, TaskChainStopped,
-        };
+        use EventKind::{InternalError, TaskChainExtraInfo};
 
-        let fight = |kind| Event {
-            task_chain: Some("Fight".into()),
-            ..Event::new(kind)
-        };
-        check(&fight(TaskChainStart), Info, "Fight Start");
-        check(&fight(TaskChainStopped), Warn, "Fight Stopped");
-        check(&fight(TaskChainError { error: None }), Error, "Fight Error");
-        let error = Some("OutOfMemory".into());
-        check(
-            &fight(TaskChainError { error }),
-            Error,
-            "Fight Error: OutOfMemory",
-        );
         check(&Event::new(InternalError), Error, "MaaCore internal error");
 
         let route = TaskChainExtraInfo(TaskChainInfo {
@@ -346,28 +305,15 @@ mod tests {
 
     #[test]
     fn step_messages() {
-        use StepName::*;
-
-        let step = |task| {
-            Event::new(EventKind::SubTaskStart(SubTaskInfo {
-                subtask: Some(SubTask::ProcessTask),
-                details: Some(Step {
-                    task: Some(task),
-                    exec_times: None,
-                    max_times: None,
-                }),
-            }))
-        };
-        check(&step(StartButton2), Info, "Mission started");
-        for (task, text) in [
-            (OfflineConfirm, "GameOffline"),
-            (OfflineConfirmAfterBattle, "GameOffline after battle"),
-        ] {
-            let mut event = step(task);
-            check(&event, Warn, text);
-            event.task_chain = Some("StartUp".into());
-            assert_eq!(describe(&event), None);
-        }
+        let step = |step| Event::new(EventKind::Step(step));
+        check(&step(Step::BattleStarted), Info, "Mission started");
+        check(&step(Step::OfflinePrompt), Warn, "Game offline");
+        check(
+            &step(Step::OfflinePromptAfterBattle),
+            Warn,
+            "Game offline after battle",
+        );
+        assert_eq!(describe(&Event::new(EventKind::TaskChainCompleted)), None);
     }
 
     #[test]
@@ -396,6 +342,7 @@ mod tests {
         use ExtraInfo::*;
 
         let show = |info, text| check(&Event::new(EventKind::SubTaskExtraInfo(info)), Info, text);
+        show(OperBoxInfo(Default::default()), "OperBox: 0 operators");
         let account_name = "1234".into();
         show(AccountSwitch { account_name }, "Switched to account 1234");
         show(
@@ -423,7 +370,7 @@ mod tests {
             stats: vec![],
             drops,
         };
-        show(drops(vec![item]), "Drops: LMD × 240");
+        show(drops(vec![item.clone(), item]), "Drops: LMD × 480");
         show(drops(vec![]), "Drops: none");
         let tags = vec!["Healing".into(), "Support".into()];
         show(

@@ -2,7 +2,7 @@ use maa_task_params::TaskParams;
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
-use crate::{DeviceSpec, Phase, RunStatus, SessionStatus, TaskPosition, TaskStatus};
+use crate::{DeviceSpec, Phase, RunStatus, SessionStatus, TaskDetail, TaskPosition, TaskStatus};
 
 /// The complete `params` of a daemon's `run.submit` request.
 ///
@@ -74,12 +74,18 @@ impl RunStatus {
                 .login
                 .iter()
                 .map(|_| TaskStatus::new(None, TaskType::StartUp));
-            let tasks = session
-                .tasks
-                .iter()
-                .map(|task| TaskStatus::new(task.name.clone(), task.params.kind()));
+            let tasks = session.tasks.iter().map(|task| {
+                let mut status = TaskStatus::new(task.name.clone(), task.params.kind());
+                if let (TaskParams::Fight(params), TaskDetail::Fight(detail)) =
+                    (&task.params, &mut status.detail)
+                {
+                    detail.target = params.times.map(|n| n.get().cast_unsigned());
+                }
+                status
+            });
             SessionStatus {
                 name: session.name.clone(),
+                relogins: 0,
                 tasks: login.chain(tasks).collect(),
             }
         });
@@ -209,7 +215,7 @@ mod tests {
             login,
             tasks: tasks.iter().copied().map(task).collect(),
         };
-        let plan = RunPlan {
+        let mut plan = RunPlan {
             sessions: vec![
                 session(
                     "a",
@@ -227,7 +233,14 @@ mod tests {
                 deployment_with_pause: false,
             },
         };
+        let TaskParams::Fight(fight) = &mut plan.sessions[0].tasks[0].params else {
+            unreachable!()
+        };
+        fight.times = Some(20.try_into().unwrap());
         let status = RunStatus::new(&plan);
+        assert!(
+            matches!(&status.sessions[0].tasks[1].detail, TaskDetail::Fight(detail) if detail.target == Some(20))
+        );
         assert!(!json!(status).to_string().contains("secret"));
         assert_eq!(status.phase, Phase::Waiting);
         let names: Vec<_> = status
@@ -244,6 +257,20 @@ mod tests {
         ]);
         let mut tasks = status.sessions.iter().flat_map(|session| &session.tasks);
         assert!(tasks.all(|task| task.state == TaskState::Pending));
+    }
+
+    #[test]
+    fn task_names_and_results_match_the_core_types() {
+        for kind in TaskType::VARIANTS {
+            let params = task(kind).params;
+            let result = TaskDetail::new(kind);
+            assert_eq!(params.kind(), kind);
+            assert_eq!(result.kind(), kind);
+            let name = kind.to_str();
+            assert_eq!(json!(params)["type"], name);
+            let detail = json!(result);
+            assert!(detail == name || detail.get(name).is_some(), "{detail}");
+        }
     }
 
     #[test]

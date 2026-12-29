@@ -11,7 +11,7 @@ use tokio::{
 };
 
 use crate::{
-    Daemon, Listener, Notifications, Result, RunId, RunInfo, Submission, SubmittedRun,
+    Daemon, Listener, Notifications, Result, RunId, RunInfo, RunSummary, Submission, SubmittedRun,
     protocol::{
         Click, Empty, Hello, HelloResult, INVALID_REQUEST, MAX_LENGTH, METHOD_NOT_FOUND,
         PARSE_ERROR, PROTOCOL, Request, RpcError, Run, Screenshot, ScreenshotResult, notification,
@@ -259,9 +259,14 @@ impl Connection {
         })
     }
 
-    fn list(&self, request: &Request) -> Result<Vec<Arc<RunInfo>>, RpcError> {
+    fn list(&self, request: &Request) -> Result<Vec<RunSummary>, RpcError> {
         let Empty {} = request.params()?;
-        Ok(self.daemon.list())
+        Ok(self
+            .daemon
+            .list()
+            .iter()
+            .map(|info| info.summary())
+            .collect())
     }
 
     fn cancel(&self, request: &Request) -> Result<Empty, RpcError> {
@@ -380,7 +385,9 @@ mod tests {
             let mut notifications = Vec::new();
             loop {
                 let notification = self.receive().await.unwrap();
-                let finished = notification["params"]["finished"] == true;
+                let finished = notification
+                    .pointer("/params/status/phase/finished")
+                    .is_some();
                 notifications.push(notification);
                 if finished {
                     return notifications;
@@ -419,26 +426,37 @@ mod tests {
         let mut client = server.client().await;
         let submission = server.submission("x");
         let run = client.request("run.submit", submission).await.unwrap();
-        assert_eq!((&run["id"], &run["finished"]), (&json!(1), &json!(false)));
+        assert_eq!(run["id"], 1);
+        assert_eq!(run["status"]["phase"], "waiting");
         assert_eq!(run["client"], "test/1.0");
         let notifications = client.follow().await;
         let last = notifications.last().unwrap();
         assert_eq!(last["method"], "run.updated");
         assert_eq!(outcome(&last["params"]), "succeeded");
-        let message = notifications
+        let tasks: Vec<_> = notifications
             .iter()
-            .find(|notification| notification["method"] == "run.message")
-            .unwrap();
-        assert_eq!(
-            message["params"],
-            json!({
-                "id": 1, "at": {"session": 0, "task": 0}, "message": {"type":"task_chain_start", "task_id":2, "task_chain":"Custom"}
-            })
-        );
+            .filter_map(|notification| notification.pointer("/params/event/task"))
+            .collect();
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(tasks[0]["state"], "running");
+        assert_eq!(tasks[1]["state"], "succeeded");
+        for task in tasks {
+            assert_eq!(task["at"], json!({"session": 0, "task": 0}));
+            assert!(task["time"].is_string());
+        }
+        for notification in notifications
+            .iter()
+            .filter(|n| n["method"] == "run.message")
+        {
+            assert_eq!(notification["params"]["id"], 1);
+        }
 
         // Another client can see it, but receives no more notifications.
         let mut other = server.client().await;
-        assert_eq!(other.list().await, [last["params"].clone()]);
+        let summary = other.list().await.pop().unwrap();
+        assert_eq!(summary["phase"]["finished"], "succeeded");
+        assert_eq!(summary["id"], 1);
+        assert!(summary.get("status").is_none());
         let run = other.request("run.subscribe", json!({"id": 1})).await;
         assert_eq!(run.unwrap(), last["params"]);
         server.stop().await;
@@ -457,18 +475,20 @@ mod tests {
         let mut other = server.client().await;
         for client in [&mut observer, &mut other] {
             let run = client.request("run.subscribe", json!({"id": 1})).await;
-            assert_eq!(run.unwrap()["finished"], false);
+            assert!(run.unwrap().pointer("/status/phase/finished").is_none());
         }
         client.wait_for_task().await;
         // Only the one that has submitted them matters.
         drop(other);
-        assert_eq!(observer.list().await[0]["finished"], false);
+        assert_eq!(observer.list().await[0]["phase"], "running");
         drop(client);
         let last = observer.follow().await.pop().unwrap();
         assert_eq!(outcome(&last["params"]), "cancelled");
         let runs = observer.list().await;
         assert_eq!(
-            runs.iter().map(outcome).collect::<Vec<_>>(),
+            runs.iter()
+                .map(|r| r["phase"]["finished"].as_str().unwrap())
+                .collect::<Vec<_>>(),
             ["cancelled"; 2]
         );
         server.stop().await;
@@ -496,7 +516,7 @@ mod tests {
     async fn other_version_of_the_protocol() {
         let server = Server::start();
         let mut client = server.connect().await;
-        client.hello(PROTOCOL + 1).await;
+        client.hello(1).await;
         for method in [
             "run.list",
             "run.cancel",

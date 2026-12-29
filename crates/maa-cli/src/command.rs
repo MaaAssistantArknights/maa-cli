@@ -186,9 +186,10 @@ pub(crate) enum Command {
     Schedule(ScheduleCommand),
     /// List the active and most recent runs of the daemon
     Ps,
-    /// Show the progress of a run of the daemon until it ends, and then its summary
+    /// Show the current progress of a run and follow it until it ends
     ///
-    /// Ctrl-C only ends this command, and the run goes on.
+    /// For a finished run, show its summary and any errors. Ctrl-C stops watching
+    /// without cancelling the run.
     Watch {
         /// The ID of the run, which can be omitted if only one is active
         id: Option<RunId>,

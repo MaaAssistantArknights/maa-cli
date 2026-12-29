@@ -1,46 +1,166 @@
 use std::fmt;
 
-use maa_callback::{Event, EventKind, ExtraInfo, StepName};
+use maa_callback::{DropItem, Event, EventKind, ExtraInfo};
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
-use crate::{Facility, Room};
+use crate::{Depot, Facility, OperBox, Room};
 
-/// The results of a task, collected from the messages of MaaCore.
-///
-/// They add up over all attempts if the task is continued after the game has gone offline.
-///
-/// The [`Display`](fmt::Display) implementation writes the lines for the summary of a run, each
-/// ending with a line break. It writes nothing if there are no results yet.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum TaskDetail {
-    Fight(FightDetail),
-    Recruit(RecruitDetail),
-    Infrast(InfrastDetail),
-    Roguelike(RoguelikeDetail),
+macro_rules! task_details {
+    ($($kind:ident $(($detail:ident))?,)*) => {
+        /// The kind of task and the results it has reported across all attempts.
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        pub enum TaskDetail {
+            $($kind $(($detail))?,)*
+        }
+
+        impl TaskDetail {
+            /// Creates a task with no results yet.
+            pub fn new(kind: TaskType) -> Self {
+                match kind {
+                    $(TaskType::$kind => Self::$kind $(($detail::default()))?,)*
+                }
+            }
+
+            /// Returns the task type.
+            pub fn kind(&self) -> TaskType {
+                match self {
+                    $(Self::$kind { .. } => TaskType::$kind,)*
+                }
+            }
+        }
+    };
 }
 
+maa_types::task_types!(task_details);
+
 impl TaskDetail {
-    /// Creates empty results, or returns `None` if MaaCore reports nothing worth collecting for
-    /// this type of task.
-    pub fn new(kind: TaskType) -> Option<Self> {
-        match kind {
-            TaskType::Fight => Some(Self::Fight(FightDetail::default())),
-            TaskType::Recruit => Some(Self::Recruit(RecruitDetail::default())),
-            TaskType::Infrast => Some(Self::Infrast(InfrastDetail::default())),
-            TaskType::Roguelike => Some(Self::Roguelike(RoguelikeDetail::default())),
-            _ => None,
-        }
+    /// Incorporates a message from the task.
+    pub fn update(&mut self, message: &Event) {
+        Self::update_with(message, |_| Some(self));
     }
 
-    /// Adds what a message of the task reports.
-    pub fn update(&mut self, message: &Event) {
-        match self {
-            Self::Fight(detail) => detail.update(message),
-            Self::Recruit(detail) => detail.update(message),
-            Self::Infrast(detail) => detail.update(message),
-            Self::Roguelike(detail) => detail.update(message),
+    // Borrow the detail only when a message contributes to a result. Borrowing it mutably
+    // can copy the entire run if a subscriber still holds the previous snapshot.
+    pub(crate) fn update_with<'a>(
+        message: &Event,
+        get: impl FnOnce(TaskType) -> Option<&'a mut Self>,
+    ) -> bool {
+        use EventKind::{Step, SubTaskExtraInfo as Extra};
+        use ExtraInfo::*;
+        use maa_callback::Step::*;
+
+        macro_rules! detail {
+            ($kind:ident) => {{
+                let Some(Self::$kind(detail)) = get(TaskType::$kind) else {
+                    return false;
+                };
+                detail
+            }};
         }
+
+        match &message.kind {
+            Step(BattleStarted) => {
+                let fight = detail!(Fight);
+                fight.times += fight.series.max(1);
+            }
+            // FightTimes resets after login. A failed drop recognition still counts.
+            Step(BattleSettled) => {
+                let fight = detail!(Fight);
+                fight.completed += fight.series.max(1);
+            }
+            Step(StoneUsed) => detail!(Fight).stone += 1,
+            Extra(FightTimes {
+                series: Some(series),
+                ..
+            }) => detail!(Fight).series = *series,
+            Extra(SanityBeforeStage {
+                current_sanity: Some(current),
+                max_sanity: Some(max),
+                report_time,
+            }) => {
+                detail!(Fight).sanity = Some(Sanity {
+                    current: *current,
+                    max: *max,
+                    report_time: report_time.clone(),
+                })
+            }
+            Extra(UseMedicine {
+                count, is_expiring, ..
+            }) => {
+                let fight = detail!(Fight);
+                fight.medicine += count;
+                if *is_expiring {
+                    fight.expiring_medicine += count;
+                }
+            }
+            Extra(StageDrops {
+                drops,
+                stage,
+                cur_times,
+                ..
+            }) => {
+                detail!(Fight).settlements.push(Settlement {
+                    stage: stage.code.clone(),
+                    times: *cur_times,
+                    drops: ItemDrop::collect(drops),
+                });
+            }
+            Extra(RecruitResult { tags, level, .. }) => {
+                detail!(Recruit).detected.push(DetectedTags {
+                    tags: tags.clone(),
+                    level: *level,
+                    action: None,
+                });
+            }
+            Step(TagsRefreshed) => detail!(Recruit).record(RecruitAction::Refreshed),
+            Step(Recruited) => detail!(Recruit).record(RecruitAction::Recruited),
+            // The other facilities always produce the same items.
+            Extra(ProductOfFacility { room, product })
+                if matches!(room.facility, Facility::Mfg | Facility::Trade) =>
+            {
+                detail!(Infrast).room(*room).product = Some(product.clone());
+            }
+            Extra(CustomInfrastRoomOperators {
+                room,
+                names,
+                candidates,
+            }) => {
+                let assigned = detail!(Infrast).room(*room);
+                assigned.operators.clone_from(names);
+                assigned.candidates.clone_from(candidates);
+            }
+            Step(ExplorationStarted) => {
+                detail!(Roguelike).explorations.push(Exploration::default())
+            }
+            Step(ExplorationPassed) => {
+                detail!(Roguelike).current().outcome = Some(ExplorationOutcome::Passed)
+            }
+            // An exploration left over from before is abandoned without the first step.
+            Step(ExplorationAbandoned | AbandonmentConfirmed) => {
+                detail!(Roguelike).current().outcome = Some(ExplorationOutcome::Abandoned);
+            }
+            // Also reported after abandoning. Losing a single battle does not end the exploration.
+            Step(ExplorationFailed) => {
+                detail!(Roguelike)
+                    .current()
+                    .outcome
+                    .get_or_insert(ExplorationOutcome::Failed);
+            }
+            Extra(RoguelikeInvestment { count, .. }) => {
+                *detail!(Roguelike)
+                    .current()
+                    .invested
+                    .get_or_insert_default() += count;
+            }
+            Extra(RoguelikeSettlement(settlement)) => {
+                detail!(Roguelike).current().exp = settlement.exp;
+            }
+            Extra(DepotInfo(scan)) => detail!(Depot).clone_from(scan),
+            Extra(OperBoxInfo(scan)) => detail!(OperBox).clone_from(scan),
+            _ => return false,
+        }
+        true
     }
 }
 
@@ -51,6 +171,7 @@ impl fmt::Display for TaskDetail {
             Self::Recruit(detail) => detail.fmt(f),
             Self::Infrast(detail) => detail.fmt(f),
             Self::Roguelike(detail) => detail.fmt(f),
+            _ => Ok(()),
         }
     }
 }
@@ -58,8 +179,12 @@ impl fmt::Display for TaskDetail {
 /// The results of a `Fight` task.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FightDetail {
-    /// The first stage whose drops were recognized.
-    pub stage: Option<String>,
+    /// The limit in the original plan, before any reconnection.
+    pub target: Option<u32>,
+    /// The number of battles that reached the settlement screen.
+    pub completed: u32,
+    /// The most recent successful reading before a battle.
+    pub sanity: Option<Sanity>,
     /// The number of battles started. An operation in series counts as several battles.
     pub times: u32,
     /// The number of battles in one operation, as currently selected in the game. It is 0 if it
@@ -72,14 +197,28 @@ pub struct FightDetail {
     pub expiring_medicine: u32,
     /// The amount of Originium used.
     pub stone: u32,
-    /// The drops of each operation. Operations whose drops were not recognized are missing.
-    pub drops: Vec<Vec<ItemDrop>>,
-    /// The sum of all drops.
-    pub total_drops: Vec<ItemDrop>,
+    /// Recognized settlements in order. A settlement can cover several battles.
+    pub settlements: Vec<Settlement>,
+}
+
+/// A sanity reading and the local time reported by MaaCore.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sanity {
+    pub current: i64,
+    pub max: i64,
+    pub report_time: String,
+}
+
+/// The drops and series count recognized on one settlement screen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settlement {
+    pub stage: String,
+    pub times: Option<u32>,
+    pub drops: Vec<ItemDrop>,
 }
 
 /// A dropped item. It appears only once in a list, and the lists are sorted by name.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemDrop {
     /// The ID of the item in the data of the game.
     pub id: String,
@@ -89,73 +228,87 @@ pub struct ItemDrop {
     pub count: u32,
 }
 
-impl FightDetail {
-    fn update(&mut self, message: &Event) {
-        if message.is_battle_start() {
-            self.times += self.series.max(1);
+impl ItemDrop {
+    /// Groups the drops from one settlement by name and ID.
+    pub fn collect(drops: &[DropItem]) -> Vec<Self> {
+        let mut items = Vec::new();
+        for drop in drops {
+            add_item(&mut items, &drop.item_id, &drop.item_name, drop.quantity);
         }
-        if message.step_name() == Some(&StepName::StoneConfirm) {
-            self.stone += 1;
-        }
-        let EventKind::SubTaskExtraInfo(info) = &message.kind else {
-            return;
-        };
-        match info {
-            ExtraInfo::FightTimes {
-                series: Some(series),
-                ..
-            } => self.series = *series,
-            ExtraInfo::UseMedicine {
-                count, is_expiring, ..
-            } => {
-                self.medicine += count;
-                if *is_expiring {
-                    self.expiring_medicine += count;
-                }
+        items
+    }
+
+    /// Formats the items in a settlement or the total across settlements.
+    pub fn display(items: &[Self]) -> impl fmt::Display {
+        fmt::from_fn(move |f| {
+            if items.is_empty() {
+                return f.write_str("none");
             }
-            ExtraInfo::StageDrops { drops, stage, .. } => {
-                let stage = &stage.code;
-                let mut items = Vec::new();
-                for drop in drops {
-                    let item = ItemDrop {
-                        id: drop.item_id.clone(),
-                        name: drop.item_name.clone(),
-                        count: drop.quantity,
-                    };
-                    add_item(&mut items, item);
+            for (i, Self { name, count, .. }) in items.iter().enumerate() {
+                if i != 0 {
+                    f.write_str(", ")?;
                 }
-                if self.stage.is_none() && !stage.is_empty() {
-                    self.stage = Some(stage.to_owned());
-                }
-                for item in &items {
-                    add_item(&mut self.total_drops, item.clone());
-                }
-                self.drops.push(items);
+                write!(f, "{name} × {count}")?;
             }
-            _ => {}
-        }
+            Ok(())
+        })
     }
 }
 
-fn add_item(items: &mut Vec<ItemDrop>, item: ItemDrop) {
-    match items.binary_search_by(|other| (&other.name, &other.id).cmp(&(&item.name, &item.id))) {
-        Ok(index) => items[index].count += item.count,
-        Err(index) => items.insert(index, item),
+impl FightDetail {
+    /// Totals the items from all recognized settlement screens.
+    pub fn total_drops(&self) -> Vec<ItemDrop> {
+        let mut total = Vec::new();
+        for item in self.settlements.iter().flat_map(|s| &s.drops) {
+            add_item(&mut total, &item.id, &item.name, item.count);
+        }
+        total
+    }
+}
+
+fn add_item(items: &mut Vec<ItemDrop>, id: &str, name: &str, count: u32) {
+    match items.binary_search_by(|item| (item.name.as_str(), item.id.as_str()).cmp(&(name, id))) {
+        Ok(index) => items[index].count += count,
+        Err(index) => items.insert(index, ItemDrop {
+            id: id.into(),
+            name: name.into(),
+            count,
+        }),
     }
 }
 
 impl fmt::Display for FightDetail {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.stage.is_none() && self.drops.is_empty() {
+        if self == &Self::default() {
             return Ok(());
         }
 
         write!(f, "Fight")?;
-        if let Some(stage) = &self.stage {
+        let mut stages = self
+            .settlements
+            .iter()
+            .map(|s| s.stage.as_str())
+            .filter(|s| !s.is_empty());
+        let stage = stages
+            .next()
+            .filter(|first| stages.all(|next| *first == next));
+        if let Some(stage) = stage {
             write!(f, " {stage}")?;
         }
-        if self.times != 0 {
-            write!(f, " {} times", self.times)?;
+        write!(f, " {}", self.completed)?;
+        if let Some(target) = self.target {
+            write!(f, "/{target}")?;
+        }
+        write!(f, " completed")?;
+        if self.times != self.completed {
+            write!(f, " ({} started)", self.times)?;
+        }
+        if let Some(sanity) = &self.sanity {
+            write!(
+                f,
+                ", sanity {}/{} at {}",
+                sanity.current, sanity.max, sanity.report_time
+            )?;
         }
         if self.medicine != 0 {
             write!(f, ", used {} medicine", self.medicine)?;
@@ -166,26 +319,22 @@ impl fmt::Display for FightDetail {
         if self.stone != 0 {
             write!(f, ", used {} stone", self.stone)?;
         }
-        if !self.drops.is_empty() {
+        if !self.settlements.is_empty() {
             writeln!(f, ", drops:")?;
-            for (i, items) in self.drops.iter().enumerate() {
+            for (i, settlement) in self.settlements.iter().enumerate() {
                 write!(f, "{}.", i + 1)?;
-                write_items(f, items)?;
-                writeln!(f)?;
+                if stage.is_none() && !settlement.stage.is_empty() {
+                    write!(f, " {}", settlement.stage)?;
+                }
+                if let Some(times @ 2..) = settlement.times {
+                    write!(f, " (×{times})")?;
+                }
+                writeln!(f, " {}", ItemDrop::display(&settlement.drops))?;
             }
-            write!(f, "total drops:")?;
-            write_items(f, &self.total_drops)?;
+            write!(f, "total drops: {}", ItemDrop::display(&self.total_drops()))?;
         }
         writeln!(f)
     }
-}
-
-fn write_items(f: &mut fmt::Formatter<'_>, items: &[ItemDrop]) -> fmt::Result {
-    for (i, ItemDrop { name, count, .. }) in items.iter().enumerate() {
-        let separator = if i == 0 { "" } else { "," };
-        write!(f, "{separator} {name} × {count}")?;
-    }
-    Ok(())
 }
 
 /// The results of a `Recruit` task.
@@ -216,22 +365,7 @@ pub enum RecruitAction {
 }
 
 impl RecruitDetail {
-    fn update(&mut self, message: &Event) {
-        if let EventKind::SubTaskExtraInfo(ExtraInfo::RecruitResult { tags, level, .. }) =
-            &message.kind
-        {
-            self.detected.push(DetectedTags {
-                tags: tags.clone(),
-                level: *level,
-                action: None,
-            });
-            return;
-        }
-        let action = match message.step_name() {
-            Some(StepName::RecruitRefreshConfirm) => RecruitAction::Refreshed,
-            Some(StepName::RecruitConfirm) => RecruitAction::Recruited,
-            _ => return,
-        };
+    fn record(&mut self, action: RecruitAction) {
         if let Some(last) = self.detected.last_mut() {
             last.action = Some(action);
         }
@@ -308,30 +442,6 @@ pub struct InfrastRoom {
 }
 
 impl InfrastDetail {
-    fn update(&mut self, message: &Event) {
-        let EventKind::SubTaskExtraInfo(info) = &message.kind else {
-            return;
-        };
-        match info {
-            // The product of the others is always the same.
-            ExtraInfo::ProductOfFacility { room, product }
-                if matches!(room.facility, Facility::Mfg | Facility::Trade) =>
-            {
-                self.room(*room).product = Some(product.clone());
-            }
-            ExtraInfo::CustomInfrastRoomOperators {
-                room,
-                names,
-                candidates,
-            } => {
-                let assigned = self.room(*room);
-                assigned.operators.clone_from(names);
-                assigned.candidates.clone_from(candidates);
-            }
-            _ => {}
-        }
-    }
-
     fn room(&mut self, Room { facility, index }: Room) -> &mut InfrastRoom {
         let i = self
             .rooms
@@ -396,35 +506,6 @@ pub enum ExplorationOutcome {
 }
 
 impl RoguelikeDetail {
-    fn update(&mut self, message: &Event) {
-        match message.step_name() {
-            Some(StepName::StartExplore) => self.explorations.push(Exploration::default()),
-            Some(StepName::GamePass) => {
-                self.current().outcome = Some(ExplorationOutcome::Passed);
-            }
-            // An exploration left over from before is abandoned without the first step.
-            Some(StepName::ExitThenAbandon | StepName::AbandonConfirm) => {
-                self.current().outcome = Some(ExplorationOutcome::Abandoned);
-            }
-            // This also appears after abandoning. A lost battle alone does not end the exploration.
-            Some(StepName::MissionFailedFlag2) => {
-                self.current()
-                    .outcome
-                    .get_or_insert(ExplorationOutcome::Failed);
-            }
-            _ => {}
-        }
-        match &message.kind {
-            EventKind::SubTaskExtraInfo(ExtraInfo::RoguelikeInvestment { count, .. }) => {
-                *self.current().invested.get_or_insert_default() += count;
-            }
-            EventKind::SubTaskExtraInfo(ExtraInfo::RoguelikeSettlement(settlement)) => {
-                self.current().exp = settlement.exp
-            }
-            _ => {}
-        }
-    }
-
     fn current(&mut self) -> &mut Exploration {
         if self.explorations.is_empty() {
             self.explorations.push(Exploration::default());
@@ -488,19 +569,12 @@ fn outcome_name(outcome: Option<ExplorationOutcome>) -> &'static str {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_callback::{DropItem, Step, StepName::*, SubTask, SubTaskInfo};
+    use maa_callback::{Step, Step::*};
 
     use super::*;
 
-    fn step(task: StepName) -> Event {
-        Event::new(EventKind::SubTaskStart(SubTaskInfo {
-            subtask: Some(SubTask::ProcessTask),
-            details: Some(Step {
-                task: Some(task),
-                exec_times: None,
-                max_times: None,
-            }),
-        }))
+    fn step(task: Step) -> Event {
+        Event::new(EventKind::Step(task))
     }
 
     fn extra(info: ExtraInfo) -> Event {
@@ -508,7 +582,7 @@ mod tests {
     }
 
     fn collect(kind: TaskType, messages: impl IntoIterator<Item = Event>) -> TaskDetail {
-        let mut detail = TaskDetail::new(kind).unwrap();
+        let mut detail = TaskDetail::new(kind);
         for message in messages {
             detail.update(&message);
         }
@@ -524,7 +598,7 @@ mod tests {
         })
     }
 
-    fn drops(stage: &str, drops: &[(&str, u32)]) -> Event {
+    fn drops(stage: &str, cur_times: Option<u32>, drops: &[(&str, u32)]) -> Event {
         let drops = drops
             .iter()
             .map(|&(name, quantity)| DropItem {
@@ -540,7 +614,7 @@ mod tests {
                 id: None,
             }),
             stars: 3,
-            cur_times: None,
+            cur_times,
             annihilation_weekly_process: None,
             stats: vec![],
             drops,
@@ -587,54 +661,130 @@ mod tests {
                 medicines: vec![],
             }),
             fight_times(Some(2)),
-            step(StartButton2),
-            drops("TS-9", &[("B", 2), ("A", 1)]),
-            step(StoneConfirm),
-            step(StoneConfirm),
+            step(BattleStarted),
+            step(BattleSettled),
+            drops("TS-9", Some(2), &[("B", 2), ("A", 1)]),
+            step(StoneUsed),
+            step(StoneUsed),
             fight_times(Some(2)),
-            step(StartButton2),
-            drops("TS-9", &[("A", 1), ("C", 3)]),
+            step(BattleStarted),
+            step(BattleSettled),
+            drops("TS-9", Some(2), &[("A", 1), ("C", 3)]),
         ]);
         assert_eq!(
             detail.to_string(),
-            "Fight TS-9 4 times, used 1 medicine (1 expiring), used 2 stone, drops:\n\
-             1. A × 1, B × 2\n\
-             2. A × 1, C × 3\n\
+            "Fight TS-9 4 completed, used 1 medicine (1 expiring), used 2 stone, drops:\n\
+             1. (×2) A × 1, B × 2\n\
+             2. (×2) A × 1, C × 3\n\
              total drops: A × 2, B × 2, C × 3\n",
         );
     }
 
     #[test]
-    fn fight_without_drops() {
-        let detail = collect(TaskType::Fight, [fight_times(Some(1)), step(StartButton2)]);
-        assert_eq!(detail.to_string(), "");
-
-        let detail = TaskDetail::Fight(FightDetail {
-            stage: Some("TS-9".to_owned()),
-            times: 1,
-            ..Default::default()
+    fn fight_across_attempts() {
+        let mut detail = TaskDetail::Fight(FightDetail {
+            target: Some(12),
+            ..FightDetail::default()
         });
-        assert_eq!(detail.to_string(), "Fight TS-9 1 times\n");
+        let sanity = |current, time: &str| {
+            extra(ExtraInfo::SanityBeforeStage {
+                report_time: time.into(),
+                current_sanity: current,
+                max_sanity: Some(150),
+            })
+        };
+        for message in [
+            sanity(Some(100), "12:00"),
+            fight_times(Some(3)),
+            step(BattleStarted),
+            step(BattleSettled),
+            // Drop recognition failed and the game went offline.
+            sanity(Some(82), "12:10"),
+            extra(ExtraInfo::FightTimes {
+                times_finished: Some(0),
+                finished: None,
+                series: Some(1),
+                sanity_cost: None,
+            }),
+            step(BattleStarted),
+            step(BattleSettled),
+            sanity(None, "12:20"),
+            step(BattleStarted),
+        ] {
+            detail.update(&message);
+        }
+        assert_eq!(
+            detail.to_string(),
+            "Fight 4/12 completed (5 started), sanity 82/150 at 12:10\n"
+        );
+    }
+
+    #[test]
+    fn recognition_replaces_intermediate_snapshots() {
+        let scan = |done, count| {
+            extra(ExtraInfo::DepotInfo(Depot {
+                done,
+                data: [("30011".to_owned(), count)].into(),
+            }))
+        };
+        let detail = collect(TaskType::Depot, [scan(false, 2), scan(true, 5)]);
+        let wire = serde_json::json!({"Depot": {"done": true, "data": {"30011": 5}}});
+        assert_eq!(serde_json::to_value(&detail).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<TaskDetail>(wire).unwrap(), detail);
+    }
+
+    #[test]
+    fn operator_snapshots_include_the_catalog_and_recognized_progress() {
+        use serde_json::json;
+
+        let mut scan = json!({
+            "done": false,
+            "all_opers": [
+                {"id":"char_002_amiya","name":"阿米娅","name_en":"Amiya","name_jp":"アーミヤ",
+                 "name_kr":"아미야","name_tw":"阿米婭","rarity":5,"own":false},
+                {"id":"char_102_texas","name":"德克萨斯","name_en":"Texas","name_jp":"テキサス",
+                 "name_kr":"텍사스","name_tw":"德克薩斯","rarity":5,"own":false}
+            ],
+            "own_opers": []
+        });
+        let mut detail = TaskDetail::new(TaskType::OperBox);
+        let mut update = |scan: &serde_json::Value| {
+            let roster = serde_json::from_value(scan.clone()).unwrap();
+            detail.update(&extra(ExtraInfo::OperBoxInfo(roster)));
+            let wire = json!({"OperBox": scan});
+            assert_eq!(serde_json::to_value(&detail).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<TaskDetail>(wire).unwrap(), detail);
+        };
+        update(&scan);
+        scan["done"] = json!(true);
+        scan["all_opers"][0]["own"] = json!(true);
+        scan["own_opers"] = json!([{
+            "id":"char_002_amiya","name":"阿米娅","own":true,"elite":1,"level":31,"potential":2,"rarity":5
+        }]);
+        update(&scan);
     }
 
     #[test]
     fn fight_with_unrecognized_values() {
         let detail = collect(TaskType::Fight, [
-            step(StartButton2),
-            drops("", &[]),
+            step(BattleStarted),
+            step(BattleSettled),
+            drops("", None, &[]),
             fight_times(Some(3)),
-            step(StartButton2),
-            drops("", &[("A", 1), ("A", 2)]),
+            step(BattleStarted),
+            step(BattleSettled),
+            drops("", None, &[("A", 1), ("A", 2)]),
             fight_times(None),
-            step(StartButton2),
-            drops("1-7", &[]),
+            step(BattleStarted),
+            step(BattleSettled),
+            drops("1-7", None, &[]),
         ]);
         assert_eq!(
             detail.to_string(),
-            "Fight 1-7 7 times, drops:\n\
-             1.\n\
+            "Fight 1-7 7 completed, drops:\n\
+             1. none\n\
              2. A × 3\n\
-             3.\n\
+             3. none\n\
              total drops: A × 3\n",
         );
     }
@@ -643,13 +793,13 @@ mod tests {
     fn recruit() {
         let detail = collect(TaskType::Recruit, [
             tags(3, ["A", "B"]),
-            step(RecruitRefreshConfirm),
+            step(TagsRefreshed),
             tags(4, ["C", "D"]),
-            step(RecruitConfirm),
+            step(Recruited),
             tags(3, ["E", "F"]),
-            step(RecruitRefreshConfirm),
+            step(TagsRefreshed),
             tags(4, ["G", "H"]),
-            step(RecruitConfirm),
+            step(Recruited),
             tags(5, ["I", "J"]),
         ]);
         assert_eq!(
@@ -664,10 +814,7 @@ mod tests {
              Refreshed 2 times\n",
         );
 
-        let detail = collect(TaskType::Recruit, [
-            tags(3, ["A", "B"]),
-            step(RecruitConfirm),
-        ]);
+        let detail = collect(TaskType::Recruit, [tags(3, ["A", "B"]), step(Recruited)]);
         assert_eq!(
             detail.to_string(),
             "Detected tags:\n\
@@ -677,7 +824,7 @@ mod tests {
 
         let detail = collect(TaskType::Recruit, [
             tags(3, ["A", "B"]),
-            step(RecruitRefreshConfirm),
+            step(TagsRefreshed),
             tags(4, ["C", "D"]),
         ]);
         assert_eq!(
@@ -721,7 +868,7 @@ mod tests {
     #[test]
     fn roguelike() {
         let detail = collect(TaskType::Roguelike, [
-            step(StartExplore),
+            step(ExplorationStarted),
             invest(10),
             extra(ExtraInfo::RoguelikeSettlement(Box::new(
                 maa_callback::Settlement {
@@ -729,21 +876,21 @@ mod tests {
                     ..Default::default()
                 },
             ))),
-            step(MissionFailedFlag2),
-            step(StartExplore),
+            step(ExplorationFailed),
+            step(ExplorationStarted),
             invest(17),
             // The exploration continues after a lost battle.
-            step(MissionFailedFlag),
+            step(MissionFailed),
             invest(1),
-            step(GamePass),
+            step(ExplorationPassed),
             extra(ExtraInfo::RoguelikeSettlement(Box::new(
                 maa_callback::Settlement {
                     exp: Some(200),
                     ..Default::default()
                 },
             ))),
-            step(StartExplore),
-            step(MissionFailedFlag),
+            step(ExplorationStarted),
+            step(MissionFailed),
         ]);
         assert_eq!(
             detail.to_string(),
@@ -760,15 +907,15 @@ mod tests {
         // This one was in progress already.
         let detail = collect(TaskType::Roguelike, [
             invest(5),
-            step(ExitThenAbandon),
-            step(AbandonConfirm),
+            step(ExplorationAbandoned),
+            step(AbandonmentConfirmed),
             extra(ExtraInfo::RoguelikeSettlement(Box::new(
                 maa_callback::Settlement {
                     exp: None,
                     ..Default::default()
                 },
             ))),
-            step(MissionFailedFlag2),
+            step(ExplorationFailed),
         ]);
         assert_eq!(
             detail.to_string(),
@@ -782,9 +929,9 @@ mod tests {
 
         // This one was abandoned right at the beginning.
         let TaskDetail::Roguelike(detail) = collect(TaskType::Roguelike, [
-            step(AbandonConfirm),
-            step(MissionFailedFlag2),
-            step(StartExplore),
+            step(AbandonmentConfirmed),
+            step(ExplorationFailed),
+            step(ExplorationStarted),
         ]) else {
             panic!("not a roguelike detail");
         };
@@ -794,15 +941,15 @@ mod tests {
 
     #[test]
     fn nothing_to_record() {
-        assert_eq!(TaskDetail::new(TaskType::Copilot), None);
+        assert_eq!(TaskDetail::new(TaskType::Copilot), TaskDetail::Copilot);
         for (kind, messages) in [
-            (TaskType::Fight, vec![step(RecruitConfirm)]),
-            (TaskType::Recruit, vec![step(RecruitConfirm)]),
+            (TaskType::Fight, vec![step(Recruited)]),
+            (TaskType::Recruit, vec![step(Recruited)]),
             (TaskType::Infrast, vec![product(Facility::Dorm, 0)]),
-            (TaskType::Roguelike, vec![step(MissionFailedFlag)]),
+            (TaskType::Roguelike, vec![step(MissionFailed)]),
         ] {
             let detail = collect(kind, messages);
-            assert_eq!(Some(&detail), TaskDetail::new(kind).as_ref());
+            assert_eq!(detail, TaskDetail::new(kind));
             assert_eq!(detail.to_string(), "");
         }
     }

@@ -1,8 +1,10 @@
+use std::sync::Arc;
+
 use jiff::Timestamp;
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
-use crate::TaskDetail;
+use crate::{CurrentTask, TaskDetail};
 
 /// The progress of a run, which is also its result once it has finished.
 ///
@@ -14,8 +16,8 @@ pub struct RunStatus {
     pub phase: Phase,
     /// The status of each session, in the order of the plan.
     pub sessions: Vec<SessionStatus>,
-    /// The errors that do not belong to a task, such as a failed connection.
-    pub errors: Vec<String>,
+    /// Failures that affect the outcome, in the order they occurred.
+    pub errors: Vec<RunError>,
 }
 
 /// The status of a session.
@@ -23,6 +25,8 @@ pub struct RunStatus {
 pub struct SessionStatus {
     /// The name from the plan.
     pub name: Option<String>,
+    /// Successful logins after the game went offline, excluding the initial login.
+    pub relogins: u32,
     /// The status of each task, starting with the login if there is one.
     pub tasks: Vec<TaskStatus>,
 }
@@ -34,17 +38,14 @@ pub struct SessionStatus {
 pub struct TaskStatus {
     /// The name from the plan.
     pub name: Option<String>,
-    /// The type of the task.
-    #[serde(rename = "type")]
-    pub kind: TaskType,
     /// The current state of the task.
     pub state: TaskState,
     /// The time when the task started for the first time, or `None` if it has not started.
     pub started_at: Option<Timestamp>,
     /// The time when the task ended, or `None` if it has not started or not ended.
     pub ended_at: Option<Timestamp>,
-    /// The results collected so far, or `None` if this type of task does not report any.
-    pub detail: Option<TaskDetail>,
+    /// The type of the task and its results so far.
+    pub detail: TaskDetail,
 }
 
 /// A phase of a run.
@@ -61,6 +62,13 @@ pub enum Phase {
     Finishing,
     /// The run has ended with this outcome.
     Finished(Outcome),
+}
+
+impl Phase {
+    /// Returns whether the run has reached its final outcome.
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Finished(_))
+    }
 }
 
 /// The outcome of a run.
@@ -115,12 +123,36 @@ pub struct TaskPosition {
     pub task: usize,
 }
 
+/// A failure recorded by the executor or daemon.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunError {
+    /// The affected task, if the failure can be attributed to one.
+    pub at: Option<TaskPosition>,
+    /// When the failure was observed.
+    pub time: Timestamp,
+    /// A diagnostic for the user.
+    pub message: String,
+}
+
+impl RunError {
+    /// Records the time at the source so replaying an event preserves it.
+    pub fn new(at: Option<TaskPosition>, message: impl Into<String>) -> Self {
+        Self {
+            at,
+            time: Timestamp::now(),
+            message: message.into(),
+        }
+    }
+}
+
 /// An event of a run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunEvent {
     /// The run has entered this phase.
     Phase(Phase),
+    /// The game went offline and the account has logged in again.
+    LoggedInAgain { session: usize },
     /// A task has entered another state.
     Task {
         at: TaskPosition,
@@ -132,11 +164,27 @@ pub enum RunEvent {
         at: Option<TaskPosition>,
         message: maa_callback::Event,
     },
-    /// An error has occurred that does not belong to a task.
-    Error(String),
+    /// A failure that affects the outcome.
+    Error(RunError),
 }
 
 impl RunStatus {
+    pub(crate) fn current_task(&self) -> Option<CurrentTask> {
+        if self.phase != Phase::Running {
+            return None;
+        }
+        let tasks = self.sessions.iter().flat_map(|session| &session.tasks);
+        let total = tasks.clone().count();
+        let (index, task) = tasks
+            .enumerate()
+            .find(|(_, task)| task.state == TaskState::Running)?;
+        Some(CurrentTask {
+            name: task.display_name().to_owned(),
+            index: index + 1,
+            total,
+        })
+    }
+
     /// Updates the status with the next event of the run.
     ///
     /// # Panics
@@ -145,16 +193,43 @@ impl RunStatus {
     pub fn apply(&mut self, event: &RunEvent) {
         match event {
             RunEvent::Phase(phase) => self.phase = *phase,
+            RunEvent::LoggedInAgain { session } => self.sessions[*session].relogins += 1,
             RunEvent::Task { at, state, time } => self.task_mut(*at).set_state(*state, *time),
             RunEvent::Message { at, message } => {
-                if let Some(at) = at
-                    && let Some(detail) = &mut self.task_mut(*at).detail
-                {
-                    detail.update(message);
+                if let Some(at) = at {
+                    self.task_mut(*at).detail.update(message);
                 }
             }
             RunEvent::Error(error) => self.errors.push(error.clone()),
         }
+    }
+
+    /// Applies the event to a shared snapshot. Returns false for display-only messages,
+    /// which leave the snapshot untouched even if another reader holds it.
+    pub fn apply_shared(status: &mut Arc<Self>, event: &RunEvent) -> bool {
+        if let RunEvent::Message { at, message } = event {
+            let Some(at) = *at else { return false };
+            let kind = status.sessions[at.session].tasks[at.task].detail.kind();
+            return TaskDetail::update_with(message, |expected| {
+                (kind == expected).then(|| &mut Arc::make_mut(status).task_mut(at).detail)
+            });
+        }
+        Arc::make_mut(status).apply(event);
+        true
+    }
+
+    /// Ends a run that was cancelled before it started or lost its executor.
+    pub fn abandon(&mut self, outcome: Outcome, error: Option<RunError>) {
+        let time = Timestamp::now();
+        for task in self.sessions.iter_mut().flat_map(|s| &mut s.tasks) {
+            match task.state {
+                TaskState::Pending => task.set_state(TaskState::Skipped, time),
+                TaskState::Running => task.set_state(TaskState::Unknown, time),
+                _ => {}
+            }
+        }
+        self.errors.extend(error);
+        self.phase = Phase::Finished(outcome);
     }
 
     fn task_mut(&mut self, at: TaskPosition) -> &mut TaskStatus {
@@ -167,12 +242,18 @@ impl TaskStatus {
     pub fn new(name: Option<String>, kind: TaskType) -> Self {
         Self {
             name,
-            kind,
             state: TaskState::Pending,
             started_at: None,
             ended_at: None,
             detail: TaskDetail::new(kind),
         }
+    }
+
+    /// Returns the configured name, falling back to the task type.
+    pub fn display_name(&self) -> &str {
+        self.name
+            .as_deref()
+            .unwrap_or_else(|| self.detail.kind().to_str())
     }
 
     fn set_state(&mut self, state: TaskState, time: Timestamp) {
@@ -195,6 +276,7 @@ mod tests {
     fn status() -> RunStatus {
         let session = |kinds: &[TaskType]| SessionStatus {
             name: None,
+            relogins: 0,
             tasks: kinds
                 .iter()
                 .map(|&kind| TaskStatus::new(None, kind))
@@ -216,6 +298,22 @@ mod tests {
 
     fn time(second: i64) -> Timestamp {
         Timestamp::from_second(second).unwrap()
+    }
+
+    #[test]
+    fn current_task_counts_logins_and_previous_sessions() {
+        let mut status = status();
+        status.phase = Phase::Running;
+        assert_eq!(status.current_task(), None);
+        status.task_mut(at(1, 0)).state = TaskState::Running;
+        assert_eq!(
+            status.current_task(),
+            Some(CurrentTask {
+                name: "Fight".into(),
+                index: 4,
+                total: 4,
+            })
+        );
     }
 
     #[test]
@@ -273,13 +371,13 @@ mod tests {
 
         let detail = |at: TaskPosition| &status.sessions[at.session].tasks[at.task].detail;
         for (task, expected) in [(first, 2), (second, 3)] {
-            let Some(TaskDetail::Fight(fight)) = detail(task) else {
+            let TaskDetail::Fight(fight) = detail(task) else {
                 panic!("missing fight detail at {task:?}");
             };
             assert_eq!(fight.medicine, expected);
         }
-        assert_eq!(detail(at(0, 0)), &None);
-        assert_eq!(detail(mall), &None);
+        assert_eq!(detail(at(0, 0)), &TaskDetail::StartUp);
+        assert_eq!(detail(mall), &TaskDetail::Mall);
     }
 
     #[test]
@@ -298,14 +396,15 @@ mod tests {
     #[test]
     fn keep_errors_and_outcome() {
         let mut status = status();
+        let error = RunError::new(None, "no device");
         for event in [
             RunEvent::Phase(Phase::Preparing),
-            RunEvent::Error("no device".to_owned()),
+            RunEvent::Error(error.clone()),
             RunEvent::Phase(Phase::Finished(Outcome::Failed)),
         ] {
             status.apply(&event);
         }
         assert_eq!(status.phase, Phase::Finished(Outcome::Failed));
-        assert_eq!(status.errors, ["no device"]);
+        assert_eq!(status.errors, [error]);
     }
 }

@@ -21,11 +21,17 @@
 
 ## 运行进度
 
-`callback` 重新导出 `maa-callback`。本地执行与 Daemon 订阅共用 [Worker](../maa-worker/SPEC.md) 转发的 `maa_callback::Event`。执行器将它和任务位置一起放入 `RunEvent::Message`，并单独发出阶段变化、任务状态变化和错误。任务报告完成时，游戏可能已经掉线，任务结局以执行器发出的状态为准。
+`callback` 重新导出 `maa-callback`。[Worker](../maa-worker/SPEC.md) 将流程步骤归并为 `callback::Step`。执行器将步骤、连接信息、子任务错误和附加信息连同任务位置放入 `RunEvent::Message`。执行器根据任务链回调和掉线情况判断任务状态，单独发出 `RunEvent::Task`。
 
 从 `RunStatus::new(&plan)` 或同一时刻的状态快照开始，按顺序对之后的每个 `RunEvent` 调用一次 `RunStatus::apply`。任务位置从 0 开始，有登录任务时它占据会话的第一个位置。没有位置的消息只用于展示。重试同一个任务时沿用原位置，累计明细，保留首次开始时间。
 
-统计按回调的含义更新。例如，战斗次数只在 `StartButton2` 或 `AnnihilationConfirm` 开始时增加，理智药只按 `SubTaskExtraInfo` 中的 `UseMedicine` 确认数量计入。缺少物品 ID 的掉落可以显示，但整次掉落不计入统计。未知和格式错误的事件仅用于诊断。
+`TaskStatus.detail` 用 `TaskDetail` 枚举表示任务类型和结果。没有明细的任务只发送类型名，例如 `"Mall"`。有明细的任务用类型名作为键，例如 `{"Recruit":{"detected":[]}}`。运行中的明细随回调更新，运行结束后保留最终值。
+
+- 作战目标取自原始计划，未设次数上限时为 `null`。开战次数用于掉线续跑，完成次数按 `BattleSettled` 统计，两者都按连战场数累计。理智保留最近一次识别值和时间，理智药按 `UseMedicine` 确认的数量计入。
+- 一条掉落明细对应一次识别到的结算，可能包含多场战斗。实时日志与结算明细都按物品名称和 ID 合并同一种物品。累计掉落由明细求和。如果回调中缺少物品 ID，则整次结算的掉落无法解析，不影响已完成的场数。
+- 仓库和干员识别保留最近一次扫描结果。干员图鉴 `all_opers` 包含所有干员及其持有标记 `own`，`own_opers` 记录已识别干员的等级、精英化阶段和潜能等信息。`done` 表示收到了最后一次扫描回调。扫描尚未结束或任务失败时，`own: false` 可能表示尚未识别到该干员。
+
+未知和格式错误的事件仅用于诊断。
 
 Daemon 订阅返回 `RunInfo` 快照和用于展示的 `RunMessage`，可能合并中间状态、丢弃过期消息。客户端以最新快照为准，不能用订阅消息重建状态。
 

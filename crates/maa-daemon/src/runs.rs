@@ -3,10 +3,8 @@ use std::{
     sync::Arc,
 };
 
-use jiff::Timestamp;
 use maa_run_types::{
-    Outcome, Phase, RunEvent as Event, RunId, RunInfo, RunMessage, RunStatus, TaskPosition,
-    TaskState, Waiting,
+    Outcome, Phase, RunError, RunEvent as Event, RunId, RunInfo, RunMessage, RunStatus, Waiting,
 };
 use tokio::{
     select,
@@ -25,7 +23,7 @@ const FINISHED: usize = 100;
 pub enum Notification {
     /// The run has changed.
     Updated(Arc<RunInfo>),
-    /// MaaCore has sent a message, which is only useful for display.
+    /// An executor event for display. Use the latest snapshot for progress.
     Message(RunMessage),
     /// This many messages are missing, because they were not received in time.
     Lagged(u64),
@@ -66,7 +64,7 @@ impl Notifications {
                 changed = self.info.changed() => {
                     changed.ok()?;
                     let info = self.info.borrow_and_update().clone();
-                    if info.finished && !self.drained {
+                    if info.status.phase.is_finished() && !self.drained {
                         // It comes last, and no message is sent any more.
                         self.info.mark_changed();
                         continue;
@@ -187,7 +185,7 @@ impl Runs {
 
     /// Records that a run waits for another program.
     pub fn wait_for_program(&mut self, id: RunId) {
-        self.update(id, |info| info.waiting = Some(Waiting::Program));
+        self.waiting(id, Some(Waiting::Program));
     }
 
     /// Records that a run starts. Returns `false` if it was cancelled before.
@@ -196,47 +194,55 @@ impl Runs {
             return false;
         };
         run.started = true;
-        self.update(id, |info| info.waiting = None);
+        self.waiting(id, None);
         true
     }
 
-    /// Records the progress of a run after this event.
-    pub fn progress(&mut self, id: RunId, status: &RunStatus, event: Event) {
-        self.update(id, |info| {
-            if info.status != *status {
-                info.status = status.clone();
-            }
-        });
-        if let Event::Message { at, message } = event
-            && let Some(run) = self.active.get(&id)
-        {
-            // Nobody may be interested.
-            let _ = run.messages.send(RunMessage { id, at, message });
-        }
-    }
-
-    /// Changes a run, and notifies the subscribers if it is different now.
-    fn update(&mut self, id: RunId, change: impl FnOnce(&mut RunInfo)) {
+    fn waiting(&self, id: RunId, waiting: Option<Waiting>) {
         if let Some(run) = self.active.get(&id) {
             run.info.send_if_modified(|info| {
-                let mut changed = (**info).clone();
-                change(&mut changed);
-                let modified = changed != **info;
-                if modified {
-                    *info = Arc::new(changed);
+                if info.waiting == waiting {
+                    return false;
                 }
-                modified
+                Arc::make_mut(info).waiting = waiting;
+                true
             });
         }
     }
 
+    /// The executor can be ahead of the event queue. Only `finish` may publish its final
+    /// status, once all messages have been forwarded and the device has been returned.
+    pub fn progress(&self, id: RunId, status: Arc<RunStatus>, event: Event) {
+        let Some(run) = self.active.get(&id) else {
+            return;
+        };
+        if !status.phase.is_finished() {
+            run.info.send_if_modified(|info| {
+                if info.status == status {
+                    return false;
+                }
+                Arc::make_mut(info).status = status;
+                true
+            });
+        }
+        if matches!(
+            event,
+            Event::Task { .. }
+                | Event::Message { .. }
+                | Event::LoggedInAgain { .. }
+                | Event::Phase(Phase::Finishing)
+        ) {
+            // Nobody may be interested.
+            let _ = run.messages.send(RunMessage { id, event });
+        }
+    }
+
     /// Records the final status of a run. Does nothing if it has already finished.
-    pub fn finish(&mut self, id: RunId, status: RunStatus) {
+    pub fn finish(&mut self, id: RunId, status: Arc<RunStatus>) {
         let Some(run) = self.active.remove(&id) else {
             return;
         };
         let info = Arc::new(RunInfo {
-            finished: true,
             waiting: None,
             status,
             ..(**run.info.borrow()).clone()
@@ -251,10 +257,10 @@ impl Runs {
     }
 
     /// Ends a run that the executor does not end.
-    pub fn abandon(&mut self, id: RunId, outcome: Outcome, error: Option<String>) {
+    pub fn abandon(&mut self, id: RunId, outcome: Outcome, error: Option<RunError>) {
         if let Some(run) = self.active.get(&id) {
             let mut status = run.info.borrow().status.clone();
-            end(&mut status, outcome, error);
+            Arc::make_mut(&mut status).abandon(outcome, error);
             self.finish(id, status);
         }
     }
@@ -313,64 +319,31 @@ impl Runs {
     }
 }
 
-/// Ends all tasks and the run.
-fn end(status: &mut RunStatus, outcome: Outcome, error: Option<String>) {
-    let time = Timestamp::now();
-    let mut events: Vec<_> = error.map(Event::Error).into_iter().collect();
-    for (session, status) in status.sessions.iter().enumerate() {
-        for (task, status) in status.tasks.iter().enumerate() {
-            let state = match status.state {
-                TaskState::Pending => TaskState::Skipped,
-                TaskState::Running => TaskState::Unknown,
-                _ => continue,
-            };
-            let at = TaskPosition { session, task };
-            events.push(Event::Task { at, state, time });
-        }
-    }
-    events.push(Event::Phase(Phase::Finished(outcome)));
-    for event in &events {
-        status.apply(event);
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_run_types::{
-        AutoReconnect, Behavior, EnvPlan, RunPlan, SessionPlan, TaskPlan, TaskType, callback,
-    };
-    use serde_json::Map;
+    use jiff::Timestamp;
+    use maa_run_types::{SessionStatus, TaskPosition, TaskState, TaskStatus, TaskType, callback};
 
     use super::*;
 
     fn info() -> RunInfo {
-        let task = TaskPlan {
-            name: None,
-            params: maa_run_types::TaskParams::from_params(TaskType::Fight, Map::new()).unwrap(),
-        };
-        let plan = RunPlan {
-            sessions: vec![SessionPlan {
-                name: None,
-                login: None,
-                tasks: vec![task; 3],
-            }],
-            close_game: false,
-            environment: EnvPlan::default(),
-            behavior: Behavior {
-                auto_reconnect: AutoReconnect::Never,
-                deployment_with_pause: false,
-            },
-        };
         RunInfo {
             id: 0,
             name: "test".to_owned(),
             device: "a".to_owned(),
-            finished: false,
             client: "test/1.0".to_owned(),
             submitted_at: Timestamp::now(),
             waiting: None,
-            status: RunStatus::new(&plan),
+            status: Arc::new(RunStatus {
+                phase: Phase::Waiting,
+                sessions: vec![SessionStatus {
+                    name: None,
+                    relogins: 0,
+                    tasks: vec![TaskStatus::new(None, TaskType::Fight); 3],
+                }],
+                errors: vec![],
+            }),
         }
     }
 
@@ -385,10 +358,39 @@ mod tests {
     fn message() -> Event {
         Event::Message {
             at: None,
-            message: callback::Event::new(callback::EventKind::AllTasksCompleted {
-                finished_tasks: vec![],
-            }),
+            message: callback::Event::new(callback::EventKind::Step(callback::Step::BattleStarted)),
         }
+    }
+
+    #[tokio::test]
+    async fn finished_snapshot_waits_for_device_release() {
+        let mut runs = Runs::default();
+        let (run, initial, mut events) = runs.add(info()).unwrap();
+        runs.start(run.id);
+        let mut status = initial.status.clone();
+        Arc::make_mut(&mut status).phase = Phase::Running;
+        runs.progress(run.id, status.clone(), Event::Phase(Phase::Running));
+        let (running, _) = runs.subscribe(run.id).unwrap();
+        assert!(Arc::ptr_eq(&running.status, &status));
+
+        // While forwarding an earlier message, the executor already reports its final state.
+        Arc::make_mut(&mut status).abandon(Outcome::Cancelled, None);
+        runs.progress(run.id, status.clone(), message());
+        assert_eq!(
+            runs.subscribe(run.id).unwrap().0.status.phase,
+            Phase::Running
+        );
+        runs.finish(run.id, status.clone());
+
+        assert!(matches!(
+            events.recv().await,
+            Some(Notification::Message(_))
+        ));
+        let Some(Notification::Updated(final_info)) = events.recv().await else {
+            panic!("missing final notification");
+        };
+        assert!(Arc::ptr_eq(&final_info.status, &status));
+        assert!(events.recv().await.is_none());
     }
 
     #[tokio::test]
@@ -399,17 +401,17 @@ mod tests {
         let mut status = info.status.clone();
         for state in [TaskState::Running, TaskState::Succeeded] {
             let event = task(0, state);
-            status.apply(&event);
-            runs.progress(run.id, &status, event);
+            Arc::make_mut(&mut status).apply(&event);
+            runs.progress(run.id, status.clone(), event);
         }
         for _ in 0..MESSAGES + 10 {
-            runs.progress(run.id, &status, message());
+            runs.progress(run.id, status.clone(), message());
         }
         runs.abandon(run.id, Outcome::Cancelled, None);
 
         assert!(matches!(
             events.recv().await,
-            Some(Notification::Lagged(10))
+            Some(Notification::Lagged(12))
         ));
         for _ in 0..MESSAGES {
             let next = events.recv().await;
@@ -419,7 +421,7 @@ mod tests {
         let Some(Notification::Updated(info)) = events.recv().await else {
             panic!("expected the final state");
         };
-        assert!(info.finished);
+        assert!(info.status.phase.is_finished());
         assert!(events.recv().await.is_none());
     }
 
@@ -430,7 +432,7 @@ mod tests {
         let (current, mut events) = runs.subscribe(run.id).unwrap();
         assert_eq!(current, info);
         // Nothing has changed.
-        runs.progress(run.id, &info.status, message());
+        runs.progress(run.id, info.status.clone(), message());
         runs.wait_for_program(run.id);
         assert!(matches!(
             events.recv().await,
@@ -443,7 +445,7 @@ mod tests {
 
         runs.cancel(run.id).unwrap();
         let (current, mut events) = runs.subscribe(run.id).unwrap();
-        assert!(current.finished && current.waiting.is_none());
+        assert!(current.status.phase.is_finished() && current.waiting.is_none());
         assert!(events.recv().await.is_none());
         assert!(matches!(runs.subscribe(2), Err(Error::NotFound(2))));
     }
@@ -471,15 +473,22 @@ mod tests {
         runs.start(run.id);
         let mut status = info.status.clone();
         for event in [task(0, Running), task(0, Succeeded), task(1, Running)] {
-            status.apply(&event);
-            runs.progress(run.id, &status, event);
+            Arc::make_mut(&mut status).apply(&event);
+            runs.progress(run.id, status.clone(), event);
         }
-        runs.abandon(run.id, Outcome::Failed, Some("interrupted".to_owned()));
+        runs.abandon(
+            run.id,
+            Outcome::Failed,
+            Some(RunError::new(None, "interrupted")),
+        );
 
         let status = &runs.list()[0].status;
         assert_eq!(status.phase, Phase::Finished(Outcome::Failed));
-        assert_eq!(status.errors, ["interrupted"]);
+        assert_eq!(status.errors[0].message, "interrupted");
         let states: Vec<_> = status.sessions[0].tasks.iter().map(|t| t.state).collect();
         assert_eq!(states, [Succeeded, Unknown, Skipped]);
+        let tasks = &status.sessions[0].tasks;
+        assert!(tasks[1].ended_at.is_some());
+        assert!(tasks[2].ended_at.is_none());
     }
 }

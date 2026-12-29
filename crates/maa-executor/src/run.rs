@@ -1,7 +1,10 @@
 use std::{sync::Arc, time::Duration};
 
 use jiff::Timestamp;
-use maa_run_types::callback::{self, EventKind};
+use maa_run_types::{
+    RunError,
+    callback::{self, EventKind},
+};
 use maa_task_params::{CloseDown, StartUp};
 use maa_types::ClientType;
 use maa_worker::{Error as WorkerError, Rejected, Task};
@@ -62,7 +65,7 @@ impl Run {
     /// error, the device must be opened again.
     pub async fn wait(&self) -> Result<Arc<RunStatus>> {
         let mut status = self.status.clone();
-        let finished = status.wait_for(|status| matches!(status.phase, Phase::Finished(_)));
+        let finished = status.wait_for(|status| status.phase.is_finished());
         match finished.await {
             Ok(status) => Ok(status.clone()),
             Err(_) => Err(Error::Interrupted),
@@ -151,13 +154,39 @@ impl Progress {
     /// Updates the status with an event and sends it.
     fn emit(&self, event: Event) {
         self.status
-            .send_modify(|status| Arc::make_mut(status).apply(&event));
+            .send_if_modified(|status| RunStatus::apply_shared(status, &event));
         // Nobody may be interested.
         let _ = self.events.send(event);
     }
 
-    fn message(&self, at: Option<TaskPosition>, message: callback::Event) {
-        self.emit(Event::Message { at, message });
+    /// Task chain callbacks describe one attempt, which may end before the task does.
+    fn message(&self, attempt: Option<&mut Attempt>, message: callback::Event) {
+        let (state, reason) = match &message.kind {
+            EventKind::TaskChainStart => (TaskState::Running, None),
+            EventKind::TaskChainCompleted => (TaskState::Succeeded, None),
+            EventKind::TaskChainStopped => (TaskState::Stopped, None),
+            EventKind::TaskChainError { error } => (
+                TaskState::Failed,
+                error.iter().chain(&message.why).find(|s| !s.is_empty()),
+            ),
+            EventKind::AllTasksCompleted { .. } => return,
+            _ => {
+                let at = attempt.and_then(|attempt| attempt.observe(&message));
+                self.emit(Event::Message { at, message });
+                return;
+            }
+        };
+        // MaaCore reports completion even when the game has gone offline.
+        if let Some(attempt) = attempt
+            && message.task_id.is_some()
+            && !attempt.offline
+            && !attempt.state.is_final()
+        {
+            if let Some(reason) = reason {
+                attempt.failure = Some(reason.clone());
+            }
+            attempt.set(self, state);
+        }
     }
 
     /// Sets the state of a task unless it has already ended.
@@ -165,14 +194,15 @@ impl Progress {
     /// The first final state is kept: MaaCore reports a task as stopped even if it has just
     /// completed, and a login may be repeated.
     fn task(&self, at: TaskPosition, state: TaskState) {
-        if !self.state(at).is_final() {
+        let current = self.state(at);
+        if current != state && !current.is_final() {
             let time = Timestamp::now();
             self.emit(Event::Task { at, state, time });
         }
     }
 
-    fn error(&self, error: impl Into<String>) {
-        self.emit(Event::Error(error.into()));
+    fn error(&self, at: Option<TaskPosition>, message: impl Into<String>) {
+        self.emit(Event::Error(RunError::new(at, message)));
     }
 
     fn state(&self, at: TaskPosition) -> TaskState {
@@ -202,12 +232,12 @@ struct Execution {
 #[derive(Debug)]
 enum Stop {
     Cancelled,
-    Failed(String),
+    Failed(RunError),
 }
 
 impl From<Error> for Stop {
     fn from(error: Error) -> Self {
-        Self::Failed(describe(&error))
+        Self::Failed(RunError::new(None, describe(&error)))
     }
 }
 
@@ -223,24 +253,59 @@ enum End {
     Offline,
 }
 
+/// A re-login executes the login task, but its failure belongs to the interrupted task.
+#[derive(Clone, Copy)]
+enum Step {
+    Task(TaskPosition),
+    Login(usize),
+    Relogin(TaskPosition),
+    Close,
+}
+
+impl Step {
+    fn position(self) -> Option<TaskPosition> {
+        match self {
+            Self::Task(at) => Some(at),
+            Self::Login(session) | Self::Relogin(TaskPosition { session, .. }) => {
+                Some(TaskPosition { session, task: 0 })
+            }
+            Self::Close => None,
+        }
+    }
+
+    fn contextualize(self, error: &mut RunError) {
+        let (at, prefix) = match self {
+            Self::Task(at) => (Some(at), ""),
+            Self::Login(_) => (self.position(), "login failed: "),
+            Self::Relogin(at) => (Some(at), "failed to log in again: "),
+            Self::Close => (None, "failed to close the game: "),
+        };
+        error.at = at;
+        error.message.insert_str(0, prefix);
+    }
+
+    fn fail(self, progress: &Progress, reason: impl Into<String>) -> End {
+        let mut error = RunError::new(None, reason);
+        self.contextualize(&mut error);
+        progress.emit(Event::Error(error));
+        End::Failed
+    }
+}
+
 impl Execution {
     /// Executes the whole plan and returns the outcome.
     async fn execute(&mut self, plan: &RunPlan) -> Outcome {
         let mut result = self.sessions(plan).await;
         if !matches!(result, Err(Stop::Cancelled)) {
             if let Err(Stop::Failed(error)) = result {
-                self.progress.error(error);
+                self.progress.emit(Event::Error(error));
             }
             result = self.finish(plan).await;
         }
-        let cancelled = match result {
-            Ok(()) => false,
-            Err(Stop::Cancelled) => true,
-            Err(Stop::Failed(error)) => {
-                self.progress.error(error);
-                false
-            }
-        };
+        let cancelled = matches!(result, Err(Stop::Cancelled));
+        if let Err(Stop::Failed(error)) = result {
+            self.progress.emit(Event::Error(error));
+        }
 
         // Without tasks, only the end of the run tells whether everything was done.
         let mut succeeded = self.progress.status.borrow().errors.is_empty()
@@ -298,53 +363,47 @@ impl Execution {
             .as_ref()
             .map(|login| login_task(login, client_type));
         if let Some(login) = &login
-            && self.task(plan, Some(at(0)), login).await? != End::Succeeded
+            && !self.login(plan, Step::Login(index), login).await?
         {
             return Ok(());
         }
 
         let mut may_log_in = plan.behavior.auto_reconnect != AutoReconnect::Never;
-        let mut offline = false;
+        let mut interrupted = None;
         for (at, task) in (usize::from(login.is_some())..).map(at).zip(&session.tasks) {
             let mut next = Rest::Task(task.clone());
             while let Rest::Task(task_or_rest) = next {
-                if offline {
-                    let login = login.as_ref().filter(|_| may_log_in);
+                if let Some(previous) = interrupted.take() {
+                    let Some(login) = login.as_ref().filter(|_| may_log_in) else {
+                        self.progress.error(Some(previous), "the game went offline");
+                        return Ok(());
+                    };
                     may_log_in = plan.behavior.auto_reconnect == AutoReconnect::Always;
-                    if !self.log_in_again(plan, index, login).await? {
+                    if !self.login(plan, Step::Relogin(previous), login).await? {
                         return Ok(());
                     }
                 }
-                offline = self.task(plan, Some(at), &task_or_rest).await? == End::Offline;
-                if !offline {
+                if self.task(plan, Step::Task(at), &task_or_rest).await? != End::Offline {
                     break;
                 }
+                interrupted = Some(at);
                 next = self.rest(at, task);
             }
         }
         Ok(())
     }
 
-    /// Repeats the login after the game has gone offline.
-    ///
     /// Returns whether the remaining tasks of the session can be executed.
-    async fn log_in_again(
-        &mut self,
-        plan: &RunPlan,
-        session: usize,
-        login: Option<&TaskPlan>,
-    ) -> Result<bool, Stop> {
-        let Some(login) = login else {
-            self.progress.error("the game went offline");
+    async fn login(&mut self, plan: &RunPlan, step: Step, login: &TaskPlan) -> Result<bool, Stop> {
+        if self.task(plan, step, login).await? != End::Succeeded {
             return Ok(false);
-        };
-        let at = TaskPosition { session, task: 0 };
-        let succeeded = self.task(plan, Some(at), login).await? == End::Succeeded;
-        if !succeeded {
-            self.progress
-                .error("the game went offline, and logging in again failed");
         }
-        Ok(succeeded)
+        if let Step::Relogin(at) = step {
+            self.progress.emit(Event::LoggedInAgain {
+                session: at.session,
+            });
+        }
+        Ok(true)
     }
 
     /// Determines what is left of a task that was interrupted because the game went offline.
@@ -357,16 +416,19 @@ impl Execution {
         }
         let status = self.progress.status.borrow().clone();
         let done = &status.sessions[at.session].tasks[at.task].detail;
-        let rest = rest(task, done.as_ref());
+        let rest = rest(task, done);
         match rest {
             Rest::Task(_) => {}
             Rest::Nothing => self.progress.task(at, TaskState::Succeeded),
             Rest::Unknown => {
                 self.progress.task(at, TaskState::Failed);
-                self.progress.error(format!(
-                    "the game went offline, and this {} task cannot be continued",
-                    task.params.kind(),
-                ));
+                self.progress.error(
+                    Some(at),
+                    format!(
+                        "the game went offline, and this {} task cannot be continued",
+                        task.params.kind(),
+                    ),
+                );
             }
         }
         rest
@@ -388,18 +450,24 @@ impl Execution {
             return Ok(());
         }
         let progress = &self.progress;
-        let mut on_message = |message| progress.message(None, message);
+        let mut hint = None;
+        let mut on_message = |message: callback::Event| {
+            if let Some(reason) = subtask_hint(&message) {
+                hint = Some(reason);
+            }
+            progress.message(None, message);
+        };
         let check = self.control.check(&core_tasks, &mut on_message);
         match until_cancelled(&mut self.cancelled, check).await? {
             Err(Error::Worker(WorkerError::Rejected(Rejected::InvalidTask { index }))) => {
-                let at = plan.positions().collect::<Vec<_>>()[index];
-                let status = self.progress.status.borrow();
-                let task = &status.sessions[at.session].tasks[at.task];
-                let name = task.name.as_deref().unwrap_or(task.kind.to_str());
-                Err(Stop::Failed(format!(
-                    "MaaCore did not accept the parameters of task {} ({name}) in session {}",
-                    at.task + 1,
-                    at.session + 1,
+                let mut message = "MaaCore did not accept the task parameters".to_owned();
+                if let Some(hint) = hint {
+                    message.push_str(", ");
+                    message.push_str(&hint);
+                }
+                Err(Stop::Failed(RunError::new(
+                    plan.positions().nth(index),
+                    message,
                 )))
             }
             result => Ok(result?),
@@ -443,20 +511,18 @@ impl Execution {
         Ok(())
     }
 
-    /// Executes a task.
-    ///
-    /// Without a position, the task is not part of the status. An error means that no other task
-    /// can be executed.
-    async fn task(
-        &mut self,
-        plan: &RunPlan,
-        at: Option<TaskPosition>,
-        task: &TaskPlan,
-    ) -> Result<End, Stop> {
+    /// Records task failures here. Only a failure that prevents further tasks propagates.
+    async fn task(&mut self, plan: &RunPlan, step: Step, task: &TaskPlan) -> Result<End, Stop> {
+        let at = step.position();
         let core_task = core_task(task)?;
         let start_game = at.is_some_and(|at| plan.sessions[at.session].login.is_some());
         // If this is cancelled, the task was not started. Afterwards, it has to be stopped.
-        let mut loaded = self.ready(plan, start_game).await?;
+        let mut loaded = self.ready(plan, start_game).await.map_err(|mut stop| {
+            if let Stop::Failed(error) = &mut stop {
+                step.contextualize(error);
+            }
+            stop
+        })?;
         if let Err(error) = loaded.worker.start(&core_task).await {
             if let Some(at) = at {
                 match error {
@@ -467,24 +533,24 @@ impl Execution {
             }
             loaded.state = State::Broken;
             self.control.loaded = Some(loaded);
-            self.progress.error(describe(&Error::from(error)));
-            return Ok(End::Failed);
+            return Ok(step.fail(&self.progress, describe(&error)));
         }
-        self.follow(loaded, at).await
+        self.follow(loaded, step).await
     }
 
     /// Records what happens until the task has ended, and stops it if necessary.
-    async fn follow(&mut self, mut loaded: Loaded, at: Option<TaskPosition>) -> Result<End, Stop> {
+    async fn follow(&mut self, mut loaded: Loaded, step: Step) -> Result<End, Stop> {
         let mut attempt = Attempt {
-            at,
+            at: step.position(),
             state: TaskState::Pending,
+            failure: None,
             offline: false,
             disconnected: false,
         };
         let mut cancelled = false;
         // Set once the task was asked to stop.
         let mut deadline = None;
-        let lost = loop {
+        let failure = loop {
             if (cancelled || attempt.offline || attempt.disconnected) && deadline.is_none() {
                 deadline = Some(Instant::now() + STOP_LIMIT);
                 // If this fails, the worker is lost and the events end.
@@ -493,7 +559,7 @@ impl Execution {
             tokio::select! {
                 event = loaded.events.recv() => match event {
                     Some(maa_worker::Event::Message(message)) => {
-                        self.message(&mut attempt, message);
+                        self.progress.message(Some(&mut attempt), message);
                     }
                     Some(maa_worker::Event::Finished { connected }) => {
                         if attempt.state == TaskState::Pending {
@@ -503,13 +569,13 @@ impl Execution {
                             attempt.set(&self.progress, TaskState::Unknown);
                         }
                         let succeeded = attempt.state == TaskState::Succeeded;
-                        if !connected && !succeeded && !attempt.offline {
-                            self.progress.error("the connection to the device was lost");
-                        }
                         if !connected || !succeeded {
                             loaded.state = State::Broken;
                         }
                         self.control.loaded = Some(loaded);
+                        if !connected && !succeeded && !attempt.offline {
+                            break Some("the connection to the device was lost".to_owned());
+                        }
                         break None;
                     }
                     None => break Some(describe(&loaded.worker.kill().await)),
@@ -521,18 +587,33 @@ impl Execution {
                 }
             }
         };
-        if let Some(error) = lost {
+        if let Some(error) = failure {
             attempt.set(&self.progress, TaskState::Unknown);
-            self.progress.error(error);
+            step.fail(&self.progress, error);
+            if !cancelled && !attempt.offline {
+                return Ok(End::Failed);
+            }
         }
         if cancelled {
             Err(Stop::Cancelled)
         } else if attempt.offline {
-            Ok(End::Offline)
+            Ok(match step {
+                Step::Task(_) => End::Offline,
+                _ => step.fail(&self.progress, "the game went offline"),
+            })
         } else if attempt.state == TaskState::Succeeded {
             Ok(End::Succeeded)
         } else {
-            Ok(End::Failed)
+            let reason = attempt.failure.unwrap_or_else(|| {
+                match attempt.state {
+                    TaskState::Failed => "MaaCore reported a failure without a reason",
+                    TaskState::Stopped => "MaaCore stopped the task",
+                    TaskState::Skipped => "MaaCore did not start the task",
+                    _ => "MaaCore did not report a task result",
+                }
+                .to_owned()
+            });
+            Ok(step.fail(&self.progress, reason))
         }
     }
 
@@ -547,32 +628,6 @@ impl Execution {
                 return Ok(loaded);
             }
             self.prepare(plan, start_game).await?;
-        }
-    }
-
-    /// Publishes the observation before any resulting change of task state.
-    fn message(&self, attempt: &mut Attempt, message: callback::Event) {
-        let of_task = message.task_id.is_some();
-        let state = match &message.kind {
-            EventKind::TaskChainStart => Some(TaskState::Running),
-            EventKind::TaskChainCompleted => Some(TaskState::Succeeded),
-            EventKind::TaskChainError { .. } => Some(TaskState::Failed),
-            EventKind::TaskChainStopped => Some(TaskState::Stopped),
-            EventKind::ConnectionInfo(info) => {
-                attempt.disconnected |= info.lost();
-                None
-            }
-            _ => None,
-        };
-        attempt.offline |= message.is_game_offline();
-        self.progress
-            .message(attempt.at.filter(|_| of_task), message);
-        // MaaCore reports a task as completed even if the game has gone offline.
-        if of_task
-            && !attempt.offline
-            && let Some(state) = state
-        {
-            attempt.set(&self.progress, state);
         }
     }
 
@@ -610,22 +665,50 @@ impl Execution {
             }
             .into(),
         };
-        match self.task(plan, None, &close).await? {
-            End::Succeeded => Ok(()),
-            _ => Err(Stop::Failed("failed to close the game".to_owned())),
-        }
+        self.task(plan, Step::Close, &close).await?;
+        Ok(())
     }
+}
+
+/// A subtask may recover. Only report it as a clue if MaaCore gives no reason for a failure.
+fn subtask_hint(message: &callback::Event) -> Option<String> {
+    let EventKind::SubTaskError(error) = &message.kind else {
+        return None;
+    };
+    let reason = match &error.what {
+        Some(callback::Failure::CopilotFileReadError) => "CopilotFileReadError",
+        Some(callback::Failure::UnknownTask) => "UnknownTask",
+        Some(callback::Failure::Unknown(what)) => what.as_str(),
+        None => message.why.as_deref()?,
+    };
+    Some(format!("last subtask error: {reason}"))
 }
 
 /// An attempt to execute a task, which may not be the first one.
 struct Attempt {
     at: Option<TaskPosition>,
     state: TaskState,
+    failure: Option<String>,
     offline: bool,
     disconnected: bool,
 }
 
 impl Attempt {
+    /// Records interruptions even when the message has no task ID.
+    fn observe(&mut self, message: &callback::Event) -> Option<TaskPosition> {
+        self.offline |= message.offline_prompt();
+        if let EventKind::ConnectionInfo(info) = &message.kind {
+            self.disconnected |= info.lost();
+        }
+        message.task_id?;
+        if !self.state.is_final()
+            && let Some(hint) = subtask_hint(message)
+        {
+            self.failure = Some(hint);
+        }
+        self.at
+    }
+
     /// Sets the state of the task. Does nothing if it has already ended.
     fn set(&mut self, progress: &Progress, state: TaskState) {
         if !self.state.is_final() {
@@ -661,7 +744,7 @@ fn login_task(login: &Login, client_type: ClientType) -> TaskPlan {
 
 fn core_task(task: &TaskPlan) -> Result<Task, Stop> {
     Task::new(task.params.kind(), &task.params.as_params())
-        .map_err(|error| Stop::Failed(error.to_string()))
+        .map_err(|error| Stop::Failed(RunError::new(None, error.to_string())))
 }
 
 /// Waits for an operation, but drops it if the run is cancelled.
@@ -700,6 +783,47 @@ mod tests {
         calls
     }
 
+    fn at(session: usize, task: usize) -> Option<TaskPosition> {
+        Some(TaskPosition { session, task })
+    }
+
+    #[test]
+    fn display_messages_share_the_snapshot() {
+        let initial = Arc::new(RunStatus::new(&plan(&[("login", &["task", "offline"])])));
+        let (status, current) = watch::channel(initial.clone());
+        let (events, mut received) = mpsc::unbounded_channel();
+        let progress = Progress { status, events };
+        for (at, kind) in [
+            (
+                None,
+                EventKind::ConnectionInfo(callback::ConnectionInfo::UuidGot),
+            ),
+            (at(0, 1), EventKind::Step(callback::Step::TraderEntered)),
+            // The same observation would update a Fight, but this is a Custom task.
+            (at(0, 1), EventKind::Step(callback::Step::BattleStarted)),
+        ] {
+            let message = callback::Event::new(kind);
+            progress.emit(Event::Message { at, message });
+            assert!(matches!(received.try_recv(), Ok(Event::Message { .. })));
+            assert!(Arc::ptr_eq(&initial, &current.borrow()));
+            assert!(!current.has_changed().unwrap());
+        }
+        let message = callback::Event::new(EventKind::Step(callback::Step::BattleStarted));
+        progress.emit(Event::Message {
+            at: at(0, 2),
+            message,
+        });
+        assert!(current.has_changed().unwrap());
+        assert_ne!(*initial, **current.borrow());
+    }
+
+    fn only_error(status: &RunStatus) -> &RunError {
+        let [error] = &status.errors[..] else {
+            panic!("expected one error, got {:?}", status.errors);
+        };
+        error
+    }
+
     /// Everything that happens on the device in a run without failures.
     #[tokio::test]
     async fn two_accounts() {
@@ -730,45 +854,45 @@ mod tests {
     async fn go_on_after_failures() {
         let program = Program::new();
         let mut device = program.open("good");
-        for (failing, expected, error, calls) in [
+        for (failing, expected, message, calls) in [
             (
                 ("fail", &["a"][..]),
                 &[Failed, Skipped][..],
-                None,
+                "login failed",
                 &["load", "connect good"][..],
             ),
             (
                 ("a", &["fail", "b"]),
                 &[Succeeded, Failed, Succeeded],
-                None,
+                "without a reason",
                 &["screencap"],
             ),
             (
                 ("a", &["disconnect", "b"]),
                 &[Succeeded, Stopped, Succeeded],
-                Some("the connection to the device was lost"),
+                "the connection to the device was lost",
                 &["screencap"],
             ),
             (
                 ("a", &["crash", "b"]),
                 &[Succeeded, Unknown, Succeeded],
-                Some("The MaaCore process has ended"),
+                "The MaaCore process has ended",
                 &["screencap"],
             ),
             (
                 ("a", &["disconnect+stuck", "b"]),
                 &[Succeeded, Unknown, Succeeded],
-                Some("the task did not stop within"),
+                "the task did not stop within",
                 &["screencap"],
             ),
         ] {
             let status = execute(&mut device, plan(&[failing, ("", &["c"])])).await;
             assert_eq!(outcome(&status), Outcome::Failed);
             assert_eq!(states(&status), [expected, &[Succeeded]]);
-            assert_eq!(status.errors.len(), usize::from(error.is_some()));
-            if let Some(error) = error {
-                assert!(status.errors[0].contains(error), "{:?}", status.errors);
-            }
+            let error = only_error(&status);
+            let task = usize::from(expected[0] == Succeeded);
+            assert_eq!(error.at, at(0, task));
+            assert!(error.message.contains(message), "{error:?}");
             // MaaCore is reused until something goes wrong.
             let calls = [calls, &["load", "connect good"]].concat();
             assert_eq!(preparations(program.take_calls("good")), calls);
@@ -785,9 +909,9 @@ mod tests {
         let status = execute(&mut device, both).await;
         assert_eq!(outcome(&status), Outcome::Failed);
         assert_eq!(states(&status), [[Skipped; 2]; 2]);
-        assert_eq!(status.errors, [
-            "Failed to connect to the device: ConnectFailed: ConfigNotFound"
-        ]);
+        let error = only_error(&status);
+        assert_eq!(error.at, None);
+        assert!(error.message.contains("ConfigNotFound"));
         let calls = program.take_calls("bad");
         assert_eq!(
             calls.iter().filter(|call| **call == "connect bad").count(),
@@ -818,7 +942,7 @@ mod tests {
         let mut device = program.open("drop");
         let status = execute(&mut device, plan(&[("", &["a"])])).await;
         assert_eq!(states(&status), [[Skipped]]);
-        assert_eq!(status.errors, ["The device is not connected"]);
+        assert_eq!(only_error(&status).message, "The device is not connected");
         device.close().await;
     }
 
@@ -845,9 +969,10 @@ mod tests {
         assert!(explained);
         let status = run.wait().await.unwrap();
         assert_eq!(states(&status), [vec![Skipped; 2], vec![Skipped; 3]]);
-        assert_eq!(status.errors, [
-            "MaaCore did not accept the parameters of task 3 (my copilot) in session 2"
-        ]);
+        let error = only_error(&status);
+        assert_eq!(error.at, at(1, 2));
+        assert!(error.message.contains("parameters"));
+        assert!(error.message.contains("CopilotFileReadError"));
         assert!(
             !program
                 .take_calls("good")
@@ -966,7 +1091,9 @@ mod tests {
         let status = execute(&mut device, plan).await;
         assert_eq!(outcome(&status), Outcome::Failed);
         assert_eq!(states(&status), [[Succeeded]]);
-        assert_eq!(status.errors, ["failed to close the game"]);
+        let error = only_error(&status);
+        assert_eq!(error.at, None);
+        assert!(error.message.contains("failed to close the game"));
         device.close().await;
     }
 
@@ -991,14 +1118,15 @@ mod tests {
         use AutoReconnect::{Always, Never, Once};
 
         let program = Program::new();
-        for (address, option, login, tasks, expected, error) in [
+        for (address, option, login, tasks, expected, relogins, error) in [
             (
                 "never",
                 Never,
                 "login",
                 &["offline", "a"][..],
                 &[Succeeded, Failed, Skipped][..],
-                Some("the game went offline"),
+                0,
+                Some(("went offline", 1)),
             ),
             (
                 "once",
@@ -1006,6 +1134,7 @@ mod tests {
                 "login",
                 &["offline", "a"],
                 &[Succeeded; 3],
+                1,
                 None,
             ),
             (
@@ -1014,7 +1143,8 @@ mod tests {
                 "login",
                 &["offline", "offline", "a"],
                 &[Succeeded, Succeeded, Failed, Skipped],
-                Some("the game went offline"),
+                1,
+                Some(("went offline", 2)),
             ),
             (
                 "always",
@@ -1022,6 +1152,7 @@ mod tests {
                 "login",
                 &["offline", "offline", "a"],
                 &[Succeeded; 4],
+                2,
                 None,
             ),
             (
@@ -1030,7 +1161,8 @@ mod tests {
                 "online",
                 &["offline", "a"],
                 &[Succeeded, Failed, Skipped],
-                Some("the game went offline, and logging in again failed"),
+                0,
+                Some(("failed to log in again", 1)),
             ),
             (
                 "without_login",
@@ -1038,14 +1170,16 @@ mod tests {
                 "",
                 &["offline", "a"],
                 &[Failed, Skipped],
-                Some("the game went offline"),
+                0,
+                Some(("went offline", 0)),
             ),
             (
                 "during_login",
                 Always,
                 "offline",
                 &["a"],
-                &[Failed, Skipped],
+                &[Succeeded; 2],
+                0,
                 None,
             ),
         ] {
@@ -1054,11 +1188,43 @@ mod tests {
             both.behavior.auto_reconnect = option;
             let status = execute(&mut device, both).await;
             assert_eq!(states(&status), [expected, &[Succeeded]], "{address}");
-            assert_eq!(status.errors, Vec::from_iter(error), "{address}");
+            assert_eq!(status.sessions[0].relogins, relogins, "{address}");
+            assert_eq!(status.sessions[1].relogins, 0, "{address}");
+            if let Some((message, task)) = error {
+                let recorded = only_error(&status);
+                assert!(
+                    recorded.message.contains(message),
+                    "{address}: {recorded:?}"
+                );
+                assert_eq!(recorded.at, at(0, task), "{address}");
+            } else {
+                assert!(status.errors.is_empty(), "{address}");
+            }
             let succeeded = expected.iter().all(|state| *state == Succeeded);
             assert_eq!(outcome(&status) == Outcome::Succeeded, succeeded);
             device.close().await;
         }
+    }
+
+    #[tokio::test]
+    async fn errors_distinguish_failed_tasks_from_failed_recovery() {
+        let program = Program::new();
+        let mut device = program.open("good");
+        let mut both = plan(&[("", &["fail"]), ("online", &["offline", "b"])]);
+        both.behavior.auto_reconnect = AutoReconnect::Once;
+        let status = execute(&mut device, both).await;
+
+        assert_eq!(states(&status), [&[Failed][..], &[
+            Succeeded, Failed, Skipped
+        ]]);
+        let [first, second] = status.errors.as_slice() else {
+            panic!("{:?}", status.errors)
+        };
+        assert_eq!(first.at, at(0, 0));
+        assert!(first.message.contains("without a reason"));
+        assert_eq!(second.at, at(1, 1));
+        assert!(second.message.contains("failed to log in again"));
+        device.close().await;
     }
 
     #[tokio::test]
@@ -1072,22 +1238,21 @@ mod tests {
         };
         fight.times = Some(10.try_into().unwrap());
         let (run, mut events) = device.run(plan).unwrap();
-        let mut started = Vec::new();
+        let mut transitions = Vec::new();
         while let Some(event) = events.recv().await {
-            if let Event::Message {
-                at,
-                message:
-                    callback::Event {
-                        kind: EventKind::TaskChainStart,
-                        ..
-                    },
-            } = event
-            {
-                started.push(at.unwrap().task);
+            match event {
+                Event::Task { at, state, .. } if at.task == 2 => transitions.push(state),
+                Event::LoggedInAgain { session: 0 } => assert_eq!(transitions, [Running]),
+                Event::Message { message, .. } => assert!(!matches!(
+                    message.kind,
+                    EventKind::TaskChainCompleted | EventKind::AllTasksCompleted { .. }
+                )),
+                _ => {}
             }
         }
         assert_eq!(outcome(&run.status()), Outcome::Succeeded);
-        assert_eq!(started, [0, 1, 2, 0, 2, 3]);
+        assert_eq!(run.status().sessions[0].relogins, 1);
+        assert_eq!(transitions, [Running, Succeeded]);
 
         let mut calls = program.take_calls("good");
         calls.retain(|call| call.starts_with("append"));
@@ -1164,7 +1329,10 @@ mod tests {
             let status = execute(&mut device, plan).await;
             let expected = [Succeeded, state, Succeeded];
             assert_eq!(states(&status), [&expected[..=tasks.len()]], "{address}");
-            assert_eq!(status.errors, Vec::from_iter(error), "{address}");
+            assert!(
+                status.errors.iter().map(|e| e.message.as_str()).eq(error),
+                "{address}"
+            );
 
             let mut actual = program.take_calls(address);
             actual.retain(|call| call.starts_with("append"));
@@ -1190,6 +1358,7 @@ mod tests {
             let status = execute(&mut device, plan).await;
             assert_eq!(states(&status), [[Succeeded, Unknown, state]]);
             assert_eq!(status.errors.len(), errors, "{:?}", status.errors);
+            assert!(status.errors.iter().all(|error| error.at == at(0, 1)));
 
             let mut actual = program.take_calls(address);
             actual.retain(|call| call.starts_with("append"));
@@ -1208,12 +1377,13 @@ mod tests {
         plan.behavior.auto_reconnect = AutoReconnect::Always;
         let (run, mut events) = device.run(plan).unwrap();
         wait_for_task(&mut events, 1).await;
-        while !matches!(events.recv().await.unwrap(), Event::Message { message, .. } if message.is_game_offline())
+        while !matches!(events.recv().await.unwrap(), Event::Message { message, .. } if message.offline_prompt())
         {
         }
         let status = cancel(&run).await;
         assert_eq!(outcome(&status), Outcome::Cancelled);
         assert_eq!(states(&status), [[Succeeded, Failed, Skipped]]);
+        assert!(status.errors.is_empty());
         device.close().await;
     }
 
@@ -1258,14 +1428,7 @@ mod tests {
         plan.sessions[0].tasks.push(report);
         let (_, mut events) = device.run(plan).unwrap();
         while let Some(event) = events.recv().await {
-            if let Event::Message { message, .. } = event {
-                assert!(matches!(
-                    message.kind,
-                    EventKind::TaskChainStart
-                        | EventKind::TaskChainCompleted
-                        | EventKind::AllTasksCompleted { .. }
-                ));
-            }
+            assert!(!matches!(event, Event::Message { .. }), "{event:?}");
         }
 
         let answer = std::thread::spawn(move || {
@@ -1383,10 +1546,8 @@ mod tests {
             let status = execute(&mut device, plan).await;
             assert_eq!(outcome(&status), Outcome::Failed);
             assert_eq!(states(&status), [[Skipped]]);
-            let [error] = &status.errors[..] else {
-                panic!("{:?}", status.errors);
-            };
-            assert!(error.contains("allow USB debugging"), "{error}");
+            let error = only_error(&status);
+            assert!(error.message.contains("allow USB debugging"), "{error:?}");
             assert_eq!(fake.calls(), format!("{START}{STOP}"));
             device.close().await;
         }
@@ -1397,7 +1558,10 @@ mod tests {
             let (mut device, fake) = open(&program, START_WAYDROID);
             let status = execute(&mut device, plan(&[("", &["a"])])).await;
             assert_eq!(states(&status), [[Skipped]]);
-            assert_eq!(status.errors, ["the Waydroid session is not running"]);
+            assert_eq!(
+                only_error(&status).message,
+                "the Waydroid session is not running"
+            );
 
             assert!(matches!(
                 device.screenshot().await,
@@ -1424,7 +1588,7 @@ mod tests {
             ("", "the PlayCover game at 127.0.0.1:1 is not running"),
         ] {
             let status = execute(&mut device, plan(&[(login, &["b"])])).await;
-            assert_eq!(status.errors, [expected]);
+            assert_eq!(only_error(&status).message, expected);
         }
 
         let mut close = plan(&[]);

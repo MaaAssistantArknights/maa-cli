@@ -20,27 +20,27 @@ pub(crate) enum Rest {
 ///
 /// MaaCore counts from zero when it starts a task again, so its limits are lowered. Tasks without
 /// limits look at the game to find out what is left.
-pub(crate) fn rest(task: &TaskPlan, done: Option<&TaskDetail>) -> Rest {
+pub(crate) fn rest(task: &TaskPlan, done: &TaskDetail) -> Rest {
     let mut rest = task.clone();
     let finished = match (&mut rest.params, done) {
         // This always starts with the first stage again.
         (TaskParams::Fight(params), _) if reopens_event(params) => return Rest::Unknown,
-        (TaskParams::Fight(params), Some(TaskDetail::Fight(done))) => {
+        (TaskParams::Fight(params), TaskDetail::Fight(done)) => {
             lower(params.medicine.as_mut(), done.medicine.into());
             lower(params.stone.as_mut(), done.stone.into());
             let mut finished = lower(params.times.as_mut(), done.times.into());
             if let Some(drops) = &mut params.drops {
-                for item in &done.total_drops {
+                for item in done.settlements.iter().flat_map(|s| &s.drops) {
                     finished |= lower(drops.get_mut(&item.id), item.count.into());
                 }
             }
             finished
         }
-        (TaskParams::Recruit(params), Some(TaskDetail::Recruit(done))) => {
+        (TaskParams::Recruit(params), TaskDetail::Recruit(done)) => {
             let recruited = done.count(RecruitAction::Recruited);
             lower(params.times.as_mut(), recruited as i64)
         }
-        (TaskParams::Roguelike(params), Some(TaskDetail::Roguelike(done))) => {
+        (TaskParams::Roguelike(params), TaskDetail::Roguelike(done)) => {
             let explorations = &done.explorations;
             // The last one may be continued even if no other one can be started.
             lower(params.starts_count.as_mut(), explorations.len() as i64);
@@ -97,6 +97,7 @@ fn lower(limit: Option<&mut Count>, done: i64) -> bool {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use maa_run_types::Settlement;
     use maa_types::TaskType;
     use serde_json::{Value, json};
 
@@ -106,20 +107,20 @@ mod tests {
         RoguelikeDetail,
     };
 
-    fn rest_of(kind: TaskType, done: Option<TaskDetail>, params: Value) -> Rest {
+    fn rest_of(done: &TaskDetail, params: Value) -> Rest {
         let Value::Object(params) = params else {
             panic!("not an object");
         };
         let task = TaskPlan {
             name: None,
-            params: TaskParams::from_params(kind, params).unwrap(),
+            params: TaskParams::from_params(done.kind(), params).unwrap(),
         };
-        rest(&task, done.as_ref())
+        rest(&task, done)
     }
 
     #[track_caller]
-    fn check(kind: TaskType, done: Option<TaskDetail>, params: Value, expected: Value) {
-        match rest_of(kind, done, params) {
+    fn check(done: &TaskDetail, params: Value, expected: Value) {
+        match rest_of(done, params) {
             Rest::Task(task) => assert_eq!(json!(task.params.as_params()), expected),
             rest => panic!("{rest:?}"),
         }
@@ -132,18 +133,26 @@ mod tests {
             name: String::new(),
             count,
         };
-        let done = || {
-            Some(TaskDetail::Fight(FightDetail {
-                times: 3,
-                medicine: 1,
-                stone: 2,
-                total_drops: vec![item("30011", 4), item("30012", 1)],
-                ..Default::default()
-            }))
-        };
+        let done = TaskDetail::Fight(FightDetail {
+            times: 3,
+            medicine: 1,
+            stone: 2,
+            settlements: vec![
+                Settlement {
+                    stage: "1-7".into(),
+                    times: Some(2),
+                    drops: vec![item("30011", 3), item("30012", 1)],
+                },
+                Settlement {
+                    stage: "1-7".into(),
+                    times: None,
+                    drops: vec![item("30011", 1)],
+                },
+            ],
+            ..Default::default()
+        });
         check(
-            TaskType::Fight,
-            done(),
+            &done,
             json!({
                 "stage": "1-7", "times": 10, "medicine": 2, "stone": 1, "series": 6,
                 "drops": { "30011": 5, "30062": 5 },
@@ -155,7 +164,7 @@ mod tests {
         );
         // Whatever is not limited stays so.
         let stage = json!({ "stage": "" });
-        check(TaskType::Fight, done(), stage.clone(), stage);
+        check(&done, stage.clone(), stage);
 
         for (params, expected) in [
             (json!({ "times": 3 }), Rest::Nothing),
@@ -166,7 +175,7 @@ mod tests {
             (json!({ "stage": "SSReopen-OF" }), Rest::Unknown),
             (json!({ "stage": "ssreopen-of", "times": 3 }), Rest::Unknown),
         ] {
-            assert_eq!(rest_of(TaskType::Fight, done(), params), expected);
+            assert_eq!(rest_of(&done, params), expected);
         }
     }
 
@@ -177,18 +186,16 @@ mod tests {
             level: 3,
             action,
         };
-        let done = || {
-            Some(TaskDetail::Recruit(RecruitDetail {
-                detected: vec![
-                    slot(Some(RecruitAction::Refreshed)),
-                    slot(Some(RecruitAction::Recruited)),
-                    slot(None),
-                ],
-            }))
-        };
+        let done = TaskDetail::Recruit(RecruitDetail {
+            detected: vec![
+                slot(Some(RecruitAction::Refreshed)),
+                slot(Some(RecruitAction::Recruited)),
+                slot(None),
+            ],
+        });
         let times = |times: i32| json!({ "times": times });
-        check(TaskType::Recruit, done(), times(4), times(3));
-        assert_eq!(rest_of(TaskType::Recruit, done(), times(1)), Rest::Nothing);
+        check(&done, times(4), times(3));
+        assert_eq!(rest_of(&done, times(1)), Rest::Nothing);
     }
 
     #[test]
@@ -197,40 +204,37 @@ mod tests {
             invested,
             ..Default::default()
         };
-        let done = || {
-            Some(TaskDetail::Roguelike(RoguelikeDetail {
-                explorations: vec![exploration(Some(20)), exploration(None)],
-            }))
-        };
+        let done = TaskDetail::Roguelike(RoguelikeDetail {
+            explorations: vec![exploration(Some(20)), exploration(None)],
+        });
         let limits = |starts: i32, investments: i32| json!({ "starts_count": starts, "investments_count": investments });
-        check(TaskType::Roguelike, done(), limits(5, 100), limits(3, 80));
-        check(TaskType::Roguelike, done(), limits(2, 100), limits(0, 80));
-        let rest = rest_of(TaskType::Roguelike, done(), limits(5, 20));
+        check(&done, limits(5, 100), limits(3, 80));
+        check(&done, limits(2, 100), limits(0, 80));
+        let rest = rest_of(&done, limits(5, 20));
         assert_eq!(rest, Rest::Nothing);
     }
 
     #[test]
     fn other_tasks() {
-        let infrast = || Some(TaskDetail::Infrast(InfrastDetail::default()));
+        let infrast = TaskDetail::Infrast(InfrastDetail::default());
         for mode in [0, 10000] {
             let params = json!({ "mode": mode });
-            check(TaskType::Infrast, infrast(), params.clone(), params);
+            check(&infrast, params.clone(), params);
         }
         let rotation = json!({ "mode": 20000 });
-        let rest = rest_of(TaskType::Infrast, infrast(), rotation);
+        let rest = rest_of(&infrast, rotation);
         assert_eq!(rest, Rest::Unknown);
 
         check(
-            TaskType::Mall,
-            None,
+            &TaskDetail::Mall,
             json!({ "shopping": true, "credit_fight": true }),
             json!({ "shopping": true, "credit_fight": false }),
         );
         for kind in [TaskType::Award, TaskType::Depot, TaskType::OperBox] {
-            check(kind, None, json!({ "a": 1 }), json!({ "a": 1 }));
+            check(&TaskDetail::new(kind), json!({ "a": 1 }), json!({ "a": 1 }));
         }
         for kind in [TaskType::Copilot, TaskType::StartUp, TaskType::Custom] {
-            assert_eq!(rest_of(kind, None, json!({})), Rest::Unknown);
+            assert_eq!(rest_of(&TaskDetail::new(kind), json!({})), Rest::Unknown);
         }
     }
 }

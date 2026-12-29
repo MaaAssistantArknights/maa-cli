@@ -20,7 +20,7 @@ flowchart LR
 
 每次运行是一个独立的 Tokio 任务，不由调用方读取事件来推动。使用多线程运行时的调用方阻塞时，例如 `maa run | less` 停留在某一页，后续任务和停止任务的时限仍然有效。
 
-所有进度都经过 `Progress::emit`。它先调用 `maa-run-types` 的 `RunStatus::apply`，再发送同一个 `RunEvent`。执行器、Daemon 和重放完整事件流的客户端使用同一套归并逻辑。
+`Progress::emit` 先调用 `RunStatus::apply_shared` 更新状态，再发送事件。Daemon 通过 `Run::status` 共享最新快照。只有消息涉及当前任务的明细时，执行器才申请可写的快照。纯日志消息照常发送，无需复制已有的掉落记录和干员图鉴。完整事件流仍可通过 `RunStatus::apply` 重现运行状态。
 
 ## 2. 一次运行
 
@@ -75,7 +75,7 @@ stateDiagram-v2
 
 ## 4. 掉线后继续
 
-执行器和 CLI 共用 `Event::is_game_offline`，根据开始的步骤和任务链判断掉线。`StartUp` 会处理该提示并重新登录，其他任务则在此结束，而且 MaaCore 通常仍报告完成。因此检测到掉线后，不再采用 MaaCore 报告的结局。
+Worker 过滤掉 `StartUp` 自行处理的掉线弹窗。其他任务出现掉线提示后，MaaCore 仍可能报告任务链完成。执行器忽略这次尝试的结局，按剩余任务量和重登策略决定是否继续。续跑沿用原任务的 `Running` 状态。
 
 `TaskPlan` 用 `TaskParams` 将任务类型和参数保存在一起。向 Worker 提交任务时，执行器从同一个变体取得任务类型，并只将其中的参数对象序列化给 MaaCore。
 

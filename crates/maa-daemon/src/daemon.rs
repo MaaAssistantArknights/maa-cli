@@ -134,11 +134,10 @@ impl Daemon {
                 id: 0,
                 name,
                 device: device.to_owned(),
-                finished: false,
                 client: client.to_owned(),
                 submitted_at: Timestamp::now(),
                 waiting: None,
-                status: RunStatus::new(&plan),
+                status: Arc::new(RunStatus::new(&plan)),
             };
             let ticket = match when_busy {
                 WhenBusy::Queue => {
@@ -332,7 +331,10 @@ mod tests {
 
         wait_for_task(&mut first).await;
         let list = program.daemon.list();
-        let finished: Vec<_> = list.iter().map(|run| (run.id, run.finished)).collect();
+        let finished: Vec<_> = list
+            .iter()
+            .map(|run| (run.id, run.status.phase.is_finished()))
+            .collect();
         assert_eq!(finished, [(1, false), (2, false), (3, true)]);
         assert_eq!(list[1].waiting, Some(Waiting::Runs));
 
@@ -515,7 +517,14 @@ mod tests {
             _ = program.submit(submission) => {}
             () = tokio::task::yield_now() => {}
         }
-        wait_until(|| program.daemon.list().iter().all(|run| run.finished)).await;
+        wait_until(|| {
+            program
+                .daemon
+                .list()
+                .iter()
+                .all(|run| run.status.phase.is_finished())
+        })
+        .await;
         let mut run = program.run("a", "x").await;
         assert_eq!(outcome(&finish(&mut run).await), Outcome::Succeeded);
         program.daemon.shutdown().await;
@@ -550,7 +559,7 @@ mod tests {
         assert_eq!(second.status.sessions[0].tasks[0].state, TaskState::Skipped);
         // Neither the other run nor the finished one is affected.
         program.daemon.cancel(second.id).unwrap();
-        assert!(!program.daemon.list()[0].finished);
+        assert!(!program.daemon.list()[0].status.phase.is_finished());
         assert!(matches!(program.daemon.cancel(3), Err(Error::NotFound(3))));
 
         program.daemon.cancel(first.info.id).unwrap();
@@ -567,7 +576,7 @@ mod tests {
         wait_for_task(&mut running).await;
         let outcomes = || {
             let runs = program.daemon.list();
-            let finished = runs.iter().filter(|run| run.finished);
+            let finished = runs.iter().filter(|run| run.status.phase.is_finished());
             finished.map(outcome).collect::<Vec<_>>()
         };
         drop(waiting);
@@ -592,7 +601,7 @@ mod tests {
             let run = program.submit(submission).await.unwrap();
             drop(run);
             let latest = || program.daemon.list().pop().unwrap();
-            wait_until(|| latest().finished).await;
+            wait_until(|| latest().status.phase.is_finished()).await;
             assert_eq!(outcome(&latest()), Outcome::Succeeded);
         }
         program.daemon.shutdown().await;
@@ -617,7 +626,11 @@ mod tests {
         let mut run = program.run("a", "x").await;
         let run = finish(&mut run).await;
         assert_eq!(outcome(&run), Outcome::Failed);
-        assert!(run.status.errors[0].contains("failed to lock the device"));
+        assert!(
+            run.status.errors[0]
+                .message
+                .contains("failed to lock the device")
+        );
         assert_eq!(run.status.sessions[0].tasks[0].state, TaskState::Skipped);
 
         let mut submission = program.submission("a", "x");

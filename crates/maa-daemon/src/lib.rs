@@ -27,7 +27,7 @@ mod testing;
 pub use client::{Client, ClientError, RemoteRun};
 pub use daemon::{Daemon, SubmittedRun};
 pub use error::{Error, Result};
-pub use maa_run_types::{RunId, RunInfo, RunMessage, Submission, Waiting, WhenBusy};
+pub use maa_run_types::{RunId, RunInfo, RunMessage, RunSummary, Submission, Waiting, WhenBusy};
 pub use protocol::PROTOCOL;
 pub use runs::{Notification, Notifications};
 pub use server::serve;

@@ -1,7 +1,7 @@
 use std::fmt;
 
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
-use maa_run_types::{RunStatus, TaskState, TaskStatus};
+use maa_run_types::{RunStatus, TaskDetail, TaskState, TaskStatus};
 
 const LINE_SEP: &str = "----------------------------------------";
 
@@ -25,7 +25,7 @@ impl<'a> Summary<'a> {
     }
 
     fn write_task(&self, f: &mut fmt::Formatter, task: &TaskStatus) -> fmt::Result {
-        let name = task.name.as_deref().unwrap_or(task.kind.to_str());
+        let name = task.display_name();
         write!(f, "{LINE_SEP}\n[{name}]")?;
         match (task.started_at, task.ended_at) {
             (Some(start), Some(end)) => write!(
@@ -39,27 +39,54 @@ impl<'a> Summary<'a> {
             (None, _) => {}
         }
         let state = match task.state {
-            TaskState::Pending | TaskState::Skipped => "Unstarted",
-            TaskState::Running => "Unfinished",
+            TaskState::Pending => "Pending",
+            TaskState::Skipped => "Skipped",
+            TaskState::Running => "Running",
             TaskState::Succeeded => "Completed",
             TaskState::Failed => "Error",
             TaskState::Stopped => "Stopped",
             TaskState::Unknown => "Unknown",
         };
         writeln!(f, " {state}")?;
-        match &task.detail {
-            Some(detail) => write!(f, "{detail}"),
-            None => Ok(()),
+        if matches!(task.state, TaskState::Pending | TaskState::Skipped) {
+            return Ok(());
         }
+        let (done, count, what) = match &task.detail {
+            TaskDetail::Depot(scan) => (scan.done, scan.data.len(), "item types"),
+            TaskDetail::OperBox(scan) => (scan.done, scan.own_opers.len(), "operators"),
+            detail => return write!(f, "{detail}"),
+        };
+        if done || count != 0 {
+            let suffix = if done { "" } else { " (partial)" };
+            writeln!(f, "Recognized {count} {what}{suffix}")?;
+        }
+        // The last recognition callback can precede a task failure.
+        if done
+            && matches!(
+                task.state,
+                TaskState::Failed | TaskState::Unknown | TaskState::Stopped
+            )
+        {
+            writeln!(f, "Recognition results may be incomplete.")?;
+        }
+        Ok(())
     }
 }
 
 impl fmt::Display for Summary<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Summary")?;
+        let title = if self.status.phase.is_finished() {
+            "Summary"
+        } else {
+            "Progress"
+        };
+        writeln!(f, "{title}")?;
         for session in &self.status.sessions {
             if let Some(name) = &session.name {
                 writeln!(f, "{LINE_SEP}\nAccount {name}")?;
+            }
+            if session.relogins > 0 {
+                writeln!(f, "Successful re-logins: {}", session.relogins)?;
             }
             for task in &session.tasks {
                 self.write_task(f, task)?;
@@ -72,10 +99,33 @@ impl fmt::Display for Summary<'_> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_run_types::{Phase, SessionStatus};
+    use maa_run_types::{Outcome, Phase, SessionStatus};
     use maa_types::TaskType;
 
     use super::*;
+
+    #[test]
+    fn failed_recognition_can_still_have_a_final_snapshot() {
+        let mut task = TaskStatus::new(None, TaskType::Depot);
+        task.state = TaskState::Failed;
+        let TaskDetail::Depot(depot) = &mut task.detail else {
+            unreachable!()
+        };
+        depot.done = true;
+        depot.data.insert("30011".into(), 10);
+        let status = RunStatus {
+            phase: Phase::Finished(Outcome::Failed),
+            sessions: vec![SessionStatus {
+                name: None,
+                relogins: 0,
+                tasks: vec![task],
+            }],
+            errors: Vec::new(),
+        };
+        let output = Summary::new(&status).to_string();
+        assert!(output.contains("Recognized 1"), "{output}");
+        assert!(output.contains("may be incomplete"), "{output}");
+    }
 
     #[test]
     fn tasks_are_grouped_by_account() {
@@ -83,11 +133,10 @@ mod tests {
             let [started_at, ended_at] = time.map(|time| time.map(|time| time.parse().unwrap()));
             TaskStatus {
                 name: None,
-                kind,
                 state,
                 started_at,
                 ended_at,
-                detail: None,
+                detail: TaskDetail::new(kind),
             }
         };
         let start = Some("2026-12-21T10:00:00Z");
@@ -96,10 +145,11 @@ mod tests {
             ..task(TaskType::Mall, TaskState::Unknown, [start, None])
         };
         let status = RunStatus {
-            phase: Phase::Running,
+            phase: Phase::Finished(Outcome::Failed),
             sessions: vec![
                 SessionStatus {
                     name: Some("1234".to_owned()),
+                    relogins: 2,
                     tasks: vec![
                         task(TaskType::StartUp, TaskState::Succeeded, [
                             start,
@@ -110,6 +160,7 @@ mod tests {
                 },
                 SessionStatus {
                     name: Some("5678".to_owned()),
+                    relogins: 0,
                     tasks: vec![task(TaskType::StartUp, TaskState::Skipped, [None, None])],
                 },
             ],
@@ -124,11 +175,11 @@ mod tests {
             summary.to_string(),
             [
                 "Summary\n",
-                "Account 1234\n",
+                "Account 1234\nSuccessful re-logins: 2\n",
                 "[StartUp] 10:00:00 - 10:01:05 (1m 5s) Completed\n",
                 "[shop] 10:00:00 - Unknown\n",
                 "Account 5678\n",
-                "[StartUp] Unstarted\n",
+                "[StartUp] Skipped\n",
             ]
             .join(separator)
         );

@@ -28,15 +28,15 @@ pub use controller::{
 };
 pub use detail::{
     DetectedTags, Exploration, ExplorationOutcome, FightDetail, InfrastDetail, InfrastRoom,
-    ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, TaskDetail,
+    ItemDrop, RecruitAction, RecruitDetail, RoguelikeDetail, Sanity, Settlement, TaskDetail,
 };
 #[cfg(feature = "device")]
 pub use device::{
     AvdController, AvdLaunch, CoreSpec, DeviceKind, DeviceSpec, LdPlayerController, MuMuController,
     OcrDevice, WindowsInstance,
 };
-pub use info::{RunId, RunInfo, RunMessage, Waiting};
-pub use maa_callback as callback;
+pub use info::{CurrentTask, RunId, RunInfo, RunMessage, RunSummary, Waiting};
+pub use maa_callback::{self as callback, Depot};
 #[cfg(feature = "plan")]
 pub use maa_task_params::TaskParams;
 #[cfg(feature = "device")]
@@ -48,5 +48,6 @@ pub use plan::{
     WhenBusy,
 };
 pub use status::{
-    Outcome, Phase, RunEvent, RunStatus, SessionStatus, TaskPosition, TaskState, TaskStatus,
+    Outcome, Phase, RunError, RunEvent, RunStatus, SessionStatus, TaskPosition, TaskState,
+    TaskStatus,
 };

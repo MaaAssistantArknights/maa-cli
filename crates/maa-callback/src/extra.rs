@@ -11,7 +11,7 @@ pub use operators::*;
 pub use roguelike::*;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::{OperBox, Room, StepName, ignore};
+use crate::{OperBox, Room, ignore};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,7 +27,7 @@ pub struct SettlementReason {
 }
 
 /// Inventory quantities, including intermediate recognition results.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Depot {
     pub done: bool,
     #[serde(deserialize_with = "depot_data")]
@@ -39,7 +39,7 @@ pub struct Depot {
 #[serde(tag = "what", content = "details")]
 pub enum ExtraInfo {
     ExceededLimit {
-        task: StepName,
+        task: String,
         exec_times: i64,
         max_times: i64,
     },
