@@ -10,7 +10,6 @@ use maa_dirs::{Dirs, Ensure};
 use maa_installer::{
     installer::Installer,
     manifest::{Asset, Manifest},
-    reuse,
     verify::SizeVerifier,
 };
 use maa_version::{VersionManifest, core};
@@ -18,7 +17,7 @@ use semver::Version;
 
 use super::{
     core_files::{self, LIBRARY, RESOURCE},
-    index::{Resources, Sources},
+    index::{ArchiveFiles, Sources},
     resource,
 };
 use crate::{config::cli::maa_core::CommonArgs, context::AppContext};
@@ -194,18 +193,8 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
     let source = resources
         .as_ref()
         .and_then(|(version, snapshot)| version.index(dirs, snapshot.path()));
-    let mut index = Resources::new(root, Sources::new(source, previous));
-    let mut write = |dest: &Path, data: &[u8], mode| {
-        if let Ok(name) = dest.strip_prefix(&lib_dir) {
-            return match previous {
-                Some(root) => {
-                    reuse::write_matching(&root.join(LIBRARY).join(name), dest, data, mode)
-                }
-                None => reuse::write(dest, data, mode),
-            };
-        }
-        index.write(dest, data, mode)
-    };
+    let mut index = ArchiveFiles::new(root, Sources::new(source, previous));
+    let mut write = |dest: &Path, data: &[u8], mode| index.write(dest, data, mode);
     let mut installer = Installer::new(
         cx.http()?,
         config.api_url(),

@@ -498,7 +498,10 @@ mod tests {
                 |path| Some(root.join(path)),
                 &mut |dest, data, mode| {
                     let old = previous.join(dest.file_name().unwrap());
-                    reuse::write_matching(&old, dest, data, mode)
+                    if fs::read(&old)? == data && reuse::share(&old, dest, mode)? {
+                        return Ok(());
+                    }
+                    reuse::write(dest, data, mode)
                 },
             )
             .unwrap();

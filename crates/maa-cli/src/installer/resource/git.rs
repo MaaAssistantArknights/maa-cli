@@ -11,7 +11,7 @@ use maa_config::cli::{
 };
 use maa_str_ext::ToUtf8String;
 
-use super::{Sources, Store, Version};
+use super::{Sources, Store, Version, index};
 use crate::context::AppContext;
 
 mod builtin;
@@ -141,11 +141,10 @@ fn export(tree: &Tree<'_>, dest: &Path, sources: &Sources) -> Result<()> {
         match entry.kind() {
             EntryKind::Tree => export(&entry.object()?.into_tree(), &path, sources)?,
             EntryKind::Blob | EntryKind::BlobExecutable => {
-                sources
-                    .write_blob(&path, entry.object_id(), None, || {
-                        Ok(entry.object().map_err(std::io::Error::other)?.detach().data)
-                    })
-                    .with_context(|| format!("Failed to write {}", path.display()))?;
+                index::write_blob(&sources.resources, &path, entry.object_id(), None, || {
+                    Ok(entry.object().map_err(std::io::Error::other)?.detach().data)
+                })
+                .with_context(|| format!("Failed to write {}", path.display()))?;
             }
             EntryKind::Link | EntryKind::Commit => {
                 bail!("Symbolic links and submodules are not supported: {name}")
@@ -222,7 +221,7 @@ mod tests {
 
         // Other processes keep using the old version.
         let (version, old) = super::super::store(cx.dirs()).current().unwrap().unwrap();
-        assert!(!old.path().join("resource.index").exists());
+        assert!(!old.path().join("files.index").exists());
         let index = version.index(cx.dirs(), old.path()).unwrap();
         assert_eq!(index.len(), 2);
         assert!(

@@ -105,7 +105,7 @@ fn install_archive(
     sources: Sources,
 ) -> Result<()> {
     let staging = writer.stage()?;
-    let mut resources = super::Resources::new(staging.path(), sources);
+    let mut resources = super::ArchiveFiles::new(staging.path(), sources);
     let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index)?;
@@ -355,7 +355,7 @@ mod tests {
         assert_unchanged(&store);
         let (_, snapshot) = store.current().unwrap().unwrap();
         let index = crate::installer::index::read_index(snapshot.path()).unwrap();
-        assert_eq!(index.len(), snapshot_entries().len());
+        assert_eq!(index.resources.len(), snapshot_entries().len());
     }
 
     #[tokio::test]

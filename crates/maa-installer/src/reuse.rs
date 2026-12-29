@@ -12,24 +12,6 @@ pub fn write(dest: &Path, data: &[u8], mode: Option<u32>) -> io::Result<()> {
     set_mode(dest, mode)
 }
 
-/// Reuses an unindexed file only if it matches the new contents.
-pub fn write_matching(
-    source: &Path,
-    dest: &Path,
-    data: &[u8],
-    mode: Option<u32>,
-) -> io::Result<()> {
-    if source
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() == data.len() as u64)
-        && fs::read(source).is_ok_and(|old| old == data)
-        && share(source, dest, mode)?
-    {
-        return Ok(());
-    }
-    write(dest, data, mode)
-}
-
 /// Tries to share an immutable regular file known to have the required content.
 /// Returns false if the caller should write the file instead.
 pub fn share(source: &Path, dest: &Path, mode: Option<u32>) -> io::Result<bool> {
