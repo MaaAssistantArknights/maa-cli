@@ -217,7 +217,7 @@ impl RemoteRun {
     ///
     /// This method is cancel safe. No notification is lost if the future is dropped.
     pub async fn recv(&mut self) -> Result<Option<Notification>> {
-        while !self.info.status.is_finished() {
+        while !self.info.status.phase.is_finished() {
             let message = self.client.receive().await?;
             return Ok(Some(match message.method.as_deref() {
                 Some("run.updated") => {
@@ -291,7 +291,7 @@ mod tests {
         run.cancel().await.unwrap();
         let info = loop {
             if let Notification::Updated(info) = run.recv().await.unwrap().unwrap()
-                && info.status.is_finished()
+                && info.status.phase.is_finished()
             {
                 break info;
             }

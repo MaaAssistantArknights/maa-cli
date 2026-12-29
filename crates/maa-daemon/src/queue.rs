@@ -3,8 +3,7 @@ use std::{fs::File, sync::Arc, time::Duration};
 use log::debug;
 use maa_executor::{Device, Error as DeviceError, Executor};
 use maa_run_types::{
-    DeviceSpec, Outcome, Phase, RunError, RunErrorKind, RunEvent as Event, RunPlan, RunStatus,
-    StopEnv,
+    DeviceSpec, Outcome, Phase, RunError, RunEvent as Event, RunPlan, RunStatus, StopEnv,
 };
 use tokio::{
     select,
@@ -154,11 +153,7 @@ impl Queue {
         match status {
             Some(status) => runs.finish(run.id, status),
             None => {
-                let error = Some(RunError::new(
-                    None,
-                    RunErrorKind::Interrupted,
-                    DeviceError::Interrupted.to_string(),
-                ));
+                let error = Some(RunError::new(None, DeviceError::Interrupted.to_string()));
                 runs.abandon(run.id, Outcome::Failed, error);
             }
         }
@@ -224,11 +219,7 @@ impl Queue {
                 device.close().await;
             }
             Err(error) => {
-                let error = Some(RunError::new(
-                    None,
-                    RunErrorKind::Prepare,
-                    error.to_string(),
-                ));
+                let error = Some(RunError::new(None, error.to_string()));
                 lock(&self.runs).abandon(run.id, Outcome::Failed, error);
             }
         }

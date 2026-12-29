@@ -3,7 +3,7 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{Phase, RunStatus, TaskPosition, TaskState};
+use crate::{Phase, RunStatus, TaskPosition};
 
 /// The number of a run, starting at 1 for each daemon.
 pub type RunId = u64;
@@ -50,31 +50,9 @@ pub struct CurrentTask {
     pub total: usize,
 }
 
-impl RunSummary {
-    /// Returns whether the run has reached its final outcome.
-    pub fn is_finished(&self) -> bool {
-        matches!(self.phase, Phase::Finished(_))
-    }
-}
-
 impl RunInfo {
     /// Returns the entry for this run in `run.list`.
     pub fn summary(&self) -> RunSummary {
-        let sessions = &self.status.sessions;
-        let task = if self.status.phase == Phase::Running {
-            sessions
-                .iter()
-                .flat_map(|session| &session.tasks)
-                .enumerate()
-                .find(|(_, task)| task.state == TaskState::Running)
-                .map(|(index, task)| CurrentTask {
-                    name: task.display_name().to_owned(),
-                    index: index + 1,
-                    total: sessions.iter().map(|session| session.tasks.len()).sum(),
-                })
-        } else {
-            None
-        };
         RunSummary {
             id: self.id,
             name: self.name.clone(),
@@ -82,7 +60,7 @@ impl RunInfo {
             submitted_at: self.submitted_at,
             waiting: self.waiting,
             phase: self.status.phase,
-            task,
+            task: self.status.current_task(),
         }
     }
 }
@@ -106,51 +84,4 @@ pub struct RunMessage {
     pub at: Option<TaskPosition>,
     /// The same typed event as in the local run.
     pub message: maa_callback::Event,
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-    use crate::{SessionStatus, TaskStatus, TaskType};
-
-    #[test]
-    fn summary_counts_tasks_across_sessions() {
-        let mut login = TaskStatus::new(None, TaskType::StartUp);
-        login.state = TaskState::Succeeded;
-        let mut fight = TaskStatus::new(None, TaskType::Fight);
-        fight.state = TaskState::Running;
-        let run = RunInfo {
-            id: 1,
-            name: "daily".into(),
-            device: "phone".into(),
-            submitted_at: Timestamp::now(),
-            client: "test".into(),
-            waiting: None,
-            status: Arc::new(RunStatus {
-                phase: Phase::Running,
-                sessions: vec![
-                    SessionStatus {
-                        name: None,
-                        relogins: 0,
-                        tasks: vec![login],
-                    },
-                    SessionStatus {
-                        name: None,
-                        relogins: 0,
-                        tasks: vec![fight, TaskStatus::new(None, TaskType::Mall)],
-                    },
-                ],
-                errors: vec![],
-            }),
-        };
-        assert_eq!(
-            run.summary().task,
-            Some(CurrentTask {
-                name: "Fight".into(),
-                index: 2,
-                total: 3
-            })
-        );
-    }
 }

@@ -74,7 +74,7 @@ impl ActiveRun {
         let mut progress = Progress::default();
         let mut run = self.info().clone();
         progress.update(&run);
-        while !run.status.is_finished() {
+        while !run.status.phase.is_finished() {
             let notification = select! {
                 notification = self.recv() => notification?,
                 () = &mut interrupted, if !cancelled => {
@@ -203,7 +203,7 @@ pub fn result(status: &RunStatus) -> Result<()> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_run_types::{RunErrorKind, SessionStatus, TaskPosition, TaskStatus, TaskType};
+    use maa_run_types::{SessionStatus, TaskPosition, TaskStatus, TaskType};
 
     use super::*;
 
@@ -222,7 +222,6 @@ mod tests {
                     session: 1,
                     task: 1,
                 }),
-                RunErrorKind::Reconnect,
                 "login failed",
             )],
         };

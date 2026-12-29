@@ -7,64 +7,62 @@ use serde::{Deserialize, Serialize};
 use crate::{Depot, Facility, OperBox, Room};
 
 macro_rules! task_details {
-    ($($kind:ident($detail:ident)),+; $($scan:ident => $event:ident),+; $($plain:ident),+ $(,)?) => {
+    ($($kind:ident $(($detail:ident))?,)*) => {
         /// The kind of task and the results it has reported across all attempts.
         #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
         pub enum TaskDetail {
-            $($kind($detail),)+
-            $($scan($scan),)+
-            $($plain,)+
+            $($kind $(($detail))?,)*
         }
 
         impl TaskDetail {
             /// Creates a task with no results yet.
             pub fn new(kind: TaskType) -> Self {
                 match kind {
-                    $(TaskType::$kind => Self::$kind($detail::default()),)+
-                    $(TaskType::$scan => Self::$scan($scan::default()),)+
-                    $(TaskType::$plain => Self::$plain,)+
+                    $(TaskType::$kind => Self::$kind $(($detail::default()))?,)*
                 }
             }
 
             /// Returns the task type.
             pub fn kind(&self) -> TaskType {
                 match self {
-                    $(Self::$kind(_) => TaskType::$kind,)+
-                    $(Self::$scan(_) => TaskType::$scan,)+
-                    $(Self::$plain => TaskType::$plain,)+
-                }
-            }
-
-            /// Incorporates a message from the task.
-            pub fn update(&mut self, message: &Event) {
-                match (self, &message.kind) {
-                    $((Self::$kind(detail), _) => detail.update(message),)+
-                    $((Self::$scan(detail), EventKind::SubTaskExtraInfo(ExtraInfo::$event(scan))) => {
-                        detail.clone_from(scan);
-                    },)+
-                    _ => {}
-                }
-            }
-        }
-
-        impl fmt::Display for TaskDetail {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                match self {
-                    $(Self::$kind(detail) => detail.fmt(f),)+
-                    _ => Ok(()),
+                    $(Self::$kind { .. } => TaskType::$kind,)*
                 }
             }
         }
     };
 }
 
-task_details! {
-    Fight(FightDetail), Recruit(RecruitDetail), Infrast(InfrastDetail),
-    Roguelike(RoguelikeDetail);
-    Depot => DepotInfo, OperBox => OperBoxInfo;
-    StartUp, CloseDown, Mall, Award, Copilot, SSSCopilot, ParadoxCopilot,
-    Reclamation, Custom, SingleStep, VideoRecognition, SwitchTheme, OperProgress,
-    StrongholdProtocol,
+maa_types::task_types!(task_details);
+
+impl TaskDetail {
+    /// Incorporates a message from the task.
+    pub fn update(&mut self, message: &Event) {
+        match (self, &message.kind) {
+            (Self::Fight(detail), _) => detail.update(message),
+            (Self::Recruit(detail), _) => detail.update(message),
+            (Self::Infrast(detail), _) => detail.update(message),
+            (Self::Roguelike(detail), _) => detail.update(message),
+            (Self::Depot(detail), EventKind::SubTaskExtraInfo(ExtraInfo::DepotInfo(scan))) => {
+                detail.clone_from(scan);
+            }
+            (Self::OperBox(detail), EventKind::SubTaskExtraInfo(ExtraInfo::OperBoxInfo(scan))) => {
+                detail.clone_from(scan);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl fmt::Display for TaskDetail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fight(detail) => detail.fmt(f),
+            Self::Recruit(detail) => detail.fmt(f),
+            Self::Infrast(detail) => detail.fmt(f),
+            Self::Roguelike(detail) => detail.fmt(f),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// The results of a `Fight` task.

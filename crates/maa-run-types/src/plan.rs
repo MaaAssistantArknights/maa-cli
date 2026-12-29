@@ -260,6 +260,20 @@ mod tests {
     }
 
     #[test]
+    fn task_names_and_results_match_the_core_types() {
+        for kind in TaskType::VARIANTS {
+            let params = task(kind).params;
+            let result = TaskDetail::new(kind);
+            assert_eq!(params.kind(), kind);
+            assert_eq!(result.kind(), kind);
+            let name = kind.to_str();
+            assert_eq!(json!(params)["type"], name);
+            let detail = json!(result);
+            assert!(detail == name || detail.get(name).is_some(), "{detail}");
+        }
+    }
+
+    #[test]
     fn task_wire_format() {
         let raw = json!({
             "name": "daily", "type": "Fight",

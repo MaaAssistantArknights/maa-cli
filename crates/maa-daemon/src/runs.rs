@@ -66,7 +66,7 @@ impl Notifications {
                 changed = self.info.changed() => {
                     changed.ok()?;
                     let info = self.info.borrow_and_update().clone();
-                    if info.status.is_finished() && !self.drained {
+                    if info.status.phase.is_finished() && !self.drained {
                         // It comes last, and no message is sent any more.
                         self.info.mark_changed();
                         continue;
@@ -218,7 +218,7 @@ impl Runs {
         let Some(run) = self.active.get(&id) else {
             return;
         };
-        if !status.is_finished() {
+        if !status.phase.is_finished() {
             run.info.send_if_modified(|info| {
                 if info.status == status {
                     return false;
@@ -339,31 +339,11 @@ fn end(status: &mut RunStatus, outcome: Outcome, error: Option<RunError>) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_run_types::{
-        AutoReconnect, Behavior, EnvPlan, RunPlan, SessionPlan, TaskPlan, TaskType, callback,
-    };
-    use serde_json::Map;
+    use maa_run_types::{SessionStatus, TaskStatus, TaskType, callback};
 
     use super::*;
 
     fn info() -> RunInfo {
-        let task = TaskPlan {
-            name: None,
-            params: maa_run_types::TaskParams::from_params(TaskType::Fight, Map::new()).unwrap(),
-        };
-        let plan = RunPlan {
-            sessions: vec![SessionPlan {
-                name: None,
-                login: None,
-                tasks: vec![task; 3],
-            }],
-            close_game: false,
-            environment: EnvPlan::default(),
-            behavior: Behavior {
-                auto_reconnect: AutoReconnect::Never,
-                deployment_with_pause: false,
-            },
-        };
         RunInfo {
             id: 0,
             name: "test".to_owned(),
@@ -371,7 +351,15 @@ mod tests {
             client: "test/1.0".to_owned(),
             submitted_at: Timestamp::now(),
             waiting: None,
-            status: Arc::new(RunStatus::new(&plan)),
+            status: Arc::new(RunStatus {
+                phase: Phase::Waiting,
+                sessions: vec![SessionStatus {
+                    name: None,
+                    relogins: 0,
+                    tasks: vec![TaskStatus::new(None, TaskType::Fight); 3],
+                }],
+                errors: vec![],
+            }),
         }
     }
 
@@ -451,7 +439,7 @@ mod tests {
         let Some(Notification::Updated(info)) = events.recv().await else {
             panic!("expected the final state");
         };
-        assert!(info.status.is_finished());
+        assert!(info.status.phase.is_finished());
         assert!(events.recv().await.is_none());
     }
 
@@ -475,7 +463,7 @@ mod tests {
 
         runs.cancel(run.id).unwrap();
         let (current, mut events) = runs.subscribe(run.id).unwrap();
-        assert!(current.status.is_finished() && current.waiting.is_none());
+        assert!(current.status.phase.is_finished() && current.waiting.is_none());
         assert!(events.recv().await.is_none());
         assert!(matches!(runs.subscribe(2), Err(Error::NotFound(2))));
     }
@@ -509,11 +497,7 @@ mod tests {
         runs.abandon(
             run.id,
             Outcome::Failed,
-            Some(RunError::new(
-                None,
-                maa_run_types::RunErrorKind::Interrupted,
-                "interrupted",
-            )),
+            Some(RunError::new(None, "interrupted")),
         );
 
         let status = &runs.list()[0].status;

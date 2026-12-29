@@ -247,9 +247,7 @@ macro_rules! task {
 }
 
 macro_rules! task_params {
-    ($($name:ident => $module:ident [$($alias:literal),+] { $($params:tt)* })*) => {
-        $(task!($name $module { $($params)* });)*
-
+    ($($name:ident $(($detail:ident))?,)*) => {
         /// A MaaCore task and the parameters that belong to it.
         #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
         #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -296,6 +294,12 @@ macro_rules! task_params {
                 Params(self)
             }
         }
+    };
+}
+
+macro_rules! task_definitions {
+    ($($name:ident => $module:ident [$($alias:literal),+] { $($params:tt)* })*) => {
+        $(task!($name $module { $($params)* });)*
 
         /// Calls a macro with each task name, template module and accepted aliases.
         #[cfg(feature = "template")]

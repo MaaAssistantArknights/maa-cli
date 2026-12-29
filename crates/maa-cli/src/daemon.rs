@@ -115,7 +115,7 @@ pub fn watch(app: &AppContext, id: Option<RunId>) -> Result<()> {
             }
         };
         let run = client.subscribe(id).await?;
-        if !run.info.status.is_finished() {
+        if !run.info.status.phase.is_finished() {
             println!("{}", describe(&run.info.summary()));
             if matches!(run.info.status.phase, Phase::Running | Phase::Finishing)
                 && !run.info.status.sessions.is_empty()
@@ -166,13 +166,13 @@ fn runs_to_cancel(runs: &[RunSummary], mut ids: Vec<RunId>) -> Result<Vec<&RunSu
         run.with_context(|| format!("There is no run {id}"))
     };
     let mut found = ids.into_iter().map(find).collect::<Result<Vec<_>>>()?;
-    found.retain(|run| !run.is_finished());
+    found.retain(|run| !run.phase.is_finished());
     Ok(found)
 }
 
 /// Returns the only run that has not ended, if there is one.
 fn active_run(runs: &[RunSummary]) -> Result<Option<&RunSummary>> {
-    let active: Vec<_> = runs.iter().filter(|run| !run.is_finished()).collect();
+    let active: Vec<_> = runs.iter().filter(|run| !run.phase.is_finished()).collect();
     if active.len() > 1 {
         let active: Vec<_> = active
             .iter()

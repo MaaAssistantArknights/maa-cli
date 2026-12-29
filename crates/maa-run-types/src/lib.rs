@@ -48,6 +48,6 @@ pub use plan::{
     WhenBusy,
 };
 pub use status::{
-    Outcome, Phase, RunError, RunErrorKind, RunEvent, RunStatus, SessionStatus, TaskPosition,
-    TaskState, TaskStatus,
+    Outcome, Phase, RunError, RunEvent, RunStatus, SessionStatus, TaskPosition, TaskState,
+    TaskStatus,
 };

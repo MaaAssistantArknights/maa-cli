@@ -15,7 +15,9 @@ injected_fields! {
     yituliu_id: String,
 }
 
-task_params! {
+maa_types::task_types!(task_params);
+
+task_definitions! {
     StartUp => start_up ["startup", "STARTUP"] {
         params {
             /// Whether to launch the game before logging in.

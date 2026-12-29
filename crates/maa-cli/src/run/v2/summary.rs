@@ -75,7 +75,7 @@ impl<'a> Summary<'a> {
 
 impl fmt::Display for Summary<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let title = if self.status.is_finished() {
+        let title = if self.status.phase.is_finished() {
             "Summary"
         } else {
             "Progress"

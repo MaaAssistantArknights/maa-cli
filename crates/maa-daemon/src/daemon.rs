@@ -333,7 +333,7 @@ mod tests {
         let list = program.daemon.list();
         let finished: Vec<_> = list
             .iter()
-            .map(|run| (run.id, run.status.is_finished()))
+            .map(|run| (run.id, run.status.phase.is_finished()))
             .collect();
         assert_eq!(finished, [(1, false), (2, false), (3, true)]);
         assert_eq!(list[1].waiting, Some(Waiting::Runs));
@@ -522,7 +522,7 @@ mod tests {
                 .daemon
                 .list()
                 .iter()
-                .all(|run| run.status.is_finished())
+                .all(|run| run.status.phase.is_finished())
         })
         .await;
         let mut run = program.run("a", "x").await;
@@ -559,7 +559,7 @@ mod tests {
         assert_eq!(second.status.sessions[0].tasks[0].state, TaskState::Skipped);
         // Neither the other run nor the finished one is affected.
         program.daemon.cancel(second.id).unwrap();
-        assert!(!program.daemon.list()[0].status.is_finished());
+        assert!(!program.daemon.list()[0].status.phase.is_finished());
         assert!(matches!(program.daemon.cancel(3), Err(Error::NotFound(3))));
 
         program.daemon.cancel(first.info.id).unwrap();
@@ -576,7 +576,7 @@ mod tests {
         wait_for_task(&mut running).await;
         let outcomes = || {
             let runs = program.daemon.list();
-            let finished = runs.iter().filter(|run| run.status.is_finished());
+            let finished = runs.iter().filter(|run| run.status.phase.is_finished());
             finished.map(outcome).collect::<Vec<_>>()
         };
         drop(waiting);
@@ -601,7 +601,7 @@ mod tests {
             let run = program.submit(submission).await.unwrap();
             drop(run);
             let latest = || program.daemon.list().pop().unwrap();
-            wait_until(|| latest().status.is_finished()).await;
+            wait_until(|| latest().status.phase.is_finished()).await;
             assert_eq!(outcome(&latest()), Outcome::Succeeded);
         }
         program.daemon.shutdown().await;

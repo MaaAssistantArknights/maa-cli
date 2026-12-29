@@ -2,7 +2,7 @@ use jiff::Timestamp;
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
-use crate::TaskDetail;
+use crate::{CurrentTask, TaskDetail};
 
 /// The progress of a run, which is also its result once it has finished.
 ///
@@ -60,6 +60,13 @@ pub enum Phase {
     Finishing,
     /// The run has ended with this outcome.
     Finished(Outcome),
+}
+
+impl Phase {
+    /// Returns whether the run has reached its final outcome.
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Finished(_))
+    }
 }
 
 /// The outcome of a run.
@@ -121,37 +128,19 @@ pub struct RunError {
     pub at: Option<TaskPosition>,
     /// When the failure was observed.
     pub time: Timestamp,
-    /// The operation that failed.
-    pub kind: RunErrorKind,
     /// A diagnostic for the user.
     pub message: String,
 }
 
 impl RunError {
     /// Records the time at the source so replaying an event preserves it.
-    pub fn new(at: Option<TaskPosition>, kind: RunErrorKind, message: impl Into<String>) -> Self {
+    pub fn new(at: Option<TaskPosition>, message: impl Into<String>) -> Self {
         Self {
             at,
             time: Timestamp::now(),
-            kind,
             message: message.into(),
         }
     }
-}
-
-/// The part of a run that failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RunErrorKind {
-    Prepare,
-    Login,
-    Task,
-    Connection,
-    Offline,
-    Reconnect,
-    Worker,
-    Cleanup,
-    Interrupted,
 }
 
 /// An event of a run.
@@ -178,9 +167,20 @@ pub enum RunEvent {
 }
 
 impl RunStatus {
-    /// Returns whether the run has reached its final outcome.
-    pub fn is_finished(&self) -> bool {
-        matches!(self.phase, Phase::Finished(_))
+    pub(crate) fn current_task(&self) -> Option<CurrentTask> {
+        if self.phase != Phase::Running {
+            return None;
+        }
+        let tasks = self.sessions.iter().flat_map(|session| &session.tasks);
+        let total = tasks.clone().count();
+        let (index, task) = tasks
+            .enumerate()
+            .find(|(_, task)| task.state == TaskState::Running)?;
+        Some(CurrentTask {
+            name: task.display_name().to_owned(),
+            index: index + 1,
+            total,
+        })
     }
 
     /// Updates the status with the next event of the run.
@@ -271,6 +271,22 @@ mod tests {
     }
 
     #[test]
+    fn current_task_counts_logins_and_previous_sessions() {
+        let mut status = status();
+        status.phase = Phase::Running;
+        assert_eq!(status.current_task(), None);
+        status.task_mut(at(1, 0)).state = TaskState::Running;
+        assert_eq!(
+            status.current_task(),
+            Some(CurrentTask {
+                name: "Fight".into(),
+                index: 4,
+                total: 4,
+            })
+        );
+    }
+
+    #[test]
     fn track_time_of_started_tasks() {
         let mut status = status();
         for (task, state, second) in [
@@ -350,7 +366,7 @@ mod tests {
     #[test]
     fn keep_errors_and_outcome() {
         let mut status = status();
-        let error = RunError::new(None, RunErrorKind::Prepare, "no device");
+        let error = RunError::new(None, "no device");
         for event in [
             RunEvent::Phase(Phase::Preparing),
             RunEvent::Error(error.clone()),
