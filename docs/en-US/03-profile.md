@@ -163,6 +163,8 @@ Always specify the format version in new profiles and task files: `version = 2` 
 
 If files in the same directory differ only by extension, maa-cli reads just one, checking `.json`, `.yaml`, `.yml`, then `.toml`. For example, if both `daily.json` and `daily.yaml` exist, `maa run daily` reads only `daily.json`. After using `maa convert`, move the original out of the directory.
 
+Task and profile names can contain dots. For example, the task name for `daily.alt.yaml` is `daily.alt`. To select a specific file, include its extension, as in `maa run daily.yaml`.
+
 ### Editor completion
 
 Editors with [JSON Schema](https://json-schema.org/) support can suggest settings and validate names and values. Profiles created by `maa init` already include the schema URL and work with completion out of the box.

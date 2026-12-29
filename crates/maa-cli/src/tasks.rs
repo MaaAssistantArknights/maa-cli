@@ -4,6 +4,8 @@ use anyhow::Result;
 use clap_complete::CompletionCandidate;
 use maa_dirs::config;
 
+use crate::config::config_name;
+
 #[derive(Debug)]
 pub struct Tasks {
     names: Vec<String>,
@@ -18,14 +20,15 @@ impl Tasks {
             for entry in task_dir.read_dir()? {
                 let path = entry?.path();
                 if path.is_file()
-                    && let Some(stem) = path.file_stem()
-                    && let Some(name) = stem.to_str()
+                    && let Some(name) = config_name(&path)
                 {
                     names.push(name.to_string());
                 }
             }
         }
 
+        names.sort_unstable();
+        names.dedup();
         Ok(Self { names })
     }
 
@@ -86,11 +89,11 @@ mod tests {
         File::create(task_dir.join("a.toml")).unwrap();
         File::create(task_dir.join("b.json")).unwrap();
 
+        File::create(task_dir.join("b.json.yaml")).unwrap();
+        File::create(task_dir.join("c.YAML")).unwrap();
         let Tasks { names } = Tasks::new_with(tmp.path()).unwrap();
 
-        assert_eq!(names.len(), 2);
-        assert!(names.contains(&"a".to_string()));
-        assert!(names.contains(&"b".to_string()));
+        assert_eq!(names, ["a", "b", "b.json.yaml", "c.YAML"]);
     }
 
     #[test]

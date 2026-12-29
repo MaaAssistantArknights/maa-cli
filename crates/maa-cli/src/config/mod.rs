@@ -109,12 +109,31 @@ pub trait FromFile: Sized + serde::de::DeserializeOwned {
 
 impl<T> FromFile for T where T: serde::de::DeserializeOwned {}
 
-/// Finds a file with a supported extension, ignoring the extension of the path.
+/// Prefers an explicit configuration file, then tries the name in format order.
 pub fn find_config_file(path: impl AsRef<Path>) -> Option<PathBuf> {
+    let path = path.as_ref();
+    if Filetype::is_valid_file(path) && path.is_file() {
+        return Some(path.to_owned());
+    }
     SUPPORTED_EXTENSION
         .iter()
-        .map(|extension| path.as_ref().with_extension(extension))
-        .find(|path| path.exists())
+        .map(|extension| path.with_added_extension(extension))
+        .find(|path| path.is_file())
+}
+
+/// Returns a name that can be passed back to the config file lookup.
+pub fn config_name(path: &Path) -> Option<&str> {
+    let ext = path.extension()?.to_str()?;
+    Filetype::parse_extension(ext)?;
+    let stem = path.file_stem()?.to_str()?;
+    // Keep the extension if the stem names another file or the suffix needs exact casing.
+    if !SUPPORTED_EXTENSION.contains(&ext)
+        || (Filetype::is_valid_file(stem) && path.with_file_name(stem).is_file())
+    {
+        path.file_name()?.to_str()
+    } else {
+        Some(stem)
+    }
 }
 
 /// Returns the `version` of a config file, or `None` if it does not contain any.
@@ -139,14 +158,12 @@ pub fn is_v2(version: &Option<Value>) -> bool {
 pub trait FindFile: FromFile {
     /// Find file with supported extension and deserialize it.
     ///
-    /// The file should not have extension. If it has extension, it will be ignored.
     /// If file not found, return Ok(None).
     fn find_file_or_none(path: impl AsRef<Path>) -> Result<Option<Self>> {
         find_config_file(path).map(Self::from_file).transpose()
     }
     /// Find file with supported extension and deserialize it.
     ///
-    /// The file should not have extension. If it has extension, it will be ignored.
     /// Return error if file not found.
     fn find_file(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();

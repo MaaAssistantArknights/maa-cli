@@ -163,6 +163,8 @@ Windows에서는 `inference_engine`을 `"0"`으로 설정해 DirectML을 통해 
 
 같은 디렉터리에 이름이 같고 확장자만 다른 설정 파일이 있으면 `.json`, `.yaml`, `.yml`, `.toml` 순으로 찾아 첫 번째 파일만 읽습니다. 예를 들어 `daily.json`과 `daily.yaml`이 모두 있으면 `maa run daily`는 `daily.json`만 읽습니다. `maa convert`로 형식을 변환한 뒤에는 원본을 다른 디렉터리로 옮기세요.
 
+작업 이름과 프로필 이름에는 마침표를 사용할 수 있습니다. 예를 들어 `daily.alt.yaml`의 작업 이름은 `daily.alt`입니다. 특정 파일을 선택하려면 `maa run daily.yaml`처럼 확장자까지 입력하세요.
+
 ### 편집기 자동 완성
 
 [JSON Schema](https://json-schema.org/)를 지원하는 편집기에서는 설정 항목을 자동 완성하고 이름과 값을 검사할 수 있습니다. `maa init`으로 만든 프로필에는 스키마 주소가 이미 들어 있어 바로 자동 완성을 사용할 수 있습니다.

@@ -145,6 +145,8 @@ v2 配置在文件顶层声明版本，TOML 写作 `version = 2`，YAML 写作 `
 
 同一目录下若有多份同名配置，maa-cli 按 `.json`、`.yaml`、`.yml`、`.toml` 的顺序查找，仅读取第一份。例如，`daily.json` 和 `daily.yaml` 同时存在时，`maa run daily` 读取 `daily.json`。通过 `maa convert` 转换格式后，请将原文件移出该目录。
 
+任务名和 profile 名可以包含点，例如 `daily.alt.yaml` 的任务名是 `daily.alt`。要指定某个文件，可以写完整文件名，如 `maa run daily.yaml`。
+
 ### 编辑器补全
 
 支持 [JSON Schema](https://json-schema.org/) 的编辑器可以补全配置项并检查名称和取值。`maa init` 生成的 profile 已包含 Schema 地址。
