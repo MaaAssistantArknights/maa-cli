@@ -119,6 +119,7 @@ pub async fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<(
         check_binary(&tmp_exe)?;
         // Perform self-replacement
         self_replace::self_replace(&tmp_exe).context("Failed to replace maa-cli binary")?;
+        super::remove_package(&archive);
         println!("Installed maa-cli v{version}");
     }
 

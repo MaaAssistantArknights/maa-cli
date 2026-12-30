@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use maa_dirs::{Dirs, Ensure};
+use maa_dirs::Ensure;
 use maa_installer::{
     index::{LIBRARY, RESOURCE, Sources},
     installer::Installer,
@@ -93,6 +93,7 @@ impl Asset for CoreAsset<'_> {
 }
 
 /// Get the name of the asset for the current platform
+#[cfg(test)]
 fn this_asset_name(version: &Version) -> String {
     asset_name(version, OS, ARCH)
 }
@@ -118,14 +119,6 @@ fn asset_name(version: &Version, os: &str, arch: &str) -> String {
         },
         _ => panic!("Unsupported OS: {os}"),
     }
-}
-
-/// Returns the file name of the package that the installed version comes from.
-///
-/// Returns `None` for installations not managed by maa-cli.
-pub fn installed_package(dirs: &Dirs) -> Option<String> {
-    let (version, _) = core_files::store(dirs).current().ok()??;
-    Some(this_asset_name(&version))
 }
 
 fn extract_mapper(src: &Path, lib_dir: &Path, resource_dir: &Path) -> Option<PathBuf> {
@@ -215,6 +208,7 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
         .context("Failed to install MaaCore")?;
     core_files::check_package(root)?;
     writer.publish(staging, version.clone())?;
+    super::remove_package(&archive);
     println!("Installed MaaCore v{version}");
     Ok(())
 }
@@ -435,7 +429,6 @@ mod tests {
     /// Installs packages from a local server.
     mod install {
         use std::{
-            collections::BTreeSet,
             fs,
             io::{Cursor, Write},
             sync::{Arc, Mutex},
@@ -633,25 +626,25 @@ mod tests {
         }
 
         #[test]
-        fn cleanup_keeps_the_package_of_the_installed_version() {
+        fn only_packages_that_failed_to_install_are_kept() {
             let fixture = Fixture::new();
             let cx = AppContext::for_test_at(fixture.root.path());
-            let files = [(MAA_CORE_LIB, "lib"), (CONFIG, "config")];
-            fixture.release("1.0.0", &files);
-            fixture.install(false).unwrap();
-            fixture.release("1.1.0", &files);
-            fixture.update().unwrap();
-            let cached = || {
-                let entries = fs::read_dir(cx.dirs().cache()).unwrap();
-                let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
-                names.collect::<BTreeSet<_>>()
+            let package = |minor| {
+                let name = this_asset_name(&Version::new(1, minor, 0));
+                cx.dirs().cache().join(name)
             };
-            let packages = [(1, 0, 0), (1, 1, 0)]
-                .map(|(major, minor, patch)| this_asset_name(&Version::new(major, minor, patch)));
-            assert!(packages.iter().all(|name| cached().contains(name)));
+            fixture.release("1.0.0", &[(MAA_CORE_LIB, "lib"), (CONFIG, "config")]);
+            fixture.install(false).unwrap();
+            assert!(!package(0).exists());
 
+            fixture.release("1.1.0", &[(MAA_CORE_LIB, "lib")]);
+            assert!(fixture.update().is_err());
+            assert!(package(1).exists());
+
+            // Earlier versions of maa-cli kept the package of the installed version.
+            fs::write(package(0), "").unwrap();
             cleanup(&cx, &[CleanupTarget::CliCache]).unwrap();
-            assert_eq!(cached(), BTreeSet::from([packages[1].clone()]));
+            assert_eq!(fs::read_dir(cx.dirs().cache()).unwrap().count(), 0);
         }
 
         #[test]

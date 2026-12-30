@@ -19,6 +19,16 @@ pub async fn update_resources(cx: &crate::context::AppContext) -> anyhow::Result
     Ok(())
 }
 
+/// Deletes a downloaded package that has been installed.
+///
+/// The installation is complete at this point, so a failure is only a warning.
+#[cfg(any(feature = "cli_installer", feature = "core_installer"))]
+fn remove_package(path: &std::path::Path) {
+    if let Err(error) = std::fs::remove_file(path) {
+        log::warn!("Failed to remove {}: {error}", path.display());
+    }
+}
+
 /// Returns files and directories replaced by the current installation.
 pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
     let has_core = core_files::store(dirs)
