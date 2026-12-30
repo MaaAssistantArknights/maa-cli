@@ -19,11 +19,10 @@ use super::{
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const CONNECT_LIMIT: Duration = Duration::from_secs(1);
 
-pub(crate) struct Avd {
+struct Avd {
     programs: Programs,
-    client_type: ClientType,
+    connection: Connection,
     adb: AdbConnection,
-    controller: AvdController,
     launch: AvdLaunch,
     port: u16,
 }
@@ -32,7 +31,7 @@ impl DeviceBackend for Avd {
     fn connection(&self) -> Step<'_, Connection> {
         Box::pin(async {
             limited(QUERY_LIMIT, "the AVD name", self.check_name()).await?;
-            Ok(self.params())
+            Ok(self.connection.clone())
         })
     }
 
@@ -40,7 +39,7 @@ impl DeviceBackend for Avd {
         Box::pin(async move {
             let running = self.ensure_running(allow_start, started);
             limited(EMULATOR_START_LIMIT, "the AVD to boot", running).await?;
-            Ok(self.params())
+            Ok(self.connection.clone())
         })
     }
 
@@ -52,7 +51,7 @@ impl DeviceBackend for Avd {
                     self.launch.name
                 )));
             }
-            Ok((self.params(), CloseAction::MaaCore))
+            Ok((self.connection.clone(), CloseAction::MaaCore))
         })
     }
 
@@ -61,52 +60,42 @@ impl DeviceBackend for Avd {
     }
 }
 
-pub(super) fn connection(
+pub(super) fn backend(
+    programs: Programs,
     client_type: ClientType,
-    endpoint: &AdbConnection,
-    controller: &AvdController,
-) -> Connection {
-    let endpoint = endpoint.clone();
+    adb: AdbConnection,
+    launch: Option<AvdLaunch>,
+    controller: AvdController,
+) -> Result<Box<dyn DeviceBackend>> {
     let controller = match controller {
         AvdController::ModAvd { root: Some(root) } => Controller::ModAvd {
-            adb: endpoint,
-            root: root.clone(),
+            adb: adb.clone(),
+            root,
         },
         AvdController::ModAvd { root: None } => {
-            super::adb(endpoint, "ModAVD", AdbTouchMode::MaaTouch)
+            super::adb(adb.clone(), "ModAVD", AdbTouchMode::MaaTouch)
         }
-        AvdController::Adb { touch_mode } => super::adb(endpoint, "ModAVD", *touch_mode),
+        AvdController::Adb { touch_mode } => super::adb(adb.clone(), "ModAVD", touch_mode),
     };
-    Connection {
+    let connection = Connection {
         client_type,
         controller,
-    }
+    };
+    let Some(launch) = launch else {
+        return Ok(Box::new(connection));
+    };
+    let port =
+        AvdLaunch::port(&adb.address).map_err(|reason| EnvError::Unsupported(reason.to_owned()))?;
+    Ok(Box::new(Avd {
+        programs,
+        connection,
+        adb,
+        launch,
+        port,
+    }))
 }
 
 impl Avd {
-    pub fn new(
-        programs: Programs,
-        adb: &AdbConnection,
-        launch: &AvdLaunch,
-        controller: &AvdController,
-        client_type: ClientType,
-    ) -> Result<Self> {
-        let port = AvdLaunch::port(&adb.address)
-            .map_err(|reason| EnvError::Unsupported(reason.to_owned()))?;
-        Ok(Self {
-            programs,
-            client_type,
-            adb: adb.clone(),
-            launch: launch.clone(),
-            controller: controller.clone(),
-            port,
-        })
-    }
-
-    fn params(&self) -> Connection {
-        connection(self.client_type, &self.adb, &self.controller)
-    }
-
     async fn adb(&self, args: &[&str]) -> Result<String> {
         let mut command = (self.programs)(&self.adb.adb_path);
         command.args(["-s", &self.adb.address]).args(args);
@@ -218,12 +207,16 @@ mod tests {
     use std::{fs, io, net::TcpListener, path::Path};
 
     use super::*;
-    use crate::env::process::tests::script;
+    use crate::{
+        DeviceKind,
+        env::{self, process::tests::script},
+        testing,
+    };
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     /// The port must not be one that the system may assign to a test that runs at the same time.
-    fn fake(dir: &Path, port: u16) -> Avd {
+    fn fake(dir: &Path, port: u16, args: &[&str]) -> (DeviceKind, Programs) {
         let programs = script(
             dir,
             r#"
@@ -242,22 +235,18 @@ case "$0 $*" in
 esac
 "#,
         );
-        Avd {
-            programs,
-            client_type: ClientType::YoStarEN,
-            adb: AdbConnection {
-                adb_path: "adb".into(),
-                address: format!("emulator-{port}"),
-                adb_lite: false,
+        let device = DeviceKind::Avd {
+            adb: testing::adb(&format!("emulator-{port}")).adb,
+            launch: Some(AvdLaunch {
+                emulator: "emulator".into(),
+                args: args.iter().map(|s| (*s).into()).collect(),
+                name: "demo".into(),
+            }),
+            controller: AvdController::ModAvd {
+                root: Some("root".into()),
             },
-            controller: AvdController::ModAvd { root: None },
-            launch: AvdLaunch {
-                emulator: "emulator".to_owned(),
-                args: vec!["-no-window".to_owned()],
-                name: "demo".to_owned(),
-            },
-            port,
-        }
+        };
+        (device, programs)
     }
 
     #[tokio::test]
@@ -268,16 +257,21 @@ esac
         };
 
         let dir = tempfile::tempdir()?;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let avd = fake(dir.path(), listener.local_addr()?.port());
+        let _listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 20558))?;
         let program = Program::new();
-        let mut device = program
-            .executor
-            .lock(spec(&avd.adb.address), Box::new(avd))?;
+        let mut spec = spec("");
+        let (device, programs) = fake(dir.path(), 20558, &[]);
+        spec.device = device;
+        let mut device = program.executor.open_with(spec, programs)?;
         let name = dir.path().join("name");
         fs::write(&name, "demo\n")?;
         let status = execute(&mut device, plan(&[("", &["a"])])).await;
         assert!(status.errors.is_empty());
+        assert!(
+            program
+                .calls("127.0.0.1_20559")
+                .contains(r#"extras ModAVD {"root":"root"}"#)
+        );
         assert!(!dir.path().join("seen").exists());
         for close_game in [false, true] {
             fs::write(&name, "demo\n")?;
@@ -303,9 +297,13 @@ esac
         let dir = dir.path();
         let port = 20554;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
-        let avd = fake(dir, port);
+        let (device, programs) = fake(dir, port, &["-no-window"]);
+        let avd = env::backend(device, ClientType::YoStarEN, programs)?;
         fs::write(dir.join("name"), "other\n")?;
-        for result in [avd.stop().await, avd.ensure_running(true, &mut false).await] {
+        for result in [
+            avd.stop_env().await,
+            avd.ensure_env(true, &mut false).await.map(drop),
+        ] {
             assert!(matches!(result, Err(EnvError::OtherAvd { .. })));
         }
         assert!(!dir.join("killed").exists());
@@ -319,10 +317,10 @@ esac
         })
         .await?;
         assert!(matches!(
-            avd.ensure_running(false, &mut false).await,
+            avd.ensure_env(false, &mut false).await,
             Err(EnvError::NotRunning(_))
         ));
-        avd.stop().await?;
+        avd.stop_env().await?;
         assert!(!dir.join("started").exists());
 
         fs::write(dir.join("name"), "demo\n")?;
@@ -341,10 +339,10 @@ esac
         let run = async {
             for expected in [true, false] {
                 let mut started = false;
-                avd.ensure_running(true, &mut started).await?;
+                avd.ensure_env(true, &mut started).await?;
                 assert_eq!(started, expected);
             }
-            avd.stop().await?;
+            avd.stop_env().await?;
             assert!(!is_listening(port).await);
             Ok::<_, EnvError>(())
         };
@@ -367,17 +365,11 @@ esac
     #[tokio::test]
     async fn failed_start() -> TestResult {
         let dir = tempfile::tempdir()?;
-        let mut avd = fake(dir.path(), 20556);
-        avd.launch
-            .args
-            .extend(["-gpu".to_owned(), "software".to_owned()]);
+        let (device, programs) = fake(dir.path(), 20556, &["-no-window", "-gpu", "software"]);
+        let avd = env::backend(device, ClientType::YoStarEN, programs)?;
         fs::write(dir.path().join("fail"), [])?;
         let mut started = false;
-        let result = timeout(
-            Duration::from_secs(3),
-            avd.ensure_running(true, &mut started),
-        )
-        .await?;
+        let result = timeout(Duration::from_secs(3), avd.ensure_env(true, &mut started)).await?;
         assert!(
             matches!(result, Err(EnvError::Failed { output, .. }) if output == "already running")
         );

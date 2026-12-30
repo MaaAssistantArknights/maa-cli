@@ -12,14 +12,15 @@ mod windows;
 use std::{io, pin::Pin, process::ExitStatus, time::Duration};
 
 use maa_run_types::{
-    Adb, AdbConnection, AdbTouchMode, Connection, Controller, DeviceKind, DeviceSpec,
+    Adb, AdbConnection, AdbTouchMode, Connection, Controller, DeviceKind, LdPlayerController,
 };
+use maa_types::ClientType;
 use tokio::time::timeout;
 
 #[cfg(all(test, unix))]
 pub(crate) use self::waydroid::tests::fake::{Fake as FakeWaydroid, START as START_WAYDROID};
-pub(crate) use self::windows::ldplayer_address;
-use self::{avd::Avd, playcover::PlayCover, waydroid::Waydroid};
+use self::{playcover::PlayCover, waydroid::Waydroid, windows::Emulator};
+pub(crate) use self::{process::Programs, windows::ldplayer_address};
 
 const START_LIMIT: Duration = Duration::from_secs(60);
 const STOP_LIMIT: Duration = Duration::from_secs(30);
@@ -130,63 +131,64 @@ pub enum EnvError {
 
 type Result<T, E = EnvError> = std::result::Result<T, E>;
 
-pub(crate) fn backend(spec: &DeviceSpec) -> Result<Box<dyn DeviceBackend>> {
-    match spec.device {
-        DeviceKind::MuMu { .. } | DeviceKind::LdPlayer { .. } if !cfg!(windows) => {
-            return Err(EnvError::Unsupported(
-                "MuMu and LDPlayer require Windows".to_owned(),
-            ));
-        }
-        DeviceKind::Waydroid { .. } if !cfg!(target_os = "linux") => {
-            return Err(EnvError::Unsupported(
-                "Waydroid is only available on Linux".to_owned(),
-            ));
-        }
-        _ => {}
+pub(crate) fn system(device: &DeviceKind) -> Result<Programs> {
+    match device {
+        DeviceKind::MuMu { .. } | DeviceKind::LdPlayer { .. } if !cfg!(windows) => Err(
+            EnvError::Unsupported("MuMu and LDPlayer require Windows".to_owned()),
+        ),
+        DeviceKind::Waydroid { .. } if !cfg!(target_os = "linux") => Err(EnvError::Unsupported(
+            "Waydroid is only available on Linux".to_owned(),
+        )),
+        _ => Ok(process::system()),
     }
-    with_programs(spec, process::system())
 }
 
-fn with_programs(spec: &DeviceSpec, programs: process::Programs) -> Result<Box<dyn DeviceBackend>> {
-    let client_type = spec.client_type;
-    Ok(match &spec.device {
-        DeviceKind::Generic(settings) => Box::new(Connection {
+pub(crate) fn backend(
+    device: DeviceKind,
+    client_type: ClientType,
+    programs: Programs,
+) -> Result<Box<dyn DeviceBackend>> {
+    let connection = |controller| Connection {
+        client_type,
+        controller,
+    };
+    let emulator = |programs, instance, controller| {
+        Box::new(Emulator {
+            programs,
+            instance,
+            controller,
             client_type,
-            controller: Controller::Adb(settings.clone()),
-        }),
+        })
+    };
+    Ok(match device {
+        DeviceKind::Generic(settings) => Box::new(connection(Controller::Adb(settings))),
         DeviceKind::PlayCover(play) => Box::new(PlayCover {
             programs,
-            client_type,
-            play: play.clone(),
+            address: play.address.clone(),
+            connection: connection(Controller::PlayTools(play)),
         }),
         DeviceKind::MuMu {
             instance,
             controller,
-        } => Box::new(windows::Emulator {
-            programs,
-            client_type,
-            instance: instance.clone(),
-            controller: windows::Kind::MuMu(controller.clone()),
-        }),
+        } => emulator(programs, instance, windows::Kind::MuMu(controller)),
         DeviceKind::LdPlayer {
             instance,
             controller,
-        } => Box::new(windows::Emulator {
-            programs,
-            client_type,
-            instance: instance.clone(),
-            controller: windows::Kind::LdPlayer(controller.clone()),
-        }),
+        } => {
+            let controller = match controller {
+                LdPlayerController::Adb { touch_mode } => {
+                    let endpoint = windows::endpoint(&instance, ldplayer_address(instance.index));
+                    windows::Kind::LdPlayerAdb(connection(adb(endpoint, "LDPlayer", touch_mode)))
+                }
+                LdPlayerController::LdPlayer { touch_mode } => windows::Kind::LdPlayer(touch_mode),
+            };
+            emulator(programs, instance, controller)
+        }
         DeviceKind::Avd {
             adb,
-            launch: Some(launch),
+            launch,
             controller,
-        } => Box::new(Avd::new(programs, adb, launch, controller, client_type)?),
-        DeviceKind::Avd {
-            adb,
-            launch: None,
-            controller,
-        } => Box::new(avd::connection(client_type, adb, controller)),
+        } => return avd::backend(programs, client_type, adb, launch, controller),
         DeviceKind::Waydroid {
             adb_path,
             adb_lite,
@@ -195,10 +197,10 @@ fn with_programs(spec: &DeviceSpec, programs: process::Programs) -> Result<Box<d
         } => Box::new(Waydroid {
             programs,
             client_type,
-            adb: adb_path.clone(),
-            adb_lite: *adb_lite,
-            config: config.clone(),
-            touch_mode: *touch_mode,
+            adb: adb_path,
+            adb_lite,
+            config,
+            touch_mode,
         }),
     })
 }
@@ -223,11 +225,12 @@ mod tests {
     use maa_run_types::{AvdController, PlayTools};
 
     use super::*;
-    use crate::testing::{spec, waydroid_spec};
+    use crate::testing::{self, spec, waydroid_spec};
 
     #[tokio::test]
     async fn user_manages_other_devices() {
-        let device = backend(&spec("127.0.0.1:1")).unwrap();
+        let spec = spec("127.0.0.1:1");
+        let device = backend(spec.device, spec.client_type, process::system()).unwrap();
         let mut started = false;
         assert_eq!(
             device.ensure_env(false, &mut started).await.unwrap(),
@@ -244,16 +247,20 @@ mod tests {
 
     #[tokio::test]
     async fn playcover_has_no_environment() {
-        let mut spec = spec("127.0.0.1:1");
-        spec.device = DeviceKind::PlayCover(PlayTools {
+        let play = PlayTools {
             address: "127.0.0.1:1".into(),
-            screencap_mode: Default::default(),
-        });
-        let game = backend(&spec).unwrap();
+            screencap_mode: maa_run_types::ScreencapMode::Sck,
+        };
+        let client = ClientType::YoStarEN;
+        let device = DeviceKind::PlayCover(play.clone());
+        let game = backend(device, client, process::system()).unwrap();
         let mut started = false;
         assert_eq!(
             game.ensure_env(true, &mut started).await.unwrap(),
-            game.connection().await.unwrap()
+            Connection {
+                client_type: client,
+                controller: Controller::PlayTools(play)
+            }
         );
         assert!(!started);
         assert!(matches!(
@@ -265,48 +272,41 @@ mod tests {
 
     #[tokio::test]
     async fn avd_without_launch() {
-        let mut spec = spec("emulator-5554");
-        let DeviceKind::Generic(settings) = spec.device else {
-            unreachable!()
-        };
-        let adb = settings.adb;
-        for (controller, expected) in [
-            (
-                AvdController::ModAvd {
-                    root: Some("avd".into()),
-                },
-                Controller::ModAvd {
-                    adb: adb.clone(),
-                    root: "avd".into(),
-                },
-            ),
-            (
-                AvdController::ModAvd { root: None },
-                super::adb(adb.clone(), "ModAVD", AdbTouchMode::MaaTouch),
-            ),
-            (
-                AvdController::Adb {
-                    touch_mode: AdbTouchMode::MiniTouch,
-                },
-                super::adb(adb.clone(), "ModAVD", AdbTouchMode::MiniTouch),
-            ),
-        ] {
-            spec.device = DeviceKind::Avd {
+        let adb = testing::adb("emulator-5554").adb;
+        let client_type = ClientType::YoStarEN;
+        let resolve = async |controller| {
+            let device = DeviceKind::Avd {
                 adb: adb.clone(),
                 launch: None,
                 controller,
             };
-            let device = backend(&spec).unwrap();
-            assert_eq!(device.connection().await.unwrap(), Connection {
-                client_type: spec.client_type,
-                controller: expected,
-            });
-        }
+            let device = backend(device, client_type, process::system()).unwrap();
+            let connection = device.connection().await.unwrap();
+            assert_eq!(connection.client_type, client_type);
+            connection.controller
+        };
+        let root = Some("avd".into());
+        assert_eq!(
+            resolve(AvdController::ModAvd { root }).await,
+            Controller::ModAvd {
+                adb: adb.clone(),
+                root: "avd".into()
+            }
+        );
+        assert_eq!(
+            resolve(AvdController::ModAvd { root: None }).await,
+            super::adb(adb.clone(), "ModAVD", AdbTouchMode::MaaTouch)
+        );
+        let touch_mode = AdbTouchMode::MiniTouch;
+        assert_eq!(
+            resolve(AvdController::Adb { touch_mode }).await,
+            super::adb(adb.clone(), "ModAVD", touch_mode)
+        );
     }
 
     #[test]
     fn waydroid_needs_linux() {
-        let waydroid = backend(&waydroid_spec());
+        let waydroid = system(&waydroid_spec().device);
         assert_eq!(waydroid.is_ok(), cfg!(target_os = "linux"));
     }
 }

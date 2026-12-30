@@ -1,7 +1,7 @@
 use std::{env, time::Duration};
 
 use log::{info, warn};
-use maa_run_types::{Connection, Controller, PlayTools};
+use maa_run_types::Connection;
 use maa_types::ClientType;
 use tokio::{
     net::TcpStream,
@@ -18,18 +18,13 @@ const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(crate) struct PlayCover {
     pub(super) programs: Programs,
-    pub(super) client_type: ClientType,
-    pub(super) play: PlayTools,
+    pub(super) connection: Connection,
+    pub(super) address: String,
 }
 
 impl DeviceBackend for PlayCover {
     fn connection(&self) -> Step<'_, Connection> {
-        Box::pin(async {
-            Ok(Connection {
-                client_type: self.client_type,
-                controller: Controller::PlayTools(self.play.clone()),
-            })
-        })
+        Box::pin(async { Ok(self.connection.clone()) })
     }
 
     fn start_game(&self) -> Step<'_, bool> {
@@ -37,7 +32,7 @@ impl DeviceBackend for PlayCover {
             if self.is_running().await {
                 return Ok(false);
             }
-            let bundle_id = bundle_id(self.client_type)?;
+            let bundle_id = bundle_id(self.connection.client_type)?;
             if !cfg!(target_os = "macos") {
                 return Err(EnvError::Unsupported(
                     "PlayCover games can only be started on macOS".to_owned(),
@@ -53,10 +48,10 @@ impl DeviceBackend for PlayCover {
             if !self.is_running().await {
                 return Err(EnvError::NotRunning(format!(
                     "the PlayCover game at {}",
-                    self.play.address
+                    self.address
                 )));
             }
-            Ok((self.connection().await?, CloseAction::MaaCore))
+            Ok((self.connection.clone(), CloseAction::MaaCore))
         })
     }
 }
@@ -64,13 +59,13 @@ impl DeviceBackend for PlayCover {
 impl PlayCover {
     /// Returns whether PlayTools accepts connections, which it does once the game has a window.
     async fn is_running(&self) -> bool {
-        let connect = timeout(CONNECT_LIMIT, TcpStream::connect(&self.play.address));
+        let connect = timeout(CONNECT_LIMIT, TcpStream::connect(&self.address));
         matches!(connect.await, Ok(Ok(_)))
     }
 
     /// Starts the game and waits until it accepts connections.
     async fn start(&self, bundle_id: &str, limit: Duration) -> Result<()> {
-        let what = format!("the PlayCover game to start at {}", self.play.address);
+        let what = format!("the PlayCover game to start at {}", self.address);
         limited(limit, &what, async {
             self.open(bundle_id).await?;
             while !self.is_running().await {
@@ -119,16 +114,21 @@ fn bundle_id(client_type: ClientType) -> Result<&'static str> {
 mod tests {
     use std::net::TcpListener;
 
+    use maa_run_types::{Controller, PlayTools};
+
     use super::*;
     use crate::env::process;
 
-    fn game(address: String) -> PlayCover {
+    fn game(programs: Programs, address: String) -> PlayCover {
         PlayCover {
-            programs: process::system(),
-            client_type: ClientType::Bilibili,
-            play: PlayTools {
-                address,
-                screencap_mode: Default::default(),
+            programs,
+            address: address.clone(),
+            connection: Connection {
+                client_type: ClientType::Bilibili,
+                controller: Controller::PlayTools(PlayTools {
+                    address,
+                    screencap_mode: Default::default(),
+                }),
             },
         }
     }
@@ -140,7 +140,10 @@ mod tests {
     #[tokio::test]
     async fn already_running() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let game = game(listener.local_addr().unwrap().to_string());
+        let game = game(
+            process::system(),
+            listener.local_addr().unwrap().to_string(),
+        );
         assert!(!game.start_game().await.unwrap());
         assert!(matches!(
             game.close_game().await,
@@ -150,9 +153,9 @@ mod tests {
 
     #[tokio::test]
     async fn not_running() {
-        let game = game(UNUSED_ADDRESS.to_owned());
+        let game = game(process::system(), UNUSED_ADDRESS.to_owned());
         assert!(
-            matches!(game.close_game().await, Err(EnvError::NotRunning(what)) if what.contains(&game.play.address))
+            matches!(game.close_game().await, Err(EnvError::NotRunning(what)) if what.contains(&game.address))
         );
         // This client cannot be started, so a mistake does not open the real game.
         assert!(matches!(
@@ -170,13 +173,6 @@ mod tests {
 
         const LONG: Duration = Duration::from_secs(10);
 
-        fn game(open: Programs, address: String) -> PlayCover {
-            PlayCover {
-                programs: open,
-                ..super::game(address)
-            }
-        }
-
         #[tokio::test]
         async fn started_by_path() {
             let dir = tempfile::tempdir().unwrap();
@@ -186,7 +182,7 @@ mod tests {
             drop(listener);
             let listen = async {
                 sleep(Duration::from_millis(300)).await;
-                TcpListener::bind(&game.play.address).unwrap()
+                TcpListener::bind(&game.address).unwrap()
             };
             let (result, _listener) = tokio::join!(game.start("com.example", LONG), listen);
             result.unwrap();

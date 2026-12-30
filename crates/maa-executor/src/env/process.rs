@@ -10,7 +10,7 @@ use tokio::process::{Child, Command};
 use super::{EnvError, Result};
 
 /// A function that creates the command for the program with this name.
-pub(super) type Programs = Arc<dyn Fn(&str) -> Command + Send + Sync>;
+pub(crate) type Programs = Arc<dyn Fn(&str) -> Command + Send + Sync>;
 
 pub(super) fn system() -> Programs {
     Arc::new(|program| Command::new(program))

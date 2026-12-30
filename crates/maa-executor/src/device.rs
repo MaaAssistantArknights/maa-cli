@@ -6,7 +6,7 @@ use tokio::sync::oneshot::error::TryRecvError;
 use crate::{
     DeviceKind, DeviceSpec, Events, Run, RunPlan,
     control::{Control, DeviceLock},
-    env::{DeviceBackend, backend, ldplayer_address},
+    env::{self, Programs, ldplayer_address},
     error::{Error, Result},
     report::Reporter,
     run::{self, Running},
@@ -38,12 +38,13 @@ impl Executor {
     /// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
     /// - [`Error::Lock`]: The directory of the device could not be created or locked.
     pub fn open(&self, spec: DeviceSpec) -> Result<Device> {
-        let backend = backend(&spec)?;
-        self.lock(spec, backend)
+        let programs = env::system(&spec.device)?;
+        self.open_with(spec, programs)
     }
 
-    pub(crate) fn lock(&self, spec: DeviceSpec, backend: Box<dyn DeviceBackend>) -> Result<Device> {
+    pub(crate) fn open_with(&self, spec: DeviceSpec, programs: Programs) -> Result<Device> {
         let user_dir = device_dir(&self.state_dir, &spec.device);
+        let backend = env::backend(spec.device, spec.client_type, programs)?;
         let lock = DeviceLock::new(&user_dir)?;
 
         let control = Control {
@@ -305,7 +306,10 @@ mod tests {
             let control = device.idle().unwrap();
             let worker = &mut control.loaded.as_mut().unwrap().worker;
             // An abandoned operation kills it.
-            let connection = backend(&spec("hang")).unwrap().connection().await.unwrap();
+            let connection = crate::Connection {
+                client_type: control.client_type,
+                controller: maa_run_types::Controller::Adb(crate::testing::adb("hang")),
+            };
             tokio::select! {
                 result = worker.connect(&connection) => panic!("{result:?}"),
                 () = tokio::task::yield_now() => {}

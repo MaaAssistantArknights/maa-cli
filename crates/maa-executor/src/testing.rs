@@ -75,22 +75,26 @@ pub(crate) fn spec(address: &str) -> DeviceSpec {
             locks: vec![],
         },
         client_type: ClientType::YoStarEN,
-        device: DeviceKind::Generic(Adb {
-            adb: AdbConnection {
-                adb_path: "adb".to_owned(),
-                address: address.to_owned(),
-                adb_lite: false,
-            },
-            config: "General".to_owned(),
-            touch_mode: Default::default(),
-        }),
+        device: DeviceKind::Generic(adb(address)),
+    }
+}
+
+pub(crate) fn adb(address: &str) -> Adb {
+    Adb {
+        adb: AdbConnection {
+            adb_path: "adb".to_owned(),
+            address: address.to_owned(),
+            adb_lite: false,
+        },
+        config: "General".to_owned(),
+        touch_mode: Default::default(),
     }
 }
 
 pub(crate) fn waydroid_spec() -> DeviceSpec {
     DeviceSpec {
         device: DeviceKind::Waydroid {
-            adb_path: "adb".to_owned(),
+            adb_path: "/custom path/adb".to_owned(),
             adb_lite: false,
             config: "Waydroid".to_owned(),
             touch_mode: Default::default(),

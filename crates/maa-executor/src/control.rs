@@ -116,31 +116,23 @@ impl Control {
         Ok(result?)
     }
 
-    /// Makes sure that MaaCore can connect to the current instance.
-    ///
-    /// `started_env` is set if this starts the environment, even if something else fails.
-    pub async fn ensure_running(
+    /// Resolves the connection and records any environment started, even if boot fails.
+    pub async fn resolve(
         &mut self,
-        allow_start: bool,
+        may_start: MayStart,
         started_env: &mut bool,
     ) -> Result<Connection> {
         let mut started = false;
-        let connection = self.backend.ensure_env(allow_start, &mut started).await;
+        let connection = if may_start.env || may_start.game {
+            self.backend.ensure_env(may_start.env, &mut started).await
+        } else {
+            self.backend.connection().await
+        };
         *started_env |= started;
         if started || connection.is_err() {
             self.disconnect();
         }
         let connection = connection?;
-        self.invalidate_if_changed(&connection);
-        Ok(connection)
-    }
-
-    async fn current_connection(&mut self) -> Result<Connection> {
-        let connection = self
-            .backend
-            .connection()
-            .await
-            .inspect_err(|_| self.disconnect())?;
         self.invalidate_if_changed(&connection);
         Ok(connection)
     }
@@ -183,11 +175,7 @@ impl Control {
         started_env: &mut bool,
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
-        let connection = if may_start.env || may_start.game {
-            self.ensure_running(may_start.env, started_env).await?
-        } else {
-            self.current_connection().await?
-        };
+        let connection = self.resolve(may_start, started_env).await?;
         if may_start.game {
             let reconnect = self.backend.start_game().await;
             if reconnect.inspect_err(|_| self.disconnect())? {
@@ -239,7 +227,7 @@ impl Control {
     /// If the previous connection does not work any more, this connects again and repeats the
     /// operation.
     pub async fn call<T>(&mut self, call: impl Fn(&mut Worker) -> Call<'_, T>) -> Result<T> {
-        let connection = self.current_connection().await?;
+        let connection = self.resolve(MayStart::default(), &mut false).await?;
         if let Some(loaded) = self.connected()
             && let Ok(result) = loaded.call(&call).await
         {

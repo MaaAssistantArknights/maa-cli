@@ -17,8 +17,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(500);
 /// The time after which a query is repeated while waiting for the session.
 const QUERY_LIMIT: Duration = Duration::from_secs(3);
 
-#[derive(Clone)]
-pub(crate) struct Waydroid {
+pub(super) struct Waydroid {
     pub(super) programs: Programs,
     pub(super) client_type: ClientType,
     pub(super) adb: String,
@@ -120,14 +119,8 @@ impl Waydroid {
         super::limited(super::STOP_LIMIT, "the game to close", async {
             self.prepare_adb(address).await?;
             run(self.adb(&["connect", address])).await?;
-            let close = self.adb(&[
-                "-s",
-                address,
-                "shell",
-                "am",
-                "force-stop",
-                self.client_type.to_package(),
-            ]);
+            let package = self.client_type.to_package();
+            let close = self.adb(&["-s", address, "shell", "am", "force-stop", package]);
             run(close).await?;
             Ok(())
         })
@@ -373,7 +366,10 @@ pub(super) mod tests {
         use std::{fs, path::Path};
 
         use super::*;
-        use crate::env::process::tests::script;
+        use crate::{
+            env::process::tests::script,
+            testing::{Program, waydroid_spec},
+        };
 
         const LONG: Duration = Duration::from_secs(10);
 
@@ -419,7 +415,7 @@ esac"#;
 
         pub struct Fake {
             dir: tempfile::TempDir,
-            pub waydroid: Waydroid,
+            waydroid: Waydroid,
         }
 
         fn waydroid(programs: Programs) -> Waydroid {
@@ -461,6 +457,14 @@ esac"#;
 
             pub fn write(&self, name: &str, content: &str) {
                 fs::write(self.path().join(name), content).unwrap();
+            }
+
+            pub fn open(&self, program: &Program) -> crate::Device {
+                let programs = self.waydroid.programs.clone();
+                program
+                    .executor
+                    .open_with(waydroid_spec(), programs)
+                    .unwrap()
             }
 
             pub fn queries(&self) -> String {
@@ -615,16 +619,17 @@ esac"#,
         #[tokio::test]
         async fn resolved_connection() {
             let fake = Fake::running("RUNNING", "192.168.240.112");
-            let mut spec = crate::testing::waydroid_spec();
-            spec.device = maa_run_types::DeviceKind::Waydroid {
+            let settings = maa_run_types::DeviceKind::Waydroid {
                 adb_path: "/custom path/adb".into(),
                 adb_lite: true,
                 config: "Custom".into(),
                 touch_mode: AdbTouchMode::MiniTouch,
             };
-            let device = crate::env::with_programs(&spec, fake.waydroid.programs.clone()).unwrap();
+            let client = ClientType::Bilibili;
+            let device =
+                crate::env::backend(settings, client, fake.waydroid.programs.clone()).unwrap();
             let connection = device.connection().await.unwrap();
-            assert_eq!(connection.client_type, spec.client_type);
+            assert_eq!(connection.client_type, client);
             let Controller::Adb(controller) = connection.controller else {
                 unreachable!()
             };

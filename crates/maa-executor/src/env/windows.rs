@@ -1,7 +1,7 @@
 use std::{num::NonZeroU32, time::Duration};
 
 use maa_run_types::{
-    AdbConnection, Connection, Controller, LdPlayerController, MuMuController, WindowsInstance,
+    AdbConnection, AdbTouchMode, Connection, Controller, MuMuController, WindowsInstance,
 };
 use maa_types::ClientType;
 use tokio::time::sleep;
@@ -22,7 +22,8 @@ pub(super) struct Emulator {
 
 pub(super) enum Kind {
     MuMu(MuMuController),
-    LdPlayer(LdPlayerController),
+    LdPlayer(AdbTouchMode),
+    LdPlayerAdb(Connection),
 }
 
 #[derive(Debug, PartialEq)]
@@ -33,7 +34,7 @@ enum Status<T> {
 }
 
 impl<T> Status<T> {
-    fn map<U>(self, f: impl FnOnce(T) -> U) -> Status<U> {
+    fn resolve(self, f: impl FnOnce(T) -> Connection) -> Status<Connection> {
         match self {
             Self::Stopped => Status::Stopped,
             Self::Starting(value) => Status::Starting(value.map(f)),
@@ -66,15 +67,19 @@ impl DeviceBackend for Emulator {
 }
 
 impl Emulator {
+    fn not_running(&self) -> EnvError {
+        EnvError::NotRunning(format!(
+            "{} instance {}",
+            self.instance.manager, self.instance.index
+        ))
+    }
+
     async fn current_connection(&self) -> Result<Connection> {
         match self.query().await? {
             Status::Ready(connection) | Status::Starting(Some(connection)) => Ok(connection),
-            Status::Stopped => Err(EnvError::NotRunning(format!(
-                "{} instance {}",
-                self.instance.manager, self.instance.index
-            ))),
+            Status::Stopped => Err(self.not_running()),
             Status::Starting(None) => {
-                let missing = if matches!(self.controller, Kind::MuMu(_)) {
+                let missing = if self.is_mumu() {
                     "an ADB port"
                 } else {
                     "a player PID"
@@ -87,28 +92,28 @@ impl Emulator {
         }
     }
 
+    fn is_mumu(&self) -> bool {
+        matches!(self.controller, Kind::MuMu(_))
+    }
+
     async fn query(&self) -> Result<Status<Connection>> {
         limited(QUERY_LIMIT, "the emulator status", self.status()).await
     }
 
-    fn endpoint(&self, address: String) -> AdbConnection {
-        AdbConnection {
-            adb_path: self.instance.adb_path.clone(),
-            address,
-            adb_lite: self.instance.adb_lite,
-        }
-    }
-
     async fn status(&self) -> Result<Status<Connection>> {
         let instance = &self.instance;
-        let mut cmd = (self.programs)(&instance.manager);
         let index = instance.index;
-        let status = match &self.controller {
+        let connect = |controller| Connection {
+            client_type: self.client_type,
+            controller,
+        };
+        Ok(match &self.controller {
             Kind::MuMu(controller) => {
+                let mut cmd = (self.programs)(&instance.manager);
                 cmd.args(["info", "-v", &index.to_string()]);
-                mumu_status(&run(cmd).await?)?.map(|address| {
-                    let adb = self.endpoint(address);
-                    match controller {
+                mumu_status(&run(cmd).await?)?.resolve(|address| {
+                    let adb = endpoint(instance, address);
+                    connect(match controller {
                         MuMuController::Adb { touch_mode } => {
                             super::adb(adb, "MuMuEmulator12", *touch_mode)
                         }
@@ -118,44 +123,36 @@ impl Emulator {
                             index,
                             touch_mode: *touch_mode,
                         },
-                    }
+                    })
                 })
             }
-            Kind::LdPlayer(controller) => {
-                cmd.arg("list2");
-                ld_status(&run(cmd).await?, index)?.map(|pid| {
-                    let adb = self.endpoint(ldplayer_address(index));
-                    match controller {
-                        LdPlayerController::Adb { touch_mode } => {
-                            super::adb(adb, "LDPlayer", *touch_mode)
-                        }
-                        LdPlayerController::LdPlayer { touch_mode } => Controller::LdPlayer {
-                            adb,
-                            path: instance.path.clone(),
-                            index,
-                            touch_mode: *touch_mode,
-                            pid,
-                        },
-                    }
+            Kind::LdPlayer(touch_mode) => self.ld_status().await?.resolve(|pid| {
+                connect(Controller::LdPlayer {
+                    adb: endpoint(instance, ldplayer_address(index)),
+                    path: instance.path.clone(),
+                    index,
+                    touch_mode: *touch_mode,
+                    pid,
                 })
+            }),
+            Kind::LdPlayerAdb(connection) => {
+                self.ld_status().await?.resolve(|_| connection.clone())
             }
-        };
-        Ok(status.map(|controller| Connection {
-            client_type: self.client_type,
-            controller,
-        }))
+        })
+    }
+
+    async fn ld_status(&self) -> Result<Status<NonZeroU32>> {
+        let mut cmd = (self.programs)(&self.instance.manager);
+        cmd.arg("list2");
+        ld_status(&run(cmd).await?, self.instance.index)
     }
 
     async fn control(&self, launch: bool) -> Result<()> {
         let mut cmd = (self.programs)(&self.instance.manager);
         let index = self.instance.index.to_string();
-        if matches!(self.controller, Kind::MuMu(_)) {
-            cmd.args([
-                "control",
-                "-v",
-                &index,
-                if launch { "launch" } else { "shutdown" },
-            ]);
+        if self.is_mumu() {
+            let action = if launch { "launch" } else { "shutdown" };
+            cmd.args(["control", "-v", &index, action]);
             let output = run(cmd).await?;
             if manager_json(&output)?["errcode"] != 0 {
                 return Err(EnvError::Manager(output));
@@ -168,17 +165,12 @@ impl Emulator {
     }
 
     async fn has_booted(&self) -> Result<bool> {
-        if matches!(self.controller, Kind::MuMu(_)) {
+        if self.is_mumu() {
             return Ok(true);
         }
         let mut cmd = (self.programs)(&self.instance.adb_path);
-        cmd.args([
-            "-s",
-            &ldplayer_address(self.instance.index),
-            "shell",
-            "getprop",
-            "sys.boot_completed",
-        ]);
+        let address = ldplayer_address(self.instance.index);
+        cmd.args(["-s", &address, "shell", "getprop", "sys.boot_completed"]);
         match run(cmd).await {
             Ok(boot) => Ok(boot.trim() == "1"),
             Err(EnvError::Failed { .. }) => Ok(false),
@@ -190,10 +182,7 @@ impl Emulator {
         let mut status = self.status().await?;
         if status == Status::Stopped {
             if !start {
-                return Err(EnvError::NotRunning(format!(
-                    "{} instance {}",
-                    self.instance.manager, self.instance.index
-                )));
+                return Err(self.not_running());
             }
             self.control(true).await?;
             *started = true;
@@ -247,6 +236,14 @@ fn mumu_status(output: &str) -> Result<Status<String>> {
                 .ok_or_else(|| EnvError::Manager("MuMu did not report an ADB port".to_owned()))
         }
         _ => Err(EnvError::Manager(output.to_owned())),
+    }
+}
+
+pub(super) fn endpoint(instance: &WindowsInstance, address: String) -> AdbConnection {
+    AdbConnection {
+        adb_path: instance.adb_path.clone(),
+        address,
+        adb_lite: instance.adb_lite,
     }
 }
 
@@ -363,8 +360,7 @@ mod tests {
             );
             let mut spec = spec("");
             spec.device = device;
-            let backend = crate::env::with_programs(&spec, programs)?;
-            program.executor.lock(spec, backend)
+            program.executor.open_with(spec, programs)
         };
 
         let mumu = |port, booted| {

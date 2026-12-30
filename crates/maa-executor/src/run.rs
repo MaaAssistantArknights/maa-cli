@@ -478,7 +478,13 @@ impl Execution {
     /// Starts the environment without connecting to the device.
     async fn start_env(&mut self) -> Result<(), Stop> {
         self.prepared = Some(false);
-        let start = self.control.ensure_running(true, &mut self.started_env);
+        let start = self.control.resolve(
+            MayStart {
+                env: true,
+                game: false,
+            },
+            &mut self.started_env,
+        );
         until_cancelled(&mut self.cancelled, start).await??;
         Ok(())
     }
@@ -1494,7 +1500,6 @@ mod tests {
         use crate::{
             Device, EnvError, EnvPlan,
             env::{FakeWaydroid, START_WAYDROID},
-            testing::waydroid_spec,
         };
 
         const START: &str = "waydroid session start\n";
@@ -1511,9 +1516,7 @@ mod tests {
 
         fn open(program: &Program, start: &str) -> (Device, FakeWaydroid) {
             let fake = FakeWaydroid::stopped(start);
-            let spec = waydroid_spec();
-            let env = Box::new(fake.waydroid.clone());
-            (program.executor.lock(spec, env).unwrap(), fake)
+            (fake.open(program), fake)
         }
 
         #[tokio::test]
@@ -1537,8 +1540,7 @@ mod tests {
             let fake = FakeWaydroid::running("FROZEN", "192.168.240.112");
             fake.write("adb", "192.168.240.112:5555 offline");
             fake.write("disconnect", ": > adb");
-            let env = Box::new(fake.waydroid.clone());
-            let mut device = program.executor.lock(waydroid_spec(), env).unwrap();
+            let mut device = fake.open(&program);
             let status = execute(&mut device, plan(&[("", &["a"])])).await;
             assert_eq!(outcome(&status), Outcome::Succeeded);
             assert!(
@@ -1563,8 +1565,7 @@ mod tests {
         async fn screenshot_and_click_prepare_adb_only_for_new_connections() {
             let program = Program::new();
             let fake = FakeWaydroid::running("RUNNING", "192.168.240.112");
-            let env = Box::new(fake.waydroid.clone());
-            let mut device = program.executor.lock(waydroid_spec(), env).unwrap();
+            let mut device = fake.open(&program);
 
             device.screenshot().await.unwrap();
             assert_eq!(fake.queries(), format!("waydroid status\n{DEVICES}"));

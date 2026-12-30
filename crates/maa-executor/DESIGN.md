@@ -42,7 +42,7 @@ Fight       start → 消息 → Finished
 
 ### 设备后端
 
-打开设备时按 `DeviceKind` 选择 `DeviceBackend`。普通设备直接用固定的 `Connection` 作为后端，游戏启停交给 MaaCore。各后端只实现需要的步骤，例如 PlayCover 和 Waydroid 在连接前打开游戏，Waydroid 还自行关闭游戏。
+打开设备时将 `DeviceKind` 的配置交给对应的 `DeviceBackend`，同时构造参数固定的 `Connection`。普通设备直接将它用作后端，游戏启停交给 MaaCore。PlayCover 和 Waydroid 在连接前打开游戏，Waydroid 还自行关闭游戏。
 
 直连时由 `connection` 返回当前实例的 `Connection`。启动环境时，`ensure_env` 利用等待就绪时取得的参数直接返回 `Connection`，避免重复查询。`Control` 将它与 Worker 上次连接的参数比较，参数变化时更换 Worker。
 
