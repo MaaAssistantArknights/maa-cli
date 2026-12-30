@@ -431,7 +431,7 @@ impl Execution {
 
     /// Finds mistakes in the plan before the device is touched.
     async fn check(&mut self, plan: &RunPlan) -> Result<(), Stop> {
-        let context = plan.task_context(self.control.spec.client_type);
+        let context = plan.task_context(self.control.client_type);
         let mut core_tasks = Vec::new();
         for session in &plan.sessions {
             if let Some(login) = &session.login {
@@ -509,7 +509,7 @@ impl Execution {
     /// Records task failures here. Only a failure that prevents further tasks propagates.
     async fn task(&mut self, plan: &RunPlan, step: Step, task: &TaskPlan) -> Result<End, Stop> {
         let at = step.position();
-        let core_task = core_task(task, plan.task_context(self.control.spec.client_type))?;
+        let core_task = core_task(task, plan.task_context(self.control.client_type))?;
         let start_game = at.is_some_and(|at| plan.sessions[at.session].login.is_some());
         // If this is cancelled, the task was not started. Afterwards, it has to be stopped.
         let mut loaded = self.ready(plan, start_game).await.map_err(|mut stop| {

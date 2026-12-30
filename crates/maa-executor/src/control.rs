@@ -6,13 +6,13 @@ use std::{
 };
 
 use log::warn;
+use maa_types::ClientType;
 use maa_worker::{Error as WorkerError, Event, Events, Launcher, Task, Worker};
 use tokio::time::timeout;
 
 use crate::{
-    DeviceSpec,
-    connection::connect_to,
-    env::{CloseAction, DeviceBackend, EnvError, MayStart, Target},
+    Connection, CoreSpec,
+    env::{CloseAction, DeviceBackend, EnvError, MayStart},
     error::{Error, Result, describe},
     report::Reporter,
 };
@@ -25,7 +25,8 @@ const REPORTS: Duration = Duration::from_secs(10);
 /// The means to control a device. A run takes them from the [`Device`](crate::Device) and returns
 /// them at the end.
 pub(crate) struct Control {
-    pub spec: DeviceSpec,
+    pub core: CoreSpec,
+    pub client_type: ClientType,
     pub backend: Box<dyn DeviceBackend>,
     pub launcher: Launcher,
     pub user_dir: PathBuf,
@@ -54,8 +55,8 @@ pub(crate) struct Loaded {
 pub(crate) enum State {
     /// The worker has not been connected yet.
     New,
-    /// The worker is connected to this instance of the device.
-    Connected(Target),
+    /// The parameters used to connect this worker.
+    Connected(Connection),
     /// The worker is only kept to be shut down properly.
     Broken,
 }
@@ -122,32 +123,32 @@ impl Control {
         &mut self,
         allow_start: bool,
         started_env: &mut bool,
-    ) -> Result<Target> {
+    ) -> Result<Connection> {
         let mut started = false;
-        let target = self.backend.ensure_env(allow_start, &mut started).await;
+        let connection = self.backend.ensure_env(allow_start, &mut started).await;
         *started_env |= started;
-        if started || target.is_err() {
+        if started || connection.is_err() {
             self.disconnect();
         }
-        let target = target?;
-        self.update_target(&target);
-        Ok(target)
+        let connection = connection?;
+        self.invalidate_if_changed(&connection);
+        Ok(connection)
     }
 
-    async fn current_target(&mut self) -> Result<Target> {
-        let target = self
+    async fn current_connection(&mut self) -> Result<Connection> {
+        let connection = self
             .backend
-            .target()
+            .connection()
             .await
             .inspect_err(|_| self.disconnect())?;
-        self.update_target(&target);
-        Ok(target)
+        self.invalidate_if_changed(&connection);
+        Ok(connection)
     }
 
-    fn update_target(&mut self, target: &Target) {
+    fn invalidate_if_changed(&mut self, connection: &Connection) {
         if let Some(loaded) = &mut self.loaded
             && let State::Connected(previous) = &loaded.state
-            && previous != target
+            && previous != connection
         {
             loaded.state = State::Broken;
         }
@@ -155,16 +156,16 @@ impl Control {
 
     /// Closes the game directly if possible. Returns whether to run MaaCore's CloseDown.
     pub async fn prepare_close(&mut self, on_message: OnMessage<'_>) -> Result<bool> {
-        let close = self.backend.close_game(self.spec.client_type).await;
-        let (target, action) = match close.inspect_err(|_| self.disconnect()) {
+        let close = self.backend.close_game().await;
+        let (connection, action) = match close.inspect_err(|_| self.disconnect()) {
             Err(EnvError::NotRunning(_)) => return Ok(false),
             result => result?,
         };
-        self.update_target(&target);
+        self.invalidate_if_changed(&connection);
         if matches!(action, CloseAction::Closed) {
             return Ok(false);
         }
-        self.connect(target, on_message).await?;
+        self.connect(connection, on_message).await?;
         Ok(true)
     }
 
@@ -182,13 +183,13 @@ impl Control {
         started_env: &mut bool,
         on_message: OnMessage<'_>,
     ) -> Result<&mut Loaded> {
-        let target = if may_start.env || may_start.game {
+        let connection = if may_start.env || may_start.game {
             self.ensure_running(may_start.env, started_env).await?
         } else {
-            self.current_target().await?
+            self.current_connection().await?
         };
         if may_start.game {
-            let reconnect = self.backend.start_game(self.spec.client_type).await;
+            let reconnect = self.backend.start_game().await;
             if reconnect.inspect_err(|_| self.disconnect())? {
                 self.disconnect();
             }
@@ -204,18 +205,21 @@ impl Control {
                 loaded.state = State::Broken;
             }
         }
-        self.connect(target, on_message).await
+        self.connect(connection, on_message).await
     }
 
-    async fn connect(&mut self, target: Target, on_message: OnMessage<'_>) -> Result<&mut Loaded> {
-        let connection = connect_to(&self.spec, &target)?;
+    async fn connect(
+        &mut self,
+        connection: Connection,
+        on_message: OnMessage<'_>,
+    ) -> Result<&mut Loaded> {
         let (loaded, backend) = self.load().await?;
         if loaded.state == State::New {
             backend.prepare_connection(&connection.controller).await?;
             loaded.state = State::Broken;
             let connect = loaded.worker.connect(&connection);
             listen(&mut loaded.events, on_message, connect).await?;
-            loaded.state = State::Connected(target);
+            loaded.state = State::Connected(connection);
         }
         Ok(loaded)
     }
@@ -235,13 +239,16 @@ impl Control {
     /// If the previous connection does not work any more, this connects again and repeats the
     /// operation.
     pub async fn call<T>(&mut self, call: impl Fn(&mut Worker) -> Call<'_, T>) -> Result<T> {
-        let target = self.current_target().await?;
+        let connection = self.current_connection().await?;
         if let Some(loaded) = self.connected()
             && let Ok(result) = loaded.call(&call).await
         {
             return Ok(result);
         }
-        self.connect(target, &mut |_| {}).await?.call(call).await
+        self.connect(connection, &mut |_| {})
+            .await?
+            .call(call)
+            .await
     }
 
     /// Marks the worker as broken, so that the next operation connects again.
@@ -281,7 +288,7 @@ impl Control {
             loaded => {
                 let (worker, events) = self
                     .launcher
-                    .launch(&self.spec.core, &self.user_dir, self.reporter.handler())
+                    .launch(&self.core, &self.user_dir, self.reporter.handler())
                     .await?;
                 loaded.insert(Loaded {
                     worker,

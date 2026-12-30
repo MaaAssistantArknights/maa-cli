@@ -1,6 +1,9 @@
 use std::{io::ErrorKind, net::Ipv4Addr, time::Duration};
 
 use log::{debug, info};
+use maa_run_types::{
+    AdbConnection, AdbTouchMode, AvdController, AvdLaunch, Connection, Controller,
+};
 use maa_types::ClientType;
 use tokio::{
     net::TcpStream,
@@ -9,8 +12,8 @@ use tokio::{
 
 use super::{
     AVD_STOP_LIMIT, CloseAction, DeviceBackend, EMULATOR_START_LIMIT, EnvError, QUERY_LIMIT,
-    Result, Step, Target, limited,
-    process::{self, Process, Programs, run},
+    Result, Step, limited,
+    process::{Process, Programs, run},
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -18,36 +21,38 @@ const CONNECT_LIMIT: Duration = Duration::from_secs(1);
 
 pub(crate) struct Avd {
     programs: Programs,
-    adb: String,
-    emulator: String,
-    args: Vec<String>,
-    name: String,
-    address: String,
+    client_type: ClientType,
+    adb: AdbConnection,
+    controller: AvdController,
+    launch: AvdLaunch,
     port: u16,
 }
 
 impl DeviceBackend for Avd {
-    fn target(&self) -> Step<'_, Target> {
+    fn connection(&self) -> Step<'_, Connection> {
         Box::pin(async {
             limited(QUERY_LIMIT, "the AVD name", self.check_name()).await?;
-            Ok(Target::Fixed)
+            Ok(self.params())
         })
     }
 
-    fn ensure_env<'a>(&'a self, allow_start: bool, started: &'a mut bool) -> Step<'a, Target> {
+    fn ensure_env<'a>(&'a self, allow_start: bool, started: &'a mut bool) -> Step<'a, Connection> {
         Box::pin(async move {
             let running = self.ensure_running(allow_start, started);
             limited(EMULATOR_START_LIMIT, "the AVD to boot", running).await?;
-            Ok(Target::Fixed)
+            Ok(self.params())
         })
     }
 
-    fn close_game(&self, _client: ClientType) -> Step<'_, (Target, CloseAction)> {
+    fn close_game(&self) -> Step<'_, (Connection, CloseAction)> {
         Box::pin(async {
             if !limited(QUERY_LIMIT, "the AVD status", self.is_running()).await? {
-                return Err(EnvError::NotRunning(format!("the AVD {}", self.name)));
+                return Err(EnvError::NotRunning(format!(
+                    "the AVD {}",
+                    self.launch.name
+                )));
             }
-            Ok((Target::Fixed, CloseAction::MaaCore))
+            Ok((self.params(), CloseAction::MaaCore))
         })
     }
 
@@ -56,30 +61,55 @@ impl DeviceBackend for Avd {
     }
 }
 
+pub(super) fn connection(
+    client_type: ClientType,
+    endpoint: &AdbConnection,
+    controller: &AvdController,
+) -> Connection {
+    let endpoint = endpoint.clone();
+    let controller = match controller {
+        AvdController::ModAvd { root: Some(root) } => Controller::ModAvd {
+            adb: endpoint,
+            root: root.clone(),
+        },
+        AvdController::ModAvd { root: None } => {
+            super::adb(endpoint, "ModAVD", AdbTouchMode::MaaTouch)
+        }
+        AvdController::Adb { touch_mode } => super::adb(endpoint, "ModAVD", *touch_mode),
+    };
+    Connection {
+        client_type,
+        controller,
+    }
+}
+
 impl Avd {
     pub fn new(
-        connection: &maa_run_types::AdbConnection,
-        name: &str,
-        emulator: &str,
-        args: &[String],
+        programs: Programs,
+        adb: &AdbConnection,
+        launch: &AvdLaunch,
+        controller: &AvdController,
+        client_type: ClientType,
     ) -> Result<Self> {
-        let address = connection.address.clone();
-        let port = maa_run_types::AvdLaunch::port(&address)
+        let port = AvdLaunch::port(&adb.address)
             .map_err(|reason| EnvError::Unsupported(reason.to_owned()))?;
         Ok(Self {
-            programs: process::system(),
-            adb: connection.adb_path.clone(),
-            emulator: emulator.to_owned(),
-            args: args.to_owned(),
-            name: name.to_owned(),
-            address,
+            programs,
+            client_type,
+            adb: adb.clone(),
+            launch: launch.clone(),
+            controller: controller.clone(),
             port,
         })
     }
 
+    fn params(&self) -> Connection {
+        connection(self.client_type, &self.adb, &self.controller)
+    }
+
     async fn adb(&self, args: &[&str]) -> Result<String> {
-        let mut command = (self.programs)(&self.adb);
-        command.args(["-s", &self.address]).args(args);
+        let mut command = (self.programs)(&self.adb.adb_path);
+        command.args(["-s", &self.adb.address]).args(args);
         run(command).await
     }
 
@@ -99,10 +129,10 @@ impl Avd {
         // server of adb has already found the emulator.
         let output = self.adb(&["emu", "avd", "name"]).await?;
         let name = output.lines().next().unwrap_or_default();
-        if name != self.name {
+        if name != self.launch.name {
             return Err(EnvError::OtherAvd {
-                address: self.address.clone(),
-                expected: self.name.clone(),
+                address: self.adb.address.clone(),
+                expected: self.launch.name.clone(),
                 actual: name.to_owned(),
             });
         }
@@ -114,7 +144,7 @@ impl Avd {
             Ok(boot) => Ok(boot.trim() == "1"),
             // adb finds the device later than the console, and it is offline at first.
             Err(EnvError::Failed { output, .. }) => {
-                debug!("AVD {} is not ready: {output}", self.name);
+                debug!("AVD {} is not ready: {output}", self.launch.name);
                 Ok(false)
             }
             Err(error) => Err(error),
@@ -125,18 +155,21 @@ impl Avd {
         let mut process = None;
         if !self.is_running().await? {
             if !start {
-                return Err(EnvError::NotRunning(format!("the AVD {}", self.name)));
+                return Err(EnvError::NotRunning(format!(
+                    "the AVD {}",
+                    self.launch.name
+                )));
             }
-            info!("Starting AVD {}", self.name);
-            let mut command = (self.programs)(&self.emulator);
-            command.args(["-avd", &self.name, "-port", &self.port.to_string()]);
-            if !self.args.iter().any(|arg| arg == "-gpu") {
+            info!("Starting AVD {}", self.launch.name);
+            let mut command = (self.programs)(&self.launch.emulator);
+            command.args(["-avd", &self.launch.name, "-port", &self.port.to_string()]);
+            if !self.launch.args.iter().any(|arg| arg == "-gpu") {
                 // Without a window, auto uses software, but host hangs on Linux without X.
                 let no_display = cfg!(target_os = "linux")
                     && std::env::var_os("DISPLAY").is_none_or(|s| s.is_empty());
                 command.args(["-gpu", if no_display { "auto" } else { "host" }]);
             }
-            command.args(&self.args);
+            command.args(&self.launch.args);
             process = Some(Process::spawn(command)?);
             *started = true;
         }
@@ -158,7 +191,7 @@ impl Avd {
 
     async fn stop(&self) -> Result<()> {
         if self.is_running().await? {
-            info!("Stopping AVD {}", self.name);
+            info!("Stopping AVD {}", self.launch.name);
             self.adb(&["emu", "kill"]).await?;
             // The emulator still has to save its snapshot before it exits.
             while is_listening(self.port).await {
@@ -211,11 +244,18 @@ esac
         );
         Avd {
             programs,
-            adb: "adb".to_owned(),
-            emulator: "emulator".to_owned(),
-            args: vec!["-no-window".to_owned()],
-            name: "demo".to_owned(),
-            address: format!("emulator-{port}"),
+            client_type: ClientType::YoStarEN,
+            adb: AdbConnection {
+                adb_path: "adb".into(),
+                address: format!("emulator-{port}"),
+                adb_lite: false,
+            },
+            controller: AvdController::ModAvd { root: None },
+            launch: AvdLaunch {
+                emulator: "emulator".to_owned(),
+                args: vec!["-no-window".to_owned()],
+                name: "demo".to_owned(),
+            },
             port,
         }
     }
@@ -231,7 +271,9 @@ esac
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let avd = fake(dir.path(), listener.local_addr()?.port());
         let program = Program::new();
-        let mut device = program.executor.lock(spec(&avd.address), Box::new(avd))?;
+        let mut device = program
+            .executor
+            .lock(spec(&avd.adb.address), Box::new(avd))?;
         let name = dir.path().join("name");
         fs::write(&name, "demo\n")?;
         let status = execute(&mut device, plan(&[("", &["a"])])).await;
@@ -326,7 +368,9 @@ esac
     async fn failed_start() -> TestResult {
         let dir = tempfile::tempdir()?;
         let mut avd = fake(dir.path(), 20556);
-        avd.args.extend(["-gpu".to_owned(), "software".to_owned()]);
+        avd.launch
+            .args
+            .extend(["-gpu".to_owned(), "software".to_owned()]);
         fs::write(dir.path().join("fail"), [])?;
         let mut started = false;
         let result = timeout(

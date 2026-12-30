@@ -17,7 +17,7 @@
 
 `DeviceSpec` 包含 `core`、`client_type` 和 `device`。每种 `DeviceKind` 携带可用的控制器及其参数。MuMuPro 和 Androws 在读取配置时解析为 `Generic` 的 ADB 连接。启动环境的策略属于 `RunPlan`。
 
-执行器在连接前补齐运行时信息，生成包含 `client_type` 和 `controller` 的 `Connection`。只有 Worker 将 `Controller` 转成 MaaCore 使用的触控方式、连接名和额外参数。MuMu 和 Waydroid 的 ADB 地址、雷电的进程 ID 在运行时查询。雷电的 ADB 序列号由实例编号决定。
+执行器在连接前补齐运行时信息，生成包含 `client_type` 和 `controller` 的 `Connection`。只有 Worker 将 `Controller` 转成 MaaCore 使用的触控方式、连接名和额外参数。MuMu 和 Waydroid 的 ADB 地址在运行时查询。雷电的 ADB 序列号由实例编号决定，只有截图增强控制器的连接参数包含运行时查询的进程 ID。
 
 ## 任务参数
 

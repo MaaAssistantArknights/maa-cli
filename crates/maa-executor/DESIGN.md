@@ -42,7 +42,11 @@ Fight       start → 消息 → Finished
 
 ### 设备后端
 
-打开设备时按 `DeviceKind` 选择 `DeviceBackend`。`Control` 按计划调用各步骤。普通设备使用固定目标，游戏启停交给 MaaCore。各后端只实现需要的步骤，例如 PlayCover 和 Waydroid 在连接前打开游戏，Waydroid 还自行关闭游戏。
+打开设备时按 `DeviceKind` 选择 `DeviceBackend`。普通设备直接用固定的 `Connection` 作为后端，游戏启停交给 MaaCore。各后端只实现需要的步骤，例如 PlayCover 和 Waydroid 在连接前打开游戏，Waydroid 还自行关闭游戏。
+
+直连时由 `connection` 返回当前实例的 `Connection`。启动环境时，`ensure_env` 利用等待就绪时取得的参数直接返回 `Connection`，避免重复查询。`Control` 将它与 Worker 上次连接的参数比较，参数变化时更换 Worker。
+
+新建连接前调用 `prepare_connection`。Waydroid 重启后可能复用 IP，因此即使由用户启动，连接 ADB 前也要清理同一地址的离线记录。
 
 ### AVD 的识别和停止
 
@@ -50,17 +54,11 @@ AVD 的地址由设置决定，因此启动之前就可以按地址排队和加�
 
 只有端口拒绝连接才表示模拟器已经退出。收到停止命令后，模拟器先保存快照，这期间连接可能超时或被重置。
 
-### 运行时目标
-
-`DeviceSpec` 在一次打开期间不变。`Target` 只记录可能变化的实例信息。MuMu 和 Waydroid 记录 ADB 地址，雷电记录进程 ID，其他设备使用固定目标。`connect_to` 将设备设置和运行时目标合成 Worker 的 `Connection`。
-
-启动环境时，`ensure_env` 直接返回就绪的目标，直连时由 `target` 查询当前实例。运行、截图和点击都在新建连接前调用 `prepare_connection`。Waydroid 重启后可能复用 IP，因此即使由用户启动，连接 ADB 前也要清理同一地址的离线记录。
-
 ### Windows 模拟器的连接
 
 雷电的 ADB 序列号由实例编号决定，可以在启动前按地址加锁。MuMu 的端口可能随重启改变，因此按实例编号加锁，地址变化时更换 Worker。
 
-雷电的截图句柄依赖进程 ID。旧进程退出后，即使 ADB 序列号相同，截图句柄也可能已经失效。因此 `Control` 在进程 ID 变化时重新连接，普通 ADB 控制器也采用相同的判断。
+雷电的增强截图句柄依赖进程 ID，因此只有 `Controller::LdPlayer` 的连接参数包含进程 ID。
 
 ## 3. Worker 的更换
 

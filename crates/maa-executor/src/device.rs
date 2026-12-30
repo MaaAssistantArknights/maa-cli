@@ -38,7 +38,7 @@ impl Executor {
     /// - [`Error::Env`]: The environment is unsupported or its settings are invalid.
     /// - [`Error::Lock`]: The directory of the device could not be created or locked.
     pub fn open(&self, spec: DeviceSpec) -> Result<Device> {
-        let backend = backend(&spec.device)?;
+        let backend = backend(&spec)?;
         self.lock(spec, backend)
     }
 
@@ -47,7 +47,8 @@ impl Executor {
         let lock = DeviceLock::new(&user_dir)?;
 
         let control = Control {
-            spec,
+            core: spec.core,
+            client_type: spec.client_type,
             backend,
             launcher: self.launcher.clone(),
             user_dir,
@@ -304,8 +305,7 @@ mod tests {
             let control = device.idle().unwrap();
             let worker = &mut control.loaded.as_mut().unwrap().worker;
             // An abandoned operation kills it.
-            let connection =
-                crate::connection::connect_to(&spec("hang"), &crate::env::Target::Fixed).unwrap();
+            let connection = backend(&spec("hang")).unwrap().connection().await.unwrap();
             tokio::select! {
                 result = worker.connect(&connection) => panic!("{result:?}"),
                 () = tokio::task::yield_now() => {}

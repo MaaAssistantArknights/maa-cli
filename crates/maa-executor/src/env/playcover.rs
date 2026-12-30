@@ -1,6 +1,7 @@
 use std::{env, time::Duration};
 
 use log::{info, warn};
+use maa_run_types::{Connection, Controller, PlayTools};
 use maa_types::ClientType;
 use tokio::{
     net::TcpStream,
@@ -8,7 +9,7 @@ use tokio::{
 };
 
 use super::{
-    CloseAction, DeviceBackend, EnvError, Result, START_LIMIT, Step, Target, limited,
+    CloseAction, DeviceBackend, EnvError, Result, START_LIMIT, Step, limited,
     process::{Programs, run},
 };
 
@@ -17,17 +18,26 @@ const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(crate) struct PlayCover {
     pub(super) programs: Programs,
-    /// The address of PlayTools.
-    pub(super) address: String,
+    pub(super) client_type: ClientType,
+    pub(super) play: PlayTools,
 }
 
 impl DeviceBackend for PlayCover {
-    fn start_game(&self, client: ClientType) -> Step<'_, bool> {
+    fn connection(&self) -> Step<'_, Connection> {
+        Box::pin(async {
+            Ok(Connection {
+                client_type: self.client_type,
+                controller: Controller::PlayTools(self.play.clone()),
+            })
+        })
+    }
+
+    fn start_game(&self) -> Step<'_, bool> {
         Box::pin(async move {
             if self.is_running().await {
                 return Ok(false);
             }
-            let bundle_id = bundle_id(client)?;
+            let bundle_id = bundle_id(self.client_type)?;
             if !cfg!(target_os = "macos") {
                 return Err(EnvError::Unsupported(
                     "PlayCover games can only be started on macOS".to_owned(),
@@ -38,15 +48,15 @@ impl DeviceBackend for PlayCover {
         })
     }
 
-    fn close_game(&self, _client: ClientType) -> Step<'_, (Target, CloseAction)> {
+    fn close_game(&self) -> Step<'_, (Connection, CloseAction)> {
         Box::pin(async {
             if !self.is_running().await {
                 return Err(EnvError::NotRunning(format!(
                     "the PlayCover game at {}",
-                    self.address
+                    self.play.address
                 )));
             }
-            Ok((Target::Fixed, CloseAction::MaaCore))
+            Ok((self.connection().await?, CloseAction::MaaCore))
         })
     }
 }
@@ -54,13 +64,13 @@ impl DeviceBackend for PlayCover {
 impl PlayCover {
     /// Returns whether PlayTools accepts connections, which it does once the game has a window.
     async fn is_running(&self) -> bool {
-        let connect = timeout(CONNECT_LIMIT, TcpStream::connect(&self.address));
+        let connect = timeout(CONNECT_LIMIT, TcpStream::connect(&self.play.address));
         matches!(connect.await, Ok(Ok(_)))
     }
 
     /// Starts the game and waits until it accepts connections.
     async fn start(&self, bundle_id: &str, limit: Duration) -> Result<()> {
-        let what = format!("the PlayCover game to start at {}", self.address);
+        let what = format!("the PlayCover game to start at {}", self.play.address);
         limited(limit, &what, async {
             self.open(bundle_id).await?;
             while !self.is_running().await {
@@ -115,7 +125,11 @@ mod tests {
     fn game(address: String) -> PlayCover {
         PlayCover {
             programs: process::system(),
-            address,
+            client_type: ClientType::Bilibili,
+            play: PlayTools {
+                address,
+                screencap_mode: Default::default(),
+            },
         }
     }
 
@@ -127,10 +141,10 @@ mod tests {
     async fn already_running() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let game = game(listener.local_addr().unwrap().to_string());
-        assert!(!game.start_game(ClientType::Bilibili).await.unwrap());
+        assert!(!game.start_game().await.unwrap());
         assert!(matches!(
-            game.close_game(ClientType::Bilibili).await,
-            Ok((Target::Fixed, CloseAction::MaaCore))
+            game.close_game().await,
+            Ok((_, CloseAction::MaaCore))
         ));
     }
 
@@ -138,11 +152,11 @@ mod tests {
     async fn not_running() {
         let game = game(UNUSED_ADDRESS.to_owned());
         assert!(
-            matches!(game.close_game(ClientType::Bilibili).await, Err(EnvError::NotRunning(what)) if what.contains(&game.address))
+            matches!(game.close_game().await, Err(EnvError::NotRunning(what)) if what.contains(&game.play.address))
         );
         // This client cannot be started, so a mistake does not open the real game.
         assert!(matches!(
-            game.start_game(ClientType::Bilibili).await,
+            game.start_game().await,
             Err(EnvError::Unsupported(_))
         ));
     }
@@ -159,7 +173,7 @@ mod tests {
         fn game(open: Programs, address: String) -> PlayCover {
             PlayCover {
                 programs: open,
-                address,
+                ..super::game(address)
             }
         }
 
@@ -172,7 +186,7 @@ mod tests {
             drop(listener);
             let listen = async {
                 sleep(Duration::from_millis(300)).await;
-                TcpListener::bind(&game.address).unwrap()
+                TcpListener::bind(&game.play.address).unwrap()
             };
             let (result, _listener) = tokio::join!(game.start("com.example", LONG), listen);
             result.unwrap();

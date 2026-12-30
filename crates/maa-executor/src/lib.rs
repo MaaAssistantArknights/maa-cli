@@ -12,7 +12,6 @@
 //!
 //! `SPEC.md` describes the behavior, and `DESIGN.md` how it works.
 
-mod connection;
 mod control;
 mod device;
 mod env;

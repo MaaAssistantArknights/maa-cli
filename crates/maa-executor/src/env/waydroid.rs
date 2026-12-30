@@ -1,7 +1,7 @@
 use std::{net::Ipv4Addr, time::Duration};
 
 use log::info;
-use maa_run_types::Controller;
+use maa_run_types::{AdbConnection, AdbTouchMode, Connection, Controller};
 use maa_types::ClientType;
 use tokio::{
     process::Command,
@@ -9,7 +9,7 @@ use tokio::{
 };
 
 use super::{
-    CloseAction, DeviceBackend, EnvError, Result, Step, Target,
+    CloseAction, DeviceBackend, EnvError, Result, Step,
     process::{Process, Programs, run},
 };
 
@@ -20,31 +20,30 @@ const QUERY_LIMIT: Duration = Duration::from_secs(3);
 #[derive(Clone)]
 pub(crate) struct Waydroid {
     pub(super) programs: Programs,
-    /// The path of the adb executable.
+    pub(super) client_type: ClientType,
     pub(super) adb: String,
+    pub(super) adb_lite: bool,
+    pub(super) config: String,
+    pub(super) touch_mode: AdbTouchMode,
 }
 
 impl DeviceBackend for Waydroid {
-    fn target(&self) -> Step<'_, Target> {
-        Box::pin(async {
-            Ok(Target::Waydroid {
-                address: self.address().await?,
-            })
-        })
+    fn connection(&self) -> Step<'_, Connection> {
+        Box::pin(async { Ok(self.at(self.address().await?)) })
     }
 
-    fn ensure_env<'a>(&'a self, allow_start: bool, started: &'a mut bool) -> Step<'a, Target> {
+    fn ensure_env<'a>(&'a self, allow_start: bool, started: &'a mut bool) -> Step<'a, Connection> {
         Box::pin(async move {
             let address = self
                 .ensure_running(allow_start, started, super::START_LIMIT)
                 .await?;
-            Ok(Target::Waydroid { address })
+            Ok(self.at(address))
         })
     }
 
-    fn start_game(&self, client: ClientType) -> Step<'_, bool> {
+    fn start_game(&self) -> Step<'_, bool> {
         Box::pin(async move {
-            let launch = self.waydroid(&["app", "launch", client.to_package()]);
+            let launch = self.waydroid(&["app", "launch", self.client_type.to_package()]);
             super::limited(super::START_LIMIT, "the game to start", run(launch)).await?;
             Ok(false)
         })
@@ -59,11 +58,11 @@ impl DeviceBackend for Waydroid {
         })
     }
 
-    fn close_game(&self, client: ClientType) -> Step<'_, (Target, CloseAction)> {
+    fn close_game(&self) -> Step<'_, (Connection, CloseAction)> {
         Box::pin(async move {
             let address = self.address().await?;
-            self.force_stop(&address, client).await?;
-            Ok((Target::Waydroid { address }, CloseAction::Closed))
+            self.force_stop(&address).await?;
+            Ok((self.at(address), CloseAction::Closed))
         })
     }
 
@@ -77,6 +76,18 @@ impl DeviceBackend for Waydroid {
 }
 
 impl Waydroid {
+    fn at(&self, address: String) -> Connection {
+        let adb = AdbConnection {
+            adb_path: self.adb.clone(),
+            address,
+            adb_lite: self.adb_lite,
+        };
+        Connection {
+            client_type: self.client_type,
+            controller: super::adb(adb, &self.config, self.touch_mode),
+        }
+    }
+
     async fn ensure_running(
         &self,
         start: bool,
@@ -105,7 +116,7 @@ impl Waydroid {
         }
     }
 
-    async fn force_stop(&self, address: &str, client: ClientType) -> Result<()> {
+    async fn force_stop(&self, address: &str) -> Result<()> {
         super::limited(super::STOP_LIMIT, "the game to close", async {
             self.prepare_adb(address).await?;
             run(self.adb(&["connect", address])).await?;
@@ -115,7 +126,7 @@ impl Waydroid {
                 "shell",
                 "am",
                 "force-stop",
-                client.to_package(),
+                self.client_type.to_package(),
             ]);
             run(close).await?;
             Ok(())
@@ -411,16 +422,24 @@ esac"#;
             pub waydroid: Waydroid,
         }
 
+        fn waydroid(programs: Programs) -> Waydroid {
+            Waydroid {
+                programs,
+                client_type: ClientType::YoStarEN,
+                adb: "/custom path/adb".to_owned(),
+                adb_lite: false,
+                config: "Waydroid".to_owned(),
+                touch_mode: Default::default(),
+            }
+        }
+
         impl Fake {
             pub fn stopped(start: &str) -> Self {
                 let dir = tempfile::tempdir().unwrap();
                 let programs = script(dir.path(), WAYDROID);
                 let fake = Self {
                     dir,
-                    waydroid: Waydroid {
-                        programs,
-                        adb: "/custom path/adb".to_owned(),
-                    },
+                    waydroid: waydroid(programs),
                 };
                 fake.write("start", start);
                 fake.write("stop", "rm session");
@@ -514,10 +533,9 @@ esac"#;
         #[tokio::test]
         async fn start_exits_during_a_query() {
             let dir = tempfile::tempdir().unwrap();
-            let waydroid = Waydroid {
-                programs: script(
-                    dir.path(),
-                    r#"
+            let waydroid = waydroid(script(
+                dir.path(),
+                r#"
 case "$0 $*" in
     "waydroid status")
         if test -f session; then
@@ -534,9 +552,7 @@ case "$0 $*" in
         until test -f querying; do sleep 0.05; done
         touch exiting ;;
 esac"#,
-                ),
-                adb: "adb".to_owned(),
-            };
+            ));
             let mut started = false;
             let address = waydroid.ensure_running(true, &mut started, LONG).await;
             assert_eq!((address.unwrap(), started), ready(false));
@@ -587,16 +603,36 @@ esac"#,
         #[tokio::test]
         async fn hanging_status() {
             let dir = tempfile::tempdir().unwrap();
-            let waydroid = Waydroid {
-                programs: script(dir.path(), "exec sleep 10"),
-                adb: "adb".to_owned(),
-            };
+            let waydroid = waydroid(script(dir.path(), "exec sleep 10"));
             let limit = Duration::from_millis(300);
             let result = waydroid.ensure_running(true, &mut false, limit).await;
             assert!(
                 matches!(&result, Err(EnvError::TimedOut { what, .. }) if what == "`waydroid status`"),
                 "{result:?}"
             );
+        }
+
+        #[tokio::test]
+        async fn resolved_connection() {
+            let fake = Fake::running("RUNNING", "192.168.240.112");
+            let mut spec = crate::testing::waydroid_spec();
+            spec.device = maa_run_types::DeviceKind::Waydroid {
+                adb_path: "/custom path/adb".into(),
+                adb_lite: true,
+                config: "Custom".into(),
+                touch_mode: AdbTouchMode::MiniTouch,
+            };
+            let device = crate::env::with_programs(&spec, fake.waydroid.programs.clone()).unwrap();
+            let connection = device.connection().await.unwrap();
+            assert_eq!(connection.client_type, spec.client_type);
+            let Controller::Adb(controller) = connection.controller else {
+                unreachable!()
+            };
+            assert_eq!(controller.adb.address, "192.168.240.112:5555");
+            assert_eq!(controller.adb.adb_path, "/custom path/adb");
+            assert!(controller.adb.adb_lite);
+            assert_eq!(controller.config, "Custom");
+            assert_eq!(controller.touch_mode, AdbTouchMode::MiniTouch);
         }
 
         #[tokio::test]
