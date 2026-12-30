@@ -1,4 +1,4 @@
-use maa_task_params::TaskParams;
+use maa_task_params::{ReportConfig, TaskContext, TaskParams};
 use maa_types::TaskType;
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +56,9 @@ pub enum WhenBusy {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunPlan {
+    /// Where to report battle drops and recruitment results.
+    #[serde(default, skip_serializing_if = "ReportConfig::is_empty")]
+    pub report: ReportConfig,
     /// The sessions to execute in this order. A failed session does not prevent the next one.
     pub sessions: Vec<SessionPlan>,
     /// Whether to close the game at the end, unless the environment is stopped.
@@ -79,7 +82,7 @@ impl RunStatus {
                 if let (TaskParams::Fight(params), TaskDetail::Fight(detail)) =
                     (&task.params, &mut status.detail)
                 {
-                    detail.target = params.times().map(|n| n.get().cast_unsigned());
+                    detail.target = params.times.map(|n| n.get().cast_unsigned());
                 }
                 status
             });
@@ -98,6 +101,14 @@ impl RunStatus {
 }
 
 impl RunPlan {
+    /// Combines this run's settings with the client selected for the device.
+    pub fn task_context(&self, client_type: crate::ClientType) -> TaskContext<'_> {
+        TaskContext {
+            client_type,
+            report: &self.report,
+        }
+    }
+
     /// Returns the positions of all tasks in order, including the logins.
     pub fn positions(&self) -> impl Iterator<Item = TaskPosition> {
         let sessions = self.sessions.iter().enumerate();
@@ -226,6 +237,7 @@ mod tests {
             tasks: tasks.iter().copied().map(task).collect(),
         };
         let mut plan = RunPlan {
+            report: ReportConfig::default(),
             sessions: vec![
                 session(
                     "a",
@@ -292,9 +304,7 @@ mod tests {
         });
         let task: TaskPlan = from_value(raw.clone()).unwrap();
         assert_eq!(json!(task), raw);
-        assert!(
-            matches!(task.params, TaskParams::Fight(p) if p.times().map(|n| n.get()) == Some(2))
-        );
+        assert!(matches!(task.params, TaskParams::Fight(p) if p.times.map(|n| n.get()) == Some(2)));
         let mut bad = raw.clone();
         bad["times"] = json!(4);
         assert!(from_value::<TaskPlan>(bad).is_err());

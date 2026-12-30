@@ -83,6 +83,7 @@ impl Program {
             name: "test".to_owned(),
             device: self.spec(address),
             plan: RunPlan {
+                report: Default::default(),
                 sessions: vec![SessionPlan {
                     name: None,
                     login: None,

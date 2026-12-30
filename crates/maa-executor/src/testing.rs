@@ -151,6 +151,7 @@ pub(crate) fn plan(sessions: &[(&str, &[&str])]) -> RunPlan {
         tasks: tasks.iter().map(|name| task(name)).collect(),
     };
     RunPlan {
+        report: Default::default(),
         sessions: sessions.iter().map(session).collect(),
         close_game: false,
         environment: EnvPlan::default(),

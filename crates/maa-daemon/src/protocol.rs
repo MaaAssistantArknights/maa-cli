@@ -7,7 +7,7 @@ use serde_json::{Value, value::RawValue};
 use crate::{Error, RunId};
 
 /// The version of the protocol. It increases with every incompatible change.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// The maximum length of a request in bytes, including the line break.
 pub(crate) const MAX_LENGTH: u64 = 32 * 1024 * 1024;
@@ -225,8 +225,8 @@ mod tests {
 
     /// Clients in other languages rely on these names.
     #[test]
-    fn protocol_two_submission() {
-        let submission = json!({
+    fn submission_wire_format() {
+        let mut submission = json!({
             "name": "run daily",
             "device": {
                 "core": {
@@ -259,6 +259,9 @@ mod tests {
         });
         let parsed: Submission = serde_json::from_value(submission.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), submission);
+        submission["plan"]["report"] = json!({"penguin": {"id":"1234"}, "yituliu": {}});
+        let parsed: Submission = serde_json::from_value(submission.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), submission);
         for path in [
             "",
             "/device",
@@ -267,6 +270,8 @@ mod tests {
             "/plan",
             "/plan/environment",
             "/plan/behavior",
+            "/plan/report",
+            "/plan/report/penguin",
             "/plan/sessions/0",
             "/plan/sessions/0/login",
             "/plan/sessions/0/tasks/0",
@@ -281,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_two_run_info() {
+    fn run_info_wire_format() {
         let info = json!({
             "id": 1, "name": "run daily", "device": "waydroid",
             "client": "maa-cli/0.8.0", "submitted_at": "2026-12-21T10:00:59Z", "waiting": null,

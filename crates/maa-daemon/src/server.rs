@@ -551,6 +551,14 @@ mod tests {
         unknown_field["device"]["unknown"] = json!(true);
         let mut unknown_param = server.submission("x");
         unknown_param["plan"]["sessions"][0]["tasks"][0]["params"]["unknown"] = json!(1);
+        let mut injected = server.submission("x");
+        injected["plan"]["sessions"][0]["tasks"][0] = json!({
+            "type": "Fight", "params": { "client_type": "Official", "server": "CN" }
+        });
+        let mut invalid = server.submission("x");
+        invalid["plan"]["sessions"][0]["tasks"][0] = json!({
+            "type": "Copilot", "params": { "copilot_list": [{"filename": "a.json"}], "loop_times": 2 }
+        });
         let device = server.program.spec("a");
         for (method, params, code, data) in [
             (
@@ -568,6 +576,8 @@ mod tests {
             ("daemon.restart", json!({}), METHOD_NOT_FOUND, json!(null)),
             ("run.submit", unknown_field, INVALID_PARAMS, json!(null)),
             ("run.submit", unknown_param, INVALID_PARAMS, json!(null)),
+            ("run.submit", injected, INVALID_PARAMS, json!(null)),
+            ("run.submit", invalid, INVALID_PARAMS, json!(null)),
             ("run.list", json!({"id": 1}), INVALID_PARAMS, json!(null)),
             ("run.cancel", json!({"id": 1}), -32000, json!("not_found")),
             (

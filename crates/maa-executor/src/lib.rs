@@ -31,9 +31,9 @@ pub use error::{Error, Result};
 pub use maa_run_types::{
     AutoReconnect, Behavior, Connection, CoreSpec, DetectedTags, DeviceKind, DeviceSpec, EnvPlan,
     Exploration, ExplorationOutcome, Facility, FightDetail, InfrastDetail, InfrastRoom, ItemDrop,
-    Login, OcrDevice, Outcome, Phase, RecruitAction, RecruitDetail, RoguelikeDetail, RunEvent,
-    RunEvent as Event, RunPlan, RunStatus, SessionPlan, SessionStatus, StopEnv, TaskDetail,
-    TaskParams, TaskPlan, TaskPosition, TaskState, TaskStatus, callback,
+    Login, OcrDevice, Outcome, Phase, RecruitAction, RecruitDetail, Report, ReportConfig,
+    RoguelikeDetail, RunEvent, RunEvent as Event, RunPlan, RunStatus, SessionPlan, SessionStatus,
+    StopEnv, TaskDetail, TaskParams, TaskPlan, TaskPosition, TaskState, TaskStatus, callback,
 };
 pub use maa_worker::{Error as WorkerError, Frame, Launcher, Lost, Rejected};
 pub use run::{Events, Run};

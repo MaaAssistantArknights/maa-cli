@@ -4,23 +4,25 @@ use maa_config::task::{
     AccountTasks, Answer, AnswerSource, EvaluatedTask, SkipReason, TaskOutcome,
 };
 use maa_run_types::{Login, RunPlan, StopEnv};
-use maa_task_params::TaskParams;
-use maa_types::TaskType;
+use maa_task_params::{TaskContext, TaskParams};
+use maa_types::{ClientType, TaskType};
 
 /// What a run would do, for `--dry-run`.
 pub struct Preview<'a> {
     /// The tasks of a task file, including skipped ones. Without them, the plan is shown.
     pub accounts: Option<&'a [AccountTasks]>,
     pub plan: &'a RunPlan,
+    pub client_type: ClientType,
 }
 
 impl fmt::Display for Preview<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let context = self.plan.task_context(self.client_type);
         if let Some(accounts) = self.accounts {
             for account in accounts {
                 write_account(f, account.account.as_deref(), account.login.as_ref())?;
                 for task in &account.tasks {
-                    write_task(f, task)?;
+                    write_task(f, task, context)?;
                 }
             }
         } else {
@@ -28,7 +30,7 @@ impl fmt::Display for Preview<'_> {
                 write_account(f, session.name.as_deref(), session.login.as_ref())?;
                 for task in &session.tasks {
                     write_kind(f, task.params.kind(), task.name.as_deref())?;
-                    write_params(f, &task.params)?;
+                    write_params(f, &task.params, context)?;
                 }
             }
         }
@@ -68,12 +70,20 @@ fn write_kind(f: &mut fmt::Formatter, kind: TaskType, name: Option<&str>) -> fmt
     Ok(())
 }
 
-fn write_params(f: &mut fmt::Formatter, params: &TaskParams) -> fmt::Result {
-    let params = serde_json::to_string(&params.as_params()).map_err(|_| fmt::Error)?;
+fn write_params(
+    f: &mut fmt::Formatter,
+    params: &TaskParams,
+    context: TaskContext<'_>,
+) -> fmt::Result {
+    let params = serde_json::to_string(&params.build(context)).map_err(|_| fmt::Error)?;
     writeln!(f, ": {params}")
 }
 
-fn write_task(f: &mut fmt::Formatter, task: &EvaluatedTask) -> fmt::Result {
+fn write_task(
+    f: &mut fmt::Formatter,
+    task: &EvaluatedTask,
+    context: TaskContext<'_>,
+) -> fmt::Result {
     write_kind(f, task.kind, task.name.as_deref())?;
     match &task.outcome {
         TaskOutcome::Skipped(SkipReason::Condition(condition)) => {
@@ -88,7 +98,7 @@ fn write_task(f: &mut fmt::Formatter, task: &EvaluatedTask) -> fmt::Result {
             overrides,
             answers,
         } => {
-            write_params(f, params)?;
+            write_params(f, params, context)?;
             for index in overrides {
                 writeln!(f, "  overrides[{index}] applies")?;
             }

@@ -8,13 +8,14 @@ use maa_task_params::{ResolveError, TaskConfig, TaskParams};
 use maa_types::{ClientType, TaskType};
 
 use super::{Condition, TaskFile, condition::Clock, input_ids};
-use crate::TaskContext;
 
 /// Everything that decides what a task file does in a run, apart from the answers to questions that
 /// have to be asked.
 pub struct EvaluateArgs<'a> {
-    /// The settings of the profile.
-    pub context: &'a TaskContext,
+    /// Client used for time conditions and account switching.
+    pub client_type: ClientType,
+    /// Default account used when starting the game without explicit sessions.
+    pub account: Option<&'a str>,
     /// The time at which all conditions are decided.
     pub now: Timestamp,
     /// Returns whether a side story is open for the client at that time. It is only called if a
@@ -200,34 +201,33 @@ impl TaskFile {
             args,
             clock: Clock {
                 now: args.now,
-                client_type: args.context.client_type,
+                client_type: args.client_type,
                 local: tz::TimeZone::system(),
             },
             start_game: self.start_game,
         };
         if self.sessions.is_empty() {
-            let context = TaskContext {
-                // Without a login, the tasks use the account that is logged in.
-                account: args.context.account.clone().filter(|_| self.start_game),
-                ..args.context.clone()
-            };
+            // Without a login, the tasks use the account that is logged in.
+            let account = args.account.filter(|_| self.start_game);
             let set = BTreeMap::new();
-            let account = evaluation.account(None, &context, &set, &self.tasks, resolver)?;
+            let account = evaluation.account(None, account, &set, &self.tasks, resolver)?;
             return Ok(vec![account]);
         }
-        if !args.context.client_type.can_switch_account() {
-            return Err(EvaluateError::AccountNotSupported(args.context.client_type));
+        if !args.client_type.can_switch_account() {
+            return Err(EvaluateError::AccountNotSupported(args.client_type));
         }
         self.sessions
             .iter()
             .enumerate()
             .map(|(i, session)| {
-                let context = TaskContext {
-                    account: Some(session.account.clone()),
-                    ..args.context.clone()
-                };
                 let tasks = session.tasks.as_ref().unwrap_or(&self.tasks);
-                evaluation.account(Some(i), &context, &session.set, tasks, resolver)
+                evaluation.account(
+                    Some(i),
+                    Some(&session.account),
+                    &session.set,
+                    tasks,
+                    resolver,
+                )
             })
             .collect()
     }
@@ -260,12 +260,12 @@ impl Evaluation<'_> {
     fn account(
         &self,
         session: Option<usize>,
-        context: &TaskContext,
+        account: Option<&str>,
         set: &BTreeMap<String, String>,
         tasks: &[TaskConfig<Condition>],
         resolver: &mut Resolver<'_>,
     ) -> Result<AccountTasks, EvaluateError> {
-        let heading = context.account.as_ref().filter(|_| session.is_some());
+        let heading = account.filter(|_| session.is_some());
         let presets = set.iter().chain(self.args.answers);
         resolver.start_group(
             heading.map(|account| format!("Account {account}")),
@@ -277,14 +277,14 @@ impl Evaluation<'_> {
         let mut evaluated = Vec::new();
         for (index, task) in tasks.iter().enumerate() {
             let location = TaskLocation { session, index };
-            evaluated.push(self.task(location, context, set, task, resolver)?);
+            evaluated.push(self.task(location, set, task, resolver)?);
         }
         let is_planned = |task: &EvaluatedTask| matches!(task.outcome, TaskOutcome::Planned { .. });
         let logs_in = self.start_game && evaluated.iter().any(is_planned);
         Ok(AccountTasks {
-            account: context.account.clone(),
+            account: account.map(str::to_owned),
             login: logs_in.then(|| Login {
-                account: context.account.clone(),
+                account: account.map(str::to_owned),
             }),
             tasks: evaluated,
         })
@@ -293,7 +293,6 @@ impl Evaluation<'_> {
     fn task(
         &self,
         location: TaskLocation,
-        context: &TaskContext,
         set: &BTreeMap<String, String>,
         task: &TaskConfig<Condition>,
         resolver: &mut Resolver<'_>,
@@ -326,7 +325,6 @@ impl Evaluation<'_> {
         };
         let resolved = task
             .resolve(
-                context,
                 resolver,
                 self.args.config_dir,
                 |condition| self.is_met(condition),
@@ -394,7 +392,8 @@ sessions:
 
     struct Run {
         file: TaskFile,
-        context: TaskContext,
+        account: Option<String>,
+        client_type: ClientType,
         now: Timestamp,
         answers: BTreeMap<String, String>,
     }
@@ -404,14 +403,15 @@ sessions:
         fn new(yaml: &str) -> Self {
             Self {
                 file: yaml_serde::from_str(yaml).unwrap(),
-                context: TaskContext::default(),
+                account: None,
+                client_type: ClientType::Official,
                 now: at("2026-12-22T17:00:00"),
                 answers: BTreeMap::new(),
             }
         }
 
         fn account(mut self, account: &str) -> Self {
-            self.context.account = Some(account.to_owned());
+            self.account = Some(account.to_owned());
             self
         }
 
@@ -422,7 +422,8 @@ sessions:
 
         fn with(&self, resolver: &mut Resolver<'_>) -> Result<Vec<AccountTasks>, EvaluateError> {
             let args = EvaluateArgs {
-                context: &self.context,
+                account: self.account.as_deref(),
+                client_type: self.client_type,
                 now: self.now,
                 is_side_story_open: &|| panic!("side story data is not needed"),
                 answers: &self.answers,
@@ -475,8 +476,6 @@ sessions:
             json!({
                 "stage": stage,
                 "medicine": medicine,
-                "client_type": "Official",
-                "server": "CN",
             }),
         )
     }
@@ -488,10 +487,7 @@ sessions:
     fn recruit() -> TaskPlan {
         TaskPlan {
             name: Some("tags".to_owned()),
-            ..task(
-                TaskType::Recruit,
-                json!({ "select": [4, 5], "server": "CN" }),
-            )
+            ..task(TaskType::Recruit, json!({ "select": [4, 5] }))
         }
     }
 
@@ -505,12 +501,7 @@ sessions:
         let TaskOutcome::Planned { params, .. } = &account.tasks[0].outcome else {
             panic!("the task is not skipped");
         };
-        let mut params = json!(params.as_params());
-        params
-            .as_object_mut()
-            .unwrap()
-            .retain(|name, _| !["client_type", "server"].contains(&name.as_str()));
-        params
+        json!(params)["params"].take()
     }
 
     #[test]
@@ -589,10 +580,9 @@ tasks:
                 .eq(["enable", "stage", "medicine", "times"])
         );
         assert_eq!(
-            json!(params.as_params()),
+            json!(params)["params"],
             json!({
                 "stage": "CE-6", "medicine": 1, "times": 2, "stone": 0,
-                "client_type": "Official", "server": "CN"
             })
         );
         assert!(matches!(
@@ -703,7 +693,7 @@ tasks:
 ";
         let tasks = &sessions(&Run::new(yaml).batch())[0].tasks;
         assert_eq!(
-            json!(tasks[0].params.as_params()),
+            json!(tasks[0].params)["params"],
             json!({
                 "task_names": ["third"],
                 "params": {"nested": {"a": 1, "b": [3], "c": 4}},
@@ -729,7 +719,7 @@ tasks:
         let plans = sessions(&run.batch());
         assert_eq!(plans[0].tasks.len(), 1);
         assert_eq!(
-            json!(plans[0].tasks[0].params.as_params()),
+            json!(plans[0].tasks[0].params)["params"],
             json!({"theme": "Sami", "mode": 5})
         );
         let other_day = file.replace("[Tue]", "[Wed]");
@@ -770,7 +760,7 @@ tasks:
 ";
         for (answer, expected) in [("0", json!(0)), ("1.0", json!(1.0))] {
             let accounts = Run::new(yaml).answer("limit", answer).batch();
-            let params = json!(sessions(&accounts)[0].tasks[0].params.as_params());
+            let params = &json!(sessions(&accounts)[0].tasks[0].params)["params"];
             assert_eq!(params["threshold"], expected);
         }
         assert!(
@@ -798,14 +788,14 @@ tasks:
         let accounts = run.batch();
         assert!(!accounts[0].uses_answer("plan_index"));
         assert_eq!(
-            json!(sessions(&accounts)[0].tasks[0].params.as_params()),
+            json!(sessions(&accounts)[0].tasks[0].params)["params"],
             json!({
                 "threshold": 1, "plan_index": 0
             })
         );
         let accounts = run.answer("limit", "0.5").batch();
         assert_eq!(
-            json!(sessions(&accounts)[0].tasks[0].params.as_params()),
+            json!(sessions(&accounts)[0].tasks[0].params)["params"],
             json!({
                 "threshold": 0.5, "plan_index": 0
             })
@@ -845,7 +835,8 @@ tasks:
         let run = Run::new(yaml);
         let calls = Cell::new(0);
         let mut args = EvaluateArgs {
-            context: &run.context,
+            account: run.account.as_deref(),
+            client_type: run.client_type,
             now: run.now,
             is_side_story_open: &|| {
                 calls.set(calls.get() + 1);
@@ -958,7 +949,7 @@ tasks:
             panic!("expected Fight");
         };
         assert!(json!(params).get("enable").is_none());
-        assert_eq!(params.stage(), Some("CE-6"));
+        assert_eq!(params.stage.as_deref(), Some("CE-6"));
     }
 
     #[test]
@@ -986,7 +977,7 @@ tasks:
     #[test]
     fn sessions_need_a_client_that_can_switch_accounts() {
         let mut run = Run::new(DAILY);
-        run.context.client_type = ClientType::YoStarEN;
+        run.client_type = ClientType::YoStarEN;
         assert_eq!(
             run.error(),
             "client type `YoStarEN` does not support switching accounts, remove `sessions`"
@@ -1013,22 +1004,22 @@ tasks:
         let copilot = Path::new("/config").join("copilot");
         let paradox = Path::new("/config").join("paradoxcopilot");
         assert_eq!(
-            json!(tasks[0].params.as_params()),
+            json!(tasks[0].params)["params"],
             json!({
                 "copilot_list": [{"filename": copilot.join("first.json")}, {"filename": absolute}],
                 "operbox_data_path": copilot.join("box.json")
             })
         );
         assert_eq!(
-            json!(tasks[1].params.as_params())["list"],
+            json!(tasks[1].params)["params"]["list"],
             json!([paradox.join("a.json"), paradox.join("b.json")])
         );
         assert_eq!(
-            json!(tasks[2].params.as_params())["list"],
+            json!(tasks[2].params)["params"]["list"],
             json!([{"id": 1, "filename": paradox.join("c.json")}])
         );
         assert_eq!(
-            json!(tasks[3].params.as_params())["params"]["filename"],
+            json!(tasks[3].params)["params"]["params"]["filename"],
             "unknown.json"
         );
     }
@@ -1045,7 +1036,7 @@ tasks:
 ";
         let plan = sessions(&Run::new(file).batch());
         assert_eq!(
-            json!(plan[0].tasks[0].params.as_params()),
+            json!(plan[0].tasks[0].params)["params"],
             json!({
                 "filename": Path::new("/config").join("copilot").join("plan.json"),
             })
@@ -1070,7 +1061,7 @@ tasks:
         params: { filename: plan.json }
 ";
         let plan = sessions(&Run::new(file).batch());
-        assert_eq!(json!(plan[0].tasks[0].params.as_params())["loop_times"], 2);
+        assert_eq!(json!(plan[0].tasks[0].params)["params"]["loop_times"], 2);
         let error = Run::new(&file.replace("[Tue]", "[Wed]")).error();
         assert_eq!(
             error,
@@ -1093,7 +1084,7 @@ tasks:
         let plan = sessions(&Run::new(file).answer("box", "operators.json").batch());
         let dir = Path::new("/config").join("copilot");
         assert_eq!(
-            json!(plan[0].tasks[0].params.as_params()),
+            json!(plan[0].tasks[0].params)["params"],
             json!({
                 "filename": dir.join("tuesday.json"),
                 "operbox_data_path": dir.join("operators.json"),
@@ -1122,7 +1113,7 @@ tasks:
                     "tasks": [{"type": kind, "params": {"filename": input}}],
                 });
                 let plan = sessions(&Run::new(&file.to_string()).batch());
-                let params = json!(plan[0].tasks[0].params.as_params());
+                let params = &json!(plan[0].tasks[0].params)["params"];
                 assert_eq!(params["filename"], json!(expected), "{kind}: {input:?}");
             }
         }

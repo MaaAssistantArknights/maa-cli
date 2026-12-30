@@ -37,11 +37,12 @@ MaaCore 子进程
 ```rust
 struct DeviceSpec {
     core: CoreSpec,               // MaaCore 和资源
-    client_type: ClientType,     // 登录、切号和关闭游戏使用的客户端
+    client_type: ClientType,     // 游戏客户端，决定资源和上报服务器
     device: DeviceKind,          // 环境及该设备可用的控制器
 }
 
 struct RunPlan {
+    report: ReportConfig,         // 所有会话共用的上报设置
     sessions: Vec<SessionPlan>,   // 依次执行
     close_game: bool,             // 所有会话结束后是否关闭游戏
     environment: EnvPlan,
@@ -79,6 +80,8 @@ enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 ```
 
 `TaskParams` 的每个变体对应一种 MaaCore 任务。序列化后，`TaskPlan` 在同一层包含 `name`、`type` 和 `params`，例如 `{"name":"daily","type":"Fight","params":{"times":3}}`。序列化时省略未设置的参数。反序列化时拒绝该任务类型未声明的参数。
+
+`RunPlan.report` 分别指定企鹅物流和一图流的上报设置。检查任务、开始任务和掉线续跑时，执行器从 `DeviceSpec.client_type` 和 `RunPlan.report` 生成该任务需要的 MaaCore 参数。更换上报设置不影响设备连接。客户端没有对应的上报服务器时，执行器省略上报参数。
 
 调用方确保设备地址非空，并且只为有环境的设备安排启动或停止环境。`DeviceKind` 限定控制器的选择。`Generic` 和 Waydroid 使用普通 ADB，PlayCover 使用 PlayTools，AVD、MuMu 和雷电可选各自的增强控制器或普通 ADB。执行器将完整的 `Connection` 交给 Worker。具体类型见 [maa-run-types](../maa-run-types/SPEC.md#设备与连接)。
 
@@ -152,7 +155,7 @@ flowchart TB
     E -->|否| F["收尾"]
 ```
 
-1. **检查计划。** MaaCore 检查所有任务的参数。存在错误时运行失败，不操作设备。
+1. **检查计划。** 执行器先检查任务参数之间的约束，再交由 MaaCore 检查所有任务的参数。存在错误时运行失败，不操作设备。
 2. **准备设备。** 启动环境，连接设备，设置 `deployment_with_pause`。使用 PlayCover 时，会话有 `login` 才启动游戏，否则游戏未运行时报错。已有的连接确认有效后继续使用。
 3. **执行会话。** 每个会话先按 `login` 启动游戏并登录，再依次执行 `tasks`。登录未成功时跳过该会话的 `tasks`。任务未成功时，在执行下一个任务前重新准备设备。
 4. **收尾。** 按 `environment.stop` 停止环境。没有停止环境，且 `close_game` 为 `true` 时，关闭游戏。

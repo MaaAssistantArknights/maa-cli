@@ -28,7 +28,7 @@ use maa_run_types::{
     SessionPlan, StopEnv, TaskPlan,
 };
 use maa_snapshot::Snapshot;
-use maa_task_params::BuildParams;
+use maa_task_params::Task;
 use maa_types::{ClientType, TaskType};
 use tokio::select;
 
@@ -100,7 +100,7 @@ impl<'a> Runner<'a> {
 
     /// Returns the client of the profile.
     pub fn client_type(&self) -> ClientType {
-        self.profile.task_context().client_type
+        self.profile.client_type()
     }
 
     /// Runs a task file.
@@ -118,7 +118,8 @@ impl<'a> Runner<'a> {
             Resolver::stdio()
         };
         let args = EvaluateArgs {
-            context: self.profile.task_context(),
+            client_type: client,
+            account: self.profile.account(),
             now,
             is_side_story_open: &|| Ok(activity::is_side_story_open(client, now)?),
             answers: &answers.iter().cloned().collect(),
@@ -146,7 +147,7 @@ impl<'a> Runner<'a> {
     pub async fn start_game(&self) -> Result<()> {
         self.check_overlay(TaskType::StartUp)?;
         self.update_resources().await?;
-        let account = self.profile.task_context().account.clone();
+        let account = self.profile.account().map(str::to_owned);
         let session = SessionPlan {
             name: account.clone(),
             login: Some(Login { account }),
@@ -177,7 +178,7 @@ impl<'a> Runner<'a> {
         let params = preset
             .into_params(&cx)
             .await?
-            .build(self.profile.task_context())
+            .into_task()
             .map_err(anyhow::Error::msg)?;
         let session = SessionPlan {
             name: None,
@@ -243,7 +244,7 @@ impl<'a> Runner<'a> {
         accounts: Option<&[AccountTasks]>,
         plan: RunPlan,
     ) -> Result<()> {
-        if self.profile.task_context().account.is_some()
+        if self.profile.account().is_some()
             && plan.sessions.iter().any(|session| session.login.is_none())
         {
             warn!("Using the current account of the game, which may not be the one of the profile");
@@ -252,7 +253,8 @@ impl<'a> Runner<'a> {
         if self.args.dry_run {
             print!("{}", preview::Preview {
                 accounts,
-                plan: &plan
+                plan: &plan,
+                client_type: self.client_type(),
             });
             return Ok(());
         }

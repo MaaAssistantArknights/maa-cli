@@ -35,7 +35,7 @@ struct CliRoguelikeTask {
     task_type: TaskType,
     #[serde(skip_serializing_if = "str::is_empty")]
     name: String,
-    params: roguelike::Params,
+    params: roguelike::TemplateParams,
 }
 
 /// Newer GUI exports list starting operators here instead of flat `CoreChar` /
@@ -323,7 +323,7 @@ impl TryFrom<&WpfRoguelikeTask> for CliRoguelikeTask {
                 "BlackFlowStartUtopia requires a valid BlackFlowStartRewardPriority"
             );
         }
-        let params = roguelike::Params {
+        let params = roguelike::TemplateParams {
             enable: (!task.is_enable).then_some(false),
             theme: (!task.theme.is_empty())
                 .then(|| task.theme.parse())
