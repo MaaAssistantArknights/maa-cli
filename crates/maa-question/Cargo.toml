@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 schemars = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"], optional = true }
+serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
@@ -17,7 +18,7 @@ serde_json = { workspace = true }
 
 [features]
 schema = ["dep:schemars", "serde"]
-serde = ["dep:serde"]
+serde = ["dep:serde", "dep:serde_json"]
 
 [lints]
 workspace = true

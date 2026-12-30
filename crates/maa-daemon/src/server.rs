@@ -549,6 +549,8 @@ mod tests {
 
         let mut unknown_field = server.submission("x");
         unknown_field["device"]["unknown"] = json!(true);
+        let mut unknown_param = server.submission("x");
+        unknown_param["plan"]["sessions"][0]["tasks"][0]["params"]["unknown"] = json!(1);
         let device = server.program.spec("a");
         for (method, params, code, data) in [
             (
@@ -565,6 +567,7 @@ mod tests {
             ),
             ("daemon.restart", json!({}), METHOD_NOT_FOUND, json!(null)),
             ("run.submit", unknown_field, INVALID_PARAMS, json!(null)),
+            ("run.submit", unknown_param, INVALID_PARAMS, json!(null)),
             ("run.list", json!({"id": 1}), INVALID_PARAMS, json!(null)),
             ("run.cancel", json!({"id": 1}), -32000, json!("not_found")),
             (

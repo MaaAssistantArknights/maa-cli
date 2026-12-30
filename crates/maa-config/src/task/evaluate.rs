@@ -3,15 +3,12 @@ use std::{collections::BTreeMap, fmt, path::Path};
 use jiff::{Timestamp, tz};
 use maa_question::Resolver;
 use maa_run_types::{Login, SessionPlan, TaskPlan};
-use maa_task_params::{ResolveError, TaskParams, Template};
+pub use maa_task_params::template::BoxError;
+use maa_task_params::{ResolveError, TaskConfig, TaskParams};
 use maa_types::{ClientType, TaskType};
 
-use super::{
-    Condition, OverrideStrategy, Task, TaskFile, TaskTemplate, condition::Clock, input_ids,
-};
+use super::{Condition, TaskFile, condition::Clock, input_ids};
 use crate::TaskContext;
-
-pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// Everything that decides what a task file does in a run, apart from the answers to questions that
 /// have to be asked.
@@ -265,7 +262,7 @@ impl Evaluation<'_> {
         session: Option<usize>,
         context: &TaskContext,
         set: &BTreeMap<String, String>,
-        tasks: &[Task],
+        tasks: &[TaskConfig<Condition>],
         resolver: &mut Resolver<'_>,
     ) -> Result<AccountTasks, EvaluateError> {
         let heading = context.account.as_ref().filter(|_| session.is_some());
@@ -280,8 +277,7 @@ impl Evaluation<'_> {
         let mut evaluated = Vec::new();
         for (index, task) in tasks.iter().enumerate() {
             let location = TaskLocation { session, index };
-            evaluated.push(with_task!(task, |task| self
-                .task(location, context, set, task, resolver))?);
+            evaluated.push(self.task(location, context, set, task, resolver)?);
         }
         let is_planned = |task: &EvaluatedTask| matches!(task.outcome, TaskOutcome::Planned { .. });
         let logs_in = self.start_game && evaluated.iter().any(is_planned);
@@ -294,47 +290,30 @@ impl Evaluation<'_> {
         })
     }
 
-    fn task<P, I>(
+    fn task(
         &self,
         location: TaskLocation,
         context: &TaskContext,
         set: &BTreeMap<String, String>,
-        task: &TaskTemplate<P, I>,
+        task: &TaskConfig<Condition>,
         resolver: &mut Resolver<'_>,
-    ) -> Result<EvaluatedTask, EvaluateError>
-    where
-        P: Template<Inputs = I> + Default,
-        I: Default,
-    {
+    ) -> Result<EvaluatedTask, EvaluateError> {
+        let (kind, name, condition) = task.info();
         let evaluated = |outcome| EvaluatedTask {
-            name: task.name.clone(),
-            kind: P::KIND,
+            name: name.map(str::to_owned),
+            kind,
             outcome,
         };
-        if let Some(condition) = &task.condition
-            && !self.is_met(condition)?
+        if let Some(condition) = condition
+            && !self.is_met(condition).map_err(EvaluateError::SideStory)?
         {
             return Ok(evaluated(TaskOutcome::Skipped(SkipReason::Condition(
                 condition.clone(),
             ))));
         }
 
-        let mut enable = task.params.enable;
-        let mut params = task.params.fields.clone();
-        let mut overrides = Vec::new();
-        for (index, item) in task.overrides.iter().enumerate() {
-            if self.is_met(&item.condition)? {
-                enable = item.params.enable.or(enable);
-                params.merge(&item.params.fields);
-                overrides.push(index);
-                if task.override_strategy == OverrideStrategy::First {
-                    break;
-                }
-            }
-        }
-
         let mut answers = Vec::new();
-        let mut answered = |name: &str, id: Option<&str>| {
+        let answered = |name: &str, id: Option<&str>| {
             answers.push(Answer {
                 param: name.to_owned(),
                 id: id.map(str::to_owned),
@@ -345,54 +324,43 @@ impl Evaluation<'_> {
                 },
             });
         };
-        let input_error = |source| EvaluateError::Input {
-            task: location,
-            source,
-        };
-        let enabled = match (enable, &task.inputs.enable) {
-            (Some(value), _) => value,
-            (None, Some(input)) => {
-                let value = input.question.resolve(resolver).map_err(input_error)?;
-                answered("enable", input.question.id());
-                value
-            }
-            (None, None) => true,
-        };
-        if !enabled {
-            return Ok(evaluated(TaskOutcome::Skipped(SkipReason::Disabled(
-                answers.pop(),
-            ))));
-        }
-        let resolved = params
+        let resolved = task
             .resolve(
-                &task.inputs.fields,
+                context,
                 resolver,
                 self.args.config_dir,
+                |condition| self.is_met(condition),
                 answered,
             )
             .map_err(|err| match err {
-                ResolveError::Input(source) => input_error(source),
+                ResolveError::Condition(source) => EvaluateError::SideStory(source),
+                ResolveError::Input(source) => EvaluateError::Input {
+                    task: location,
+                    source,
+                },
                 ResolveError::Filename(source) => EvaluateError::Filename {
                     task: location,
                     source,
                 },
-            })?;
-        Ok(evaluated(TaskOutcome::Planned {
-            params: resolved
-                .build(context)
-                .map_err(|reason| EvaluateError::Parameters {
+                ResolveError::Parameters(reason) => EvaluateError::Parameters {
                     task: location,
                     reason,
-                })?,
+                },
+            })?;
+        let Some((params, overrides)) = resolved else {
+            return Ok(evaluated(TaskOutcome::Skipped(SkipReason::Disabled(
+                answers.pop(),
+            ))));
+        };
+        Ok(evaluated(TaskOutcome::Planned {
+            params,
             overrides,
             answers,
         }))
     }
 
-    fn is_met(&self, condition: &Condition) -> Result<bool, EvaluateError> {
-        condition
-            .is_met(&self.clock, &mut || (self.args.is_side_story_open)())
-            .map_err(EvaluateError::SideStory)
+    fn is_met(&self, condition: &Condition) -> Result<bool, BoxError> {
+        condition.is_met(&self.clock, &mut || (self.args.is_side_story_open)())
     }
 }
 
@@ -592,14 +560,11 @@ version: 2
 tasks:
   - type: Fight
     inputs:
-      z: { default: 3 }
       times: { default: 1 }
-      a: { default: false }
       stage: { id: stage, options: [CE-5, CE-6], default_index: 2 }
       enable: { default: true }
-      extra: { default: 2.5 }
       medicine: { default: 0 }
-      stone: { type: int }
+      stone: {}
     overrides:
       - if: { weekdays: [Tue], timezone: Game }
         params: { stone: 0 }
@@ -607,7 +572,7 @@ tasks:
         );
         let accounts = run
             .with(&mut Resolver::io(
-                &mut "y\n\n1\n2\ny\n3.5\n4\n".as_bytes(),
+                &mut "y\n\n1\n2\n".as_bytes(),
                 &mut Vec::new(),
             ))
             .unwrap();
@@ -621,13 +586,13 @@ tasks:
             answers
                 .iter()
                 .map(|answer| answer.param.as_str())
-                .eq(["enable", "stage", "medicine", "times", "a", "extra", "z"])
+                .eq(["enable", "stage", "medicine", "times"])
         );
         assert_eq!(
             json!(params.as_params()),
             json!({
                 "stage": "CE-6", "medicine": 1, "times": 2, "stone": 0,
-                "a": true, "extra": 3.5, "z": 4, "client_type": "Official", "server": "CN"
+                "client_type": "Official", "server": "CN"
             })
         );
         assert!(matches!(
@@ -679,10 +644,22 @@ sessions: [{ account: main, set: { medicine: 1 } }, { account: alt }]
             "`tasks[0]` of `sessions[1]`: failed to get an input: Invalid answer for question \
              `medicine`: Invalid value `many`: invalid digit found in string"
         );
-        let yaml = "{ version: 2, tasks: [{ type: Fight, inputs: { times: { type: int } } }] }";
+        let yaml = "{ version: 2, tasks: [{ type: Fight, inputs: { times: {} } }] }";
         assert_eq!(
             Run::new(yaml).error(),
             "`tasks[0]`: failed to get an input: No default answer for question `times`"
+        );
+    }
+
+    #[test]
+    fn null_parameters_preserve_defaults_and_answers() {
+        assert_eq!(
+            fight_params(
+                "params: { times: 3, stage: null }, inputs: { stage: { default: 1-7 } }, \
+                 overrides: [{ if: { weekdays: [Tue], timezone: Game }, \
+                 params: { times: null, stage: null } }]"
+            ),
+            json!({ "times": 3, "stage": "1-7" })
         );
     }
 
@@ -718,13 +695,11 @@ tasks:
     params:
       task_names: [first, second]
       params: { nested: { a: 1, b: [1, 2] } }
-      future: { nested: { a: 1 } }
     overrides:
       - if: { weekdays: [Tue], timezone: Game }
         params:
           task_names: [third]
           params: { nested: { b: [3], c: 4 } }
-          future: { nested: { b: 2 } }
 ";
         let tasks = &sessions(&Run::new(yaml).batch())[0].tasks;
         assert_eq!(
@@ -732,7 +707,6 @@ tasks:
             json!({
                 "task_names": ["third"],
                 "params": {"nested": {"a": 1, "b": [3], "c": 4}},
-                "future": {"nested": {"a": 1, "b": 2}},
             })
         );
     }
@@ -771,48 +745,69 @@ tasks:
 
     #[test]
     fn typed_answers_reject_invalid_presets() {
-        for (task, field, kind, answer) in [
-            ("Mall", "formation_index", "int", "5"),
-            ("Copilot", "loop_times", "int", "-1"),
-            ("Infrast", "threshold", "float", "1.2"),
-            ("Infrast", "threshold", "int", "2"),
-            ("Roguelike", "theme", "string", "Unknown"),
+        for (task, field, answer) in [
+            ("Mall", "formation_index", "5"),
+            ("Copilot", "loop_times", "-1"),
+            ("Infrast", "threshold", "1.2"),
+            ("Infrast", "threshold", "2"),
+            ("Roguelike", "theme", "Unknown"),
         ] {
-            let file = format!(
-                "version: 2\ntasks: [{{type: {task}, inputs: {{{field}: {{id: v, type: {kind}}}}}}}]"
-            );
+            let file =
+                format!("version: 2\ntasks: [{{type: {task}, inputs: {{{field}: {{id: v}}}}}}]");
             let error = Run::new(&file).answer("v", answer).error();
             assert!(error.contains("Invalid answer"), "{error}");
         }
     }
 
     #[test]
-    fn numbers_and_unknown_inputs_resolve_after_overrides() {
+    fn threshold_options_match_by_value_and_preserve_the_answer() {
         let yaml = "
 version: 2
 tasks:
   - type: Infrast
     inputs:
-      threshold: { id: limit, type: float, default: 1 }
-      future: { id: future, type: int }
+      threshold: { id: limit, options: [0.0, 1] }
+";
+        for (answer, expected) in [("0", json!(0)), ("1.0", json!(1.0))] {
+            let accounts = Run::new(yaml).answer("limit", answer).batch();
+            let params = json!(sessions(&accounts)[0].tasks[0].params.as_params());
+            assert_eq!(params["threshold"], expected);
+        }
+        assert!(
+            Run::new(yaml)
+                .answer("limit", "0.5")
+                .error()
+                .contains("Invalid answer")
+        );
+    }
+
+    #[test]
+    fn numbers_resolve_after_overrides() {
+        let yaml = "
+version: 2
+tasks:
+  - type: Infrast
+    inputs:
+      threshold: { id: limit, default: 1 }
+      plan_index: { id: plan_index }
     overrides:
       - if: { weekdays: [Tue], timezone: Game }
-        params: { future: 0 }
+        params: { plan_index: 0 }
 ";
-        let run = Run::new(yaml).answer("future", "1");
+        let run = Run::new(yaml).answer("plan_index", "1");
         let accounts = run.batch();
-        assert!(!accounts[0].uses_answer("future"));
+        assert!(!accounts[0].uses_answer("plan_index"));
         assert_eq!(
             json!(sessions(&accounts)[0].tasks[0].params.as_params()),
             json!({
-                "threshold": 1, "future": 0
+                "threshold": 1, "plan_index": 0
             })
         );
         let accounts = run.answer("limit", "0.5").batch();
         assert_eq!(
             json!(sessions(&accounts)[0].tasks[0].params.as_params()),
             json!({
-                "threshold": 0.5, "future": 0
+                "threshold": 0.5, "plan_index": 0
             })
         );
     }
@@ -823,7 +818,7 @@ tasks:
 version: 2
 tasks:
   - type: Fight
-    inputs: { stage: { id: stage, type: string }, medicine: { id: medicine, default: 0 } }
+    inputs: { stage: { id: stage }, medicine: { id: medicine, default: 0 } }
     overrides:
       - if: { weekdays: [Tue], timezone: Game }
         params: { stage: AP-5 }
@@ -880,7 +875,12 @@ tasks:
 version: 2
 tasks:
   - { type: Mall, if: { weekdays: [Mon], timezone: Game } }
-  - { type: Fight, params: { enable: false }, inputs: { stage: { type: string } } }
+  - type: Fight
+    params: { enable: false }
+    inputs: { stage: {} }
+    overrides:
+      - if: { weekdays: [Tue], timezone: Game }
+        params: { times: 2 }
 sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
 "#;
         let accounts = Run::new(yaml).batch();
@@ -908,7 +908,7 @@ sessions: [{ account: main }, { account: alt, tasks: [{ type: Award }] }]
 version: 2
 tasks:
   - type: Depot
-    inputs: { enable: { id: run, type: bool } }
+    inputs: { enable: { id: run } }
     override_strategy: merge
     overrides:
       - if: { weekdays: [Tue], timezone: Game }
@@ -935,7 +935,7 @@ tasks:
 version: 2
 tasks:
   - type: Fight
-    inputs: { stage: { id: stage, type: string }, enable: { id: use, default: true } }
+    inputs: { stage: { id: stage }, enable: { id: use, default: true } }
 "#;
         let run = Run::new(yaml).answer("use", "false").answer("stage", "1-7");
         let accounts = run.batch();
@@ -958,7 +958,7 @@ tasks:
             panic!("expected Fight");
         };
         assert!(json!(params).get("enable").is_none());
-        assert_eq!(params.stage.as_deref(), Some("CE-6"));
+        assert_eq!(params.stage(), Some("CE-6"));
     }
 
     #[test]
@@ -1005,7 +1005,7 @@ tasks:
                 }},
                 {"type": "ParadoxCopilot", "params": {"list": ["a.json", "b.json"]}},
                 {"type": "ParadoxCopilot", "params": {"list": [{"id": 1, "filename": "c.json"}]}},
-                {"type": "Mall", "params": {"filename": "unknown.json"}}
+                {"type": "Custom", "params": {"params": {"filename": "unknown.json"}}}
             ]
         });
         let plan = sessions(&Run::new(&file.to_string()).batch());
@@ -1028,7 +1028,7 @@ tasks:
             json!([{"id": 1, "filename": paradox.join("c.json")}])
         );
         assert_eq!(
-            json!(tasks[3].params.as_params())["filename"],
+            json!(tasks[3].params.as_params())["params"]["filename"],
             "unknown.json"
         );
     }
@@ -1088,7 +1088,7 @@ tasks:
     overrides:
       - if: { weekdays: [Tue], timezone: Game }
         params: { filename: tuesday.json }
-    inputs: { operbox_data_path: { id: box, type: string } }
+    inputs: { operbox_data_path: { id: box } }
 ";
         let plan = sessions(&Run::new(file).answer("box", "operators.json").batch());
         let dir = Path::new("/config").join("copilot");

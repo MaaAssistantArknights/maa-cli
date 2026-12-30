@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, ensure};
-use maa_config::task::TaskFields;
 use maa_task_params::{
     BlackFlowAnimal, BlackFlowReward, PlaytimeTarget, RoguelikeMode, StartingOperator, roguelike,
 };
@@ -36,7 +35,7 @@ struct CliRoguelikeTask {
     task_type: TaskType,
     #[serde(skip_serializing_if = "str::is_empty")]
     name: String,
-    params: TaskFields<roguelike::Params>,
+    params: roguelike::Params,
 }
 
 /// Newer GUI exports list starting operators here instead of flat `CoreChar` /
@@ -225,7 +224,6 @@ impl WpfRoguelikeTask {
             .map(|oper| StartingOperator {
                 name: oper.name.clone(),
                 use_support: Some(oper.use_support),
-                extra: Default::default(),
             })
             .collect();
         (!list.is_empty()).then_some(list)
@@ -325,74 +323,72 @@ impl TryFrom<&WpfRoguelikeTask> for CliRoguelikeTask {
                 "BlackFlowStartUtopia requires a valid BlackFlowStartRewardPriority"
             );
         }
-        let params = TaskFields {
+        let params = roguelike::Params {
             enable: (!task.is_enable).then_some(false),
-            fields: roguelike::Params {
-                theme: (!task.theme.is_empty())
-                    .then(|| task.theme.parse())
-                    .transpose()
-                    .context("Invalid Roguelike Theme")?,
-                mode,
-                squad: Some(task.squad.clone()),
-                roles: Some(task.roles.clone()),
-                core_char,
-                starts_count: Some(
-                    task.start_count
-                        .try_into()
-                        .map_err(anyhow::Error::msg)
-                        .context("Invalid StartCount")?,
-                ),
-                difficulty: (task.difficulty != i32::MAX)
-                    .then(|| task.difficulty.try_into())
-                    .transpose()
+            theme: (!task.theme.is_empty())
+                .then(|| task.theme.parse())
+                .transpose()
+                .context("Invalid Roguelike Theme")?,
+            mode,
+            squad: Some(task.squad.clone()),
+            roles: Some(task.roles.clone()),
+            core_char,
+            starts_count: Some(
+                task.start_count
+                    .try_into()
                     .map_err(anyhow::Error::msg)
-                    .context("Invalid Difficulty")?,
-                investment_enabled: Some(task.investment),
-                investments_count: Some(
-                    task.invest_count
-                        .try_into()
-                        .map_err(anyhow::Error::msg)
-                        .context("Invalid InvestCount")?,
-                ),
-                investment_with_more_score: Some(task.invest_with_more_score),
-                stop_when_investment_full: Some(task.stop_when_deposit_full),
-                stop_at_final_boss: Some(task.stop_at_final_boss),
-                stop_at_max_level: Some(task.stop_when_level_max),
-                use_support: Some(use_support),
-                use_nonfriend_support: Some(task.use_support_non_friend),
-                refresh_trader_with_dice: Some(task.refresh_trader_with_dice),
-                start_with_elite_two: collectible.then_some(task.start_with_elite_two),
-                only_start_with_elite_two: collectible.then_some(task.start_with_elite_two_only),
-                core_char_list: task.core_char_list(),
-                collectible_mode_squad: (!task.squad_collectible.is_empty())
-                    .then(|| task.squad_collectible.clone()),
-                collectible_mode_shopping: task.collectible_shopping.then_some(true),
-                collectible_mode_start_list: award_key(&task.collectible_start_awards)
-                    .map(|key| [(key.to_owned(), true)].into()),
-                monthly_squad_auto_iterate: task.monthly_squad_auto_iterate.then_some(true),
-                monthly_squad_check_comms: task.monthly_squad_check_comms.then_some(true),
-                deep_exploration_auto_iterate: task.deep_exploration_auto_iterate.then_some(true),
-                find_play_time_target: playtime_target(&task.find_playtime_target),
-                blackflow_strategy: ending_strategy(&task.black_flow_ending).map(str::to_string),
-                blackflow_cultivation_target: swaddled(&task.black_flow_cultivation_target),
-                blackflow_start_animals: animals,
-                blackflow_start_rewards: rewards
-                    .map(TryInto::try_into)
-                    .transpose()
-                    .map_err(anyhow::Error::msg)?,
-                blackflow_start_utopia: task.black_flow_start_utopia.then_some(true),
-                blackflow_start_reward_priority: priority,
-                expected_collapsal_paradigms: split_list(&task.expected_collapsal_paradigms),
-                first_floor_foldartal: (task.sami_first_floor_foldartal
-                    && !task.sami_first_floor_foldartals.is_empty())
-                .then(|| task.sami_first_floor_foldartals.clone()),
-                start_foldartal_list: (task.sami_new_squad2_starting_foldartal)
-                    .then(|| split_list(&task.sami_new_squad2_starting_foldartals))
-                    .flatten(),
-                start_with_seed: (task.start_with_seed && !task.seed.is_empty())
-                    .then(|| task.seed.clone()),
-                ..Default::default()
-            },
+                    .context("Invalid StartCount")?,
+            ),
+            difficulty: (task.difficulty != i32::MAX)
+                .then(|| task.difficulty.try_into())
+                .transpose()
+                .map_err(anyhow::Error::msg)
+                .context("Invalid Difficulty")?,
+            investment_enabled: Some(task.investment),
+            investments_count: Some(
+                task.invest_count
+                    .try_into()
+                    .map_err(anyhow::Error::msg)
+                    .context("Invalid InvestCount")?,
+            ),
+            investment_with_more_score: Some(task.invest_with_more_score),
+            stop_when_investment_full: Some(task.stop_when_deposit_full),
+            stop_at_final_boss: Some(task.stop_at_final_boss),
+            stop_at_max_level: Some(task.stop_when_level_max),
+            use_support: Some(use_support),
+            use_nonfriend_support: Some(task.use_support_non_friend),
+            refresh_trader_with_dice: Some(task.refresh_trader_with_dice),
+            start_with_elite_two: collectible.then_some(task.start_with_elite_two),
+            only_start_with_elite_two: collectible.then_some(task.start_with_elite_two_only),
+            core_char_list: task.core_char_list(),
+            collectible_mode_squad: (!task.squad_collectible.is_empty())
+                .then(|| task.squad_collectible.clone()),
+            collectible_mode_shopping: task.collectible_shopping.then_some(true),
+            collectible_mode_start_list: award_key(&task.collectible_start_awards)
+                .map(|key| [(key.to_owned(), true)].into()),
+            monthly_squad_auto_iterate: task.monthly_squad_auto_iterate.then_some(true),
+            monthly_squad_check_comms: task.monthly_squad_check_comms.then_some(true),
+            deep_exploration_auto_iterate: task.deep_exploration_auto_iterate.then_some(true),
+            find_play_time_target: playtime_target(&task.find_playtime_target),
+            blackflow_strategy: ending_strategy(&task.black_flow_ending).map(str::to_string),
+            blackflow_cultivation_target: swaddled(&task.black_flow_cultivation_target),
+            blackflow_start_animals: animals,
+            blackflow_start_rewards: rewards
+                .map(TryInto::try_into)
+                .transpose()
+                .map_err(anyhow::Error::msg)?,
+            blackflow_start_utopia: task.black_flow_start_utopia.then_some(true),
+            blackflow_start_reward_priority: priority,
+            expected_collapsal_paradigms: split_list(&task.expected_collapsal_paradigms),
+            first_floor_foldartal: (task.sami_first_floor_foldartal
+                && !task.sami_first_floor_foldartals.is_empty())
+            .then(|| task.sami_first_floor_foldartals.clone()),
+            start_foldartal_list: (task.sami_new_squad2_starting_foldartal)
+                .then(|| split_list(&task.sami_new_squad2_starting_foldartals))
+                .flatten(),
+            start_with_seed: (task.start_with_seed && !task.seed.is_empty())
+                .then(|| task.seed.clone()),
+            ..Default::default()
         };
         Ok(CliRoguelikeTask {
             task_type: TaskType::Roguelike,

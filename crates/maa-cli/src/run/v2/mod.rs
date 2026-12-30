@@ -28,7 +28,7 @@ use maa_run_types::{
     SessionPlan, StopEnv, TaskPlan,
 };
 use maa_snapshot::Snapshot;
-use maa_task_params::Parameters;
+use maa_task_params::BuildParams;
 use maa_types::{ClientType, TaskType};
 use tokio::select;
 

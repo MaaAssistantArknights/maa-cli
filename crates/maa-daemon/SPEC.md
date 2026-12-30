@@ -195,7 +195,7 @@ flowchart LR
 
 Rust 类型按以下规则转换为 JSON：
 
-- 任务参数使用 `type` 标识任务类型。任务状态中的类型和结果由 [TaskDetail](../maa-run-types/SPEC.md#运行进度) 表示。
+- 任务参数使用 `type` 标识任务类型。`run.submit` 收到该任务类型未声明的参数时返回 `-32602`。任务状态中的类型和结果由 [TaskDetail](../maa-run-types/SPEC.md#运行进度) 表示。
 - 枚举的值使用小写字母和下划线，例如 `"queue"` 和 `{"finished": "succeeded"}`。来自 MaaCore 和其他产品的名称保持不变，例如 `"Fight"` 和 `"Waydroid"`。
 - 时间使用 RFC 3339 格式。
 

@@ -49,13 +49,13 @@ impl super::Preset for ReclamationParams {
     async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Params> {
         let craft = self.mode == ReclamationMode::InSave;
         Ok(reclamation::Params {
+            enable: None,
             theme: Some(self.theme),
             mode: Some(self.mode),
             tools_to_craft: craft.then_some(self.tools_to_craft),
             increment_mode: craft.then_some(self.increment_mode),
             num_craft_batches: craft.then_some(self.num_craft_batches),
             clear_store: None,
-            extra: serde_json::Map::new(),
         })
     }
 }

@@ -2,6 +2,10 @@
 
 //! Typed CLI questions with preset, batch and interactive answers.
 //!
+//! [`Askable`] associates an answer type with its supported [`Question`]. [`Input<bool>`](Input)
+//! is a [`Confirm`], while [`Input<String>`](Input) is an [`Ask`] that accepts either free text or
+//! a selection from a list.
+//!
 //! [`Confirm`], [`Inquiry`] and [`Select`] each return their own answer type. A [`Resolver`]
 //! looks up a preset by question ID, then asks on the terminal or uses the default in batch
 //! mode if the preset is missing.
@@ -34,8 +38,10 @@
 //! - `serde`: Serialize and deserialize questions
 //! - `schema`: Generate JSON Schemas of questions via `schemars`, implies `serde`
 
+mod input;
 mod question;
 mod resolver;
 
+pub use input::{Ask, Askable, Input, Question};
 pub use question::{Choice, Confirm, Inquiry, Select};
 pub use resolver::{Error, Resolver};

@@ -1,10 +1,9 @@
 use std::{collections::BTreeMap, path::Path};
 
 use maa_str_ext::ToUtf8String;
-use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::{Map, Value};
 
-use crate::{CopilotEntry, PROFILE_PARAMS, ParadoxEntry, ParadoxList};
+use crate::{CopilotEntry, ParadoxEntry, ParadoxList};
 
 pub(crate) trait FieldType: Clone {
     fn merge(&mut self, other: &Self) {
@@ -12,7 +11,6 @@ pub(crate) trait FieldType: Clone {
     }
 }
 
-impl<T: crate::InputSpec + Clone> FieldType for T {}
 impl<T: Clone> FieldType for Vec<T> {}
 impl FieldType for ParadoxList {}
 
@@ -89,44 +87,5 @@ pub(crate) fn merge<T: FieldType>(current: &mut Option<T>, other: &Option<T>) {
             Some(current) => current.merge(value),
             None => *current = Some(value.clone()),
         }
-    }
-}
-
-fn excluded_inputs<'a>(fields: &'a [&'static str]) -> impl Iterator<Item = &'static str> + 'a {
-    PROFILE_PARAMS.into_iter().chain(fields.iter().copied())
-}
-
-pub(crate) fn extra_inputs<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    de: D,
-    fields: &[&'static str],
-) -> Result<BTreeMap<String, T>, D::Error> {
-    let extra: BTreeMap<String, T> =
-        serde_path_to_error::deserialize(de).map_err(D::Error::custom)?;
-    if let Some(name) = excluded_inputs(fields).find(|key| extra.contains_key(*key)) {
-        if PROFILE_PARAMS.contains(&name) {
-            return Err(D::Error::custom(format!("`{name}` is set by the profile")));
-        }
-        return Err(D::Error::custom(format!("`{name}` cannot be an input")));
-    }
-    Ok(extra)
-}
-
-#[cfg(feature = "schema")]
-pub(crate) fn parameter_keys(schema: &mut schemars::Schema) {
-    exclude_keys(schema, &[]);
-    schema.insert(
-        "additionalProperties".into(),
-        serde_json::json!({ "not": { "type": "null" } }),
-    );
-}
-
-#[cfg(feature = "schema")]
-pub(crate) fn exclude_keys(schema: &mut schemars::Schema, fields: &[&'static str]) {
-    let properties = schema
-        .ensure_object()
-        .entry("properties")
-        .or_insert_with(|| serde_json::json!({}));
-    for name in excluded_inputs(fields) {
-        properties[name] = false.into();
     }
 }

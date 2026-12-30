@@ -78,11 +78,14 @@ v2 默认启动游戏并在全部任务结束后关闭游戏。原先只操作�
 | v1 任务文件 | v2 任务文件 |
 | --- | --- |
 | `startup`、`closedown` 及任务列表中的 `StartUp`、`CloseDown` | 分别改为顶层的 `start_game`、`close_game`，两者默认均为 `true`。从任务列表中删除这两类任务 |
-| `params` | 固定值保留在 `params`，需交互输入的参数移至同级的 [`inputs`](06-tasks.md#运行时输入参数)。同一参数只能出现在其中一处 |
+| 任务的 `type` | 按任务类型的标准写法调整大小写。例如，将 `fight` 或 `FIGHT` 改为 `Fight`，将 `ssscopilot` 改为 `SSSCopilot` |
+| `params` | 检查参数名和大小写，删除当前任务不支持的参数。固定值保留在 `params`，需交互输入的参数移至同级的 [`inputs`](06-tasks.md#运行时输入参数)。同一参数只能出现在其中一处 |
 | `alternatives` | 改为 `options`。`default_index` 仍从 1 开始。若要默认选中第一项，需显式指定 `default_index: 1` |
 | `deps` | 删除。v2 不支持根据另一项的回答决定是否提问，需将相关选择分开配置 |
 | `variants` | 单个分支可将条件移至任务的 [`if`](06-tasks.md#条件)，参数并入 `params`。多个分支改用 [`overrides`](06-tasks.md#根据条件修改参数)，每项包含 `if` 和 `params` |
 | `strategy` | 改为 `override_strategy`，取值仍为 `first` 或 `merge` |
+
+如果你已经在使用 v2，删除 `inputs` 各项里的 `type`，保留任务本身的 `type`。例如，把 `times: { type: int }` 改为 `times: {}`。
 
 ### 条件和分支
 

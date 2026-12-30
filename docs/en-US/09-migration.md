@@ -63,11 +63,14 @@ v2 no longer supports `MaaFwAdb` touch mode. Use `MaaTouch` instead. If you used
 | Where to find it in v1 | v2 task file |
 | --- | --- |
 | `StartUp` and `CloseDown` tasks, or `startup` and `closedown` | Remove these tasks and set `start_game` and `close_game` at the top level. Both default to `true`. Set each action you previously skipped to `false`. |
-| `params` | Keep fixed values in `params`. Move prompts to [`inputs`](06-tasks.md#runtime-inputs) alongside `params`. Each parameter belongs in only one of the two. |
+| Task `type` | Match the capitalization of the task name. Change `fight` or `FIGHT` to `Fight` and `ssscopilot` to `SSSCopilot`. |
+| `params` | Check the spelling and capitalization of parameter names. Remove parameters the task does not support. Keep fixed values in `params`. Move prompts to [`inputs`](06-tasks.md#runtime-inputs) alongside `params`. Each parameter belongs in only one of the two. |
 | `alternatives` | Rename to `options`. `default_index` still starts at 1. Set `default_index: 1` to keep the implicit first choice from v1. |
 | `deps` | Remove `deps`. v2 cannot make a prompt depend on another answer. Configure the alternatives separately. |
 | `variants` | For one variant, put the condition in the task's [`if`](06-tasks.md#conditions) and merge its parameters into `params`. For multiple variants, use [`overrides`](06-tasks.md#conditional-overrides) with `if` and `params` in each entry. |
 | `strategy` | `override_strategy` (`first` / `merge`) |
+
+If you already use v2, remove `type` from each prompt under `inputs`. Keep the task’s own `type`. For example, change `times: { type: int }` to `times: {}`.
 
 **Check when tasks should be skipped.** v1 skips a task when no variant matches. v2 runs it with the base parameters when no override matches. To preserve the skip, list all branch conditions under `any` in the task's `if`. Omit the task's `if` if a variant always matches.
 

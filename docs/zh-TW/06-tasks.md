@@ -36,14 +36,16 @@ tasks:
   - type: Award
 ```
 
-`tasks` 中的每一項用 `type` 指定任務類型，`name` 指定顯示名稱，`params` 設定參數。完整清單見 [MAA 整合文件][task-types]。
+`tasks` 中的每一項用 `type` 指定任務類型，`name` 指定顯示名稱，`params` 設定參數。`type` 區分大小寫，請依照 [MAA 整合文件][task-types] 的寫法填入任務類型，例如 `Fight`、`SSSCopilot`。
 
 - 任務預設為啟用。若要暫時跳過某項任務，請在該任務的 `params` 中設定 `enable: false`。
 - 指定檔案：`filename` 可以只寫檔名。基建排班表放在 `$MAA_CONFIG_DIR/infrast`，保全派駐作業放在 `$MAA_CONFIG_DIR/ssscopilot`，均使用 JSON 格式。
 - `Copilot` 的 `copilot_list` 中每個 `filename` 和 `operbox_data_path` 都以 `$MAA_CONFIG_DIR/copilot` 為基準。`ParadoxCopilot` 的 `filename` 和 `list` 中的作業路徑則以 `$MAA_CONFIG_DIR/paradoxcopilot` 為基準。絕對路徑維持不變。
 - 設定用戶端和回報：統一在 [profile](03-profile.md#profile) 中設定。任務參數不接受 `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。
 
-maa-cli 會檢查已知參數的型別、取值範圍與清單項目。例如，`formation_index` 用 `0` 表示目前編隊，`1` 到 `4` 指定編隊。`Copilot` 只有用 `filename` 指定單份作業時才能設定 `loop_times`，最小值為 `1`。若同時指定 `copilot_list`，只會執行 `filename` 指定的作業。基建的 `threshold` 介於 `0` 和 `1` 之間。公招的 `recruitment_time` 只接受 3 到 6 星，每項為 60 到 540 分鐘。固定值、條件覆寫、提問的預設值、選項和回答都遵守相同的限制。遇到未知參數名稱時，maa-cli 會發出警告，仍將參數傳給 MaaCore。
+maa-cli 會檢查參數名稱、型別、取值範圍與清單項目。例如，`formation_index` 用 `0` 表示目前編隊，`1` 到 `4` 指定編隊。`Copilot` 只有用 `filename` 指定單份作業時才能設定 `loop_times`，最小值為 `1`。若同時指定 `copilot_list`，只會執行 `filename` 指定的作業。基建的 `threshold` 介於 `0` 和 `1` 之間。公招的 `recruitment_time` 只接受 3 到 6 星，每項為 60 到 540 分鐘。固定值、條件覆寫、提問的預設值、選項和回答都遵守相同的限制。若 `params`、`inputs` 或 `overrides` 中有該任務不支援的參數，maa-cli 會回報錯誤。
+
+在 YAML 和 JSON 中，選填參數設為 `null` 等同於省略。在 `overrides` 中寫 `times: null` 會保留原本的次數。
 
 套用 `overrides` 並取得回答後，maa-cli 會檢查本次要執行的任務是否符合參數間的限制。例如，`Roguelike` 的 `mode: 5` 僅適用於 `theme: Sami`。用 `maa run daily --dry-run` 可以事先檢查。依賴資源的限制仍由 MaaCore 判斷，例如舊版資源只支援最高 6 倍代理。
 
@@ -175,16 +177,15 @@ tasks:
         allow_custom: true      # 允許輸入其他值，預設為 false
       medicine:
         id: medicine
-        type: int               # 值的類型：bool、int、float 或 string
         default: 0              # 預設值
 ```
 
-如果 `enable` 需要輸入，maa-cli 會先詢問它，再依任務定義中的參數順序詢問其餘已知參數，最後依名稱排序詢問未知參數。調整設定檔中各項的順序不會改變提問順序。按 Enter 鍵可使用預設值。沒有預設值時必須輸入答案。
+如果 `enable` 需要輸入，maa-cli 會先詢問它，再依任務定義中的參數順序詢問其餘參數。調整設定檔中各項的順序不會改變提問順序。按 Enter 鍵可使用預設值。沒有預設值時必須輸入答案。
 
 ### 輸入類型和預設值
 
 - 有 `options` 時，用 `default_index` 指定預設選項；沒有 `options` 時，用 `default` 指定預設值。
-- 能從選項或預設值推斷類型時，可省略 `type`。
+- 輸入值的類型由任務參數決定。例如，`times: {}` 表示執行前詢問作戰次數，不設預設值。布林參數（如 `enable`）只能回答是或否，不能設定 `options`。
 - 任務的 `params` 和 `inputs` 不能包含同名參數。可以[依條件略過提問](#依條件略過提問)。
 
 使用 `--batch` 或在沒有終端機的環境中執行時，maa-cli 不會詢問。未預先作答的輸入使用預設值，沒有預設值時顯示錯誤。

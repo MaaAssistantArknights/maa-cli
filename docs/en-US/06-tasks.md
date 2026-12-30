@@ -36,14 +36,16 @@ tasks:
   - type: Award
 ```
 
-Each entry in `tasks` has a `type`, an optional display `name`, and parameters in `params`. See the [MAA integration guide][task-types] for the full list.
+Each entry in `tasks` has a `type`, an optional display `name`, and parameters in `params`. Task types are case-sensitive. Use the spelling in the [MAA integration guide][task-types], such as `Fight` or `SSSCopilot`.
 
 - Tasks are enabled by default. To skip a task temporarily, set `enable: false` in its `params`.
 - For `filename`, you can use just the filename. Put base plans in `$MAA_CONFIG_DIR/infrast` and Stationary Security Service plans in `$MAA_CONFIG_DIR/ssscopilot`. Both use JSON.
 - For `Copilot`, relative paths in `filename`, `copilot_list` and `operbox_data_path` start at `$MAA_CONFIG_DIR/copilot`. For `ParadoxCopilot`, paths in `filename` and `list` start at `$MAA_CONFIG_DIR/paradoxcopilot`. Absolute paths stay unchanged.
 - Set the client and reporting options in your [profile](03-profile.md#profile). Task parameters don't accept `client_type`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, or `yituliu_id`.
 
-maa-cli checks the types, ranges and list entries of known parameters. For example, `formation_index` keeps the current squad at `0` or selects squad `1` through `4`. For `Copilot`, you can set `loop_times` to `1` or more only when you specify a single plan with `filename`. If you also set `copilot_list`, MaaCore runs only the plan in `filename`. The base morale `threshold` ranges from `0` to `1`. Recruitment times in `recruitment_time` range from 60 to 540 minutes for rarities 3 through 6. The same limits apply to fixed values, overrides, input defaults, choices and answers. For an unknown parameter name, maa-cli warns you and passes the parameter to MaaCore.
+maa-cli checks parameter names, types, ranges and list entries. For example, `formation_index` keeps the current squad at `0` or selects squad `1` through `4`. For `Copilot`, you can set `loop_times` to `1` or more only when you specify a single plan with `filename`. If you also set `copilot_list`, MaaCore runs only the plan in `filename`. The base morale `threshold` ranges from `0` to `1`. Recruitment times in `recruitment_time` range from 60 to 540 minutes for rarities 3 through 6. The same limits apply to fixed values, overrides, input defaults, choices and answers. If `params`, `inputs` or `overrides` contains a parameter the task does not support, maa-cli reports an error.
+
+In YAML and JSON, setting an optional parameter to `null` has the same effect as omitting it. For example, `times: null` in `overrides` keeps the previous battle count.
 
 After applying `overrides` and resolving inputs, maa-cli checks parameter combinations for the tasks that will run. For example, `Roguelike` allows `mode: 5` only with `theme: Sami`. Preview the result with `maa run daily --dry-run`. MaaCore still checks resource-dependent limits, such as the maximum of 6 auto-deploy repetitions with older resources.
 
@@ -175,16 +177,15 @@ tasks:
         allow_custom: true      # Allow other values (default: false)
       medicine:
         id: medicine
-        type: int               # bool, int, float, or string
         default: 0              # Default value
 ```
 
-If `enable` needs an answer, maa-cli asks for it first. It then asks for known parameters in the order defined by the task, followed by unknown parameters in alphabetical order. Reordering entries in the file does not change the prompts. Press Enter to accept the default. If there's no default, you'll need to enter a value.
+If `enable` needs an answer, maa-cli asks for it first. It then asks for the remaining parameters in the order defined by the task. Reordering entries in the file does not change the prompts. Press Enter to accept the default. If there's no default, you'll need to enter a value.
 
 ### Input types and defaults
 
 - With `options`, choose the default using `default_index`. Without `options`, use `default`.
-- Omit `type` if maa-cli can infer it from the choices or default.
+- The task parameter determines the answer type. For example, `times: {}` asks how many battles to run, with no default. Boolean parameters such as `enable` take yes or no answers and do not accept `options`.
 - A task can't list the same parameter in both `params` and `inputs`. You can [skip prompts conditionally](#skipping-prompts-conditionally).
 
 With `--batch` or without a terminal, maa-cli skips prompts. Unanswered inputs use their defaults. A missing default causes an error.

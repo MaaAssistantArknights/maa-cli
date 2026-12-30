@@ -36,14 +36,16 @@ tasks:
   - type: Award
 ```
 
-`tasks` の各項目には `type` で種類、`name` で表示名、`params` でパラメーターを指定します。一覧は [MAA 連携ガイド][task-types]を参照してください。
+`tasks` の各項目には `type` で種類、`name` で表示名、`params` でパラメーターを指定します。`type` は大文字と小文字を区別します。`Fight` や `SSSCopilot` のように、[MAA 連携ガイド][task-types]の表記に合わせてください。
 
 - タスクは既定で有効です。一時的にスキップするには、そのタスクの `params` に `enable: false` を設定します。
 - `filename` はファイル名だけでも指定できます。基地の配置プランは `$MAA_CONFIG_DIR/infrast`、保全駐在の作戦ファイルは `$MAA_CONFIG_DIR/ssscopilot` に JSON 形式で保存します。
 - `Copilot` の `filename`、`copilot_list`、`operbox_data_path` の相対パスは `$MAA_CONFIG_DIR/copilot` を基準とします。`ParadoxCopilot` の `filename` と `list` では `$MAA_CONFIG_DIR/paradoxcopilot` が基準です。絶対パスはそのまま使用します。
 - クライアントとデータ送信は[プロファイル](03-profile.md#プロファイル)で一括設定します。タスクのパラメーターに `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu`、`yituliu_id` は指定できません。
 
-maa-cli は既知のパラメーターの型、範囲、リストの各項目を検証します。たとえば `formation_index` は `0` で現在の編成を維持し、`1`～`4` で編成を指定します。`Copilot` では、`filename` で作戦を 1 件指定した場合に限り、`loop_times` に `1` 以上の値を設定できます。`copilot_list` も指定した場合は `filename` の作戦だけを実行します。基地の `threshold` は `0`～`1` です。公開求人の `recruitment_time` は星 3～6 ごとに 60～540 分を指定します。固定値、条件による上書き、質問の既定値、選択肢、回答に同じ制限が適用されます。未知のパラメーター名の場合は警告を出し、そのまま MaaCore に渡します。
+maa-cli はパラメーターの名前、型、範囲、リストの各項目を検証します。たとえば `formation_index` は `0` で現在の編成を維持し、`1`～`4` で編成を指定します。`Copilot` では、`filename` で作戦を 1 件指定した場合に限り、`loop_times` に `1` 以上の値を設定できます。`copilot_list` も指定した場合は `filename` の作戦だけを実行します。基地の `threshold` は `0`～`1` です。公開求人の `recruitment_time` は星 3～6 ごとに 60～540 分を指定します。固定値、条件による上書き、質問の既定値、選択肢、回答に同じ制限が適用されます。`params`、`inputs`、`overrides` にそのタスクがサポートしていないパラメーターを指定すると、エラーになります。
+
+YAML と JSON では、任意のパラメーターに `null` を指定すると、省略した場合と同じ扱いになります。たとえば `overrides` に `times: null` と書くと、元の周回数が維持されます。
 
 `overrides` の適用と回答の処理が終わると、maa-cli は実行対象のタスクのパラメーターの組み合わせを検証します。たとえば `Roguelike` の `mode: 5` は `theme: Sami` でのみ使えます。`maa run daily --dry-run` で事前に確認できます。古いリソースでの自動指揮の上限が 6 回になるなど、リソースに依存する制限は MaaCore が確認します。
 
@@ -175,16 +177,15 @@ tasks:
         allow_custom: true      # 選択肢以外の値も許可（既定値 false）
       medicine:
         id: medicine
-        type: int               # 型：bool、int、float、string
         default: 0              # 既定値
 ```
 
-`enable` の入力が必要な場合、maa-cli は最初にその値を尋ねます。続いて既知のパラメータをタスクの定義順に、最後に未知のパラメータを名前順に尋ねます。設定ファイルの記述順を変えても質問の順序は変わりません。Enter キーで既定値を使えます。既定値がなければ値を入力してください。
+`enable` の入力が必要な場合、maa-cli は最初にその値を尋ねます。続いて残りのパラメーターをタスクの定義順に尋ねます。設定ファイルの記述順を変えても質問の順序は変わりません。Enter キーで既定値を使えます。既定値がなければ値を入力してください。
 
 ### 入力の型と既定値
 
 - `options` がある場合は `default_index` で既定の選択肢を、`options` がない場合は `default` で既定値を指定します。
-- 選択肢や既定値から型を推定できれば `type` は省略できます。
+- 入力値の型はタスクのパラメーターで決まります。例えば `times: {}` と書くと、既定値を設定せずに作戦回数を尋ねます。`enable` などの真偽値は「はい」か「いいえ」で答えるため、`options` は指定できません。
 - タスクの `params` と `inputs` に同じパラメーターを指定することはできません。[条件に応じて入力を省略](#条件による入力の省略)できます。
 
 `--batch` 指定時やターミナルがない環境では入力を求めません。事前回答がない項目は既定値を使い、既定値もなければエラーになります。

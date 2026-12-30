@@ -129,6 +129,7 @@ impl super::Preset for RoguelikeParams {
         let seeded = theme == RoguelikeTheme::Sarkaz && mode == RoguelikeMode::Investment;
 
         Ok(roguelike::Params {
+            enable: None,
             theme: Some(theme),
             mode: Some(mode),
             start_with_elite_two: self.start_with_elite_two.then_some(true),
@@ -176,7 +177,6 @@ impl super::Preset for RoguelikeParams {
             find_play_time_target: None,
             blackflow_diagnostics: None,
             blackflow_diagnostic_image_limit: None,
-            extra: serde_json::Map::new(),
         })
     }
 }

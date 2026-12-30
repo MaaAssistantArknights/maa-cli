@@ -10,8 +10,8 @@ use log::{debug, trace, warn};
 use maa_question::{Confirm, Resolver};
 use maa_str_ext::ToUtf8String;
 use maa_task_params::{
-    CopilotEntry, FormationIndex, ParadoxList, PositiveCount, SSSCopilot, SupportUnitUsage,
-    copilot, paradox_copilot,
+    CopilotEntry, FormationIndex, ParadoxList, PositiveCount, SupportUnitUsage, copilot,
+    paradox_copilot, sss_copilot,
 };
 use prettytable::{Table, format, row};
 use reqwest::{Client, StatusCode};
@@ -77,7 +77,6 @@ impl RaidMode {
                 is_raid: Some(is_raid),
                 id: None,
                 nav_name_override: None,
-                extra: serde_json::Map::new(),
             });
         };
 
@@ -295,6 +294,7 @@ impl CopilotParams {
             )
         };
         Ok(copilot::Params {
+            enable: None,
             filename,
             copilot_list,
             loop_times,
@@ -307,7 +307,6 @@ impl CopilotParams {
             support_unit_name: self.support_unit_name,
             user_additional: None,
             operbox_data_path: None,
-            extra: serde_json::Map::new(),
         })
     }
 }
@@ -350,7 +349,7 @@ pub struct SSSCopilotParams {
 }
 
 impl Preset for SSSCopilotParams {
-    type Params = SSSCopilot;
+    type Params = sss_copilot::Params;
 
     async fn into_params(self, cx: &PresetContext<'_>) -> Result<Self::Params> {
         let app = cx.app;
@@ -365,7 +364,7 @@ impl SSSCopilotParams {
         copilot_dir: &Path,
         http: &Client,
         resolver: &mut Resolver<'_>,
-    ) -> Result<SSSCopilot> {
+    ) -> Result<sss_copilot::Params> {
         let copilot_dir = copilot_dir.ensure()?;
 
         let files = CopilotFile::from_uri(&self.uri)?
@@ -396,10 +395,10 @@ impl SSSCopilotParams {
 
         wait_for_confirmation(resolver, "set up your formation")?;
 
-        Ok(SSSCopilot {
+        Ok(sss_copilot::Params {
+            enable: None,
             filename: Some(file.as_path().to_utf8_string()?),
             loop_times: Some(self.loop_times),
-            extra: serde_json::Map::new(),
         })
     }
 }
@@ -662,9 +661,9 @@ impl ParadoxCopilotParams {
             .map(|(file, _)| file.to_utf8_string())
             .collect::<Result<_, _>>()?;
         Ok(paradox_copilot::Params {
+            enable: None,
             filename: None,
             list: Some(ParadoxList::Paths(paths)),
-            extra: serde_json::Map::new(),
         })
     }
 }
@@ -749,7 +748,7 @@ mod tests {
         build_params(task)
     }
 
-    fn run_sss(params: SSSCopilotParams, cache: &Path) -> Result<SSSCopilot> {
+    fn run_sss(params: SSSCopilotParams, cache: &Path) -> Result<sss_copilot::Params> {
         block_on(params.into_params_with_cache(cache, &http(), &mut Resolver::batch()))?
     }
 

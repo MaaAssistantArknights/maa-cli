@@ -62,6 +62,7 @@ impl super::Preset for FightParams {
         }
 
         Ok(fight::Params {
+            enable: None,
             stage: Some(self.stage.unwrap_or_default()),
             dr_grandet: Some(self.dr_grandet),
             medicine: self.medicine,
@@ -71,7 +72,6 @@ impl super::Preset for FightParams {
             times: self.times,
             series: self.series,
             drops: (!self.drops.is_empty()).then(|| self.drops.into_iter().collect()),
-            extra: serde_json::Map::new(),
         })
     }
 }

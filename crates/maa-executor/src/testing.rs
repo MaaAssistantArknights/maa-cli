@@ -11,7 +11,7 @@ use maa_run_types::{
 };
 use maa_types::{ClientType, TaskType};
 use maa_worker::fake;
-use serde_json::{Map, Value};
+use serde_json::{Map, json};
 use tempfile::TempDir;
 use tokio::time::sleep;
 
@@ -127,12 +127,12 @@ pub(crate) fn windows_device(mumu: bool, index: u16) -> DeviceKind {
 /// Creates a task whose name tells the fake what to do.
 pub(crate) fn task(name: &str) -> TaskPlan {
     // The fake pretends that this is what goes offline.
-    let kind = if name.starts_with("offline") {
-        TaskType::Fight
+    let (kind, field, value) = if name.starts_with("offline") {
+        (TaskType::Fight, "stage", json!(name))
     } else {
-        TaskType::Custom
+        (TaskType::Custom, "task_names", json!([name]))
     };
-    let params = Map::from_iter([("name".to_owned(), Value::from(name))]);
+    let params = Map::from_iter([(field.to_owned(), value)]);
     TaskPlan {
         name: None,
         params: crate::TaskParams::from_params(kind, params).unwrap(),

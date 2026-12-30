@@ -1,16 +1,13 @@
 use std::{borrow::Cow, fmt::Display, io, str::FromStr};
 
-use crate::{Error, Resolver, resolver::TerminalIo};
+use crate::{Error, Question, Resolver, resolver::TerminalIo};
 
 #[cfg(feature = "serde")]
 mod de;
 
 type CowStr = Cow<'static, str>;
 
-pub(crate) trait Question {
-    type Answer;
-
-    fn id(&self) -> Option<&str>;
+pub(crate) trait Prompt: Question {
     fn description(&self) -> Option<&str>;
     fn default_answer(&self) -> Option<Self::Answer>;
     fn parse_literal(&self, value: &str) -> Result<Self::Answer, String>;
@@ -42,14 +39,21 @@ macro_rules! builder_methods {
     };
 }
 
+/// Exposes a terminal prompt through the common question interface.
 macro_rules! question_methods {
-    () => {
+    ($answer:ty) => {
+        type Answer = $answer;
+
         fn id(&self) -> Option<&str> {
             Self::id(self)
         }
 
-        fn description(&self) -> Option<&str> {
-            self.description.as_deref()
+        fn set_default_description(&mut self, description: &str) {
+            Self::set_default_description(self, description);
+        }
+
+        fn resolve(&self, resolver: &mut Resolver<'_>) -> Result<Self::Answer, Error> {
+            resolver.resolve(self)
         }
     };
 }
@@ -58,12 +62,16 @@ macro_rules! question_methods {
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(
     feature = "serde",
-    derive(serde::Deserialize, serde::Serialize),
+    derive(serde::Serialize),
     serde(deny_unknown_fields)
 )]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Confirm {
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[^=\s]([^=]*[^=\s])?$"))
+    )]
     id: Option<CowStr>,
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     description: Option<CowStr>,
@@ -89,9 +97,13 @@ impl Confirm {
 }
 
 impl Question for Confirm {
-    type Answer = bool;
+    question_methods!(bool);
+}
 
-    question_methods!();
+impl Prompt for Confirm {
+    fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
 
     fn default_answer(&self) -> Option<bool> {
         self.default
@@ -125,7 +137,12 @@ impl Question for Confirm {
 )]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Inquiry<T> {
+    #[cfg_attr(feature = "serde", serde(default, deserialize_with = "de::id"))]
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[^=\s]([^=]*[^=\s])?$"))
+    )]
     id: Option<CowStr>,
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     description: Option<CowStr>,
@@ -164,9 +181,13 @@ impl<T> Inquiry<T> {
 }
 
 impl<T: Clone + Display + FromStr<Err: Display>> Question for Inquiry<T> {
-    type Answer = T;
+    question_methods!(T);
+}
 
-    question_methods!();
+impl<T: Clone + Display + FromStr<Err: Display>> Prompt for Inquiry<T> {
+    fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
 
     fn default_answer(&self) -> Option<T> {
         self.default.clone()
@@ -336,9 +357,13 @@ impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Select<T> {
 }
 
 impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Question for Select<T> {
-    type Answer = T;
+    question_methods!(T);
+}
 
-    question_methods!();
+impl<T: Clone + Display + FromStr<Err: Display> + PartialEq> Prompt for Select<T> {
+    fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
 
     fn default_answer(&self) -> Option<T> {
         self.default_index

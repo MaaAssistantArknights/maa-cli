@@ -8,7 +8,7 @@
 //! afterwards, `blind` has no screenshots, and instead of taking one, `resized` disconnects and
 //! `vanish` crashes. With `sticky`, a `CloseDown` fails.
 //!
-//! Tasks do what their parameter `name` or `account_name` says:
+//! The first custom task name, stage, plan filename or login account selects the behavior.
 //!
 //! | Name | Effect |
 //! | --- | --- |
@@ -27,7 +27,7 @@
 //! also reports that it has switched to this account.
 //!
 //! What it is asked to do is added to the file `calls` in the user directory, for a task including
-//! the parameter `times`.
+//! the parameter `times` or `loop_times`.
 
 use std::{
     fs::{self, File},
@@ -216,17 +216,17 @@ impl Core for FakeCore {
 
     fn append(&self, task: &Task) -> CoreResult<AsstTaskId> {
         let mut params: Value = serde_json::from_str(task.params.get()).unwrap();
-        if params["name"].is_null() {
-            let sticky = *self.address.lock().unwrap() == "sticky";
-            params["name"] = match (task.kind, params["account_name"].as_str()) {
-                (_, Some(account)) => account,
-                (TaskType::CloseDown, _) if sticky => "fail",
-                (kind, _) => kind.to_str(),
-            }
-            .into();
+        let name = match task.kind {
+            TaskType::Custom => params["task_names"][0].as_str(),
+            TaskType::Fight => params["stage"].as_str(),
+            TaskType::Copilot => params["filename"].as_str(),
+            TaskType::StartUp => params["account_name"].as_str(),
+            TaskType::CloseDown if *self.address.lock().unwrap() == "sticky" => Some("fail"),
+            _ => None,
         }
-        let name = params["name"].as_str().unwrap();
-        self.log(&match params["times"].as_i64() {
+        .unwrap_or(task.kind.to_str());
+        let times = params.get("times").or_else(|| params.get("loop_times"));
+        self.log(&match times.and_then(Value::as_i64) {
             Some(times) => format!("append {name} {times}"),
             None => format!("append {name}"),
         });
@@ -247,6 +247,7 @@ impl Core for FakeCore {
             }
             _ => {}
         }
+        params["name"] = name.into();
         let id = self.next_id.fetch_add(1, SeqCst);
         self.state.tasks.lock().unwrap().push((id, params));
         Ok(id)
@@ -415,7 +416,7 @@ fn run_task(state: &State, messages: &Sender<(MessageKind, Value)>, offline: &Pa
             "report" => {
                 let details = json!({
                     "subtask": "ReportToPenguinStats",
-                    "url": params["url"],
+                    "url": params["params"]["url"],
                     "headers": {},
                     "body": "{}",
                 });

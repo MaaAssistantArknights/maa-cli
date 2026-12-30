@@ -2,12 +2,12 @@ use maa_types::{ClientType, TaskType};
 
 use crate::TaskParams;
 
-/// Task parameters supplied by a preset or task file.
-pub trait Parameters {
+/// Builds MaaCore parameters from preset or task file values and a profile.
+pub trait BuildParams {
     /// The corresponding MaaCore task.
     const KIND: TaskType;
 
-    /// Builds a task with the profile settings it accepts.
+    /// Adds the profile settings accepted by this task.
     ///
     /// # Errors
     ///
@@ -73,7 +73,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::{PROFILE_PARAMS, copilot, fight, mall, recruit};
+    use crate::{copilot, fight, mall, recruit};
 
     fn context(client_type: ClientType) -> TaskContext {
         TaskContext {
@@ -86,7 +86,7 @@ mod tests {
         }
     }
 
-    fn filled(context: &TaskContext, task: impl Parameters) -> Value {
+    fn filled(context: &TaskContext, task: impl BuildParams) -> Value {
         json!(task.build(context).unwrap().as_params())
     }
 
@@ -95,21 +95,25 @@ mod tests {
     fn resolved_fight_can_use_different_profiles() {
         use std::path::Path;
 
-        use crate::{Fight, Template};
+        use crate::ResolveParams;
 
         let template: fight::Params = serde_json::from_value(json!({"stage": "1-7"})).unwrap();
         let inputs = serde_json::from_value(json!({"times": {"default": 3}})).unwrap();
         let mut resolver = maa_question::Resolver::batch();
         let resolved = template
             .resolve(&inputs, &mut resolver, Path::new(""), |_, _| {})
-            .unwrap();
+            .unwrap()
+            .expect("enabled by default");
 
         for (client, server) in [(ClientType::Official, "CN"), (ClientType::YoStarKR, "KR")] {
-            let params = Fight::new(resolved.clone(), &context(client));
-            assert_eq!(params.stage.as_deref(), Some("1-7"));
-            assert_eq!(params.times.unwrap().get(), 3);
-            assert_eq!(params.client_type.as_deref(), Some(client.to_str()));
-            assert_eq!(params.server.as_deref(), Some(server));
+            let task = fight::CoreParams::new(resolved.clone(), &context(client)).unwrap();
+            assert_eq!(
+                json!(task),
+                json!({
+                    "stage": "1-7", "times": 3, "client_type": client.to_str(), "server": server,
+                    "report_to_penguin": true, "penguin_id": "p", "report_to_yituliu": true
+                })
+            );
         }
     }
 
@@ -153,17 +157,15 @@ mod tests {
     }
 
     #[test]
-    fn every_filled_parameter_is_reserved() {
-        let context = context(ClientType::Official);
-        let mut context_with_ids = context.clone();
-        context_with_ids.yituliu = context.penguin.clone();
-        let Value::Object(params) = filled(&context_with_ids, fight::Params::default()) else {
-            panic!("expected task parameters");
-        };
-        let mut filled: Vec<_> = params.keys().map(String::as_str).collect();
-        let mut reserved = PROFILE_PARAMS.to_vec();
-        filled.sort_unstable();
-        reserved.sort_unstable();
-        assert_eq!(filled, reserved);
+    fn injected_fields_cannot_be_set_in_task_files() {
+        let mut context = context(ClientType::Official);
+        context.yituliu = context.penguin.clone();
+        let params = filled(&context, fight::Params::default());
+        for (key, value) in params.as_object().unwrap() {
+            assert!(
+                serde_json::from_value::<fight::Params>(json!({key: value})).is_err(),
+                "{key}"
+            );
+        }
     }
 }

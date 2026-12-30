@@ -5,13 +5,8 @@
 
 #[cfg(test)]
 use boon::{Compiler, SchemaIndex, Schemas};
-#[cfg(test)]
-use maa_task_params::PROFILE_PARAMS;
 use maa_types::ClientType;
-use schemars::{
-    JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema,
-    transform::RecursiveTransform,
-};
+use schemars::{JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema};
 #[cfg(test)]
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -49,66 +44,44 @@ pub fn answers(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
-/// Returns a schema for each field, which accepts the objects that have it.
-fn required(fields: &[&str]) -> Vec<Value> {
-    let schemas = fields.iter().map(|field| json!({ "required": [field] }));
-    schemas.collect()
+/// A required option must have a value, even when its key is present.
+fn required(field: &str) -> Value {
+    json!({ "required": [field], "properties": { (field): { "not": { "type": "null" } } } })
 }
 
 pub fn time_range(schema: &mut Schema) {
     schema.insert(
-        "anyOf".to_owned(),
-        required(&["time_from", "time_until"]).into(),
+        "anyOf".into(),
+        ["time_from", "time_until"].map(required).into(),
     );
 }
 
 pub fn date_range(schema: &mut Schema) {
     schema.insert(
-        "anyOf".to_owned(),
-        required(&["date_from", "date_until"]).into(),
+        "anyOf".into(),
+        ["date_from", "date_until"].map(required).into(),
     );
 }
 
 /// The top-level `tasks` can only be omitted if every session has its own.
 pub fn require_tasks(schema: &mut Schema) {
-    let sessions = json!({
-        "required": ["sessions"],
-        "properties": { "sessions": { "items": { "required": ["tasks"] } } },
-    });
-    let variants = json!([{ "required": ["tasks"] }, sessions]);
-    schema.insert("anyOf".to_owned(), variants);
+    let tasks = required("tasks");
+    let mut sessions = required("sessions");
+    sessions["properties"]["sessions"]["items"] = tasks.clone();
+    schema.insert("anyOf".into(), json!([tasks, sessions]));
 }
 
 /// `resource.source` cannot be combined with the legacy `backend` or `remote` settings.
 pub fn single_resource_source(schema: &mut Schema) {
-    let conflicts = json!({
-        "anyOf": [{ "required": ["source", "backend"] }, { "required": ["source", "remote"] }],
-    });
-    schema.insert("not".to_owned(), conflicts);
-}
-
-/// An optional setting should be left out instead of being `null`.
-fn forbid_null(schema: &mut Schema) {
-    let Some(schema) = schema.as_object_mut() else {
-        return;
-    };
-    if let Some(Value::Array(types)) = schema.get_mut("type") {
-        types.retain(|name| name != "null");
-        if let [name] = &types[..] {
-            let name = name.clone();
-            schema.insert("type".to_owned(), name);
-        }
-    }
-    if let Some(Value::Array(variants)) = schema.get_mut("anyOf") {
-        variants.retain(|variant| *variant != json!({ "type": "null" }));
-    }
-    if schema.get("default") == Some(&Value::Null) {
-        schema.remove("default");
-    }
+    let legacy = ["backend", "remote"].map(required);
+    schema.insert(
+        "not".into(),
+        json!({ "allOf": [required("source"), { "anyOf": legacy }] }),
+    );
 }
 
 fn generate<T: JsonSchema>() -> Value {
-    let settings = SchemaSettings::draft07().with_transform(RecursiveTransform(forbid_null));
+    let settings = SchemaSettings::draft07();
     let schema = settings.into_generator().into_root_schema_for::<T>();
     schema.to_value()
 }
@@ -269,6 +242,9 @@ fn valid_task_files() {
     let example: Value = toml::from_str(example).unwrap();
     let files = [
         &example.to_string(),
+        "version: 2\ntasks: [{ type: Fight, inputs: { times: {}, stage: { description: Stage } } }]",
+        "version: 2\ntasks: [{ type: Fight, params: { enable: null, stage: null }, \
+         inputs: { enable: null, times: { default: null }, stage: { default: 1-7 } } }]",
         include_str!("../../../examples/tasks/daily.yaml"),
         "\
 $schema: ./task.schema.json
@@ -282,12 +258,10 @@ tasks:
     params:
       stone: 0
       drops: { '30011': 10 }
-      new_parameter: [{ nested: [1, 2.5, true] }]
     inputs:
-      enable: { type: bool }
+      enable: {}
       stage: { id: stage, options: [1-7, { value: CE-6, description: LMD }], default_index: 2 }
       medicine: { default: 1, description: How many }
-      new_input: { type: float, options: [1, 2.5], allow_custom: true }
     overrides:
       - if: { on_side_story: true }
         params: { stage: '' }
@@ -324,6 +298,7 @@ fn cli_config_files() {
     let example: Value = toml::from_str(include_str!("../../../examples/cli.toml")).unwrap();
     let valid = [
         &example.to_string(),
+        "resource: { source: { type: git }, backend: null }",
         "{}",
         "$schema: ./cli.schema.json\ngithub_proxy: https://proxy.example.com/\nextra_top: 1",
         "core: { channel: Stable }\ncli: { channel: Nightly }",
@@ -371,6 +346,9 @@ fn invalid_task_files() {
         "tasks: [{ type: Mall }]",
         "version: 1\ntasks: [{ type: Mall }]",
         "version: 2",
+        "version: 2\ntasks: null",
+        "version: 2\nsessions: [{ account: a, tasks: null }]",
+        "version: 2\ntasks: [{ type: null }]",
         "version: 2\ntasks: []",
         "version: 2\nsessions: []",
         "version: 2\nsessions: [{ account: a }]",
@@ -380,6 +358,8 @@ fn invalid_task_files() {
         "version: 2\ntasks: [{ type: Mall }]\nunknown: 1",
         "version: 2\ntasks: [{}]",
         "version: 2\ntasks: [{ type: Unknown }]",
+        "version: 2\ntasks: [{ type: fight }]",
+        "version: 2\ntasks: [{ type: FIGHT }]",
         "version: 2\ntasks: [{ type: StartUp }]",
         "version: 2\ntasks: [{ type: CloseDown }]",
     ];
@@ -391,7 +371,7 @@ fn invalid_task_files() {
         "overrides: []",
         "overrides: [{ params: {} }]",
         "overrides: [{ if: { on_side_story: true } }]",
-        "overrides: [{ if: { on_side_story: true }, inputs: { a: { default: 1 } } }]",
+        "overrides: [{ if: { on_side_story: true }, inputs: { times: { default: 1 } } }]",
         "overrides: [{ if: { on_side_story: true }, params: {}, inputs: {} }]",
         // Conditions
         "if: {}",
@@ -401,6 +381,8 @@ fn invalid_task_files() {
         "if: { weekdays: [Mon], on_side_story: true }",
         "if: { divisor: 0 }",
         "if: { remainder: 1 }",
+        "if: { time_from: null }",
+        "if: { date_until: null }",
         "if: { time_from: noon }",
         "if: { date_from: 2026-12-24 }",
         "if: { date_from: '2026-12-24T16:00:00+08:00' }",
@@ -411,30 +393,29 @@ fn invalid_task_files() {
         "if: { divisor: 2, timezone: Official }",
         "if: { all: [] }",
         "if: { any: [{}] }",
-        "params: { enable: null }",
-        "inputs: { enable: null }",
+        "params: { client_type: null }",
+        "params: { time: 1 }",
+        "inputs: { time: { default: 1 } }",
+        "overrides: [{ if: { weekdays: [Mon] }, params: { time: 1 } }]",
         // Inputs
-        "inputs: { a: 1 }",
-        "inputs: { a: { type: int, default: null } }",
-        "inputs: { a: { type: int, id: ' a' } }",
-        "inputs: { a: {} }",
-        "inputs: { a: { default: [1] } }",
-        "inputs: { a: { type: text } }",
-        "inputs: { a: { type: int, default: a } }",
-        "inputs: { a: { default: 1, unknown: 1 } }",
-        "inputs: { a: { default: 1, default_index: 1 } }",
-        "inputs: { a: { type: bool, options: [1] } }",
-        "inputs: { a: { options: [1, a] } }",
-        "inputs: { a: { options: [1], default_index: 0 } }",
-        "inputs: { a: { options: [] } }",
-        "inputs: { a: { default: 1, id: a=b } }",
+        "inputs: { times: 1 }",
+        "inputs: { enable: { type: bool } }",
+        "inputs: { times: { type: null } }",
+        "inputs: { times: { id: ' a' } }",
+        "inputs: { enable: [] }",
+        "inputs: { times: { default: [1] } }",
+        "inputs: { enable: { id: '' } }",
+        "inputs: { times: { default: a } }",
+        "inputs: { times: { default: 1, unknown: 1 } }",
+        "inputs: { times: { default: 1, default_index: 1 } }",
+        "inputs: { times: { type: int, options: [1] } }",
+        "inputs: { times: { options: [1, a] } }",
+        "inputs: { times: { options: [1], default_index: 0 } }",
+        "inputs: { times: { options: [] } }",
+        "inputs: { times: { default: 1, id: a=b } }",
+        "inputs: { stage: { options: [1-7], id: a=b } }",
     ];
-    let reserved = PROFILE_PARAMS.iter().flat_map(|name| {
-        ["params: { NAME: a }", "inputs: { NAME: { type: bool } }"]
-            .map(|block| block.replace("NAME", name))
-    });
-    let fields = fields.map(str::to_owned).into_iter().chain(reserved);
-    let files = fields.map(|fields| format!("version: 2\ntasks: [{{ type: Mall, {fields} }}]"));
+    let files = fields.map(|fields| format!("version: 2\ntasks: [{{ type: Fight, {fields} }}]"));
     assert_accepted::<TaskFile>(files, false, false);
 }
 
@@ -444,9 +425,9 @@ fn task_files_that_only_the_parser_rejects() {
     let files = [
         "{ type: Mall, if: { divisor: 2, remainder: 2 } }",
         "{ type: Mall, if: { time_from: '25:00' } }",
-        "{ type: Mall, inputs: { a: { options: [1], default_index: 2 } } }",
-        "{ type: Mall, params: { a: 1 }, inputs: { a: { default: 1 } } }",
-        "{ type: Mall, params: { enable: true }, inputs: { enable: { type: bool } } }",
+        "{ type: Fight, inputs: { times: { options: [1], default_index: 2 } } }",
+        "{ type: Fight, params: { times: 1 }, inputs: { times: { default: 1 } } }",
+        "{ type: Mall, params: { enable: true }, inputs: { enable: {} } }",
     ]
     .map(|task| format!("version: 2\ntasks: [{task}]"));
     assert_accepted::<TaskFile>(files, true, false);
@@ -469,10 +450,13 @@ fn types_of_parameters() {
             .unwrap();
         let params = schema.pointer(reference.trim_start_matches('#')).unwrap();
         for (name, field) in params["properties"].as_object().unwrap() {
-            if field == false {
-                continue;
-            } // Profile settings
-            let (valid, invalid, has_answer) = match field["type"].as_str() {
+            let field = field.pointer("/anyOf/0").unwrap_or(field);
+            let field = match field["$ref"].as_str() {
+                Some(reference) => schema.pointer(reference.trim_start_matches('#')).unwrap(),
+                None => field,
+            };
+            let ty = field.pointer("/type/0").unwrap_or(&field["type"]);
+            let (valid, invalid, has_answer) = match ty.as_str() {
                 Some("boolean") => (json!(true), json!(1), true),
                 Some("integer") => (json!(1), json!(1.5), true),
                 Some("number") => (json!(0.5), json!("0.5"), true),
@@ -483,6 +467,8 @@ fn types_of_parameters() {
             };
             let valid = field["enum"].get(0).cloned().unwrap_or(valid);
             for (key, value, accepts) in [
+                ("params", Value::Null, true),
+                ("inputs", Value::Null, has_answer),
                 ("params", valid.clone(), true),
                 ("params", invalid.clone(), false),
                 ("inputs", json!({ "default": valid }), has_answer),
@@ -516,6 +502,8 @@ fn parameter_constraints() {
     };
     assert_accepted::<TaskFile>(
         files(&[
+            "type: Custom, params: { params: { nested: [1, true, null] } }",
+            "type: SingleStep, params: { type: copilot, subtype: action, details: { key: 1 } }",
             "type: Fight, params: { series: -1, times: 0, drops: { ore: 1 } }",
             "type: Infrast, inputs: { threshold: { options: [0, 0.5, 1] } }",
             "type: Recruit, params: { select: [4, 5], confirm: [-1], recruitment_time: { '3': 60, '6': 540 } }",
@@ -528,11 +516,13 @@ fn parameter_constraints() {
     );
     assert_accepted::<TaskFile>(
         files(&[
+            "type: Depot, params: { time: null }",
+            "type: Copilot, params: { copilot_list: [{ filename: a, raid: true }] }",
             "type: Fight, params: { series: 11 }",
             "type: Fight, params: { times: 2147483648 }",
             "type: Fight, params: { drops: { ore: -1 } }",
             "type: Infrast, params: { threshold: 1.2 }",
-            "type: Infrast, inputs: { threshold: { type: float, default: -0.1 } }",
+            "type: Infrast, inputs: { threshold: { default: -0.1 } }",
             "type: Infrast, params: { facility: [Unknown] }",
             "type: Mall, params: { select_formation: 5 }",
             "type: Copilot, params: { formation_index: 5 }",

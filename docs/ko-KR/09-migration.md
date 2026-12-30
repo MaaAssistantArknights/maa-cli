@@ -63,11 +63,14 @@ v2에서는 `MaaFwAdb` 터치 모드를 더 이상 지원하지 않습니다. `M
 | v1 설정 | v2 작업 파일 |
 | --- | --- |
 | `StartUp`과 `CloseDown` 작업 또는 `startup`과 `closedown` | 두 작업을 삭제하고 최상위에 `start_game`과 `close_game`을 지정하세요. 둘 다 기본값은 `true`입니다. 기존에 실행하지 않던 동작은 `false`로 설정하세요. |
-| `params` | 고정값은 `params`에 두고 질문할 항목은 같은 단계의 [`inputs`](06-tasks.md#실행-시-매개변수-입력하기)로 옮기세요. 한 항목은 한 곳에만 작성하세요. |
+| 작업의 `type` | 작업 이름의 대소문자를 맞추세요. 예를 들어 `fight` 또는 `FIGHT`는 `Fight`로, `ssscopilot`은 `SSSCopilot`으로 변경하세요. |
+| `params` | 매개변수 이름의 철자와 대소문자를 확인하고 해당 작업이 지원하지 않는 매개변수를 삭제하세요. 고정값은 `params`에 두고 질문할 항목은 같은 단계의 [`inputs`](06-tasks.md#실행-시-매개변수-입력하기)로 옮기세요. 한 항목은 한 곳에만 작성하세요. |
 | `alternatives` | `options`로 바꾸세요. `default_index`는 여전히 1부터 시작합니다. 첫 항목을 기본값으로 유지하려면 `default_index: 1`을 명시하세요. |
 | `deps` | `deps`는 삭제하세요. v2에서는 다른 답변에 따라 질문 여부를 결정할 수 없으므로 선택지를 따로 설정하세요. |
 | `variants` | 분기가 하나면 조건을 작업의 [`if`](06-tasks.md#조건)에 넣고 매개변수는 `params`에 합치세요. 여러 개면 [`overrides`](06-tasks.md#조건에-따라-매개변수-변경하기) 각 항목에 `if`와 `params`를 지정하세요. |
 | `strategy` | `override_strategy` (`first` / `merge`) |
+
+이미 v2를 사용하고 있다면 `inputs`의 각 질문에서 `type`을 삭제하고 작업의 `type`은 유지하세요. 예를 들어 `times: { type: int }`를 `times: {}`로 변경하세요.
 
 **작업을 건너뛰는 조건을 확인하세요.** v1에서는 일치하는 분기가 없으면 작업을 건너뜁니다. v2에서는 일치하는 `overrides`가 없어도 기본 매개변수로 실행합니다. 이전처럼 건너뛰려면 작업의 `if` 안에 `any`로 모든 분기 조건을 나열하세요. 항상 일치하는 분기가 있으면 작업의 `if`는 생략하세요.
 
