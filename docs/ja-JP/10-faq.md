@@ -60,29 +60,6 @@ maa hot-update
 
 ログに GitHub に接続できないと表示された場合は、[プロキシを設定するか取得元を変更](08-update.md#ダウンロードが遅いとき)して元のコマンドを再実行してください。
 
-## macOS で `~/.config/maa` を設定ディレクトリにする方法
-
-macOS の既定の設定ディレクトリは `~/Library/Application Support/com.loong.maa/config` です。既存の設定があれば先に `~/.config/maa` に移し、以下のいずれかを選びます。
-
-**maa-cli だけ変更する場合**は `MAA_CONFIG_DIR` を設定します。
-
-```bash
-export MAA_CONFIG_DIR="$HOME/.config/maa"
-```
-
-**XDG 準拠のプログラムで `~/.config` を共用する場合**は `XDG_CONFIG_HOME` を設定します。maa-cli はその下の `maa` ディレクトリを探します。
-
-```bash
-export XDG_CONFIG_HOME="$HOME/.config"
-```
-
-**環境変数を変更しない場合**は既定の場所から `~/.config/maa` へのシンボリックリンクを作成できます。まず `maa dir config` で現在のパスが既定値か確認します。ディレクトリが既にある場合はその中に同名のリンクを作らないよう、先に移動してください。
-
-```bash
-mkdir -p "$HOME/.config/maa" "$(dirname "$(maa dir config)")"
-ln -s "$HOME/.config/maa" "$(maa dir config)"
-```
-
 ## 問題の報告
 
 - 画面の誤認識やゲーム更新後にタスクが進まなくなった場合は [MAA リポジトリ][maa-issues]に報告してください。

@@ -23,6 +23,8 @@ v2 supports multiple accounts in sequence and checks your configuration before r
 
 ### Installation and updates
 
+The default directories have changed on macOS and Windows. Linux and custom paths are unaffected. If maa-cli finds your configuration in the old directory, follow the instructions in the error message to copy it to the new one. Scheduled tasks will fail until you do.
+
 - **Prebuilt Linux binaries** require glibc 2.39 or later. On older systems, use [Homebrew](01-install.md#package-managers) or [build from source](01-install.md#build-from-source).
 - **Building from source**: Remove `git2` from `--features`. Built-in Git support is always enabled.
 - **Resource updates over SSH**: Install `ssh`. Remove `passphrase` from your old settings and use `ssh-agent` or enter the passphrase in the terminal.

@@ -60,29 +60,6 @@ Task progress normally appears in the terminal. Check how you started the task t
 
 If the logs show that GitHub is unreachable, [configure a proxy or change the download source](08-update.md#slow-downloads), then retry the command.
 
-## Use `~/.config/maa` on macOS
-
-The default configuration directory on macOS is `~/Library/Application Support/com.loong.maa/config`. Move existing files from there to `~/.config/maa` first, then choose one of these methods.
-
-**Change only the maa-cli configuration directory** by setting `MAA_CONFIG_DIR`:
-
-```bash
-export MAA_CONFIG_DIR="$HOME/.config/maa"
-```
-
-**Share `~/.config` across XDG-compatible applications** by setting `XDG_CONFIG_HOME`. maa-cli looks for a `maa` subdirectory there:
-
-```bash
-export XDG_CONFIG_HOME="$HOME/.config"
-```
-
-**Keep your environment variables unchanged** by linking the default directory to `~/.config/maa`. First run `maa dir config` to verify you're using the default path. If a directory already exists there, move it aside first so you don't create a link inside it by mistake.
-
-```bash
-mkdir -p "$HOME/.config/maa" "$(dirname "$(maa dir config)")"
-ln -s "$HOME/.config/maa" "$(maa dir config)"
-```
-
 ## Report a problem
 
 - For screen recognition errors or tasks that get stuck after a game update, open an issue in the [MAA repository][maa-issues].

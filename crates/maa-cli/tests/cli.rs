@@ -490,6 +490,35 @@ fn kill(signal: &str, process: &Child) {
     assert!(status.unwrap().success());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn old_config_has_to_be_copied() {
+    let sandbox = Sandbox::new();
+    touch(&sandbox.dir("home/Library/Application Support/com.loong.maa/config/tasks/it's.json"));
+    let run = |command| {
+        sandbox
+            .command(&[command])
+            .env("HOME", sandbox.dir("home"))
+            .env_remove("MAA_CONFIG_DIR")
+            .env_remove("XDG_CONFIG_HOME")
+            // A backtrace would follow the commands to run.
+            .env("RUST_LIB_BACKTRACE", "0")
+            .output()
+            .unwrap()
+    };
+    assert!(run("version").stdout.starts_with(b"maa-cli"));
+    let output = run("list");
+    assert!(!output.status.success());
+
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let (_, script) = stderr.split_once('\n').unwrap();
+    let copied = Command::new("sh").args(["-c", script]).status().unwrap();
+    assert!(copied.success());
+    let output = run("list");
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("it's"));
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn daemon_without_service() -> std::io::Result<()> {

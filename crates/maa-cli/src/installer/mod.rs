@@ -19,7 +19,7 @@ pub async fn update_resources(cx: &crate::context::AppContext) -> anyhow::Result
     Ok(())
 }
 
-/// Returns the directories installed by 0.7 that a newer installation has replaced.
+/// Returns files and directories replaced by the current installation.
 pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
     let has_core = core_files::store(dirs)
         .current()
@@ -27,7 +27,7 @@ pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
         .flatten()
         .is_some_and(|(_, snapshot)| core_files::check_package(snapshot.path()).is_ok());
     let has_resource = matches!(resource::store(dirs).current(), Ok(Some(_)));
-    [
+    let mut paths: Vec<_> = [
         (has_core, dirs.data().join("lib")),
         (has_core, dirs.data().join("resource")),
         (has_resource, dirs.data().join("MaaResource")),
@@ -36,7 +36,32 @@ pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
     .into_iter()
     .filter(|(replaced, dir)| *replaced && dir.is_dir())
     .map(|(_, dir)| dir)
-    .collect()
+    .collect();
+
+    let in_use = [dirs.data(), dirs.config(), dirs.cache(), dirs.state()]
+        .into_iter()
+        .filter_map(|dir| dir.canonicalize().ok())
+        .collect::<Vec<_>>();
+    for root in dirs.old_data.iter().chain(&dirs.old_cache) {
+        let Ok(target) = root.canonicalize() else {
+            continue;
+        };
+        // An override or a symbolic link may still use the old location.
+        if in_use.iter().any(|dir| dir.starts_with(&target)) {
+            continue;
+        }
+        for entry in root.read_dir().into_iter().flatten().flatten() {
+            let replaced = match entry.file_name().to_str() {
+                Some("config") => false,
+                Some("lib" | "resource" | "core") => has_core,
+                _ => has_resource,
+            };
+            if replaced {
+                paths.push(entry.path());
+            }
+        }
+    }
+    paths
 }
 
 /// Tells the user how to delete the [`replaced_dirs`].
@@ -59,26 +84,26 @@ mod tests {
     fn only_complete_snapshots_replace_older_installations() {
         let tmp = tempfile::tempdir().unwrap();
         let path = |name| tmp.path().join(name);
-        let dirs = Dirs::from_roots(path("data"), path("config"), path("cache"), path("state"));
+        let mut dirs = Dirs::from_roots(path("data"), path("config"), path("cache"), path("state"));
+        dirs.old_data = Some(path("old"));
+        dirs.old_cache = Some(path("old-cache"));
+        for name in ["lib", "resource", "core", "resources", "config"] {
+            fs::create_dir_all(path("old").join(name)).unwrap();
+        }
+        fs::create_dir_all(path("old-cache/git")).unwrap();
         for name in ["lib", "resource", "MaaResource", "MirrorChyan"] {
             fs::create_dir_all(dirs.data().join(name)).unwrap();
         }
-        let replaced = || {
-            replaced_dirs(&dirs)
-                .iter()
-                .map(|dir| dir.strip_prefix(dirs.data()).unwrap().to_owned())
-                .collect::<Vec<_>>()
-        };
-        assert!(replaced().is_empty());
+        assert!(replaced_dirs(&dirs).is_empty());
 
-        let store = core_files::store(&dirs);
-        let writer = store.lock().unwrap();
+        let core = core_files::store(&dirs);
+        let writer = core.lock().unwrap();
         let staging = writer.stage().unwrap();
         fs::create_dir(staging.path().join("lib")).unwrap();
         writer
             .publish(staging, semver::Version::new(1, 0, 0))
             .unwrap();
-        assert!(replaced().is_empty());
+        assert!(replaced_dirs(&dirs).is_empty());
 
         let store = resource::store(&dirs);
         let writer = store.lock().unwrap();
@@ -86,9 +111,28 @@ mod tests {
         writer
             .publish(staging, resource::Version::Git("id".to_owned()))
             .unwrap();
-        assert_eq!(
-            replaced(),
-            ["MaaResource", "MirrorChyan"].map(PathBuf::from)
-        );
+        let expected = [
+            "data/MaaResource",
+            "data/MirrorChyan",
+            "old/resources",
+            "old-cache/git",
+        ];
+        assert_eq!(replaced_dirs(&dirs), expected.map(path));
+
+        let writer = core.lock().unwrap();
+        let staging = writer.stage().unwrap();
+        for (dir, file) in [("lib", maa_dirs::MAA_CORE_LIB), ("resource", "config.json")] {
+            fs::create_dir(staging.path().join(dir)).unwrap();
+            fs::write(staging.path().join(dir).join(file), "").unwrap();
+        }
+        writer
+            .publish(staging, semver::Version::new(2, 0, 0))
+            .unwrap();
+        let paths = replaced_dirs(&dirs);
+        assert_eq!(paths.len(), 9);
+        assert!(!paths.contains(&path("old/config")));
+
+        dirs.old_data = Some(path("data"));
+        assert!(!replaced_dirs(&dirs).contains(&path("data/core")));
     }
 }
