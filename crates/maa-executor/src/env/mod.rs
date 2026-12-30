@@ -11,15 +11,17 @@ mod windows;
 
 use std::{io, pin::Pin, process::ExitStatus, time::Duration};
 
-use maa_run_types::{
-    Adb, AdbConnection, AdbTouchMode, Connection, Controller, DeviceKind, LdPlayerController,
-};
+use maa_run_types::{Adb, AdbConnection, AdbTouchMode, Connection, Controller, DeviceKind};
 use maa_types::ClientType;
 use tokio::time::timeout;
 
 #[cfg(all(test, unix))]
 pub(crate) use self::waydroid::tests::fake::{Fake as FakeWaydroid, START as START_WAYDROID};
-use self::{playcover::PlayCover, waydroid::Waydroid, windows::Emulator};
+use self::{
+    playcover::PlayCover,
+    waydroid::Waydroid,
+    windows::{LdPlayer, MuMu},
+};
 pub(crate) use self::{process::Programs, windows::ldplayer_address};
 
 const START_LIMIT: Duration = Duration::from_secs(60);
@@ -152,14 +154,6 @@ pub(crate) fn backend(
         client_type,
         controller,
     };
-    let emulator = |programs, instance, controller| {
-        Box::new(Emulator {
-            programs,
-            instance,
-            controller,
-            client_type,
-        })
-    };
     Ok(match device {
         DeviceKind::Generic(settings) => Box::new(connection(Controller::Adb(settings))),
         DeviceKind::PlayCover(play) => Box::new(PlayCover {
@@ -170,20 +164,16 @@ pub(crate) fn backend(
         DeviceKind::MuMu {
             instance,
             controller,
-        } => emulator(programs, instance, windows::Kind::MuMu(controller)),
+        } => Box::new(MuMu {
+            programs,
+            instance,
+            controller,
+            client_type,
+        }),
         DeviceKind::LdPlayer {
             instance,
             controller,
-        } => {
-            let controller = match controller {
-                LdPlayerController::Adb { touch_mode } => {
-                    let endpoint = windows::endpoint(&instance, ldplayer_address(instance.index));
-                    windows::Kind::LdPlayerAdb(connection(adb(endpoint, "LDPlayer", touch_mode)))
-                }
-                LdPlayerController::LdPlayer { touch_mode } => windows::Kind::LdPlayer(touch_mode),
-            };
-            emulator(programs, instance, controller)
-        }
+        } => Box::new(LdPlayer::new(programs, instance, controller, client_type)),
         DeviceKind::Avd {
             adb,
             launch,

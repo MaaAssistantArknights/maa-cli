@@ -56,9 +56,9 @@ AVD 的地址由设置决定，因此启动之前就可以按地址排队和加�
 
 ### Windows 模拟器的连接
 
-雷电的 ADB 序列号由实例编号决定，可以在启动前按地址加锁。MuMu 的端口可能随重启改变，因此按实例编号加锁，地址变化时更换 Worker。
+MuMu 和雷电分别实现 `DeviceBackend`。MuMu 从 MuMuManager 取得启动状态和 ADB 地址。端口可能随重启改变，因此按实例编号加锁，地址变化时更换 Worker。
 
-雷电的增强截图句柄依赖进程 ID，因此只有 `Controller::LdPlayer` 的连接参数包含进程 ID。
+雷电通过 `ldconsole list2` 查询实例，等待启动时还通过 ADB 确认 Android 就绪。ADB 序列号由实例编号决定，可以在启动前按地址加锁。增强截图句柄依赖进程 ID，因此只有 `Controller::LdPlayer` 的连接参数包含进程 ID。
 
 ## 3. Worker 的更换
 
