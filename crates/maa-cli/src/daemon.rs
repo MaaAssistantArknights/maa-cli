@@ -1,6 +1,6 @@
 //! The daemon that lets commands share devices, and the commands that manage its runs.
 
-use std::time::Duration;
+use std::{sync::Once, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use jiff::{Timestamp, tz::TimeZone};
@@ -65,24 +65,44 @@ async fn interrupted() -> std::io::Result<()> {
     }
 }
 
-pub const RESTART: &str = "After all runs finish, run `maa daemon restart` for the service or restart `maa daemon serve` manually.";
+const RESTART: &str = "After all runs finish, run `maa daemon restart` for the service or restart `maa daemon serve` manually.";
 
 /// Only the absence of a daemon allows a command to run locally.
 pub async fn connect(app: &AppContext) -> Result<Option<Client>> {
-    match Client::connect(app.dirs().state(), NAME).await {
-        Ok(Some(client)) => {
-            if client.server() != NAME {
-                warn!(
-                    "Using daemon {} with client {NAME}. {RESTART}",
-                    client.server()
-                );
-            }
-            Ok(Some(client))
-        }
-        Ok(None) => Ok(None),
+    match handshake(app).await {
+        Ok(client) => Ok(client),
         Err(error @ ClientError::ProtocolMismatch { .. }) => bail!("{error}. {RESTART}"),
         Err(error) => Err(error).context("Failed to connect to the daemon"),
     }
+}
+
+/// Warns if a daemon of another version is running.
+///
+/// The short timeout keeps a stuck daemon from delaying commands that do not need it.
+pub fn check_version(app: &AppContext) {
+    let _ = worker::block_on(async {
+        if let Ok(Err(error @ ClientError::ProtocolMismatch { .. })) =
+            tokio::time::timeout(Duration::from_millis(250), handshake(app)).await
+        {
+            warn!("{error}. {RESTART}");
+        }
+    });
+}
+
+async fn handshake(app: &AppContext) -> Result<Option<Client>, ClientError> {
+    let client = Client::connect(app.dirs().state(), NAME).await?;
+    if let Some(client) = &client
+        && client.server() != NAME
+    {
+        static WARNING: Once = Once::new();
+        WARNING.call_once(|| {
+            warn!(
+                "Using daemon {} with client {NAME}. {RESTART}",
+                client.server()
+            );
+        });
+    }
+    Ok(client)
 }
 
 async fn require_daemon(app: &AppContext) -> Result<Client> {

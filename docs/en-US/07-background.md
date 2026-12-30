@@ -118,7 +118,7 @@ On Windows, stopping or restarting the service immediately terminates running ta
 
 ### After updating maa-cli
 
-After a successful update, `maa self update` reminds you to restart the background service if you use it. The update doesn't restart the service or interrupt running tasks.
+The first time you run maa-cli in a terminal after an update, it reminds you to restart the background service if it's still running another version. The update doesn't restart the service or interrupt running tasks.
 
 The next time maa-cli connects, it warns you if the versions differ but the protocol is compatible, then continues using the service. If the protocol is incompatible, the command fails without running the task locally. Even if the connection succeeds, the old service may fail to start a task if it can't communicate with the new Worker.
 

@@ -344,7 +344,7 @@ Daemon 收到第一个中断或终止信号后，不再接受提交和直接操�
 - `install`、`start` 和 `restart` 启动服务后等待 Daemon 可以使用。`stop`、`restart` 和 `uninstall` 停止服务后等待 Daemon 退出。不属于服务的 Daemon 正在运行时，`install`、`stop`、`restart` 和 `uninstall` 报错。
 - systemd 和 launchd 的服务使用安装时的 `PATH`、代理、`MAA_*`、`XDG_*_HOME`、`ANDROID_HOME` 和 `ANDROID_*_HOME`。任务计划程序不能保存变量，服务使用登录时的环境。
 - systemd 和 launchd 停止服务时发送终止信号，等待 Daemon 退出的时限分别为 120 秒和 60 秒。任务计划程序立即结束 Daemon，正在执行的运行没有结局。
-- `maa self update` 替换程序成功后只输出提醒，不连接 Daemon。使用服务的用户可在所有运行结束后执行 `maa daemon restart`，前台运行的用户可自行停止并重新执行 `maa daemon serve`。
+- `maa self update` 不连接 Daemon。新版本首次在终端运行时，如果正在运行的 Daemon 是其他版本，则输出警告，不重启它。使用服务的用户可在所有运行结束后执行 `maa daemon restart`，前台运行的用户可自行停止并重新执行 `maa daemon serve`。
 
 ## 10. 使用者的责任
 

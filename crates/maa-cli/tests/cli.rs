@@ -82,6 +82,32 @@ fn touch(path: &Path) {
     fs::write(path, "").unwrap();
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn notice_is_shown_once_in_a_terminal() {
+    let sandbox = Sandbox::new();
+    let maa = sandbox.command(&["dir", "config"]);
+    // Runs the program in a pseudo-terminal.
+    let in_terminal = || {
+        let mut script = Command::new("script");
+        script.args(["-q", "/dev/null"]).arg(maa.get_program());
+        script.args(maa.get_args()).stdin(Stdio::null());
+        for (name, value) in maa.get_envs() {
+            script.env(name, value.unwrap());
+        }
+        let output = script.output().unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+
+    let output = sandbox.command(&["dir", "config"]).output().unwrap();
+    assert!(output.stderr.is_empty());
+    assert!(in_terminal().contains("Welcome to maa-cli!"));
+    assert!(!in_terminal().contains("Welcome"));
+    fs::write(sandbox.dir("state/last-version"), "0.1.0").unwrap();
+    assert!(in_terminal().contains("maa-cli has been updated from 0.1 to"));
+}
+
 #[test]
 fn dir() {
     let sandbox = Sandbox::new();

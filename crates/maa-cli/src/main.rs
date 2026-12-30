@@ -16,6 +16,7 @@ mod context;
 mod daemon;
 mod installer;
 mod legacy;
+mod notice;
 mod run;
 mod service;
 mod tasks;
@@ -50,14 +51,16 @@ fn main() -> Result<()> {
     }
 
     let cli = Cli::parse();
-
-    let dirs = dirs::Dirs::default();
+    let cx = &AppContext::new(dirs::Dirs::default(), cli.batch);
+    // Users of 0.7 need the link to the migration guide before the error about their configuration.
+    let updated = notice::show(cx).unwrap_or(false);
     if needs_config(&cli.command) {
-        check_config(&dirs)?;
+        check_config(cx.dirs())?;
     }
     cli.log.init_logger(Level::Info)?;
-
-    let cx = &AppContext::new(dirs, cli.batch);
+    if updated && !matches!(cli.command, Command::Daemon(_)) {
+        daemon::check_version(cx);
+    }
 
     match cli.command {
         #[cfg(feature = "core_installer")]
