@@ -179,15 +179,8 @@ pub(crate) fn task_file(app: &AppContext, path: &Path) -> PathBuf {
 }
 
 fn migration_guide() -> String {
-    let version = &*crate::state::CLI_VERSION;
-    let tag = if version.pre.starts_with("nightly.") {
-        "nightly".to_owned()
-    } else {
-        format!("v{version}")
-    };
-    format!(
-        "https://github.com/MaaAssistantArknights/maa-cli/blob/{tag}/docs/en-US/09-migration.md#migrate-v1-files"
-    )
+    let docs = crate::state::docs_url(&crate::state::CLI_VERSION);
+    format!("{docs}/09-migration.md#migrate-v1-files")
 }
 
 /// Runs a task file, which must have the same version as the profile.

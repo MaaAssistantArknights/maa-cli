@@ -9,6 +9,15 @@ pub const CLI_VERSION_STR: &str = env!("MAA_VERSION");
 pub static CLI_VERSION: LazyLock<Version> =
     LazyLock::new(|| Version::parse(CLI_VERSION_STR).expect("CLI version string should be valid"));
 
+pub fn docs_url(version: &Version) -> String {
+    let tag = if version.pre.starts_with("nightly.") {
+        "nightly".to_owned()
+    } else {
+        format!("v{version}")
+    };
+    format!("{}/blob/{tag}/docs/en-US", env!("CARGO_PKG_REPOSITORY"))
+}
+
 /// Uses system certificates except on Android, where only apps can access them.
 pub fn http_client(https_only: bool) -> anyhow::Result<reqwest::Client> {
     let builder = reqwest::Client::builder()

@@ -120,10 +120,6 @@ pub async fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<(
         // Perform self-replacement
         self_replace::self_replace(&tmp_exe).context("Failed to replace maa-cli binary")?;
         println!("Installed maa-cli v{version}");
-        println!(
-            "If you use the daemon, restart it to use the new version. {}",
-            crate::daemon::RESTART
-        );
     }
 
     Ok(())
