@@ -65,27 +65,6 @@
 | 从 Mirror酱 下载资源 | [CDK 的来源](08-update.md#mirror酱)和下载额度 |
 | 下载活动信息或紧急修复文件 | [`hot_update.api_url`](08-update.md#活动信息) |
 
-## 在 macOS 上使用 `~/.config/maa` 作为配置目录
-
-macOS 上的默认配置目录是 `~/Library/Application Support/com.loong.maa/config`。可通过 `maa dir config` 查看当前路径。更改路径不会自动迁移文件，已有配置需先复制到 `~/.config/maa`。
-
-| 适用范围 | 设置 |
-| --- | --- |
-| 仅更改 maa-cli 的配置目录 | `export MAA_CONFIG_DIR="$HOME/.config/maa"` |
-| 同时更改遵循 XDG 约定的程序的配置根目录 | `export XDG_CONFIG_HOME="$HOME/.config"`，maa-cli 自动查找其中的 `maa` 子目录 |
-
-两项同时设置时，`MAA_CONFIG_DIR` 优先。要让新开的终端沿用该设置，可将对应的 `export` 命令写入 shell 启动文件。
-
-不依赖环境变量时，也可在默认位置创建符号链接。先确认 `maa dir config` 显示的是默认路径，并将该位置已有的配置目录移走。以下命令会在目标路径已有文件、目录或链接时跳过创建，避免把链接建在已有目录内。
-
-```bash
-config="$(maa dir config)"
-if [ ! -e "$config" ] && [ ! -L "$config" ]; then
-    mkdir -p "$HOME/.config/maa" "$(dirname "$config")"
-    ln -s "$HOME/.config/maa" "$config"
-fi
-```
-
 ## 反馈问题
 
 游戏画面识别错误、游戏更新后任务卡住等问题请在 [MAA 仓库][maa-issues]反馈。命令、配置、安装和更新相关问题请在 [maa-cli 仓库][issues]反馈。

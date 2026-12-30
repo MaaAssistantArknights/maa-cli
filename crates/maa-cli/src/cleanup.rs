@@ -1,5 +1,4 @@
 use std::{
-    borrow::Cow,
     fs::{DirEntry, read_dir},
     path::{Path, PathBuf},
 };
@@ -16,8 +15,15 @@ use crate::{
 };
 
 pub trait PathProvider {
-    /// Path to a directory to be cleaned up
-    fn target_dir<'a>(&'a self, dirs: &'a Dirs) -> Cow<'a, Path>;
+    /// Returns the paths to remove after confirmation.
+    fn paths(&self, dirs: &Dirs) -> Vec<PathBuf>;
+
+    fn paths_in(&self, dir: &Path, dirs: &Dirs) -> Vec<PathBuf> {
+        entries(dir)
+            .filter(|entry| self.should_delete(entry) && !self.should_keep(entry, dirs))
+            .map(|entry| entry.path())
+            .collect()
+    }
 
     /// Name of a directory to be cleaned up as well in the state directory of every device
     fn device_dir(&self) -> Option<&'static str> {
@@ -70,12 +76,12 @@ pub enum CleanupTarget {
 use CleanupTarget::*;
 
 impl PathProvider for CleanupTarget {
-    fn target_dir<'a>(&'a self, dirs: &'a Dirs) -> Cow<'a, Path> {
+    fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
         match *self {
-            CliCache => dirs.cache().into(),
-            CoreCache => join!(dirs.state(), "cache").into(),
-            Debug | Log => dirs.log().into(),
-            OldInstall => dirs.data().into(),
+            CliCache => self.paths_in(dirs.cache(), dirs),
+            CoreCache => self.paths_in(&dirs.state().join("cache"), dirs),
+            Debug | Log => self.paths_in(dirs.log(), dirs),
+            OldInstall => installer::replaced_dirs(dirs),
         }
     }
 
@@ -105,14 +111,11 @@ impl PathProvider for CleanupTarget {
         }
     }
 
+    #[cfg(feature = "core_installer")]
     fn should_keep(&self, entry: &DirEntry, dirs: &Dirs) -> bool {
-        match self {
-            #[cfg(feature = "core_installer")]
-            CliCache => installer::maa_core::installed_package(dirs)
-                .is_some_and(|name| entry.file_name() == *name),
-            OldInstall => !installer::replaced_dirs(dirs).contains(&entry.path()),
-            _ => false,
-        }
+        matches!(self, CliCache)
+            && installer::maa_core::installed_package(dirs)
+                .is_some_and(|name| entry.file_name() == *name)
     }
 }
 
@@ -157,14 +160,11 @@ where
 {
     let mut paths = Vec::new();
     for target in targets {
-        let mut target_dirs = vec![target.target_dir(dirs).into_owned()];
+        paths.extend(target.paths(dirs));
         if let Some(name) = target.device_dir() {
-            target_dirs.extend(devices.iter().map(|(dir, _)| dir.join(name)));
-        }
-        for dir in target_dirs {
-            let entries = entries(&dir)
-                .filter(|entry| target.should_delete(entry) && !target.should_keep(entry, dirs));
-            paths.extend(entries.map(|entry| entry.path()));
+            for (dir, _) in devices {
+                paths.extend(target.paths_in(&dir.join(name), dirs));
+            }
         }
     }
     paths
@@ -252,14 +252,22 @@ mod tests {
         use super::*;
 
         #[test]
-        fn target_dir() {
-            let cx = AppContext::for_test_at(Path::new("test"));
+        fn target_paths() {
+            let tmp = tempfile::tempdir().unwrap();
+            let cx = AppContext::for_test_at(tmp.path());
             let dirs = cx.dirs();
-            assert_eq!(CliCache.target_dir(dirs), dirs.cache());
-            assert_eq!(CoreCache.target_dir(dirs), join!(dirs.state(), "cache"));
-            assert_eq!(Debug.target_dir(dirs), dirs.log());
-            assert_eq!(Log.target_dir(dirs), dirs.log());
-            assert_eq!(OldInstall.target_dir(dirs), dirs.data());
+            for (target, dir) in [
+                (CliCache, dirs.cache()),
+                (CoreCache, &dirs.state().join("cache")),
+                (Debug, dirs.log()),
+                (Log, dirs.log()),
+            ] {
+                dir.ensure().unwrap();
+                let file = dir.join("asst.log");
+                std::fs::write(&file, "").unwrap();
+                assert_eq!(target.paths(dirs), [file]);
+            }
+            assert!(OldInstall.paths(dirs).is_empty());
         }
 
         fn create_target_entry(dir: &Path, name: &str) -> Result<DirEntry> {
@@ -353,16 +361,16 @@ mod tests {
         use maa_str_ext::ToUtf8String;
 
         impl PathProvider for All {
-            fn target_dir<'a>(&'a self, _dirs: &'a Dirs) -> Cow<'a, Path> {
-                join!(temp_dir(), "maa-cli-test-cleanup").into()
+            fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
+                self.paths_in(&join!(temp_dir(), "maa-cli-test-cleanup"), dirs)
             }
         }
 
         struct BlackList(Vec<&'static str>);
 
         impl PathProvider for BlackList {
-            fn target_dir<'a>(&'a self, _dirs: &'a Dirs) -> Cow<'a, Path> {
-                join!(temp_dir(), "maa-cli-test-cleanup").into()
+            fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
+                self.paths_in(&join!(temp_dir(), "maa-cli-test-cleanup"), dirs)
             }
 
             fn should_delete(&self, entry: &DirEntry) -> bool {
@@ -376,8 +384,8 @@ mod tests {
         struct WhiteList(Vec<&'static str>);
 
         impl PathProvider for WhiteList {
-            fn target_dir<'a>(&'a self, _dirs: &'a Dirs) -> Cow<'a, Path> {
-                join!(temp_dir(), "maa-cli-test-cleanup").into()
+            fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
+                self.paths_in(&join!(temp_dir(), "maa-cli-test-cleanup"), dirs)
             }
 
             fn should_keep(&self, entry: &DirEntry, _dirs: &Dirs) -> bool {
@@ -436,8 +444,8 @@ mod tests {
         struct Missing(PathBuf);
 
         impl PathProvider for Missing {
-            fn target_dir<'a>(&'a self, _dirs: &'a Dirs) -> Cow<'a, Path> {
-                self.0.as_path().into()
+            fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
+                self.paths_in(&self.0, dirs)
             }
         }
 

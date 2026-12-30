@@ -60,29 +60,6 @@ maa hot-update
 
 로그에 GitHub에 연결할 수 없다고 표시되면 [프록시를 설정하거나 다운로드 출처를 변경](08-update.md#다운로드-속도가-느릴-때)한 뒤 기존 명령을 다시 실행하세요.
 
-## macOS에서 `~/.config/maa`를 설정 디렉터리로 사용하기
-
-macOS 기본 설정 디렉터리는 `~/Library/Application Support/com.loong.maa/config`입니다. 기존 설정이 있으면 먼저 원래 디렉터리의 파일을 `~/.config/maa`로 옮기고 다음 중 한 가지 방법을 선택하세요.
-
-**maa-cli의 설정 디렉터리만 변경**하려면 `MAA_CONFIG_DIR`을 설정하세요.
-
-```bash
-export MAA_CONFIG_DIR="$HOME/.config/maa"
-```
-
-**XDG 규약을 따르는 프로그램이 `~/.config`를 함께 사용**하도록 하려면 `XDG_CONFIG_HOME`을 설정하세요. maa-cli는 이 디렉터리 아래의 `maa` 하위 디렉터리를 찾습니다.
-
-```bash
-export XDG_CONFIG_HOME="$HOME/.config"
-```
-
-**환경 변수를 변경하지 않으려면** 기본 디렉터리가 `~/.config/maa`를 가리키도록 심볼릭 링크를 만드세요. 먼저 `maa dir config`로 현재 기본 경로를 사용 중인지 확인하세요. 해당 경로에 디렉터리가 이미 있다면 그 안에 같은 이름의 링크가 생성되지 않도록 먼저 다른 곳으로 옮기세요.
-
-```bash
-mkdir -p "$HOME/.config/maa" "$(dirname "$(maa dir config)")"
-ln -s "$HOME/.config/maa" "$(maa dir config)"
-```
-
 ## 문제 제보
 
 - 게임 화면 인식 오류, 게임 업데이트 후 작업이 멈추는 현상 등은 [MAA 저장소][maa-issues]에 제보하세요.

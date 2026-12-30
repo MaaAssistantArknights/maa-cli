@@ -108,7 +108,7 @@ impl Service {
     fn named(name: &str, unit_type: &str) -> Result<Self> {
         let (name, manager) = match env::consts::OS {
             "macos" => {
-                let label = format!("com.loong.maa.{name}");
+                let label = format!("plus.maa.cli.{name}");
                 let domain = format!("gui/{}", checked("id", &["-u"])?);
                 let plist = agents().join(format!("{label}.plist"));
                 (label, Launchd { domain, plist })
@@ -345,7 +345,7 @@ fn linger_disabled() -> bool {
 /// Panics if a path needs the home directory and it cannot be determined.
 pub fn schedules() -> Result<Vec<String>> {
     let (dir, prefix, suffix) = match env::consts::OS {
-        "macos" => (agents(), "com.loong.maa.schedule-", ".plist"),
+        "macos" => (agents(), "plus.maa.cli.schedule-", ".plist"),
         "linux" => (units(), "maa-schedule-", ".timer"),
         "windows" => {
             // schtasks does not specify its output encoding. Request UTF-8 explicitly.
@@ -656,8 +656,8 @@ mod tests {
     #[test]
     fn launch_agent() {
         let mut def = definition();
-        let plist = agent(&def, "com.loong.maa.test", Trigger::Login);
-        assert!(plist.contains("<key>Label</key><string>com.loong.maa.test</string>"));
+        let plist = agent(&def, "plus.maa.cli.test", Trigger::Login);
+        assert!(plist.contains("<key>Label</key><string>plus.maa.cli.test</string>"));
         assert!(plist.contains("<string>/a &amp; b/100%/maa</string>\n<string>run</string>"));
         assert!(plist.contains(r#"<key>PATH</key><string>/a &amp; b:\"100%"</string>"#));
         assert!(plist.contains("<key>RunAtLoad</key><true/>"));
@@ -717,7 +717,7 @@ mod tests {
     fn daily_agent() {
         let def = definition();
         let times = [time(4, 30, 0, 0), time(16, 30, 0, 0)];
-        let plist = agent(&def, "com.loong.maa.schedule-test", Trigger::Daily(&times));
+        let plist = agent(&def, "plus.maa.cli.schedule-test", Trigger::Daily(&times));
         assert!(!plist.contains("KeepAlive"));
         assert!(!plist.contains("RunAtLoad"));
         assert!(plist.contains("<key>StartCalendarInterval</key>"));

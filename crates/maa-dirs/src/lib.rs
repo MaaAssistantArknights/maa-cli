@@ -9,7 +9,6 @@ use std::{
     sync::LazyLock,
 };
 
-use directories::ProjectDirs;
 use dunce::canonicalize;
 
 pub const MAA_CLI_NAME: &str = "maa";
@@ -97,43 +96,21 @@ fn dir_from_env(v: impl VarOs + Copy, maa_env: &str, xdg_env: &str) -> Option<Pa
         .map(|dir| std::path::absolute(dir).expect("Failed to resolve directory override"))
 }
 
-/// Get the data directory.
-fn get_data_dir(v: impl VarOs + Copy, proj: Option<&ProjectDirs>) -> PathBuf {
-    dir_from_env(v, "MAA_DATA_DIR", "XDG_DATA_HOME")
-        .or_else(|| proj.map(|dirs| dirs.data_dir().into()))
-        .expect("Failed to get data directory!")
-}
-
-/// Get the state directory.
-fn get_state_dir(v: impl VarOs + Copy, proj: Option<&ProjectDirs>) -> PathBuf {
-    dir_from_env(v, "MAA_STATE_DIR", "XDG_STATE_HOME")
-        .or_else(|| proj.map(|dirs| dirs.state_dir().unwrap_or_else(|| dirs.data_dir()).into()))
-        .expect("Failed to get state directory!")
-}
-
-/// Get the cache directory.
-fn get_cache_dir(v: impl VarOs + Copy, proj: Option<&ProjectDirs>) -> PathBuf {
-    dir_from_env(v, "MAA_CACHE_DIR", "XDG_CACHE_HOME")
-        .or_else(|| proj.map(|dirs| dirs.cache_dir().into()))
-        .expect("Failed to get cache directory!")
-}
-
-/// Get the config directory.
-fn get_config_dir(v: impl VarOs + Copy, proj: Option<&ProjectDirs>) -> PathBuf {
-    dir_from_env(v, "MAA_CONFIG_DIR", "XDG_CONFIG_HOME")
-        .or_else(|| {
-            proj.map(|dirs| {
-                if cfg!(target_os = "macos") {
-                    dirs.config_dir().join("config")
-                } else {
-                    dirs.config_dir().into()
-                }
-            })
-        })
-        .expect("Failed to get config directory!")
+#[cfg(windows)]
+fn app_data(v: impl VarOs, key: &str, fallback: &str) -> PathBuf {
+    v.var_os(key)
+        .filter(|value| !value.is_empty())
+        .map(|path| std::path::absolute(path).expect("Failed to resolve AppData directory"))
+        .unwrap_or_else(|| home().join("AppData").join(fallback))
 }
 
 pub struct Dirs {
+    /// Previous default data directory when no override is in use.
+    pub old_data: Option<PathBuf>,
+    /// Previous default config directory when no override is in use.
+    pub old_config: Option<PathBuf>,
+    /// Previous default cache directory when no override is in use.
+    pub old_cache: Option<PathBuf>,
     exe: Option<PathBuf>,
     data: PathBuf,
     config: PathBuf,
@@ -147,24 +124,61 @@ pub struct Dirs {
 
 impl Default for Dirs {
     fn default() -> Self {
-        Self::new(ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION).as_ref())
+        Self {
+            exe: std::env::current_exe().ok(),
+            ..Self::new_inner(EnvVarOs)
+        }
     }
 }
 
 impl Dirs {
-    fn new(proj: Option<&ProjectDirs>) -> Self {
-        Self {
-            exe: std::env::current_exe().ok(),
-            ..Self::new_inner(proj, EnvVarOs)
-        }
-    }
+    fn new_inner(v: impl VarOs + Copy) -> Self {
+        let data = dir_from_env(v, "MAA_DATA_DIR", "XDG_DATA_HOME");
+        let config = dir_from_env(v, "MAA_CONFIG_DIR", "XDG_CONFIG_HOME");
+        let cache = dir_from_env(v, "MAA_CACHE_DIR", "XDG_CACHE_HOME");
+        let state = dir_from_env(v, "MAA_STATE_DIR", "XDG_STATE_HOME");
 
-    fn new_inner(proj: Option<&ProjectDirs>, v: impl VarOs + Copy) -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            let support = || home().join("Library/Application Support");
+            let caches = || home().join("Library/Caches");
+            let default_data = || support().join("plus.maa.cli");
+            Self {
+                old_data: data.is_none().then(|| support().join("com.loong.maa")),
+                old_config: config
+                    .is_none()
+                    .then(|| support().join("com.loong.maa/config")),
+                old_cache: cache.is_none().then(|| caches().join("com.loong.maa")),
+                ..Self::from_roots(
+                    data.unwrap_or_else(default_data),
+                    config.unwrap_or_else(|| home().join(".config/maa")),
+                    cache.unwrap_or_else(|| caches().join("plus.maa.cli")),
+                    state.unwrap_or_else(default_data),
+                )
+            }
+        }
+        #[cfg(windows)]
+        {
+            let local = || app_data(v, "LOCALAPPDATA", "Local");
+            let old = || app_data(v, "APPDATA", "Roaming").join(r"loong\maa");
+            Self {
+                old_data: data.is_none().then(|| old().join("data")),
+                old_config: config.is_none().then(|| old().join("config")),
+                old_cache: cache.is_none().then(|| local().join(r"loong\maa\cache")),
+                ..Self::from_roots(
+                    data.unwrap_or_else(|| local().join(r"maa\data")),
+                    config.unwrap_or_else(|| local().join(r"maa\config")),
+                    cache.unwrap_or_else(|| local().join(r"maa\cache")),
+                    state.unwrap_or_else(|| local().join(r"maa\state")),
+                )
+            }
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         Self::from_roots(
-            get_data_dir(v, proj),
-            get_config_dir(v, proj),
-            get_cache_dir(v, proj),
-            get_state_dir(v, proj),
+            data.unwrap_or_else(|| home().join(".local/share/maa")),
+            config.unwrap_or_else(|| home().join(".config/maa")),
+            cache.unwrap_or_else(|| home().join(".cache/maa")),
+            state.unwrap_or_else(|| home().join(".local/state/maa")),
         )
     }
 
@@ -179,6 +193,9 @@ impl Dirs {
         state_dir: PathBuf,
     ) -> Self {
         Self {
+            old_data: None,
+            old_config: None,
+            old_cache: None,
             exe: None,
             copilot: cache_dir.join("copilot"),
             config: config_dir,
@@ -300,10 +317,6 @@ impl Dirs {
     }
 }
 
-const QUALIFIER: &str = "com";
-const ORGANIZATION: &str = "loong";
-const APPLICATION: &str = "maa";
-
 static DIRS: LazyLock<Dirs> = LazyLock::new(Dirs::default);
 
 pub fn data() -> &'static Path {
@@ -352,10 +365,10 @@ pub fn log() -> &'static Path {
 
 fn home() -> &'static Path {
     static HOME: LazyLock<PathBuf> = LazyLock::new(|| {
-        directories::BaseDirs::new()
+        std::env::home_dir()
+            .filter(|path| !path.as_os_str().is_empty())
+            .map(|path| std::path::absolute(path).expect("Failed to resolve home directory"))
             .expect("Failed to get home directory")
-            .home_dir()
-            .to_path_buf()
     });
 
     HOME.as_ref()
@@ -536,11 +549,11 @@ mod tests {
             {
                 assert_eq!(
                     data(),
-                    home.join("Library/Application Support/com.loong.maa")
+                    home.join("Library/Application Support/plus.maa.cli")
                 );
                 assert_eq!(state(), data());
-                assert_eq!(cache(), home.join("Library/Caches/com.loong.maa"));
-                assert_eq!(config(), data().join("config"));
+                assert_eq!(cache(), home.join("Library/Caches/plus.maa.cli"));
+                assert_eq!(config(), home.join(".config/maa"));
             }
 
             #[cfg(target_os = "linux")]
@@ -553,10 +566,20 @@ mod tests {
 
             #[cfg(target_os = "windows")]
             {
-                assert_eq!(data(), home.join("AppData\\Roaming\\loong\\maa\\data"));
-                assert_eq!(state(), home.join("AppData\\Roaming\\loong\\maa\\data"));
-                assert_eq!(cache(), home.join("AppData\\Local\\loong\\maa\\cache"));
-                assert_eq!(config(), home.join("AppData\\Roaming\\loong\\maa\\config"));
+                let local = app_data(EnvVarOs, "LOCALAPPDATA", "Local");
+                assert_eq!(data(), local.join("maa/data"));
+                assert_eq!(state(), local.join("maa/state"));
+                assert_eq!(cache(), local.join("maa/cache"));
+                assert_eq!(config(), local.join("maa/config"));
+                let mock = MockVarOs::new()
+                    .with_var("LOCALAPPDATA", "")
+                    .with_var("APPDATA", "");
+                let dirs = Dirs::new_inner(&mock);
+                assert_eq!(dirs.config(), home.join("AppData/Local/maa/config"));
+                assert_eq!(
+                    dirs.old_config,
+                    Some(home.join("AppData/Roaming/loong/maa/config"))
+                );
             }
 
             assert_eq!(activity(), cache().join("StageActivityV2.json"));
@@ -565,14 +588,11 @@ mod tests {
             assert_eq!(log(), state().join("debug"));
         }
 
-        static PROJECT: LazyLock<Option<ProjectDirs>> =
-            LazyLock::new(|| ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION));
-
         #[test]
         fn data_dir() {
             for (key, root) in [("XDG_DATA_HOME", "xdg/maa"), ("MAA_DATA_DIR", "xdg")] {
                 let mock = MockVarOs::new().with_var(key, "xdg");
-                let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+                let dirs = Dirs::new_inner(&mock);
                 let root = std::env::current_dir().unwrap().join(root);
                 assert_eq!(dirs.data(), root);
             }
@@ -584,11 +604,11 @@ mod tests {
             let mock = MockVarOs::new()
                 .with_var("MAA_DATA_DIR", "")
                 .with_var("XDG_DATA_HOME", "/xdg");
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+            let dirs = Dirs::new_inner(&mock);
             assert_eq!(dirs.data(), std::path::absolute("/xdg/maa").unwrap());
 
             // Empty variables should behave the same as unset variables.
-            let expected = Dirs::new_inner(PROJECT.as_ref(), &MockVarOs::new());
+            let expected = Dirs::new_inner(&MockVarOs::new());
             let mock = MockVarOs::from(vec![
                 ("MAA_DATA_DIR", ""),
                 ("XDG_DATA_HOME", ""),
@@ -599,7 +619,7 @@ mod tests {
                 ("MAA_CONFIG_DIR", ""),
                 ("XDG_CONFIG_HOME", ""),
             ]);
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+            let dirs = Dirs::new_inner(&mock);
 
             assert_eq!(dirs.data(), expected.data());
             assert_eq!(dirs.state(), expected.state());
@@ -613,13 +633,16 @@ mod tests {
 
             // Make sure library and resource are not found
             let mut dirs = Dirs::new_inner(
-                PROJECT.as_ref(),
                 &MockVarOs::new()
                     .with_var("XDG_DATA_HOME", "/xdg")
                     .with_var("XDG_CACHE_HOME", "/xdg")
                     .with_var("XDG_STATE_HOME", "/xdg")
                     .with_var("XDG_CONFIG_HOME", "/xdg"),
             );
+
+            assert!(dirs.old_config.is_none());
+            assert!(dirs.old_data.is_none());
+            assert!(dirs.old_cache.is_none());
 
             // Test flat directory structure, common in Windows
             // maa in the root
@@ -766,13 +789,13 @@ mod tests {
         fn state_dir() {
             // Test with XDG_STATE_HOME set
             let mock = MockVarOs::new().with_var("XDG_STATE_HOME", "/xdg");
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+            let dirs = Dirs::new_inner(&mock);
             assert_eq!(dirs.state(), std::path::absolute("/xdg/maa").unwrap());
             assert_eq!(dirs.log(), std::path::absolute("/xdg/maa/debug").unwrap());
 
             // Test with MAA_STATE_DIR set
             let mock = MockVarOs::new().with_var("MAA_STATE_DIR", "/maa");
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+            let dirs = Dirs::new_inner(&mock);
             assert_eq!(dirs.state(), std::path::absolute("/maa").unwrap());
             assert_eq!(dirs.log(), std::path::absolute("/maa/debug").unwrap());
         }
@@ -781,7 +804,7 @@ mod tests {
         fn cache_dir() {
             // Test with XDG_CACHE_HOME set
             let mock = MockVarOs::new().with_var("XDG_CACHE_HOME", "/xdg");
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+            let dirs = Dirs::new_inner(&mock);
             assert_eq!(dirs.cache(), std::path::absolute("/xdg/maa").unwrap());
             assert_eq!(
                 dirs.copilot(),
@@ -798,7 +821,7 @@ mod tests {
 
             // Test with MAA_CACHE_DIR set
             let mock = MockVarOs::new().with_var("MAA_CACHE_DIR", "/maa");
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+            let dirs = Dirs::new_inner(&mock);
             assert_eq!(dirs.cache(), std::path::absolute("/maa").unwrap());
             assert_eq!(dirs.copilot(), std::path::absolute("/maa/copilot").unwrap());
             assert_eq!(
@@ -815,12 +838,12 @@ mod tests {
         fn config_dir() {
             // Test with XDG_CONFIG_HOME set
             let mock = MockVarOs::new().with_var("XDG_CONFIG_HOME", "/xdg");
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+            let dirs = Dirs::new_inner(&mock);
             assert_eq!(dirs.config(), std::path::absolute("/xdg/maa").unwrap());
 
             // Test with MAA_CONFIG_DIR set
             let mock = MockVarOs::new().with_var("MAA_CONFIG_DIR", "/maa");
-            let dirs = Dirs::new_inner(PROJECT.as_ref(), &mock);
+            let dirs = Dirs::new_inner(&mock);
             assert_eq!(dirs.config(), std::path::absolute("/maa").unwrap());
         }
     }

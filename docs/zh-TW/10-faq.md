@@ -60,29 +60,6 @@ maa hot-update
 
 如果日誌顯示無法連線 GitHub，可以[設定代理伺服器或更換下載來源](08-update.md#下載較慢)，再重試原指令。
 
-## 在 macOS 上使用 `~/.config/maa` 作為設定目錄
-
-macOS 的預設設定目錄是 `~/Library/Application Support/com.loong.maa/config`。如果已有設定，先把原目錄中的檔案移轉到 `~/.config/maa`，再選擇以下一種方式。
-
-**只更改 maa-cli 的設定目錄**，設定 `MAA_CONFIG_DIR`：
-
-```bash
-export MAA_CONFIG_DIR="$HOME/.config/maa"
-```
-
-**讓遵循 XDG 約定的程式共用 `~/.config`**，設定 `XDG_CONFIG_HOME`。maa-cli 會在這個目錄下尋找 `maa` 子目錄：
-
-```bash
-export XDG_CONFIG_HOME="$HOME/.config"
-```
-
-**不修改環境變數**，可以讓預設目錄指向 `~/.config/maa`。先用 `maa dir config` 確認目前使用的是預設路徑。如果該路徑已有目錄，請先將它移走，避免在目錄內建立同名連結。
-
-```bash
-mkdir -p "$HOME/.config/maa" "$(dirname "$(maa dir config)")"
-ln -s "$HOME/.config/maa" "$(maa dir config)"
-```
-
 ## 回報問題
 
 - 遊戲畫面辨識錯誤、遊戲更新後任務卡住等問題，請到 [MAA 儲存庫][maa-issues]回報。

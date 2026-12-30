@@ -51,9 +51,13 @@ fn main() -> Result<()> {
 
     let cli = Cli::parse();
 
+    let dirs = dirs::Dirs::default();
+    if needs_config(&cli.command) {
+        check_config(&dirs)?;
+    }
     cli.log.init_logger(Level::Info)?;
 
-    let cx = &AppContext::new(dirs::Dirs::default(), cli.batch);
+    let cx = &AppContext::new(dirs, cli.batch);
 
     match cli.command {
         #[cfg(feature = "core_installer")]
@@ -176,4 +180,59 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn needs_config(command: &Command) -> bool {
+    use command::{DaemonCommand, ScheduleCommand, ServiceCommand};
+
+    !matches!(
+        command,
+        Command::Dir { .. }
+            | Command::Version { .. }
+            | Command::Complete { .. }
+            | Command::Mangen { .. }
+            | Command::Activity { .. }
+            | Command::Remainder { .. }
+            | Command::Cleanup { .. }
+            | Command::Convert { .. }
+            | Command::Ps
+            | Command::Watch { .. }
+            | Command::Cancel { .. }
+            | Command::Daemon(DaemonCommand::Service(
+                ServiceCommand::Status | ServiceCommand::Stop | ServiceCommand::Uninstall
+            ))
+            | Command::Schedule(ScheduleCommand::List | ScheduleCommand::Remove { .. })
+    )
+}
+
+fn check_config(dirs: &dirs::Dirs) -> Result<()> {
+    use maa_str_ext::ToUtf8String;
+
+    let Some(old) = &dirs.old_config else {
+        return Ok(());
+    };
+    let new = dirs.config();
+    if new.try_exists()? || !old.is_dir() {
+        return Ok(());
+    }
+    let quote = |path: &std::path::Path| -> Result<String> {
+        let path = path.to_utf8_string()?;
+        Ok(if cfg!(windows) {
+            path.replace('\'', "''")
+        } else {
+            path.replace('\'', "'\\''")
+        })
+    };
+    let (old, new) = (quote(old)?, quote(new)?);
+    if cfg!(windows) {
+        anyhow::bail!(
+            "The default configuration directory has changed. Copy your configuration in PowerShell:\n\
+            [System.IO.Directory]::CreateDirectory('{new}')\n\
+            Get-ChildItem -LiteralPath '{old}' -Force | Copy-Item -Destination '{new}' -Recurse -Force"
+        );
+    }
+    anyhow::bail!(
+        "The default configuration directory has changed. Copy your configuration:\n\
+        mkdir -p '{new}'\ncp -R '{old}/.' '{new}'"
+    );
 }
