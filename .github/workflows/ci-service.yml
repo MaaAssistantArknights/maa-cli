@@ -97,7 +97,7 @@ jobs:
         run: |
           set -x
           bin="$RUNNER_TEMP/bin"
-          mkdir -p "$bin/data/resource"
+          mkdir -p "$bin/resource"
           MAA_VERSION=0.0.0-test cargo build --locked --package maa-cli
           mv "$bin/$EXE" "$bin/old-$EXE"
           cp "target/debug/$EXE" "$bin/$EXE"
