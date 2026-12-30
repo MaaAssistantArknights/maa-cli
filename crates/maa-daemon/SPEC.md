@@ -65,6 +65,12 @@ enum WhenBusy {
 
 `WhenBusy::Fail` 用于依赖当前游戏画面的命令，例如 `maa fight`：排队结束时，画面和账号可能已经改变。
 
+### 任务参数与上报
+
+从协议 3 开始，`run.submit` 的每个任务只携带已确定的任务参数。客户端先处理 `enable`，从计划中省略禁用的任务。执行器根据 `device.client_type` 确定游戏客户端和服务器。任务参数中出现 `enable`、`client_type`、`server` 或上报设置时，Daemon 返回 `-32602`，运行不会入队。
+
+整次运行共用 `plan.report`。例如，`"report": {"penguin": {"id": "1234"}, "yituliu": {}}` 表示使用 ID `1234` 向企鹅物流上报，并匿名向一图流上报。省略某个服务即关闭该服务的上报，全部关闭时省略 `report`。
+
 ### 路径
 
 客户端在提交前将 `DeviceSpec` 和任务参数中的路径转为绝对路径，因为 Daemon 的当前目录和 `PATH` 可能与客户端不同。`adb_path` 同样如此，默认的 `adb` 由客户端按自身的 `PATH` 解析。PlayCover 不使用 ADB，没有 `adb_path`。`library` 可以只是文件名，此时由系统查找动态库。
@@ -187,8 +193,8 @@ flowchart LR
 消息使用 JSON-RPC 2.0，每行一条。单条请求最长 32 MiB，超过时连接断开。
 
 ```json
-{"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol": 2, "client": "maa-cli/0.8.0"}}
-{"jsonrpc": "2.0", "id": 1, "result": {"protocol": 2, "server": "maa-cli/0.8.0"}}
+{"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol": 3, "client": "maa-cli/0.8.0"}}
+{"jsonrpc": "2.0", "id": 1, "result": {"protocol": 3, "server": "maa-cli/0.8.0"}}
 {"jsonrpc": "2.0", "id": 2, "method": "run.cancel", "params": {"id": 3}}
 {"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "there is no run 3", "data": "not_found"}}
 ```
@@ -217,7 +223,7 @@ Rust 类型按以下规则转换为 JSON：
 
 ### 协议版本
 
-`protocol` 是 `u32` 类型的整数，当前为 2，只在修改不兼容时递增。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
+`protocol` 是 `u32` 类型的整数，当前为 3，只在修改不兼容时递增。增加方法、可选的参数和结果的字段是兼容的修改。客户端忽略结果中的未知字段，Daemon 拒绝 `hello` 以外的未知参数，因为忽略参数会改变操作的含义。新增的可选参数取默认值时，客户端必须省略它，否则旧 Daemon 会拒绝每个请求。
 
 接口为实验性，协议版本可能随任何一次发布递增。消息格式（每行一条 JSON-RPC 2.0 消息）和 `hello` 的格式保持不变，以便两端判断协议是否兼容。`hello` 的参数为 `protocol: u32`、`client: String`，结果为 `protocol: u32`、`server: String`。
 

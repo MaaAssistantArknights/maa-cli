@@ -1,69 +1,72 @@
-use maa_types::{ClientType, TaskType};
+use maa_types::ClientType;
+use serde::{Deserialize, Serialize};
 
-use crate::TaskParams;
-
-/// Builds MaaCore parameters from preset or task file values and a profile.
-pub trait BuildParams {
-    /// The corresponding MaaCore task.
-    const KIND: TaskType;
-
-    /// Adds the profile settings accepted by this task.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the combination of parameters is invalid.
-    fn build(self, context: &TaskContext) -> Result<TaskParams, &'static str>;
-}
-
-/// The settings of a profile that become parameters of tasks.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TaskContext {
-    /// The client of the game.
-    pub client_type: ClientType,
-    /// The account to log in to, or `None` to stay with the current one.
-    pub account: Option<String>,
-    /// The settings for reports to Penguin Statistics, or `None` if they are disabled.
+/// Reporting settings shared by all sessions in a run.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReportConfig {
+    /// Report to Penguin Statistics when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub penguin: Option<Report>,
-    /// The settings for reports to Yituliu, or `None` if they are disabled.
+    /// Report to Yituliu when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub yituliu: Option<Report>,
 }
 
+impl ReportConfig {
+    /// Whether reporting is disabled for both services.
+    pub fn is_empty(&self) -> bool {
+        self.penguin.is_none() && self.yituliu.is_none()
+    }
+}
+
 /// The settings for reports to a website.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Report {
     /// The user to report as, or `None` to report anonymously.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 }
 
-impl TaskContext {
-    pub(crate) fn client_type(&self) -> Option<String> {
-        Some(self.client_type.to_str().to_owned())
+/// Settings used only when rendering a task for MaaCore.
+#[derive(Clone, Copy, Debug)]
+pub struct TaskContext<'a> {
+    /// Client selected for the device.
+    pub client_type: ClientType,
+    /// Reporting settings of this run.
+    pub report: &'a ReportConfig,
+}
+
+impl<'a> TaskContext<'a> {
+    pub(crate) fn client_type(&self) -> Option<&'static str> {
+        Some(self.client_type.to_str())
     }
 
-    pub(crate) fn server(&self) -> Option<String> {
-        self.client_type.server_report().map(str::to_owned)
+    pub(crate) fn server(&self) -> Option<&'static str> {
+        self.client_type.server_report()
     }
 
     // Without a report server MaaCore would report these results as CN.
-    fn report<'a>(&self, settings: &'a Option<Report>) -> Option<&'a Report> {
-        self.client_type.server_report()?;
+    fn report(&self, settings: &'a Option<Report>) -> Option<&'a Report> {
+        self.server()?;
         settings.as_ref()
     }
 
     pub(crate) fn report_to_penguin(&self) -> Option<bool> {
-        self.report(&self.penguin).map(|_| true)
+        self.report(&self.report.penguin).map(|_| true)
     }
 
-    pub(crate) fn penguin_id(&self) -> Option<String> {
-        self.report(&self.penguin)?.id.clone()
+    pub(crate) fn penguin_id(&self) -> Option<&'a str> {
+        self.report(&self.report.penguin)?.id.as_deref()
     }
 
     pub(crate) fn report_to_yituliu(&self) -> Option<bool> {
-        self.report(&self.yituliu).map(|_| true)
+        self.report(&self.report.yituliu).map(|_| true)
     }
 
-    pub(crate) fn yituliu_id(&self) -> Option<String> {
-        self.report(&self.yituliu)?.id.clone()
+    pub(crate) fn yituliu_id(&self) -> Option<&'a str> {
+        self.report(&self.report.yituliu)?.id.as_deref()
     }
 }
 
@@ -73,12 +76,10 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::{copilot, fight, mall, recruit};
+    use crate::{Task, copilot, fight, mall, recruit};
 
-    fn context(client_type: ClientType) -> TaskContext {
-        TaskContext {
-            client_type,
-            account: Some("1234".to_owned()),
+    fn reports() -> ReportConfig {
+        ReportConfig {
             penguin: Some(Report {
                 id: Some("p".to_owned()),
             }),
@@ -86,81 +87,95 @@ mod tests {
         }
     }
 
-    fn filled(context: &TaskContext, task: impl BuildParams) -> Value {
-        json!(task.build(context).unwrap().as_params())
+    fn filled(context: TaskContext<'_>, task: impl Task) -> Value {
+        json!(task.into_task().unwrap().build(context))
     }
 
-    #[cfg(feature = "template")]
     #[test]
-    fn resolved_fight_can_use_different_profiles() {
-        use std::path::Path;
-
-        use crate::ResolveParams;
-
-        let template: fight::Params = serde_json::from_value(json!({"stage": "1-7"})).unwrap();
-        let inputs = serde_json::from_value(json!({"times": {"default": 3}})).unwrap();
-        let mut resolver = maa_question::Resolver::batch();
-        let resolved = template
-            .resolve(&inputs, &mut resolver, Path::new(""), |_, _| {})
-            .unwrap()
-            .expect("enabled by default");
-
-        for (client, server) in [(ClientType::Official, "CN"), (ClientType::YoStarKR, "KR")] {
-            let task = fight::CoreParams::new(resolved.clone(), &context(client)).unwrap();
+    fn one_plan_can_run_on_different_devices() {
+        let task = fight::Params {
+            stage: Some("1-7".into()),
+            times: Some(3.try_into().unwrap()),
+            ..Default::default()
+        }
+        .into_task()
+        .unwrap();
+        for (client_type, server) in [(ClientType::Official, "CN"), (ClientType::YoStarKR, "KR")] {
+            let context = TaskContext {
+                client_type,
+                report: &reports(),
+            };
             assert_eq!(
-                json!(task),
+                json!(task.build(context)),
                 json!({
-                    "stage": "1-7", "times": 3, "client_type": client.to_str(), "server": server,
+                    "stage": "1-7", "times": 3, "client_type": client_type.to_str(), "server": server,
                     "report_to_penguin": true, "penguin_id": "p", "report_to_yituliu": true
                 })
             );
         }
+        assert_eq!(
+            json!(task),
+            json!({"type":"Fight","params":{"stage":"1-7","times":3}})
+        );
     }
 
     #[test]
     fn each_task_type_gets_only_the_parameters_it_accepts() {
-        let context = context(ClientType::YoStarKR);
+        let context = TaskContext {
+            client_type: ClientType::YoStarKR,
+            report: &reports(),
+        };
         let mut reports = json!({
             "server": "KR",
             "report_to_penguin": true,
             "penguin_id": "p",
             "report_to_yituliu": true,
         });
-        assert_eq!(filled(&context, recruit::Params::default()), reports);
+        assert_eq!(filled(context, recruit::Params::default()), reports);
         reports["client_type"] = json!("YoStarKR");
-        assert_eq!(filled(&context, fight::Params::default()), reports);
-        assert_eq!(filled(&context, mall::Params::default()), json!({}));
+        assert_eq!(filled(context, fight::Params::default()), reports);
+        assert_eq!(filled(context, mall::Params::default()), json!({}));
         let copilot = copilot::Params {
             filename: Some("plan.json".into()),
             ..Default::default()
         };
-        assert_eq!(filled(&context, copilot), json!({"filename": "plan.json"}));
+        assert_eq!(filled(context, copilot), json!({"filename": "plan.json"}));
     }
 
     #[test]
     fn disabled_settings_are_omitted() {
-        let context = TaskContext::default();
+        let context = TaskContext {
+            client_type: ClientType::Official,
+            report: &ReportConfig::default(),
+        };
         assert_eq!(
-            filled(&context, fight::Params::default()),
+            filled(context, fight::Params::default()),
             json!({ "client_type": "Official", "server": "CN" })
         );
     }
 
     #[test]
     fn nothing_is_reported_without_a_report_server() {
-        let context = context(ClientType::Txwy);
+        let context = TaskContext {
+            client_type: ClientType::Txwy,
+            report: &reports(),
+        };
         assert_eq!(
-            filled(&context, fight::Params::default()),
+            filled(context, fight::Params::default()),
             json!({ "client_type": "txwy" })
         );
-        assert_eq!(filled(&context, recruit::Params::default()), json!({}));
+        assert_eq!(filled(context, recruit::Params::default()), json!({}));
     }
 
     #[test]
     fn injected_fields_cannot_be_set_in_task_files() {
-        let mut context = context(ClientType::Official);
-        context.yituliu = context.penguin.clone();
-        let params = filled(&context, fight::Params::default());
+        let mut report = reports();
+        report.yituliu = report.penguin.clone();
+        let context = TaskContext {
+            client_type: ClientType::Official,
+            report: &report,
+        };
+        let params = filled(context, fight::Params::default());
         for (key, value) in params.as_object().unwrap() {
             assert!(
                 serde_json::from_value::<fight::Params>(json!({key: value})).is_err(),

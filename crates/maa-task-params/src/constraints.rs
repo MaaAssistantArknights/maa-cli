@@ -130,7 +130,7 @@ pub(crate) fn roguelike(p: &roguelike::Params) -> Result<(), &'static str> {
 mod tests {
     use serde_json::{Value, json};
 
-    use crate::{TaskParams, roguelike};
+    use crate::TaskParams;
 
     #[test]
     fn construct_from_wire() {
@@ -227,7 +227,7 @@ mod tests {
             let task = serde_json::from_value::<TaskParams>(json!({"type":kind,"params":params}));
             assert_eq!(task.is_ok(), valid, "{kind}: {params}");
             if let Ok(task) = task {
-                assert_eq!(json!(task.as_params()), params);
+                assert_eq!(json!(task)["params"], params);
             }
         }
     }
@@ -236,7 +236,8 @@ mod tests {
     fn blackflow_start_run() {
         let mut params = json!({"theme":"BlackFlow","mode":30003});
         let valid = |params: &Value| {
-            serde_json::from_value::<roguelike::CoreParams>(params.clone()).is_ok()
+            serde_json::from_value::<TaskParams>(json!({"type":"Roguelike","params":params}))
+                .is_ok()
         };
         assert!(!valid(&params));
         params["blackflow_start_animals"] = json!([]);

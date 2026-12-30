@@ -5,11 +5,8 @@ macro_rules! define_tasks {
         $(@private $private:ident => $private_module:ident $private_params:tt)*
         $($task:ident => $module:ident $params:tt)*
     ) => {
-        $(define_task_module!(@private $private $private_module {} $private_params);)*
-        $(define_task_module!($task $module {
-            /// Whether to run this task. Defaults to true. Omit in overrides to keep the current setting.
-            enable: bool,
-        } $params);)*
+        $(define_task_module!(@private $private $private_module $private_params);)*
+        $(define_task_module!($task $module $params);)*
 
         define_task_params!($($private => $private_module,)* $($task => $module,)*);
 
@@ -18,10 +15,9 @@ macro_rules! define_tasks {
     };
 }
 
-/// Builds one task module. Both `params` and `no_input` contribute to `Params` and `CoreParams`,
-/// but only `params` contributes fields to `Inputs`. Task controls stay out of `CoreParams`.
+/// Defines the parameters of one task and its optional task-file support.
 macro_rules! define_task_module {
-    ($(@$flag:ident)? $task:ident $module:ident { $($control:tt)* } {
+    ($(@$flag:ident)? $task:ident $module:ident {
         params { $($fields:tt)* }
         $(no_input { $($fixed:tt)* })?
         $(injected $context:tt)?
@@ -31,38 +27,84 @@ macro_rules! define_task_module {
         pub mod $module {
             use super::*;
 
-            define_params!($task { $($control)* $($fields)* $($($fixed)*)? });
-            define_core_params!($task { $($fields)* $($($fixed)*)? } $(injected $context)? $(validate $rule)?);
+            define_params!(Params { $($fields)* $($($fixed)*)? });
+            impl Task for Params {
+                const KIND: maa_types::TaskType = maa_types::TaskType::$task;
+
+                $(fn validate(&self) -> Result<(), &'static str> {
+                    crate::constraints::$rule(self)
+                })?
+
+                fn into_task(self) -> Result<TaskParams, &'static str> {
+                    self.validate()?;
+                    Ok(TaskParams::$task(Box::new(self)))
+                }
+            }
+
+            impl Params {
+                define_build!($($context)?);
+            }
+
             #[cfg(feature = "template")]
-            define_inputs!($(@$flag)? { $($control)* $($fields)* });
-            #[cfg(feature = "template")]
-            impl_resolve_params!($(@$flag)? { $($fields)* } { $($($fixed)*)? });
+            define_template!($(@$flag)? { $($fields)* } { $($($fixed)*)? });
         }
     };
 }
 
-/// Defines the `Params` that presets and task files can supply before profile settings are added.
+/// Task files can disable a task before resolving its other fields.
+#[cfg(feature = "template")]
+macro_rules! define_template {
+    (@private $fields:tt $fixed:tt) => {};
+    ({ $($fields:tt)* } { $($fixed:tt)* }) => {
+        define_params!(TemplateParams {
+            /// Whether to run this task. Defaults to true. Omit in overrides to keep the current setting.
+            enable: bool,
+            $($fields)*
+            $($fixed)*
+        });
+        define_inputs! { enable: bool, $($fields)* }
+        impl_resolve_params!({ $($fields)* } { $($fixed)* });
+    };
+}
+
+/// Defines the fields shared by a plan and its template. Only the template includes `enable`.
 macro_rules! define_params {
-    ($task:ident { $($(#[$doc:meta])* $(@$marker:ident)? $field:ident: $ty:ty $(=> $name:literal)?),* $(,)? }) => {
-        /// Parameters supplied by a preset or task file.
+    ($name:ident { $($(#[$doc:meta])* $(@$marker:ident)? $field:ident: $ty:ty $(=> $wire:literal)?),* $(,)? }) => {
         #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
         #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(deny_unknown_fields)]
-        pub struct Params {
+        pub struct $name {
             $(
                 $(#[$doc])*
-                $(#[serde(rename = $name)])?
+                $(#[serde(rename = $wire)])?
                 #[serde(skip_serializing_if = "Option::is_none")]
                 pub $field: Option<$ty>,
             )*
         }
+    };
+}
 
-        impl crate::BuildParams for Params {
-            const KIND: maa_types::TaskType = maa_types::TaskType::$task;
-
-            fn build(self, context: &crate::TaskContext) -> Result<TaskParams, &'static str> {
-                CoreParams::new(self, context).map(Into::into)
+/// Borrows the plan fields and adds only the settings used by this MaaCore task.
+macro_rules! define_build {
+    () => {
+        pub(super) fn build(&self, _: crate::TaskContext<'_>) -> &Self {
+            self
+        }
+    };
+    ({ $($(#[$doc:meta])* $field:ident: $ty:ty,)* }) => {
+        pub(super) fn build<'a>(&'a self, context: crate::TaskContext<'a>) -> impl serde::Serialize + 'a {
+            #[derive(serde::Serialize)]
+            struct CoreParams<'a> {
+                #[serde(flatten)]
+                params: &'a Params,
+                $(
+                    $(#[$doc])*
+                    #[serde(skip_serializing_if = "Option::is_none")]
+                    $field: Option<$ty>,
+                )*
             }
+
+            CoreParams { params: self, $($field: context.$field(),)* }
         }
     };
 }
@@ -70,10 +112,7 @@ macro_rules! define_params {
 /// Defines `Inputs` with an optional, typed question for each interactive field.
 #[cfg(feature = "template")]
 macro_rules! define_inputs {
-    (@private $fields:tt) => {};
-    ({
-        $($(#[$doc:meta])* $(@$marker:ident)? $field:ident: $ty:ty $(=> $name:literal)?,)*
-    }) => {
+    ($($(#[$doc:meta])* $(@$marker:ident)? $field:ident: $ty:ty $(=> $name:literal)?,)*) => {
         use maa_question::{Input, Question};
 
         /// Questions a task file can assign to known parameters.
@@ -90,7 +129,7 @@ macro_rules! define_inputs {
         }
 
         impl Inputs {
-            fn prepare(&mut self, params: &Params) -> Result<(), String> {
+            fn prepare(&mut self, params: &TemplateParams) -> Result<(), String> {
                 $(if let Some(input) = &mut self.$field {
                     let name = param_name!($field $(=> $name)?);
                     if params.$field.is_some() {
@@ -110,110 +149,16 @@ macro_rules! define_inputs {
     };
 }
 
-/// Defines `CoreParams` and its constructor. The `injected` block names fields
-/// supplied by the profile. A `validate` rule also runs when deserializing these parameters.
-macro_rules! define_core_params {
-    ($task:ident {
-        $($(#[$doc:meta])* $(@$marker:ident)? $field:ident: $ty:ty $(=> $name:literal)?),* $(,)?
-    }
-        $(injected { $($(#[$context_doc:meta])* $context:ident: $context_ty:ty),* $(,)? })?
-    ) => {
-        #[doc = concat!("Execution parameters for the MaaCore `", stringify!($task), "` task.")]
-        #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-        #[serde(deny_unknown_fields)]
-        pub struct CoreParams {
-            $(
-                $(#[$doc])*
-                $(#[serde(rename = $name)])?
-                #[serde(skip_serializing_if = "Option::is_none")]
-                pub(super) $field: Option<$ty>,
-            )*
-            $($(
-                $(#[$context_doc])*
-                #[serde(skip_serializing_if = "Option::is_none")]
-                pub(super) $context: Option<$context_ty>,
-            )*)?
-        }
-
-        impl CoreParams {
-            /// Fills in the profile settings accepted by this task.
-            #[allow(unused_variables, reason = "Only tasks with injected fields use the context")]
-            pub fn new(params: Params, context: &crate::TaskContext) -> Result<Self, &'static str> {
-                let Params { $($field,)* .. } = params;
-                Ok(Self {
-                    $($field,)*
-                    $($($context: context.$context(),)*)?
-                })
-            }
-        }
-    };
-    ($task:ident {
-        $($(#[$doc:meta])* $(@$marker:ident)? $field:ident: $ty:ty $(=> $name:literal)?),* $(,)?
-    } validate $rule:ident) => {
-        #[doc = concat!("Execution parameters for the MaaCore `", stringify!($task), "` task.")]
-        #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-        #[serde(deny_unknown_fields)]
-        pub struct CoreParams {
-            $(
-                $(#[$doc])*
-                $(#[serde(rename = $name)])?
-                #[serde(skip_serializing_if = "Option::is_none")]
-                pub(super) $field: Option<$ty>,
-            )*
-        }
-
-        impl CoreParams {
-            /// # Errors
-            ///
-            /// Returns an error if the parameter combination is invalid.
-            pub fn new(params: Params, _: &crate::TaskContext) -> Result<Self, &'static str> {
-                params.try_into()
-            }
-        }
-
-        impl<'de> serde::Deserialize<'de> for CoreParams {
-            fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
-                // Only task files can specify `enable`.
-                #[derive(serde::Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Fields {
-                    $(
-                        $(#[serde(rename = $name)])?
-                        $field: Option<$ty>,
-                    )*
-                }
-                let Fields { $($field,)* } = Fields::deserialize(de)?;
-                Params { enable: None, $($field,)* }.try_into().map_err(serde::de::Error::custom)
-            }
-        }
-
-        impl TryFrom<Params> for CoreParams {
-            type Error = &'static str;
-
-            fn try_from(params: Params) -> Result<Self, Self::Error> {
-                crate::constraints::$rule(&params)?;
-                let Params { $($field,)* .. } = params;
-                Ok(Self {
-                    $($field,)*
-                })
-            }
-        }
-    };
-}
-
-/// Implements `ResolveParams` for `Params`. Overrides take precedence over questions.
+/// Implements `ResolveParams` for task files. Overrides take precedence over questions.
 /// Fields marked `@path` are resolved after both, including those in `no_input`.
 #[cfg(feature = "template")]
 macro_rules! impl_resolve_params {
-    (@private $fields:tt $fixed:tt) => {};
     ({
         $($(#[$doc:meta])* $(@$marker:ident)? $field:ident: $ty:ty $(=> $name:literal)?,)*
     } {
         $($(#[$fixed_doc:meta])* $(@$fixed_marker:ident)? $fixed:ident: $fixed_ty:ty $(=> $fixed_name:literal)?,)*
     }) => {
-        impl crate::ResolveParams for Params {
+        impl crate::ResolveParams for TemplateParams {
             type Inputs = Inputs;
 
             fn prepare(&self, inputs: &mut Inputs) -> Result<(), String> {
@@ -233,7 +178,7 @@ macro_rules! impl_resolve_params {
                 resolver: &mut maa_question::Resolver<'_>,
                 config_dir: &std::path::Path,
                 mut answered: impl FnMut(&str, Option<&str>),
-            ) -> Result<Option<Self>, crate::ResolveError> {
+            ) -> Result<Option<TaskParams>, crate::ResolveError> {
                 if self.enable.is_none() && let Some(input) = &inputs.enable {
                     self.enable = Some(input.resolve(resolver)?);
                     answered("enable", input.id());
@@ -247,11 +192,13 @@ macro_rules! impl_resolve_params {
                 })*
 
                 let base = std::cell::LazyCell::new(|| {
-                    config_dir.join(<Self as crate::BuildParams>::KIND.to_str().to_lowercase())
+                    config_dir.join(Params::KIND.to_str().to_lowercase())
                 });
                 $(impl_resolve_params!($(@$marker)? self.$field, base);)*
                 $(impl_resolve_params!($(@$fixed_marker)? self.$fixed, base);)*
-                Ok(Some(self))
+                let Self { enable: _, $($field,)* $($fixed,)* } = self;
+                let params = Params { $($field,)* $($fixed,)* };
+                params.into_task().map(Some).map_err(crate::ResolveError::Parameters)
             }
         }
     };
@@ -264,19 +211,13 @@ macro_rules! impl_resolve_params {
 /// Defines `TaskParams` for execution plans and serializes each variant's parameters for MaaCore.
 macro_rules! define_task_params {
     ($($task:ident => $module:ident,)*) => {
-        /// The task type and the parameters to send to MaaCore.
+        /// The task type and its resolved parameters before profile settings are added.
         #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
         #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(tag = "type", content = "params", deny_unknown_fields)]
         pub enum TaskParams {
-            $($task(Box<$module::CoreParams>),)*
+            $($task(#[serde(deserialize_with = "read_params")] Box<$module::Params>),)*
         }
-
-        $(impl From<$module::CoreParams> for TaskParams {
-            fn from(params: $module::CoreParams) -> Self {
-                Self::$task(Box::new(params))
-            }
-        })*
 
         impl TaskParams {
             /// Returns the task type for the MaaCore API.
@@ -297,23 +238,30 @@ macro_rules! define_task_params {
             ) -> serde_json::Result<Self> {
                 let object = serde_json::Value::Object(params);
                 match kind {
-                    $(maa_types::TaskType::$task => serde_json::from_value(object).map(Self::$task),)*
+                    $(maa_types::TaskType::$task => read_params(object).map(Self::$task),)*
                 }
             }
 
-            /// Returns the serializable parameter object expected by MaaCore, without its type tag.
-            pub fn as_params(&self) -> impl serde::Serialize + '_ {
-                struct Untagged<'a>(&'a TaskParams);
+            /// Checks the combination of fields in a manually constructed plan.
+            pub fn validate(&self) -> Result<(), &'static str> {
+                match self {
+                    $(Self::$task(params) => params.validate(),)*
+                }
+            }
 
-                impl serde::Serialize for Untagged<'_> {
+            /// Returns the parameter object to serialize for MaaCore.
+            pub fn build<'a>(&'a self, context: crate::TaskContext<'a>) -> impl serde::Serialize + 'a {
+                struct CoreParams<'a>(&'a TaskParams, crate::TaskContext<'a>);
+
+                impl serde::Serialize for CoreParams<'_> {
                     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                         match self.0 {
-                            $(TaskParams::$task(params) => params.serialize(serializer),)*
+                            $(TaskParams::$task(params) => params.build(self.1).serialize(serializer),)*
                         }
                     }
                 }
 
-                Untagged(self)
+                CoreParams(self, context)
             }
         }
     };
@@ -330,7 +278,7 @@ macro_rules! define_task_config {
         #[serde(tag = "type", bound(deserialize = "C: serde::Deserialize<'de>"))]
         pub enum TaskConfig<C> {
             $($task(#[serde(deserialize_with = "crate::template::read_task_template")]
-                Box<crate::TaskTemplate<C, $module::Params, $module::Inputs>>),)*
+                Box<crate::TaskTemplate<C, $module::TemplateParams, $module::Inputs>>),)*
         }
 
         impl<C> TaskConfig<C> {
@@ -356,14 +304,13 @@ macro_rules! define_task_config {
             /// Returns an error if a condition, answer, path or parameter is invalid.
             pub fn resolve(
                 &self,
-                context: &crate::TaskContext,
                 resolver: &mut maa_question::Resolver<'_>,
                 config_dir: &std::path::Path,
                 is_met: impl FnMut(&C) -> Result<bool, crate::template::BoxError>,
                 answered: impl FnMut(&str, Option<&str>),
             ) -> Result<Option<(crate::TaskParams, Vec<usize>)>, crate::ResolveError> {
                 match self {
-                    $(Self::$task(task) => task.resolve(context, resolver, config_dir, is_met, answered),)*
+                    $(Self::$task(task) => task.resolve(resolver, config_dir, is_met, answered),)*
                 }
             }
         }

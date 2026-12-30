@@ -19,6 +19,10 @@
 
 执行器在设备就绪后补齐运行时信息，生成包含 `client_type` 和 `controller` 的 `Connection`。只有 Worker 将 `Controller` 转成 MaaCore 使用的触控方式、连接名和额外参数。MuMu 的 ADB 地址和雷电的进程 ID 在运行时查询。雷电的 ADB 序列号由实例编号决定。
 
+## 任务参数
+
+`TaskParams` 保存任务类型和调用方已确定的参数。账号由 `SessionPlan.login` 指定，企鹅物流和一图流的上报设置由 `RunPlan.report` 指定。将 `DeviceSpec.client_type` 传给 `RunPlan::task_context` 即可取得 `TaskParams::build` 所需的上下文。生成的 MaaCore 参数只用于执行和预览，不写回计划。
+
 ## 运行进度
 
 `callback` 重新导出 `maa-callback`。[Worker](../maa-worker/SPEC.md) 将流程步骤归并为 `callback::Step`。执行器将步骤、连接信息、子任务错误和附加信息连同任务位置放入 `RunEvent::Message`。执行器根据任务链回调和掉线情况判断任务状态，单独发出 `RunEvent::Task`。

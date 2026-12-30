@@ -5,8 +5,7 @@ use maa_run_types::{
     RunError,
     callback::{self, EventKind},
 };
-use maa_task_params::{BuildParams, TaskContext, close_down, start_up};
-use maa_types::ClientType;
+use maa_task_params::{TaskContext, TaskParams, start_up};
 use maa_worker::{Error as WorkerError, Rejected, Task};
 use tokio::{
     sync::{mpsc, oneshot, watch},
@@ -357,12 +356,7 @@ impl Execution {
             session: index,
             task,
         };
-        let client_type = self.control.spec.client_type;
-        let login = session
-            .login
-            .as_ref()
-            .map(|login| login_task(login, client_type))
-            .transpose()?;
+        let login = session.login.as_ref().map(login_task);
         if let Some(login) = &login
             && !self.login(plan, Step::Login(index), login).await?
         {
@@ -437,14 +431,20 @@ impl Execution {
 
     /// Finds mistakes in the plan before the device is touched.
     async fn check(&mut self, plan: &RunPlan) -> Result<(), Stop> {
-        let client_type = self.control.spec.client_type;
+        let context = plan.task_context(self.control.spec.client_type);
         let mut core_tasks = Vec::new();
         for session in &plan.sessions {
             if let Some(login) = &session.login {
-                core_tasks.push(core_task(&login_task(login, client_type)?)?);
+                core_tasks.push(core_task(&login_task(login), context)?);
             }
             for task in &session.tasks {
-                core_tasks.push(core_task(task)?);
+                task.params.validate().map_err(|reason| {
+                    Stop::Failed(RunError::new(
+                        plan.positions().nth(core_tasks.len()),
+                        reason,
+                    ))
+                })?;
+                core_tasks.push(core_task(task, context)?);
             }
         }
         if core_tasks.is_empty() {
@@ -515,7 +515,7 @@ impl Execution {
     /// Records task failures here. Only a failure that prevents further tasks propagates.
     async fn task(&mut self, plan: &RunPlan, step: Step, task: &TaskPlan) -> Result<End, Stop> {
         let at = step.position();
-        let core_task = core_task(task)?;
+        let core_task = core_task(task, plan.task_context(self.control.spec.client_type))?;
         let start_game = at.is_some_and(|at| plan.sessions[at.session].login.is_some());
         // If this is cancelled, the task was not started. Afterwards, it has to be stopped.
         let mut loaded = self.ready(plan, start_game).await.map_err(|mut stop| {
@@ -657,7 +657,10 @@ impl Execution {
             return Ok(());
         }
         self.progress.emit(Event::Phase(Phase::Finishing));
-        let close = game_task(close_down::Params::default(), self.control.spec.client_type)?;
+        let close = TaskPlan {
+            name: None,
+            params: TaskParams::CloseDown(Box::default()),
+        };
         self.task(plan, Step::Close, &close).await?;
         Ok(())
     }
@@ -722,27 +725,18 @@ impl Attempt {
 }
 
 /// Returns the task that starts the game of this client and logs in.
-fn login_task(login: &Login, client_type: ClientType) -> Result<TaskPlan, Stop> {
-    let params = start_up::Params {
-        start_game_enabled: Some(true),
-        account_name: login.account.clone(),
-    };
-    game_task(params, client_type)
+fn login_task(login: &Login) -> TaskPlan {
+    TaskPlan {
+        name: None,
+        params: TaskParams::StartUp(Box::new(start_up::Params {
+            start_game_enabled: Some(true),
+            account_name: login.account.clone(),
+        })),
+    }
 }
 
-fn game_task(params: impl BuildParams, client_type: ClientType) -> Result<TaskPlan, Stop> {
-    let context = TaskContext {
-        client_type,
-        ..Default::default()
-    };
-    let params = params
-        .build(&context)
-        .map_err(|reason| Stop::Failed(RunError::new(None, reason)))?;
-    Ok(TaskPlan { name: None, params })
-}
-
-fn core_task(task: &TaskPlan) -> Result<Task, Stop> {
-    Task::new(task.params.kind(), &task.params.as_params())
+fn core_task(task: &TaskPlan, context: TaskContext<'_>) -> Result<Task, Stop> {
+    Task::new(task.params.kind(), &task.params.build(context))
         .map_err(|error| Stop::Failed(RunError::new(None, error.to_string())))
 }
 
@@ -768,7 +762,7 @@ async fn cancellation(cancelled: &mut watch::Receiver<bool>) {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_types::TaskType;
+    use maa_types::{ClientType, TaskType};
     use serde_json::{from_value, json};
 
     use super::{TaskState::*, *};
@@ -943,6 +937,59 @@ mod tests {
         let status = execute(&mut device, plan(&[("", &["a"])])).await;
         assert_eq!(states(&status), [[Skipped]]);
         assert_eq!(only_error(&status).message, "The device is not connected");
+        device.close().await;
+    }
+
+    #[test]
+    fn resume_with_the_same_run_settings() {
+        let mut plan = plan(&[("login", &["a"])]);
+        plan.report.penguin = Some(maa_run_types::Report {
+            id: Some("1234".into()),
+        });
+        plan.sessions[0].tasks[0] = from_value(json!({
+            "type": "Fight", "params": { "times": 6 }
+        }))
+        .unwrap();
+        let wire = json!(plan);
+        assert_eq!(wire["report"], json!({"penguin":{"id":"1234"}}));
+        assert_eq!(
+            wire["sessions"][0]["tasks"][0]["params"],
+            json!({"times":6})
+        );
+        let plan: RunPlan = from_value(wire).unwrap();
+        let context = plan.task_context(ClientType::YoStarKR);
+        let task = &plan.sessions[0].tasks[0];
+        let done = crate::TaskDetail::Fight(crate::FightDetail {
+            times: 2,
+            ..Default::default()
+        });
+        let Rest::Task(remaining) = rest(task, &done) else {
+            panic!("four runs left")
+        };
+        for (task, times) in [(task, 6), (&remaining, 4)] {
+            let worker_task = core_task(task, context).unwrap();
+            let params: serde_json::Value = serde_json::from_str(worker_task.params.get()).unwrap();
+            assert_eq!(
+                params,
+                json!({
+                    "times": times, "client_type": "YoStarKR", "server": "KR",
+                    "report_to_penguin": true, "penguin_id": "1234"
+                })
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_manual_plan_is_rejected_before_connecting() {
+        let program = Program::new();
+        let mut device = program.open("good");
+        let mut invalid = plan(&[("login", &["a"])]);
+        invalid.sessions[0].tasks[0].params = TaskParams::Copilot(Box::default());
+        let status = execute(&mut device, invalid).await;
+        let error = only_error(&status);
+        assert_eq!(error.at, at(0, 1));
+        assert!(error.message.contains("filename"));
+        assert!(program.take_calls("good").is_empty());
         device.close().await;
     }
 

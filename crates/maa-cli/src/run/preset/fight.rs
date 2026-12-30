@@ -62,7 +62,6 @@ impl super::Preset for FightParams {
         }
 
         Ok(fight::Params {
-            enable: None,
             stage: Some(self.stage.unwrap_or_default()),
             dr_grandet: Some(self.dr_grandet),
             medicine: self.medicine,
@@ -100,8 +99,6 @@ mod tests {
         }
 
         let default_params = object!(
-            "client_type" => "Official",
-            "server" => "CN",
             "stage" => "",
             "DrGrandet" => false,
         );

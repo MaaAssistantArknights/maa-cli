@@ -294,7 +294,6 @@ impl CopilotParams {
             )
         };
         Ok(copilot::Params {
-            enable: None,
             filename,
             copilot_list,
             loop_times,
@@ -396,7 +395,6 @@ impl SSSCopilotParams {
         wait_for_confirmation(resolver, "set up your formation")?;
 
         Ok(sss_copilot::Params {
-            enable: None,
             filename: Some(file.as_path().to_utf8_string()?),
             loop_times: Some(self.loop_times),
         })
@@ -661,7 +659,6 @@ impl ParadoxCopilotParams {
             .map(|(file, _)| file.to_utf8_string())
             .collect::<Result<_, _>>()?;
         Ok(paradox_copilot::Params {
-            enable: None,
             filename: None,
             list: Some(ParadoxList::Paths(paths)),
         })

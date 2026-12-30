@@ -20,6 +20,5 @@ mod schema;
 pub mod task;
 mod version;
 
-pub use maa_task_params::{Report, TaskContext};
 #[cfg(feature = "schema")]
 pub use schema::schemas;

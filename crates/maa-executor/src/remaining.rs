@@ -44,7 +44,7 @@ pub(crate) fn rest(task: &TaskPlan, done: &TaskDetail) -> Rest {
             params.reduce_limits(explorations.len() as i64, invested)
         }
         // This would change the shifts again.
-        (TaskParams::Infrast(params), _) if params.mode() == Some(InfrastMode::Rotation) => {
+        (TaskParams::Infrast(params), _) if params.mode == Some(InfrastMode::Rotation) => {
             return Rest::Unknown;
         }
         (TaskParams::Mall(params), _) => {
@@ -69,9 +69,9 @@ pub(crate) fn rest(task: &TaskPlan, done: &TaskDetail) -> Rest {
 }
 
 /// Returns whether a `Fight` task goes through all stages of an event that has been opened again.
-fn reopens_event(params: &fight::CoreParams) -> bool {
+fn reopens_event(params: &fight::Params) -> bool {
     const PREFIX: &str = "SSReopen-";
-    let stage = params.stage();
+    let stage = params.stage.as_deref();
     let prefix = stage.and_then(|stage| stage.get(..PREFIX.len()));
     prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case(PREFIX))
 }
@@ -103,7 +103,7 @@ mod tests {
     #[track_caller]
     fn check(done: &TaskDetail, params: Value, expected: Value) {
         match rest_of(done, params) {
-            Rest::Task(task) => assert_eq!(json!(task.params.as_params()), expected),
+            Rest::Task(task) => assert_eq!(json!(task.params)["params"], expected),
             rest => panic!("{rest:?}"),
         }
     }

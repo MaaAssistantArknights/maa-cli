@@ -38,7 +38,7 @@ pub use device::{
 pub use info::{CurrentTask, RunId, RunInfo, RunMessage, RunSummary, Waiting};
 pub use maa_callback::{self as callback, Depot};
 #[cfg(feature = "plan")]
-pub use maa_task_params::TaskParams;
+pub use maa_task_params::{Report, ReportConfig, TaskContext, TaskParams};
 #[cfg(feature = "device")]
 pub use maa_types::ClientType;
 pub use maa_types::{Facility, MessageKind, OperBox, Operator, OwnedOperator, Room, TaskType};

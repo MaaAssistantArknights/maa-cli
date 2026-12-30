@@ -11,12 +11,13 @@ use device::DeviceConfig;
 pub use error::Error;
 use log::warn;
 use maa_run_types::{
-    AutoReconnect, Behavior, CoreSpec, DeviceSpec, OcrDevice, RunPlan, SessionPlan,
+    AutoReconnect, Behavior, CoreSpec, DeviceSpec, OcrDevice, Report, ReportConfig, RunPlan,
+    SessionPlan,
 };
 use maa_types::ClientType;
 use serde::Deserialize;
 
-use crate::{Report, TaskContext, version::Version};
+use crate::version::Version;
 
 /// A profile of config v2.
 ///
@@ -33,7 +34,9 @@ use crate::{Report, TaskContext, version::Version};
 )]
 #[serde(try_from = "RawProfile")]
 pub struct Profile {
-    context: TaskContext,
+    client_type: ClientType,
+    account: Option<String>,
+    report: ReportConfig,
     device: DeviceConfig,
     behavior: Behavior,
     ocr: Option<OcrDevice>,
@@ -72,9 +75,14 @@ impl Profile {
         }
     }
 
-    /// Returns the settings that become parameters of tasks.
-    pub fn task_context(&self) -> &TaskContext {
-        &self.context
+    /// The client used for task conditions and device resources.
+    pub fn client_type(&self) -> ClientType {
+        self.client_type
+    }
+
+    /// The default account when a task file does not specify sessions.
+    pub fn account(&self) -> Option<&str> {
+        self.account.as_deref()
     }
 
     /// Returns whether to load the resources of the user.
@@ -97,6 +105,7 @@ impl Profile {
         close_game: bool,
     ) -> RunPlan {
         RunPlan {
+            report: self.report.clone(),
             sessions,
             close_game,
             environment: self.device.env_plan(start_game, close_game),
@@ -112,7 +121,7 @@ impl Profile {
     ///
     /// Returns an error if a program or device cannot be found or a path is not UTF-8.
     pub fn device_spec(&self, installation: Installation) -> Result<DeviceSpec, Error> {
-        let client_type = self.context.client_type;
+        let client_type = self.client_type;
         let device = self.device.resolve(adb::online_device)?;
 
         let Installation {
@@ -262,9 +271,9 @@ impl TryFrom<RawProfile> for Profile {
             _ => Ok(None),
         };
         Ok(Self {
-            context: TaskContext {
-                client_type,
-                account: raw.account,
+            client_type,
+            account: raw.account,
+            report: ReportConfig {
                 penguin: enabled(raw.report.penguin, "penguin")?,
                 yituliu: enabled(raw.report.yituliu, "yituliu")?,
             },
@@ -388,14 +397,17 @@ mod tests {
     fn full_profile() {
         let (root, installation) = installation(&["cache/resource/global/YoStarKR/resource"]);
         let profile = parse(FULL);
-        assert_eq!(profile.task_context(), &TaskContext {
-            client_type: ClientType::YoStarKR,
-            account: Some("1234".to_owned()),
-            penguin: Some(Report {
-                id: Some("12345678".to_owned()),
-            }),
-            yituliu: None,
-        });
+        assert_eq!(profile.client_type(), ClientType::YoStarKR);
+        assert_eq!(profile.account(), Some("1234"));
+        assert_eq!(
+            profile.run_plan(vec![], false, false).report,
+            ReportConfig {
+                penguin: Some(Report {
+                    id: Some("12345678".to_owned()),
+                }),
+                yituliu: None,
+            }
+        );
         assert_eq!(profile.behavior, Behavior {
             auto_reconnect: AutoReconnect::Always,
             deployment_with_pause: true,
@@ -517,7 +529,9 @@ mod tests {
             "data/resource/global/YoStarKR/resource",
         ]);
         let profile = with_device("{ type = 'PlayCover' }");
-        assert_eq!(profile.task_context(), &TaskContext::default());
+        assert_eq!(profile.client_type(), ClientType::Official);
+        assert_eq!(profile.account(), None);
+        assert_eq!(profile.report, ReportConfig::default());
         assert_eq!(profile.behavior, Behavior {
             auto_reconnect: AutoReconnect::Once,
             deployment_with_pause: false,

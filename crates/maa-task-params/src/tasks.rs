@@ -2,9 +2,34 @@
 
 use std::collections::BTreeMap;
 
+use maa_types::TaskType;
+use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::{Map, Value};
 
 use crate::{records::*, values::*};
+
+/// A concrete task's parameters, before adding the settings of a run.
+pub trait Task: Sized {
+    /// The corresponding MaaCore task.
+    const KIND: TaskType;
+
+    /// Checks constraints that depend on more than one field.
+    fn validate(&self) -> Result<(), &'static str> {
+        Ok(())
+    }
+
+    /// Checks the completed parameters before adding them to a plan.
+    fn into_task(self) -> Result<TaskParams, &'static str>;
+}
+
+/// A submitted plan must already satisfy the same constraints as a resolved task.
+pub(crate) fn read_params<'de, P: Task + Deserialize<'de>, D: Deserializer<'de>>(
+    de: D,
+) -> Result<Box<P>, D::Error> {
+    let params = Box::<P>::deserialize(de)?;
+    params.validate().map_err(D::Error::custom)?;
+    Ok(params)
+}
 
 define_tasks! {
     @private StartUp => start_up {
@@ -16,7 +41,7 @@ define_tasks! {
         }
         injected {
             /// Client to start and log in to.
-            client_type: String,
+            client_type: &'a str,
         }
     }
 
@@ -24,7 +49,7 @@ define_tasks! {
         params {}
         injected {
             /// Client to stop.
-            client_type: String,
+            client_type: &'a str,
         }
     }
 
@@ -53,17 +78,17 @@ define_tasks! {
         }
         injected {
             /// Client to restart if the game crashes.
-            client_type: String,
+            client_type: &'a str,
             /// Server used for drop recognition and reports.
-            server: String,
+            server: &'a str,
             /// Whether to report drops to Penguin Statistics.
             report_to_penguin: bool,
             /// Penguin Statistics user ID.
-            penguin_id: String,
+            penguin_id: &'a str,
             /// Whether to report drops to Yituliu.
             report_to_yituliu: bool,
             /// Yituliu user ID.
-            yituliu_id: String,
+            yituliu_id: &'a str,
         }
     }
 
@@ -102,15 +127,15 @@ define_tasks! {
         }
         injected {
             /// Server used for recruitment reports.
-            server: String,
+            server: &'a str,
             /// Whether to report to Penguin Statistics.
             report_to_penguin: bool,
             /// Penguin Statistics user ID.
-            penguin_id: String,
+            penguin_id: &'a str,
             /// Whether to report to Yituliu.
             report_to_yituliu: bool,
             /// Yituliu user ID.
-            yituliu_id: String,
+            yituliu_id: &'a str,
         }
     }
 
@@ -440,15 +465,7 @@ define_tasks! {
     }
 }
 
-impl fight::CoreParams {
-    pub fn stage(&self) -> Option<&str> {
-        self.stage.as_deref()
-    }
-
-    pub fn times(&self) -> Option<Count> {
-        self.times
-    }
-
+impl fight::Params {
     /// Subtracts completed battles and supplies used. Returns whether the battle limit was reached.
     pub fn reduce_limits(&mut self, times: i64, medicine: i64, stone: i64) -> bool {
         lower(self.medicine.as_mut(), medicine);
@@ -465,21 +482,14 @@ impl fight::CoreParams {
     }
 }
 
-impl recruit::CoreParams {
+impl recruit::Params {
     /// Returns whether the recruitment limit was reached.
     pub fn reduce_times(&mut self, recruited: i64) -> bool {
         lower(self.times.as_mut(), recruited)
     }
 }
 
-impl infrast::CoreParams {
-    /// Base staffing mode selected for this task.
-    pub fn mode(&self) -> Option<InfrastMode> {
-        self.mode
-    }
-}
-
-impl mall::CoreParams {
+impl mall::Params {
     /// Skips the credit fight if it was enabled.
     pub fn skip_credit_fight(&mut self) {
         if let Some(credit_fight) = &mut self.credit_fight {
@@ -488,7 +498,7 @@ impl mall::CoreParams {
     }
 }
 
-impl roguelike::CoreParams {
+impl roguelike::Params {
     /// Returns whether the investment limit was reached. An ongoing exploration can still resume.
     pub fn reduce_limits(&mut self, starts: i64, investments: i64) -> bool {
         lower(self.starts_count.as_mut(), starts);
@@ -522,7 +532,7 @@ mod tests {
         let mut task =
             TaskParams::from_params(TaskType::Fight, raw.as_object().unwrap().clone()).unwrap();
         assert_eq!(task.kind(), TaskType::Fight);
-        assert_eq!(json!(task.as_params()), raw);
+
         let wire = json!({"type": "Fight", "params": raw});
         assert_eq!(json!(task), wire);
         assert_eq!(serde_json::from_value::<TaskParams>(wire).unwrap(), task);
@@ -531,13 +541,21 @@ mod tests {
         };
         assert_eq!(params.dr_grandet, Some(true));
         params.times = None;
-        assert_eq!(json!(task.as_params()), json!({"DrGrandet": true}));
-        let fight = serde_json::from_value::<fight::CoreParams>(json!({
-            "times": null, "client_type": null
+        assert_eq!(json!(params), json!({"DrGrandet": true}));
+        let fight = serde_json::from_value::<fight::Params>(json!({
+            "times": null
         }))
         .unwrap();
         assert_eq!(json!(fight), json!({}));
-        assert!(serde_json::from_value::<fight::CoreParams>(json!({"time": null})).is_err());
+        for key in [
+            "time",
+            "enable",
+            "client_type",
+            "server",
+            "report_to_penguin",
+        ] {
+            assert!(serde_json::from_value::<fight::Params>(json!({key: null})).is_err());
+        }
     }
 
     #[cfg(feature = "template")]

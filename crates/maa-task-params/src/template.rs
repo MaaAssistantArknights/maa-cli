@@ -5,7 +5,7 @@ use std::path::Path;
 use maa_question::Resolver;
 use serde::{Deserialize, Deserializer, de::Error as _};
 
-use crate::{TaskContext, TaskParams};
+use crate::TaskParams;
 
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -87,7 +87,6 @@ where
 impl<C, P: ResolveParams<Inputs = I>, I: Default> TaskTemplate<C, P, I> {
     pub(crate) fn resolve(
         &self,
-        context: &TaskContext,
         resolver: &mut Resolver<'_>,
         config_dir: &Path,
         mut is_met: impl FnMut(&C) -> Result<bool, BoxError>,
@@ -108,13 +107,12 @@ impl<C, P: ResolveParams<Inputs = I>, I: Default> TaskTemplate<C, P, I> {
         let Some(params) = params.resolve(&self.inputs, resolver, config_dir, answered)? else {
             return Ok(None);
         };
-        let params = params.build(context).map_err(ResolveError::Parameters)?;
         Ok(Some((params, overrides)))
     }
 }
 
 /// Applies overrides, resolves questions and expands paths for a task file.
-pub trait ResolveParams: crate::BuildParams + Clone + Default {
+pub trait ResolveParams: Clone + Default {
     /// The questions allowed for this task.
     type Inputs: Default;
 
@@ -131,7 +129,7 @@ pub trait ResolveParams: crate::BuildParams + Clone + Default {
         resolver: &mut Resolver<'_>,
         config_dir: &Path,
         answered: impl FnMut(&str, Option<&str>),
-    ) -> Result<Option<Self>, ResolveError>;
+    ) -> Result<Option<TaskParams>, ResolveError>;
 }
 
 /// A failure while resolving an enabled task.

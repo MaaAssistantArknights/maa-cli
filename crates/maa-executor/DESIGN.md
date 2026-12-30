@@ -77,7 +77,7 @@ stateDiagram-v2
 
 Worker 过滤掉 `StartUp` 自行处理的掉线弹窗。其他任务出现掉线提示后，MaaCore 仍可能报告任务链完成。执行器忽略这次尝试的结局，按剩余任务量和重登策略决定是否继续。续跑沿用原任务的 `Running` 状态。
 
-`TaskPlan` 用 `TaskParams` 将任务类型和参数保存在一起。向 Worker 提交任务时，执行器从同一个变体取得任务类型，并只将其中的参数对象序列化给 MaaCore。
+`TaskPlan` 用 `TaskParams` 将任务类型和参数保存在一起。执行器调用 `TaskParams::build`，按任务类型补充设备的客户端类型、服务器和本次运行的上报设置，直接序列化给 Worker。CLI 的 `--dry-run` 用 profile 中的客户端类型调用同一方法，无需查找设备。
 
 重新登录之前，先由任务的原始参数和 `TaskDetail` 计算剩余部分，没有剩余时不需要登录。MaaCore 每次开始任务都重新计数，因此从各项上限中减去 `TaskDetail` 的累计数量。`TaskDetail` 在多次执行之间持续累计，再次掉线时计算方法不变。
 
