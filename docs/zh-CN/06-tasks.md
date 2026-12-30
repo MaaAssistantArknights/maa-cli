@@ -22,7 +22,7 @@ tasks:
 
 | 任务字段 | 含义 |
 | --- | --- |
-| `type` | 任务类型，必填。类型和可用参数见 [MAA 集成文档][task-types] |
+| `type` | 任务类型，必填，区分大小写。请按 [MAA 集成文档][task-types] 中的名称填写，如 `Fight`、`SSSCopilot` |
 | `name` | 显示名称，默认为任务类型 |
 | [`if`](#条件) | 决定是否执行这项任务 |
 | `params` | 任务的固定参数 |
@@ -35,7 +35,7 @@ tasks:
 
 1. 判断任务的 `if`。条件不成立时跳过整项任务，也不询问它的参数。
 2. 以 `params` 为基础，应用符合条件的 `overrides`。
-3. 处理 `inputs` 中尚未确定的参数。若 `enable` 为 `false`，跳过这项任务，不再询问其余参数。
+3. 先确定是否执行任务。任务默认启用。若 `enable` 为 `false`，跳过这项任务，否则继续询问 `inputs` 中尚未确定的参数。
 4. 检查最终的参数组合，将任务加入执行计划。
 
 所有时间条件都按生成计划时的同一时刻判断。例如，信用商店购物的条件是 16:00 以后，15:50 提交的任务即使排队到 16:10 才开始执行，也会跳过购物。
@@ -48,13 +48,17 @@ maa run rock --dry-run
 
 ### 任务参数
 
-读取配置时，maa-cli 会检查已知参数的类型和取值范围。固定参数、条件覆盖、输入选项和默认值都遵循同一套规则。例如，`formation_index` 为 `0` 时使用当前编队，`1` 至 `4` 分别指定四个编队。未知参数会触发警告，仍会传给 MaaCore。
+读取任务文件时，maa-cli 会检查参数名、类型和取值范围。固定参数、条件覆盖、输入选项和默认值都遵循同一套规则。例如，`formation_index` 为 `0` 时使用当前编队，`1` 至 `4` 分别指定四个编队。如果在 `params`、`inputs` 或 `overrides` 中写了当前任务不支持的参数，maa-cli 会报错。
 
-有些限制取决于多个参数，需要等参数全部确定后才能检查。例如，肉鸽任务的 `mode: 5` 只能与 `theme: Sami` 搭配。受资源版本限制的功能仍以 MaaCore 实际支持的范围为准。
+在 YAML 和 JSON 中，可选参数写成 `null` 等同于省略。在 `overrides` 中写 `times: null` 会保留原来的次数。
+
+有些限制取决于多个参数，需要等参数全部确定后才能检查。例如，肉鸽任务的 `mode: 5` 只能与 `theme: Sami` 搭配。自动战斗（`Copilot`）只有在用 `filename` 指定单份作业时才能设置 `loop_times`，最小值为 `1`。同时指定 `filename` 和 `copilot_list` 时，只执行 `filename` 指定的作业。受资源版本限制的功能仍以 MaaCore 实际支持的范围为准。
 
 客户端和上报设置统一写在 profile 中。任务的 `params` 不接受 `client_type`、`server`、`report_to_penguin`、`penguin_id`、`report_to_yituliu` 和 `yituliu_id`。
 
 任务的 `filename` 可以使用绝对路径或相对路径。相对路径从配置目录下对应的子目录开始查找，基建计划为 `infrast/`，自动战斗作业为 `copilot/`，保全派驻作业为 `ssscopilot/`。这些文件均为 JSON 格式。
+
+自动战斗的 `copilot_list` 中，每个 `filename` 都相对于 `copilot/`，干员数据文件 `operbox_data_path` 也使用这个目录。悖论模拟的 `filename` 和 `list` 中的作业路径相对于 `paradoxcopilot/`。绝对路径保持不变。
 
 ## 启动和关闭游戏
 
@@ -208,23 +212,23 @@ tasks:
         allow_custom: true
       times:
         id: times
-        type: int
         default: 1
 ```
 
 ### 输入类型和默认值
 
+输入值的类型由任务参数决定。例如，`times: {}` 表示运行前询问作战次数，不设默认值。布尔参数（如 `enable`）只接受是或否，不能设置 `options`。
+
 | 字段 | 用途 |
 | --- | --- |
 | `id` | 供命令行或账号设置引用的输入标识 |
 | `description` | 提问时显示的说明，默认为参数名 |
-| `type` | `bool`、`int`、`float` 或 `string`，能从选项或默认值推断时可省略 |
 | `default` | 自由输入时的默认值 |
 | `options` | 可选值列表。每个选项可以只写值，也可以用 `value` 和 `description` 附加说明 |
 | `default_index` | 默认选项的序号，从 1 开始 |
 | `allow_custom` | 是否允许输入列表以外的值，默认为 `false` |
 
-若 `enable` 需要输入，maa-cli 会先询问是否执行该任务。选择执行后，其余已知参数按任务定义中的顺序提问，未知参数按名称排序。调整配置文件中的书写顺序不会改变提问顺序。
+若 `enable` 需要输入，maa-cli 会先询问是否执行该任务。选择执行后，maa-cli 按任务定义中的顺序询问其余参数。调整配置文件中的书写顺序不会改变提问顺序。
 
 使用 `--batch` 或在没有交互终端的环境中运行时，maa-cli 对尚未回答的输入采用默认值。缺少默认值时，命令会报错。
 

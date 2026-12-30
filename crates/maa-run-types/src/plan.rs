@@ -79,7 +79,7 @@ impl RunStatus {
                 if let (TaskParams::Fight(params), TaskDetail::Fight(detail)) =
                     (&task.params, &mut status.detail)
                 {
-                    detail.target = params.times.map(|n| n.get().cast_unsigned());
+                    detail.target = params.times().map(|n| n.get().cast_unsigned());
                 }
                 status
             });
@@ -201,9 +201,19 @@ mod tests {
     use crate::TaskState;
 
     fn task(kind: TaskType) -> TaskPlan {
+        let params = match kind {
+            TaskType::Copilot | TaskType::ParadoxCopilot => {
+                Map::from_iter([("filename".into(), "plan.json".into())])
+            }
+            TaskType::SingleStep => Map::from_iter([
+                ("type".into(), "copilot".into()),
+                ("subtype".into(), "start".into()),
+            ]),
+            _ => Map::new(),
+        };
         TaskPlan {
             name: Some(format!("my {kind}")),
-            params: crate::TaskParams::from_params(kind, Map::new()).unwrap(),
+            params: TaskParams::from_params(kind, params).unwrap(),
         }
     }
 
@@ -233,10 +243,11 @@ mod tests {
                 deployment_with_pause: false,
             },
         };
-        let TaskParams::Fight(fight) = &mut plan.sessions[0].tasks[0].params else {
-            unreachable!()
-        };
-        fight.times = Some(20.try_into().unwrap());
+        plan.sessions[0].tasks[0].params = TaskParams::from_params(
+            TaskType::Fight,
+            Map::from_iter([("times".into(), 20.into())]),
+        )
+        .unwrap();
         let status = RunStatus::new(&plan);
         assert!(
             matches!(&status.sessions[0].tasks[1].detail, TaskDetail::Fight(detail) if detail.target == Some(20))
@@ -277,16 +288,20 @@ mod tests {
     fn task_wire_format() {
         let raw = json!({
             "name": "daily", "type": "Fight",
-            "params": { "times": 2, "DrGrandet": true, "future": {"count": 1} },
+            "params": { "times": 2, "DrGrandet": true },
         });
         let task: TaskPlan = from_value(raw.clone()).unwrap();
         assert_eq!(json!(task), raw);
-        assert!(matches!(task.params, TaskParams::Fight(p) if p.times.map(|n| n.get()) == Some(2)));
+        assert!(
+            matches!(task.params, TaskParams::Fight(p) if p.times().map(|n| n.get()) == Some(2))
+        );
         let mut bad = raw.clone();
         bad["times"] = json!(4);
         assert!(from_value::<TaskPlan>(bad).is_err());
         let mut bad = raw;
-        bad["params"]["times"] = json!("2");
+        bad["params"]["time"] = json!(1);
+        assert!(from_value::<TaskPlan>(bad.clone()).is_err());
+        bad["params"] = json!({"times": "2"});
         assert!(from_value::<TaskPlan>(bad).is_err());
     }
 }

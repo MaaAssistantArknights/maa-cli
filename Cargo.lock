@@ -2495,12 +2495,13 @@ name = "maa-task-params"
 version = "0.1.0"
 dependencies = [
  "maa-question",
+ "maa-str-ext",
  "maa-types",
  "schemars",
  "serde",
  "serde_json",
  "serde_path_to_error",
- "yaml_serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

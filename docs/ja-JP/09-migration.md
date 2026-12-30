@@ -63,11 +63,14 @@ v2 では `MaaFwAdb` タッチモードが廃止されました。`MaaTouch` に
 | v1 の設定 | v2 のタスクファイル |
 | --- | --- |
 | `StartUp` と `CloseDown` タスク、または `startup` と `closedown` | 両タスクを削除し、最上位で `start_game` と `close_game` を指定。どちらも既定は `true`。起動や終了を行わない場合はそれぞれ `false` に変更 |
-| `params` | 固定値は `params` に残し、対話入力する項目は同じ階層の [`inputs`](06-tasks.md#実行時のパラメーター入力) に移動。両方に同じ項目を書かない |
+| タスクの `type` | タスク名の大文字と小文字を正しい表記に合わせます。たとえば `fight` や `FIGHT` は `Fight` に、`ssscopilot` は `SSSCopilot` に変更します。 |
+| `params` | パラメーター名の綴りと大文字・小文字を確認し、タスクがサポートしていない項目を削除してください。固定値は `params` に残し、対話入力する項目は同じ階層の [`inputs`](06-tasks.md#実行時のパラメーター入力) に移動。両方に同じ項目を書かない |
 | `alternatives` | `options` に変更。`default_index` は引き続き 1 始まり。省略時に先頭を選ぶ動作を保つには `default_index: 1` を指定 |
 | `deps` | `deps` は削除します。v2 では別の回答に応じて質問を出し分けられないため、選択肢ごとに設定を分けてください。 |
 | `variants` | 1 件なら条件をタスクの [`if`](06-tasks.md#条件) に、パラメーターを `params` にまとめる。複数なら [`overrides`](06-tasks.md#条件によるパラメーターの変更) の各項目に `if` と `params` を指定 |
 | `strategy` | `override_strategy` (`first` / `merge`) |
+
+すでに v2 をお使いの場合は、`inputs` 内の各質問から `type` を削除し、タスク自体の `type` は残してください。例えば `times: { type: int }` は `times: {}` に変更します。
 
 **スキップ条件に注意してください。** v1 はどの分岐にも一致しないとタスクをスキップします。v2 は `overrides` に一致しなくても基本のパラメーターで実行します。スキップするには、タスクの `if` に `any` ですべての分岐条件を列挙します。無条件の分岐があればタスクの `if` は省略します。
 

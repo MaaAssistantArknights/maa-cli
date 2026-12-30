@@ -1,6 +1,53 @@
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{DeserializeOwned, Error as _},
+};
+use serde_json::{Map, Value};
 
-use super::{Choice, CowStr, Select};
+use super::{Choice, Confirm, CowStr, Inquiry, Select};
+use crate::Ask;
+
+pub(super) fn id<'de, D: Deserializer<'de>>(de: D) -> Result<Option<CowStr>, D::Error> {
+    let value = Option::<CowStr>::deserialize(de)?;
+    // Presets use the form `id=answer` on the command line.
+    if let Some(id) = &value
+        && (id.is_empty() || id.trim() != id || id.contains('='))
+    {
+        return Err(D::Error::custom(
+            "`id` cannot be empty, contain `=`, or start or end with a space",
+        ));
+    }
+    Ok(value)
+}
+
+impl<'de> Deserialize<'de> for Confirm {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let fields = Map::deserialize(de)?;
+        let Inquiry {
+            id,
+            description,
+            default,
+        } = Inquiry::<bool>::deserialize(Value::Object(fields)).map_err(D::Error::custom)?;
+        Ok(Self {
+            id,
+            description,
+            default,
+        })
+    }
+}
+
+// Choose the variant before parsing so serde reports the offending field.
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Ask<T> {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let fields = Map::deserialize(de)?;
+        if fields.contains_key("options") {
+            Select::deserialize(Value::Object(fields)).map(Self::Select)
+        } else {
+            Inquiry::deserialize(Value::Object(fields)).map(Self::Inquiry)
+        }
+        .map_err(D::Error::custom)
+    }
+}
 
 #[derive(Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -31,6 +78,11 @@ impl<T> From<RawChoice<T>> for Choice<T> {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawSelect<T> {
+    #[serde(default, deserialize_with = "id")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[^=\s]([^=]*[^=\s])?$"))
+    )]
     id: Option<CowStr>,
     description: Option<CowStr>,
     #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
@@ -68,7 +120,6 @@ mod tests {
     use serde_json::{Value, from_value, json};
 
     use super::*;
-    use crate::{Confirm, Inquiry};
 
     #[test]
     fn questions_are_deserialized() {

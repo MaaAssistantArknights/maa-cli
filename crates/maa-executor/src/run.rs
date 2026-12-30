@@ -5,7 +5,7 @@ use maa_run_types::{
     RunError,
     callback::{self, EventKind},
 };
-use maa_task_params::{CloseDown, StartUp};
+use maa_task_params::{BuildParams, TaskContext, close_down, start_up};
 use maa_types::ClientType;
 use maa_worker::{Error as WorkerError, Rejected, Task};
 use tokio::{
@@ -361,7 +361,8 @@ impl Execution {
         let login = session
             .login
             .as_ref()
-            .map(|login| login_task(login, client_type));
+            .map(|login| login_task(login, client_type))
+            .transpose()?;
         if let Some(login) = &login
             && !self.login(plan, Step::Login(index), login).await?
         {
@@ -440,7 +441,7 @@ impl Execution {
         let mut core_tasks = Vec::new();
         for session in &plan.sessions {
             if let Some(login) = &session.login {
-                core_tasks.push(core_task(&login_task(login, client_type))?);
+                core_tasks.push(core_task(&login_task(login, client_type)?)?);
             }
             for task in &session.tasks {
                 core_tasks.push(core_task(task)?);
@@ -656,15 +657,7 @@ impl Execution {
             return Ok(());
         }
         self.progress.emit(Event::Phase(Phase::Finishing));
-        let client_type = self.control.spec.client_type;
-        let close = TaskPlan {
-            name: None,
-            params: CloseDown {
-                client_type: Some(client_type.to_str().to_owned()),
-                ..Default::default()
-            }
-            .into(),
-        };
+        let close = game_task(close_down::Params::default(), self.control.spec.client_type)?;
         self.task(plan, Step::Close, &close).await?;
         Ok(())
     }
@@ -729,17 +722,23 @@ impl Attempt {
 }
 
 /// Returns the task that starts the game of this client and logs in.
-fn login_task(login: &Login, client_type: ClientType) -> TaskPlan {
-    TaskPlan {
-        name: None,
-        params: StartUp {
-            start_game_enabled: Some(true),
-            client_type: Some(client_type.to_str().to_owned()),
-            account_name: login.account.clone(),
-            ..Default::default()
-        }
-        .into(),
-    }
+fn login_task(login: &Login, client_type: ClientType) -> Result<TaskPlan, Stop> {
+    let params = start_up::Params {
+        start_game_enabled: Some(true),
+        account_name: login.account.clone(),
+    };
+    game_task(params, client_type)
+}
+
+fn game_task(params: impl BuildParams, client_type: ClientType) -> Result<TaskPlan, Stop> {
+    let context = TaskContext {
+        client_type,
+        ..Default::default()
+    };
+    let params = params
+        .build(&context)
+        .map_err(|reason| Stop::Failed(RunError::new(None, reason)))?;
+    Ok(TaskPlan { name: None, params })
 }
 
 fn core_task(task: &TaskPlan) -> Result<Task, Stop> {
@@ -770,10 +769,11 @@ async fn cancellation(cancelled: &mut watch::Receiver<bool>) {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use maa_types::TaskType;
+    use serde_json::{from_value, json};
 
     use super::{TaskState::*, *};
     use crate::testing::{
-        Program, cancel, execute, outcome, plan, spec, states, task, wait_for_task, wait_until,
+        Program, cancel, execute, outcome, plan, spec, states, wait_for_task, wait_until,
     };
 
     fn preparations(mut calls: Vec<String>) -> Vec<String> {
@@ -1233,10 +1233,10 @@ mod tests {
         let mut device = program.open("good");
         let mut plan = plan(&[("login", &["a", "offline", "b"])]);
         plan.behavior.auto_reconnect = AutoReconnect::Once;
-        let crate::TaskParams::Fight(fight) = &mut plan.sessions[0].tasks[1].params else {
-            unreachable!();
-        };
-        fight.times = Some(10.try_into().unwrap());
+        plan.sessions[0].tasks[1] = from_value(json!({
+            "type": "Fight", "params": {"stage": "offline", "times": 10}
+        }))
+        .unwrap();
         let (run, mut events) = device.run(plan).unwrap();
         let mut transitions = Vec::new();
         while let Some(event) = events.recv().await {
@@ -1316,16 +1316,16 @@ mod tests {
             let mut plan = plan(&[("login", tasks)]);
             plan.behavior.auto_reconnect = AutoReconnect::Once;
             let interrupted = &mut plan.sessions[0].tasks[0];
-            interrupted.params = crate::TaskParams::from_params(
-                kind,
-                [
-                    ("name".to_owned(), "offline".into()),
-                    ("times".to_owned(), times.into()),
-                ]
-                .into_iter()
-                .collect(),
-            )
-            .unwrap();
+            let (field, limit) = if kind == TaskType::Copilot {
+                ("filename", "loop_times")
+            } else {
+                ("stage", "times")
+            };
+            let params = serde_json::Map::from_iter([
+                (field.to_owned(), "offline".into()),
+                (limit.to_owned(), times.into()),
+            ]);
+            interrupted.params = crate::TaskParams::from_params(kind, params).unwrap();
             let status = execute(&mut device, plan).await;
             let expected = [Succeeded, state, Succeeded];
             assert_eq!(states(&status), [&expected[..=tasks.len()]], "{address}");
@@ -1418,12 +1418,11 @@ mod tests {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let program = Program::new();
         let mut device = program.open("good");
-        let mut report = task("report");
         let url = format!("http://{}", server.server_addr());
-        let crate::TaskParams::Custom(params) = &mut report.params else {
-            unreachable!();
-        };
-        params.extra.insert("url".to_owned(), url.into());
+        let report = from_value(json!({
+            "type": "Custom", "params": {"task_names": ["report"], "params": {"url": url}}
+        }))
+        .unwrap();
         let mut plan = plan(&[("", &[])]);
         plan.sessions[0].tasks.push(report);
         let (_, mut events) = device.run(plan).unwrap();

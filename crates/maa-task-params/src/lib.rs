@@ -2,58 +2,59 @@
 
 //! Typed parameters for MaaCore tasks.
 //!
-//! A task such as [`Fight`] serializes to the parameter object MaaCore expects. A [`TaskParams`]
-//! additionally identifies the task. Absent fields use MaaCore's defaults. Unknown fields from
-//! newer versions survive a round trip in `extra`.
+//! Each task module defines the parameters a preset or task file can supply (e.g.
+//! [`fight::Params`]) and the parameters sent to MaaCore ([`fight::CoreParams`]). [`TaskParams`]
+//! pairs the latter with the task type. Absent fields use MaaCore's defaults. Unknown parameters
+//! are rejected.
+//!
+//! With `template` enabled, `TaskConfig<C>` holds a `TaskTemplate` for each configurable task type.
+//! For example, a Fight template combines `fight::Params` and `fight::Inputs` with conditions of
+//! type `C`.
 //!
 //! ```
-//! use maa_task_params::{Fight, TaskParams};
+//! use maa_task_params::{TaskContext, TaskParams, fight};
 //! use serde_json::json;
 //!
-//! let task = TaskParams::from(Fight { times: Some(3.try_into().unwrap()), ..Fight::default() });
-//! assert_eq!(json!(task.as_params()), json!({ "times": 3 }));
-//! assert_eq!(json!(task), json!({ "type": "Fight", "params": { "times": 3 } }));
+//! let resolved = fight::Params { times: Some(3.try_into().unwrap()), ..Default::default() };
+//! let task = TaskParams::from(fight::CoreParams::new(resolved, &TaskContext::default()).unwrap());
+//! let params = json!({ "times": 3, "client_type": "Official", "server": "CN" });
+//! assert_eq!(json!(task.as_params()), params);
+//! assert_eq!(json!(task), json!({ "type": "Fight", "params": params }));
+//! ```
+//!
+//! Tasks with cross-field constraints check them when constructing the final parameters.
+//!
+//! ```
+//! use maa_task_params::{BuildParams, TaskContext, copilot};
+//!
+//! let mut params = copilot::Params::default();
+//! assert!(params.clone().build(&TaskContext::default()).is_err());
+//! params.filename = Some("plan.json".into());
+//! assert!(params.build(&TaskContext::default()).is_ok());
 //! ```
 //!
 //! ## Feature flags
 //!
-//! - `template` adds the task files' parameter, input and override types and their resolution.
+//! - `template` adds questions, overrides and task file resolution.
 //! - `schema` derives JSON Schemas of the enabled types.
 
 #[macro_use]
 mod macros;
+mod constraints;
+mod context;
 mod records;
 mod tasks;
-mod validate;
 mod values;
 
+pub use context::{BuildParams, Report, TaskContext};
 pub use records::*;
 pub use tasks::*;
 pub use values::*;
 
-/// A parameter object with the task type expected by MaaCore.
-pub trait Task: Into<TaskParams> + serde::Serialize {
-    /// The task type sent alongside the parameter object.
-    const KIND: maa_types::TaskType;
-}
-
 #[cfg(feature = "template")]
 mod field;
-#[cfg(feature = "template")]
-mod input;
-#[cfg(all(feature = "template", feature = "schema"))]
-mod schema;
 #[cfg(feature = "template")]
 pub mod template;
 
 #[cfg(feature = "template")]
-pub use input::*;
-#[cfg(feature = "template")]
-pub use template::Parameters;
-
-// Serde otherwise treats an explicit null like an omitted field.
-fn present<'de, T: serde::Deserialize<'de>, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(deserializer).map(Some)
-}
+pub use template::{ResolveError, ResolveParams, TaskTemplate};

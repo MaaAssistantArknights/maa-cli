@@ -1,6 +1,6 @@
 use anyhow::bail;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
-use maa_task_params::{Count, Difficulty, Roguelike, RoguelikeMode, RoguelikeTheme};
+use maa_task_params::{Count, Difficulty, RoguelikeMode, RoguelikeTheme, roguelike};
 
 #[derive(clap::Args)]
 pub struct RoguelikeParams {
@@ -108,75 +108,76 @@ pub struct RoguelikeParams {
 }
 
 impl super::Preset for RoguelikeParams {
-    type Params = Roguelike;
+    type Params = roguelike::Params;
 
-    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Roguelike> {
+    async fn into_params(self, _: &super::PresetContext<'_>) -> anyhow::Result<Self::Params> {
         let theme = self.theme;
         let mode = self.mode;
 
-        let mut params = Roguelike {
+        let sami = theme == RoguelikeTheme::Sami;
+        let paradigms = sami && mode == RoguelikeMode::CollapsalParadigms;
+        if paradigms && self.expected_collapsal_paradigms.is_empty() {
+            bail!("At least one expected collapsal paradigm is required when mode 5 is enabled");
+        }
+        let difficulty = if theme == RoguelikeTheme::Phantom && self.difficulty.is_some() {
+            log::warn!("Difficulty is not valid for Phantom theme, ignored");
+            None
+        } else {
+            self.difficulty
+        };
+        let investment = !self.disable_investment;
+        let seeded = theme == RoguelikeTheme::Sarkaz && mode == RoguelikeMode::Investment;
+
+        Ok(roguelike::Params {
+            enable: None,
             theme: Some(theme),
             mode: Some(mode),
+            start_with_elite_two: self.start_with_elite_two.then_some(true),
+            only_start_with_elite_two: self
+                .start_with_elite_two
+                .then_some(self.only_start_with_elite_two),
+            start_foldartal_list: (sami && !self.start_foldartals.is_empty())
+                .then_some(self.start_foldartals),
             squad: self.squad,
             roles: self.roles,
             core_char: self.core_char,
+            core_char_list: None,
+            use_support: self.use_support.then_some(true),
+            use_nonfriend_support: self.use_support.then_some(self.use_nonfriend_support),
             starts_count: self.starts_count,
+            difficulty,
             stop_at_final_boss: Some(self.stop_at_final_boss),
-            investment_enabled: Some(!self.disable_investment),
-            ..Default::default()
-        };
-
-        if matches!(theme, RoguelikeTheme::Phantom) {
-            if self.difficulty.is_some() {
-                log::warn!("Difficulty is not valid for Phantom theme, ignored");
-            }
-        } else {
-            params.difficulty = self.difficulty;
-        }
-
-        if !self.disable_investment {
-            params.investments_count = self.investments_count;
-            params.investment_with_more_score = Some(self.investment_with_more_score);
-            params.stop_when_investment_full = Some(!self.no_stop_when_investment_full);
-        }
-        if self.use_support {
-            params.use_support = Some(true);
-            params.use_nonfriend_support = Some(self.use_nonfriend_support);
-        }
-        if self.start_with_elite_two {
-            params.start_with_elite_two = Some(true);
-            params.only_start_with_elite_two = Some(self.only_start_with_elite_two);
-        }
-
-        // Theme specific parameters
-        match theme {
-            RoguelikeTheme::Mizuki => {
-                params.refresh_trader_with_dice = Some(self.refresh_trader_with_dice);
-            }
-            RoguelikeTheme::Sami => {
-                params.use_foldartal = Some(self.use_foldartal);
-                if !self.start_foldartals.is_empty() {
-                    params.start_foldartal_list = Some(self.start_foldartals);
-                }
-
-                if mode == RoguelikeMode::CollapsalParadigms {
-                    if self.expected_collapsal_paradigms.is_empty() {
-                        bail!(
-                            "At least one expected collapsal paradigm is required when mode 5 is enabled"
-                        );
-                    }
-                    params.check_collapsal_paradigms = Some(true);
-                    params.double_check_collapsal_paradigms = Some(true);
-                    params.expected_collapsal_paradigms = Some(self.expected_collapsal_paradigms);
-                }
-            }
-            RoguelikeTheme::Sarkaz if mode == RoguelikeMode::Investment => {
-                params.start_with_seed = self.start_with_seed;
-            }
-            _ => {}
-        }
-
-        Ok(params)
+            stop_at_max_level: None,
+            investment_enabled: Some(investment),
+            investments_count: self.investments_count.filter(|_| investment),
+            investment_with_more_score: investment.then_some(self.investment_with_more_score),
+            stop_when_investment_full: investment.then_some(!self.no_stop_when_investment_full),
+            refresh_trader_with_dice: (theme == RoguelikeTheme::Mizuki)
+                .then_some(self.refresh_trader_with_dice),
+            first_floor_foldartal: None,
+            collectible_mode_start_list: None,
+            use_foldartal: sami.then_some(self.use_foldartal),
+            check_collapsal_paradigms: paradigms.then_some(true),
+            double_check_collapsal_paradigms: paradigms.then_some(true),
+            expected_collapsal_paradigms: paradigms.then_some(self.expected_collapsal_paradigms),
+            monthly_squad_auto_iterate: None,
+            monthly_squad_check_comms: None,
+            deep_exploration_auto_iterate: None,
+            collectible_mode_shopping: None,
+            collectible_mode_squad: None,
+            collectible_mode_roles: None,
+            collectible_mode_core_char_list: None,
+            start_with_seed: self.start_with_seed.filter(|_| seeded),
+            blackflow_strategy: None,
+            blackflow_cultivation_target: None,
+            blackflow_start_animals: None,
+            blackflow_start_rewards: None,
+            blackflow_start_utopia: None,
+            blackflow_start_reward_priority: None,
+            find_play_time_target: None,
+            blackflow_diagnostics: None,
+            blackflow_diagnostic_image_limit: None,
+        })
     }
 }
 

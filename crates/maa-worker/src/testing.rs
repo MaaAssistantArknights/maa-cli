@@ -75,7 +75,7 @@ pub(crate) fn connection(address: &str) -> Connection {
 
 /// The name tells [`FakeCore`](fake::FakeCore) what to do.
 pub(crate) fn task(name: &str) -> Task {
-    Task::new(TaskType::Custom, &json!({ "name": name })).unwrap()
+    Task::new(TaskType::Custom, &json!({ "task_names": [name] })).unwrap()
 }
 
 pub(crate) fn tasks(names: &[&str]) -> Vec<Task> {

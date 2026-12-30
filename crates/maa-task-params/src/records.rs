@@ -1,59 +1,54 @@
 //! Entries in task parameter lists.
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
-use serde_json::{Map, Value};
+#[cfg(feature = "schema")]
+use serde_json::Value;
 
 use crate::BoundedInt;
 
-parameter_struct! { @values
-    /// A plan in a Copilot task. MaaCore derives the navigation code from the file by default.
-    CopilotEntry {
-        id: i32,
-        is_raid: bool,
-    }
-    pub filename: String,
-    /// The protocol accepts either a missing override or an explicit null.
+/// A plan in a Copilot task. MaaCore derives the navigation code from the file by default.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CopilotEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "schema", schemars(schema_with = "navigation_override"))]
+    pub id: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_raid: Option<bool>,
+    pub filename: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub nav_name_override: Option<String>,
-    #[serde(flatten)]
-    pub extra: Map<String, Value>,
 }
 
-#[cfg(feature = "schema")]
-fn navigation_override(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    schemars::json_schema!({ "oneOf": [{ "type": "string" }, { "type": "null" }] })
+/// An operator to add during automatic squad formation.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AdditionalOperator {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Values outside 1–3 keep the in-game default skill.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill: Option<i32>,
 }
 
-parameter_struct! { @values
-    /// An operator to add during automatic squad formation.
-    AdditionalOperator {
-        name: String,
-        /// Values outside 1–3 keep the in-game default skill.
-        skill: i32,
-    }
-    #[serde(flatten)]
-    pub extra: Map<String, Value>,
-}
-
-parameter_struct! { @values
-    /// An opening recruit in a Roguelike run.
-    StartingOperator {
-        use_support: bool,
-    }
+/// An opening recruit in a Roguelike run.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct StartingOperator {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub use_support: Option<bool>,
     pub name: String,
-    #[serde(flatten)]
-    pub extra: Map<String, Value>,
 }
 
 /// A Paradox Simulation plan, with the ID reported in load callbacks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct ParadoxEntry {
     pub id: i32,
     pub filename: String,
-    #[serde(flatten)]
-    pub extra: Map<String, Value>,
 }
 
 /// All plans in a Paradox Simulation list must use the same representation.
@@ -127,15 +122,19 @@ fn role_name<'de, D: Deserializer<'de>>(de: D) -> Result<OperatorClass, D::Error
     OperatorClass::deserialize(serde::de::value::StringDeserializer::new(name))
 }
 
-parameter_struct! { @values
-    /// Target promotion, skill level and mastery levels for one operator.
-    #[serde(deny_unknown_fields)]
-    ProgressPlan {
-        role: OperatorRole,
-        elite: BoundedInt<1, 2>,
-        skill_level: BoundedInt<2, 7>,
-        skill_mastery: [BoundedInt<0, 3>; 3],
-    }
+/// Target promotion, skill level and mastery levels for one operator.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ProgressPlan {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<OperatorRole>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elite: Option<BoundedInt<1, 2>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_level: Option<BoundedInt<2, 7>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_mastery: Option<[BoundedInt<0, 3>; 3]>,
     #[serde(deserialize_with = "operator_name")]
     #[cfg_attr(feature = "schema", schemars(regex(pattern = r"\S")))]
     pub name: String,
@@ -157,11 +156,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plan_lists_preserve_extensions_and_reject_mixed_formats() {
-        let entry = json!({"filename": "a", "nav_name_override": null, "future": true});
+    fn plan_lists_reject_unknown_fields_and_mixed_formats() {
+        let entry = json!({"filename": "a", "nav_name_override": null});
         let plan = from_value::<CopilotEntry>(entry).unwrap();
-        assert_eq!(json!(plan), json!({"filename": "a", "future": true}));
+        assert_eq!(json!(plan), json!({"filename": "a"}));
 
+        assert!(from_value::<CopilotEntry>(json!({"filename": "a", "future": true})).is_err());
         let record = json!({"id": 1, "filename": "b"});
         assert!(from_value::<ParadoxList>(json!(["a", record])).is_err());
         let records = json!([record]);
@@ -186,7 +186,7 @@ mod tests {
             ("role", json!("Drone")),
             ("role", json!(9)),
             ("elite", json!(0)),
-            ("elite", json!(null)),
+            ("name", json!(null)),
             ("skill_level", json!(8)),
             ("skill_mastery", json!([1, 2])),
             ("skill_mastery", json!([1, 2, 4])),

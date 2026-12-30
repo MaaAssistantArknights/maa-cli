@@ -14,7 +14,7 @@ use maa_run_types::{
 };
 use maa_types::{ClientType, TaskType};
 use maa_worker::fake;
-use serde_json::{Map, Value};
+use serde_json::{Map, json};
 use tempfile::TempDir;
 use tokio::{sync::oneshot, task::JoinHandle, time::sleep};
 
@@ -75,7 +75,7 @@ impl Program {
             name: None,
             params: maa_run_types::TaskParams::from_params(
                 TaskType::Custom,
-                Map::from_iter([("name".to_owned(), Value::from(task))]),
+                Map::from_iter([("task_names".to_owned(), json!([task]))]),
             )
             .unwrap(),
         };

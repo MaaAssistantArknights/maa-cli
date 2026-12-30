@@ -36,13 +36,16 @@ tasks:
   - type: Award
 ```
 
-`tasks`의 각 항목에서 `type`으로 작업 유형을, `name`으로 표시 이름을, `params`로 매개변수를 지정합니다. 전체 목록은 [MAA 연동 문서][task-types]를 참고하세요.
+`tasks`의 각 항목에서 `type`으로 작업 유형을, `name`으로 표시 이름을, `params`로 매개변수를 지정합니다. `type`은 대소문자를 구분합니다. `Fight`, `SSSCopilot`처럼 [MAA 연동 문서][task-types]에 나온 표기대로 입력하세요.
 
-- 작업을 잠시 건너뛰려면 해당 작업의 `params`에 `enable: false`를 설정하세요.
+- 작업은 기본적으로 활성화됩니다. 작업을 잠시 건너뛰려면 해당 작업의 `params`에 `enable: false`를 설정하세요.
 - `filename`에는 파일 이름만 입력해도 됩니다. 기반시설 배치 계획은 `$MAA_CONFIG_DIR/infrast`에, 보안 파견 공략은 `$MAA_CONFIG_DIR/ssscopilot`에 넣으세요. 둘 다 JSON 형식입니다.
+- `Copilot`의 `filename`, `copilot_list`, `operbox_data_path`에 지정한 상대 경로는 `$MAA_CONFIG_DIR/copilot`을 기준으로 합니다. `ParadoxCopilot`의 `filename`과 `list`는 `$MAA_CONFIG_DIR/paradoxcopilot`을 기준으로 합니다. 절대 경로는 그대로 사용합니다.
 - 클라이언트와 데이터 전송은 [프로필](03-profile.md#프로필)에서 일괄 설정합니다. 작업 매개변수에는 `client_type`, `server`, `report_to_penguin`, `penguin_id`, `report_to_yituliu`, `yituliu_id`를 사용할 수 없습니다.
 
-maa-cli는 알려진 매개변수의 자료형, 범위, 목록 항목을 검사합니다. 예를 들어 `formation_index`가 `0`이면 현재 편성을 유지하고 `1`부터 `4`까지는 해당 편성을 선택합니다. 작전의 `loop_times`는 `1` 이상이고 기반시설의 `threshold`는 `0`부터 `1`까지입니다. 공개모집의 `recruitment_time`에는 3~6성별로 60~540분을 지정합니다. 고정값, 조건별 덮어쓰기, 질문의 기본값과 선택지, 답변에 같은 제한이 적용됩니다. 알 수 없는 매개변수 이름은 경고를 출력한 뒤 MaaCore에 그대로 전달합니다.
+maa-cli는 매개변수 이름, 자료형, 범위, 목록 항목을 검사합니다. 예를 들어 `formation_index`가 `0`이면 현재 편성을 유지하고 `1`부터 `4`까지는 해당 편성을 선택합니다. `Copilot`에서 `filename`으로 작전 하나를 지정한 경우에만 `loop_times`를 `1` 이상으로 설정할 수 있습니다. `copilot_list`도 함께 지정하면 `filename`의 작전만 실행합니다. 기반시설의 `threshold`는 `0`부터 `1`까지입니다. 공개모집의 `recruitment_time`에는 3~6성별로 60~540분을 지정합니다. 고정값, 조건별 덮어쓰기, 질문의 기본값과 선택지, 답변에 같은 제한이 적용됩니다. `params`, `inputs`, `overrides`에 해당 작업이 지원하지 않는 매개변수를 지정하면 오류가 발생합니다.
+
+YAML과 JSON에서 선택 매개변수의 값을 `null`로 지정하면 해당 매개변수를 생략한 것과 같습니다. 예를 들어 `overrides`에 `times: null`을 지정하면 기존 전투 횟수가 유지됩니다.
 
 `overrides`를 적용하고 답변을 처리한 후 maa-cli는 실행할 작업의 매개변수 조합을 검사합니다. 예를 들어 `Roguelike`의 `mode: 5`는 `theme: Sami`에서만 사용할 수 있습니다. `maa run daily --dry-run`으로 미리 확인할 수 있습니다. 구버전 리소스에서 자동 전투가 최대 6회로 제한되는 등 리소스에 따른 제한은 MaaCore가 검사합니다.
 
@@ -174,16 +177,15 @@ tasks:
         allow_custom: true      # 목록에 없는 값 입력 허용. 기본값 false
       medicine:
         id: medicine
-        type: int               # 자료형: bool, int, float 또는 string
         default: 0              # 기본값
 ```
 
-`enable`에 입력이 필요하면 maa-cli가 먼저 값을 묻습니다. 그다음 알려진 매개변수는 작업에 정의된 순서로, 알 수 없는 매개변수는 이름순으로 묻습니다. 설정 파일에서 항목의 순서를 바꿔도 질문 순서는 바뀌지 않습니다. Enter를 누르면 기본값이 적용되며 기본값이 없으면 값을 입력해야 합니다.
+`enable`에 입력이 필요하면 maa-cli가 먼저 값을 묻습니다. 그다음 나머지 매개변수는 작업에 정의된 순서로 묻습니다. 설정 파일에서 항목의 순서를 바꿔도 질문 순서는 바뀌지 않습니다. Enter를 누르면 기본값이 적용되며 기본값이 없으면 값을 입력해야 합니다.
 
 ### 입력 자료형과 기본값
 
 - `options`가 있으면 `default_index`로 기본 선택지를 지정하고, 없으면 `default`로 기본값을 지정합니다.
-- 선택지나 기본값에서 자료형을 추론할 수 있으면 `type`을 생략해도 됩니다.
+- 입력값의 자료형은 작업 매개변수에 따라 정해집니다. 예를 들어 `times: {}`로 설정하면 기본값 없이 전투 횟수를 묻습니다. `enable`과 같은 불리언 매개변수는 예 또는 아니요로만 답할 수 있으며 `options`를 지정할 수 없습니다.
 - 작업의 `params`와 `inputs`에 같은 매개변수를 지정할 수 없습니다. [조건에 따라 입력을 건너뛸 수 있습니다](#조건에-따라-입력-건너뛰기).
 
 `--batch`를 사용하거나 터미널이 없는 환경에서 실행하면 입력을 요청하지 않습니다. 미리 응답하지 않은 항목은 기본값을 사용하며 기본값이 없으면 오류가 발생합니다.

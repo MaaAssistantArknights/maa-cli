@@ -6,19 +6,8 @@ use serde_json::{Map, Value};
 
 use crate::{records::*, values::*};
 
-injected_fields! {
-    client_type: String,
-    server: String,
-    report_to_penguin: bool,
-    penguin_id: String,
-    report_to_yituliu: bool,
-    yituliu_id: String,
-}
-
-maa_types::task_types!(task_params);
-
-task_definitions! {
-    StartUp => start_up ["startup", "STARTUP"] {
+define_tasks! {
+    @private StartUp => start_up {
         params {
             /// Whether to launch the game before logging in.
             start_game_enabled: bool,
@@ -27,19 +16,19 @@ task_definitions! {
         }
         injected {
             /// Client to start and log in to.
-            client_type,
+            client_type: String,
         }
     }
 
-    CloseDown => close_down ["closedown", "CLOSEDOWN"] {
+    @private CloseDown => close_down {
         params {}
         injected {
             /// Client to stop.
-            client_type,
+            client_type: String,
         }
     }
 
-    Fight => fight ["fight", "FIGHT"] {
+    Fight => fight {
         params {
             /// Stage name. An empty name uses the current or previous stage.
             stage: String,
@@ -55,41 +44,37 @@ task_definitions! {
             times: Count,
             /// Auto-deploy repetitions. Use -1 to keep the current setting or 0 for automatic selection.
             series: Series,
-            /// Target quantities by item ID. Reaching any target ends the task.
-            @no_input drops: BTreeMap<String, Count>,
             /// Whether to wait for natural sanity recovery before spending Originite Prime.
             dr_grandet: bool => "DrGrandet",
         }
+        no_input {
+            /// Target quantities by item ID. Reaching any target ends the task.
+            drops: BTreeMap<String, Count>,
+        }
         injected {
             /// Client to restart if the game crashes.
-            client_type,
+            client_type: String,
             /// Server used for drop recognition and reports.
-            server,
+            server: String,
             /// Whether to report drops to Penguin Statistics.
-            report_to_penguin,
+            report_to_penguin: bool,
             /// Penguin Statistics user ID.
-            penguin_id,
+            penguin_id: String,
             /// Whether to report drops to Yituliu.
-            report_to_yituliu,
+            report_to_yituliu: bool,
             /// Yituliu user ID.
-            yituliu_id,
+            yituliu_id: String,
         }
     }
 
-    Recruit => recruit ["recruit", "RECRUIT"] {
+    Recruit => recruit {
         params {
             /// Whether to refresh three-star tags.
             refresh: bool,
             /// Whether to force a tag refresh.
             force_refresh: bool,
-            /// Rarities for which to select tags.
-            @no_input select: Vec<BoundedInt<1, 6>>,
-            /// Rarities for which to confirm recruitment. Use `[-1]` for calculation only.
-            @no_input confirm: Vec<ConfirmLevel>,
             /// Recruitment permits to keep when confirming a three-star recruitment.
             level3_recruitment_permit_reserve: Count,
-            /// Preferred three-star tags.
-            @no_input first_tags: Vec<String>,
             /// Strategy for choosing additional tags.
             extra_tags_mode: ExtraTagsMode,
             /// Number of recruitments to start.
@@ -102,31 +87,37 @@ task_definitions! {
             expedite_times: i32,
             /// Deprecated switch to preserve Robot tags. Use `preserve_tags`.
             skip_robot: bool,
+        }
+        no_input {
+            /// Rarities for which to select tags.
+            select: Vec<BoundedInt<1, 6>>,
+            /// Rarities for which to confirm recruitment. Use `[-1]` for calculation only.
+            confirm: Vec<ConfirmLevel>,
+            /// Preferred three-star tags.
+            first_tags: Vec<String>,
             /// Tags for which the recruitment slot is left untouched.
-            @no_input preserve_tags: Vec<String>,
+            preserve_tags: Vec<String>,
             /// Recruitment duration in minutes by rarity.
-            @no_input recruitment_time: BTreeMap<RecruitmentLevel, RecruitmentTime>,
+            recruitment_time: BTreeMap<RecruitmentLevel, RecruitmentTime>,
         }
         injected {
             /// Server used for recruitment reports.
-            server,
+            server: String,
             /// Whether to report to Penguin Statistics.
-            report_to_penguin,
+            report_to_penguin: bool,
             /// Penguin Statistics user ID.
-            penguin_id,
+            penguin_id: String,
             /// Whether to report to Yituliu.
-            report_to_yituliu,
+            report_to_yituliu: bool,
             /// Yituliu user ID.
-            yituliu_id,
+            yituliu_id: String,
         }
     }
 
-    Infrast => infrast ["infrast", "INFRAST"] {
+    Infrast => infrast {
         params {
             /// Base staffing mode.
             mode: InfrastMode,
-            /// Facilities to staff in order.
-            @no_input facility: Vec<Facility>,
             /// Product or order to spend drones on.
             drones: Drones,
             /// Morale threshold between 0 and 1.
@@ -137,8 +128,6 @@ task_definitions! {
             dorm_notstationed_enabled: bool,
             /// Whether to fill spare dormitory slots with operators below maximum trust.
             dorm_trust_enabled: bool,
-            /// Operators eligible for Fiammetta's morale recovery.
-            @no_input fiammetta_targets: Vec<String>,
             /// Whether to use Fiammetta's morale recovery when changing shifts.
             fiammetta_recovery_enabled: bool,
             /// Whether to use the Pinus Sylvestris combination.
@@ -156,24 +145,27 @@ task_definitions! {
             /// Whether to send clues to friends.
             reception_send_clue: bool,
             /// Path to the custom staffing plan file.
-            filename: String,
+            @path filename: String,
             /// Zero-based index of the plan in the file.
             plan_index: Count,
             /// Whether to continue unfinished skill mastery training.
             continue_training: bool,
         }
+        no_input {
+            /// Facilities to staff in order.
+            facility: Vec<Facility>,
+            /// Operators eligible for Fiammetta's morale recovery.
+            fiammetta_targets: Vec<String>,
+        }
+        validate infrast
     }
 
-    Mall => mall ["mall", "MALL"] {
+    Mall => mall {
         params {
             /// Whether to visit friends' bases for credits.
             visit_friends: bool,
             /// Whether to buy items in the credit store.
             shopping: bool,
-            /// Items to purchase first.
-            @no_input buy_first: Vec<String>,
-            /// Items to avoid.
-            @no_input blacklist: Vec<String>,
             /// Whether to ignore the blacklist when credits would overflow.
             force_shopping_if_credit_full: bool,
             /// Whether to buy only discounted items on the second pass.
@@ -187,9 +179,15 @@ task_definitions! {
             /// Deprecated fallback for `formation_index`.
             select_formation: FormationIndex,
         }
+        no_input {
+            /// Items to purchase first.
+            buy_first: Vec<String>,
+            /// Items to avoid.
+            blacklist: Vec<String>,
+        }
     }
 
-    Award => award ["award", "AWARD"] {
+    Award => award {
         params {
             /// Whether to claim daily and weekly mission rewards.
             award: bool,
@@ -208,7 +206,7 @@ task_definitions! {
         }
     }
 
-    Roguelike => roguelike ["roguelike", "ROGUELIKE"] {
+    Roguelike => roguelike {
         params {
             /// Integrated Strategies theme.
             theme: RoguelikeTheme,
@@ -220,8 +218,6 @@ task_definitions! {
             roles: String,
             /// Chinese name of the first operator to recruit.
             core_char: String,
-            /// Opening recruits in order, with a name and support preference for each.
-            @no_input core_char_list: Vec<StartingOperator>,
             /// Whether to borrow the first recruit as a support unit.
             use_support: bool,
             /// Whether to borrow support units from non-friends.
@@ -250,18 +246,12 @@ task_definitions! {
             refresh_trader_with_dice: bool,
             /// Desired first-floor Foldartal.
             first_floor_foldartal: String,
-            /// Desired starting Foldartals.
-            @no_input start_foldartal_list: Vec<String>,
-            /// Desired opening rewards by name.
-            @no_input collectible_mode_start_list: BTreeMap<String, bool>,
             /// Whether to use Foldartals.
             use_foldartal: bool,
             /// Whether to detect acquired Collapsal Paradigms.
             check_collapsal_paradigms: bool,
             /// Whether to repeat checks for missed Collapsal Paradigms.
             double_check_collapsal_paradigms: bool,
-            /// Desired Collapsal Paradigms.
-            @no_input expected_collapsal_paradigms: Vec<String>,
             /// Whether to automatically switch monthly squads.
             monthly_squad_auto_iterate: bool,
             /// Whether to account for communications when switching monthly squads.
@@ -274,22 +264,16 @@ task_definitions! {
             collectible_mode_squad: String,
             /// Classes to use for the preparatory exploration.
             collectible_mode_roles: String,
-            /// Opening recruits for the preparatory exploration.
-            @no_input collectible_mode_core_char_list: Vec<StartingOperator>,
             /// Seed to use when starting the exploration.
             start_with_seed: String,
             /// Strategy for the BlackFlow theme.
             blackflow_strategy: String,
             /// Cultivation target for the BlackFlow theme.
             blackflow_cultivation_target: BlackFlowAnimal,
-            /// Starting animals to seek in BlackFlow.
-            @no_input blackflow_start_animals: Vec<BlackFlowAnimal>,
             /// Bit mask of acceptable opening rewards in BlackFlow.
             blackflow_start_rewards: BoundedInt<0, 4095>,
             /// Whether to seek Utopia on the first floor of BlackFlow.
             blackflow_start_utopia: bool,
-            /// Opening rewards in order of preference.
-            @no_input blackflow_start_reward_priority: Vec<BlackFlowReward>,
             /// Diagnostic capture mode for BlackFlow.
             blackflow_diagnostics: Diagnostics,
             /// Maximum number of diagnostic images.
@@ -297,15 +281,30 @@ task_definitions! {
             /// Target node in the JieGarden theme.
             find_play_time_target: PlaytimeTarget => "find_playTime_target",
         }
+        no_input {
+            /// Opening recruits in order, with a name and support preference for each.
+            core_char_list: Vec<StartingOperator>,
+            /// Desired starting Foldartals.
+            start_foldartal_list: Vec<String>,
+            /// Desired opening rewards by name.
+            collectible_mode_start_list: BTreeMap<String, bool>,
+            /// Desired Collapsal Paradigms.
+            expected_collapsal_paradigms: Vec<String>,
+            /// Opening recruits for the preparatory exploration.
+            collectible_mode_core_char_list: Vec<StartingOperator>,
+            /// Starting animals to seek in BlackFlow.
+            blackflow_start_animals: Vec<BlackFlowAnimal>,
+            /// Opening rewards in order of preference.
+            blackflow_start_reward_priority: Vec<BlackFlowReward>,
+        }
+        validate roguelike
     }
 
-    Copilot => copilot ["copilot", "COPILOT"] {
+    Copilot => copilot {
         params {
             /// Path to a single battle plan. Takes precedence over `copilot_list`.
-            filename: String,
-            /// Battle plans to run in order.
-            @no_input copilot_list: Vec<CopilotEntry>,
-            /// Number of repetitions.
+            @path filename: String,
+            /// Number of repetitions for a single plan. Requires `filename`.
             loop_times: PositiveCount,
             /// Whether to use Sanity Potions.
             use_sanity_potion: bool,
@@ -313,8 +312,6 @@ task_definitions! {
             formation: bool,
             /// Squad slot to use.
             formation_index: FormationIndex,
-            /// Additional operators to put in the squad.
-            @no_input user_additional: Vec<AdditionalOperator>,
             /// Whether to fill spare slots with operators to gain trust.
             add_trust: bool,
             /// Whether to ignore unmet operator requirements.
@@ -324,40 +321,48 @@ task_definitions! {
             /// Support operator to borrow.
             support_unit_name: String,
             /// Path to operator data for automatic squad formation.
-            operbox_data_path: String,
+            @path operbox_data_path: String,
         }
+        no_input {
+            /// Battle plans to run in order.
+            @path copilot_list: Vec<CopilotEntry>,
+            /// Additional operators to put in the squad.
+            user_additional: Vec<AdditionalOperator>,
+        }
+        validate copilot
     }
 
-    SSSCopilot => sss_copilot ["ssscopilot", "SSSCOPILOT"] {
+    SSSCopilot => sss_copilot {
         params {
             /// Path to the Stationary Security Service battle plan.
-            filename: String,
+            @path filename: String,
             /// Number of repetitions.
             loop_times: PositiveCount,
         }
     }
 
-    ParadoxCopilot => paradox_copilot ["paradoxcopilot", "PARADOXCOPILOT"] {
+    ParadoxCopilot => paradox_copilot {
         params {
             /// Path to a single Paradox Simulation battle plan.
-            filename: String,
-            /// Battle plan files or records.
-            @no_input list: ParadoxList,
+            @path filename: String,
         }
+        no_input {
+            /// Battle plan files or records.
+            @path list: ParadoxList,
+        }
+        validate paradox_copilot
     }
 
-    Depot => depot ["depot", "DEPOT"] { params {} }
+    Depot => depot { params {} }
 
-    OperBox => oper_box ["operbox", "OPERBOX"] { params {} }
+    OperBox => oper_box { params {} }
 
-    Reclamation => reclamation ["reclamation", "RECLAMATION"] {
+    Reclamation => reclamation {
         params {
             /// Reclamation Algorithm theme.
             theme: ReclamationTheme,
             /// Mode for the chosen theme.
             mode: ReclamationMode,
-            /// Items to craft.
-            @no_input tools_to_craft: Vec<String>,
             /// Whether to buy out the store when finished.
             clear_store: bool,
             /// How to increment the item count.
@@ -365,50 +370,61 @@ task_definitions! {
             /// Maximum number of crafting batches at a time.
             num_craft_batches: Count,
         }
+        no_input {
+            /// Items to craft.
+            tools_to_craft: Vec<String>,
+        }
+        validate reclamation
     }
 
-    Custom => custom ["custom", "CUSTOM"] {
-        params {
+    Custom => custom {
+        params {}
+        no_input {
             /// Task names in matching order.
-            @no_input task_names: Vec<String>,
+            task_names: Vec<String>,
             /// Options specific to the chosen task.
-            @no_input params: Map<String, Value>,
+            params: Map<String, Value>,
         }
     }
 
-    SingleStep => single_step ["singlestep", "SINGLESTEP"] {
+    SingleStep => single_step {
         params {
             /// Operation type.
             step_type: StepType => "type",
             /// Operation subtype.
             subtype: StepSubtype,
-            /// Parameters specific to this operation.
-            @no_input details: Map<String, Value>,
         }
+        no_input {
+            /// Parameters specific to this operation.
+            details: Map<String, Value>,
+        }
+        validate single_step
     }
 
-    VideoRecognition => video_recognition ["videorecognition", "VIDEORECOGNITION"] {
+    VideoRecognition => video_recognition {
         params {
             /// Video file to analyze.
-            filename: String,
+            @path filename: String,
         }
     }
 
-    SwitchTheme => switch_theme ["switchtheme", "SWITCHTHEME"] {
-        params {
+    SwitchTheme => switch_theme {
+        params {}
+        no_input {
             /// Candidate themes as named in the game.
-            @no_input themes: Vec<String>,
+            themes: Vec<String>,
         }
     }
 
-    OperProgress => oper_progress ["operprogress", "OPERPROGRESS"] {
-        params {
+    OperProgress => oper_progress {
+        params {}
+        no_input {
             /// Operator training plans, including target elite and skill levels.
-            @no_input plans: Vec<ProgressPlan>,
+            plans: Vec<ProgressPlan>,
         }
     }
 
-    StrongholdProtocol => stronghold_protocol ["strongholdprotocol", "STRONGHOLDPROTOCOL"] {
+    StrongholdProtocol => stronghold_protocol {
         params {
             /// Run mode, `score` or `badge`.
             mode: StrongholdMode,
@@ -424,6 +440,74 @@ task_definitions! {
     }
 }
 
+impl fight::CoreParams {
+    pub fn stage(&self) -> Option<&str> {
+        self.stage.as_deref()
+    }
+
+    pub fn times(&self) -> Option<Count> {
+        self.times
+    }
+
+    /// Subtracts completed battles and supplies used. Returns whether the battle limit was reached.
+    pub fn reduce_limits(&mut self, times: i64, medicine: i64, stone: i64) -> bool {
+        lower(self.medicine.as_mut(), medicine);
+        lower(self.stone.as_mut(), stone);
+        lower(self.times.as_mut(), times)
+    }
+
+    /// Subtracts a drop and returns whether its target was reached.
+    pub fn reduce_drop_target(&mut self, id: &str, count: i64) -> bool {
+        lower(
+            self.drops.as_mut().and_then(|drops| drops.get_mut(id)),
+            count,
+        )
+    }
+}
+
+impl recruit::CoreParams {
+    /// Returns whether the recruitment limit was reached.
+    pub fn reduce_times(&mut self, recruited: i64) -> bool {
+        lower(self.times.as_mut(), recruited)
+    }
+}
+
+impl infrast::CoreParams {
+    /// Base staffing mode selected for this task.
+    pub fn mode(&self) -> Option<InfrastMode> {
+        self.mode
+    }
+}
+
+impl mall::CoreParams {
+    /// Skips the credit fight if it was enabled.
+    pub fn skip_credit_fight(&mut self) {
+        if let Some(credit_fight) = &mut self.credit_fight {
+            *credit_fight = false;
+        }
+    }
+}
+
+impl roguelike::CoreParams {
+    /// Returns whether the investment limit was reached. An ongoing exploration can still resume.
+    pub fn reduce_limits(&mut self, starts: i64, investments: i64) -> bool {
+        lower(self.starts_count.as_mut(), starts);
+        lower(self.investments_count.as_mut(), investments)
+    }
+}
+
+/// Lowers a limit by what is done, and returns whether it has been reached. Does nothing if there
+/// is no such limit.
+fn lower(limit: Option<&mut Count>, done: i64) -> bool {
+    if done > 0
+        && let Some(limit) = limit
+    {
+        *limit = limit.remaining(done);
+        return *limit == Count::MIN;
+    }
+    false
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
@@ -433,8 +517,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn core_parameters_keep_wire_names_and_extensions() {
-        let raw = json!({"times": 4, "DrGrandet": true, "future": {"key": [1, 2]}});
+    fn core_parameters_use_wire_names_and_reject_unknown_fields() {
+        let raw = json!({"times": 4, "DrGrandet": true});
         let mut task =
             TaskParams::from_params(TaskType::Fight, raw.as_object().unwrap().clone()).unwrap();
         assert_eq!(task.kind(), TaskType::Fight);
@@ -447,33 +531,39 @@ mod tests {
         };
         assert_eq!(params.dr_grandet, Some(true));
         params.times = None;
-        assert_eq!(
-            json!(task.as_params()),
-            json!({"DrGrandet": true, "future": {"key": [1, 2]}})
-        );
-        assert!(serde_json::from_value::<Fight>(json!({"times": null})).is_err());
+        assert_eq!(json!(task.as_params()), json!({"DrGrandet": true}));
+        let fight = serde_json::from_value::<fight::CoreParams>(json!({
+            "times": null, "client_type": null
+        }))
+        .unwrap();
+        assert_eq!(json!(fight), json!({}));
+        assert!(serde_json::from_value::<fight::CoreParams>(json!({"time": null})).is_err());
     }
 
     #[cfg(feature = "template")]
     #[test]
     fn questions_use_the_parameter_type() {
         let questions = json!({
-            "times": {"type": "int"},
+            "enable": {"default": true},
+            "times": {},
+            "medicine": {"options": [0, 1]},
             "DrGrandet": {"default": false},
             "stage": {"options": ["CE-5", {"value": "CE-6", "description": "LMD"}], "default_index": 2},
-            "future": {"default": 1.5},
         });
         let inputs: fight::Inputs = serde_json::from_value(questions.clone()).unwrap();
         assert_eq!(json!(inputs), questions);
+        let _: Option<maa_question::Confirm> = inputs.enable;
         for invalid in [
-            json!({"times": {"type": "string"}}),
+            json!({"enable": {"options": [true, false]}}),
+            json!({"enable": {"type": "bool", "default": true}}),
+            json!({"time": {"default": 1}}),
+            json!({"times": {"type": "int"}}),
             json!({"times": {"options": []}}),
             json!({"times": {"default_index": 0}}),
-            json!({"drops": {"type": "int"}}),
-            json!({"client_type": {"type": "string"}}),
+            json!({"drops": {}}),
+            json!({"client_type": {}}),
         ] {
             assert!(serde_json::from_value::<fight::Inputs>(invalid).is_err());
         }
-        assert!(serde_json::from_value::<fight::Params>(json!({"server": "CN"})).is_err());
     }
 }

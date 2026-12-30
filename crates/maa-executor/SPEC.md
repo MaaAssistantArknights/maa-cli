@@ -78,7 +78,7 @@ struct Behavior {
 enum AutoReconnect { Never, Once, Always }  // Once 表示每个会话一次
 ```
 
-`TaskParams` 的每个变体对应一种 MaaCore 任务。序列化后，`TaskPlan` 在同一层包含 `name`、`type` 和 `params`，例如 `{"name":"daily","type":"Fight","params":{"times":3}}`。未设置的参数省略，未知参数保留。
+`TaskParams` 的每个变体对应一种 MaaCore 任务。序列化后，`TaskPlan` 在同一层包含 `name`、`type` 和 `params`，例如 `{"name":"daily","type":"Fight","params":{"times":3}}`。序列化时省略未设置的参数。反序列化时拒绝该任务类型未声明的参数。
 
 调用方确保设备地址非空，并且只为有环境的设备安排启动或停止环境。`DeviceKind` 限定控制器的选择。`Generic` 和 Waydroid 使用普通 ADB，PlayCover 使用 PlayTools，AVD、MuMu 和雷电可选各自的增强控制器或普通 ADB。执行器将完整的 `Connection` 交给 Worker。具体类型见 [maa-run-types](../maa-run-types/SPEC.md#设备与连接)。
 

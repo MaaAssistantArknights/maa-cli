@@ -63,8 +63,8 @@ impl<const MIN: i32, const MAX: i32> schemars::JsonSchema for BoundedInt<MIN, MA
 }
 
 #[cfg(feature = "template")]
-impl<const MIN: i32, const MAX: i32> crate::InputSpec for BoundedInt<MIN, MAX> {
-    type Fields = crate::Ask<crate::IntTag, Self>;
+impl<const MIN: i32, const MAX: i32> maa_question::Askable for BoundedInt<MIN, MAX> {
+    type Question = maa_question::Ask<Self>;
 }
 
 pub type Count = BoundedInt<0, { i32::MAX }>;
@@ -81,9 +81,15 @@ pub type Difficulty = BoundedInt<-1, { i32::MAX }>;
 pub type RecruitmentTime = BoundedInt<60, 540>;
 
 /// A morale threshold. Preserve integer answers as integers on the wire.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(try_from = "Number")]
 pub struct Threshold(Number);
+
+impl PartialEq for Threshold {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_f64() == other.0.as_f64()
+    }
+}
 
 #[cfg(feature = "schema")]
 impl schemars::JsonSchema for Threshold {
@@ -108,10 +114,9 @@ impl TryFrom<Number> for Threshold {
     }
 }
 
-impl From<BoundedInt<0, 1>> for Threshold {
-    fn from(value: BoundedInt<0, 1>) -> Self {
-        Self(value.get().into())
-    }
+#[cfg(feature = "template")]
+impl maa_question::Askable for Threshold {
+    type Question = maa_question::Ask<Self>;
 }
 
 impl FromStr for Threshold {
@@ -132,7 +137,7 @@ impl fmt::Display for Threshold {
     }
 }
 
-// Numeric choices must use the same discriminants in files, command-line answers and schemas.
+/// Defines numeric choices with the same discriminants in files, command-line answers and schemas.
 macro_rules! numeric_enum {
     ($name:ident { $($variant:ident = $value:literal),+ $(,)? }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,8 +174,8 @@ macro_rules! numeric_enum {
         }
 
         #[cfg(feature = "template")]
-        impl crate::InputSpec for $name {
-            type Fields = crate::Ask<crate::IntTag, Self>;
+        impl maa_question::Askable for $name {
+            type Question = maa_question::Ask<Self>;
         }
     };
 }
@@ -190,6 +195,7 @@ numeric_enum!(IncrementMode { Click = 0, Hold = 1 });
 numeric_enum!(BadgeTarget { Gold = 3, Rainbow = 6 });
 numeric_enum!(ConfirmLevel { Calculate = -1, One = 1, Two = 2, Three = 3, Four = 4, Five = 5, Six = 6 });
 
+/// Defines string choices that use the same spelling for parsing, display and serialization.
 macro_rules! string_enum {
     ($name:ident { $($variant:ident $(= $wire:literal)?),+ $(,)? }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -211,8 +217,8 @@ macro_rules! string_enum {
         }
 
         #[cfg(feature = "template")]
-        impl crate::InputSpec for $name {
-            type Fields = crate::Ask<crate::StringTag, Self>;
+        impl maa_question::Askable for $name {
+            type Question = maa_question::Ask<Self>;
         }
     };
     (@wire $variant:ident $wire:literal) => { $wire };

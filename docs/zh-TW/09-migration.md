@@ -65,11 +65,14 @@ v2 不再支援 `MaaFwAdb` 觸控模式。請改用 `MaaTouch`。如果原來使
 | v1 中的位置 | v2 任務檔案 |
 | --- | --- |
 | `StartUp` 和 `CloseDown` 任務，或 `startup` 和 `closedown` | 刪除這兩類任務，改在檔案最上層設定 `start_game` 和 `close_game`。兩者預設都是 `true`，原本不啟動或不關閉遊戲的要明確設為 `false` |
-| `params` | 固定值留在 `params`。需要提問的參數移到同一層的 [`inputs`](06-tasks.md#執行時輸入參數)，同一參數只寫一處 |
+| 任務的 `type` | 請依照任務類型的標準寫法調整大小寫。例如，將 `fight` 或 `FIGHT` 改為 `Fight`，將 `ssscopilot` 改為 `SSSCopilot` |
+| `params` | 檢查參數名稱及大小寫，刪除該任務不支援的參數。固定值留在 `params`。需要提問的參數移到同一層的 [`inputs`](06-tasks.md#執行時輸入參數)，同一參數只寫一處 |
 | `alternatives` | 改為 `options`。`default_index` 仍從 1 開始，原本省略且想預設選第一項的要寫 `default_index: 1` |
 | `deps` | 刪除 `deps`。v2 無法依其他參數的回答決定是否提問，請將不同選項分開設定。 |
 | `variants` | 只有一個分支時，把條件寫在任務的 [`if`](06-tasks.md#條件)，參數併入 `params`。多個分支用 [`overrides`](06-tasks.md#依條件修改參數)，每項寫 `if` 和 `params` |
 | `strategy` | `override_strategy` (`first` / `merge`) |
+
+如果你已在使用 v2，請刪除 `inputs` 各項中的 `type`，保留任務本身的 `type`。例如，將 `times: { type: int }` 改為 `times: {}`。
 
 **請注意略過任務的條件。** v1 沒有符合的分支時會略過任務。v2 沒有符合的 `overrides` 時仍會使用基本參數執行。若要保留略過行為，在任務的 `if` 中用 `any` 列出所有分支的條件。若有無條件分支，省略任務的 `if`。
 

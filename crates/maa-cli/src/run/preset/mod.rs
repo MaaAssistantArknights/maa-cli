@@ -3,14 +3,14 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use maa_task_params::Task;
+use maa_task_params::BuildParams;
 
 use crate::context::AppContext;
 
 /// The arguments of a command that executes a single task in the game as it is.
 pub trait Preset {
     /// The MaaCore task built by this command.
-    type Params: Task;
+    type Params: BuildParams;
 
     /// Converts the arguments to parameters, except for those that the profile sets.
     async fn into_params(self, cx: &PresetContext<'_>) -> Result<Self::Params>;
@@ -42,7 +42,14 @@ fn params(preset: impl Preset) -> Result<serde_json::Value> {
         app: &AppContext::for_test_at(std::path::Path::new("test")),
         resources: &[],
     }))??;
-    let params: maa_task_params::TaskParams = params.into();
-    params.validate().map_err(anyhow::Error::msg)?;
+    build_params(params)
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn build_params(params: impl BuildParams) -> Result<serde_json::Value> {
+    let params = params
+        .build(&Default::default())
+        .map_err(anyhow::Error::msg)?;
     Ok(serde_json::to_value(params.as_params())?)
 }

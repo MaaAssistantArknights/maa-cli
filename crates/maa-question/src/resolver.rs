@@ -4,7 +4,7 @@ use std::{
     io::{self, BufRead, Write},
 };
 
-use crate::question::Question;
+use crate::question::Prompt;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -75,7 +75,7 @@ impl<'a> Resolver<'a> {
         self.presets = presets;
     }
 
-    pub(crate) fn resolve<Q: Question>(&mut self, question: &Q) -> Result<Q::Answer, Error> {
+    pub(crate) fn resolve<Q: Prompt>(&mut self, question: &Q) -> Result<Q::Answer, Error> {
         if let Some(id) = question.id()
             && let Some(answer) = self.presets.get(id)
         {
@@ -112,14 +112,14 @@ pub(crate) struct TerminalIo<'a> {
 }
 
 impl TerminalIo<'_> {
-    fn ask<Q: Question>(&mut self, heading: Option<String>, question: &Q) -> io::Result<Q::Answer> {
+    fn ask<Q: Prompt>(&mut self, heading: Option<String>, question: &Q) -> io::Result<Q::Answer> {
         if let Some(heading) = heading {
             writeln!(self.writer, "{heading}")?;
         }
         question.ask(self)
     }
 
-    pub(crate) fn read_literal<Q: Question>(
+    pub(crate) fn read_literal<Q: Prompt>(
         &mut self,
         prompt: impl Display,
         question: &Q,
@@ -168,7 +168,7 @@ mod tests {
     use super::*;
     use crate::{Choice, Confirm, Inquiry, Select};
 
-    fn ask<Q: Question>(question: &Q, input: &str) -> (Result<Q::Answer, Error>, String) {
+    fn ask<Q: Prompt>(question: &Q, input: &str) -> (Result<Q::Answer, Error>, String) {
         let mut output = Vec::new();
         let answer = Resolver::io(&mut input.as_bytes(), &mut output).resolve(question);
         // Prompts and error messages are UTF-8.

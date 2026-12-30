@@ -1043,7 +1043,7 @@ fn preview_warns_about_the_current_account_and_unused_answers() {
         "tasks/daily.yaml",
         r"{ version: 2, start_game: false, tasks: [
             { type: Mall },
-            { type: Award, inputs: { mail: { id: mail, type: bool }, enable: { id: award, default: true } } },
+            { type: Award, inputs: { mail: { id: mail }, enable: { id: award, default: true } } },
         ] }",
     );
     let output = sandbox.maa(&[

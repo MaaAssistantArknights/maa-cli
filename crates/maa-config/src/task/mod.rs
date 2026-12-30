@@ -20,6 +20,7 @@
 //! ```
 
 mod condition;
+mod evaluate;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,8 +30,7 @@ pub use evaluate::{
     AccountTasks, Answer, AnswerSource, BoxError, EvaluateArgs, EvaluateError, EvaluatedTask,
     SkipReason, TaskLocation, TaskOutcome, sessions,
 };
-use log::warn;
-use maa_task_params::Parameters;
+use maa_task_params::TaskConfig;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::Value;
 
@@ -53,7 +53,7 @@ pub struct TaskFile {
     start_game: bool,
     close_game: bool,
     /// The tasks of the default account and of sessions without their own.
-    tasks: Vec<Task>,
+    tasks: Vec<TaskConfig<Condition>>,
     /// Empty if the file does not list any, so that the tasks are for the default account.
     sessions: Vec<Session>,
 }
@@ -62,18 +62,7 @@ pub struct TaskFile {
 struct Session {
     account: String,
     set: BTreeMap<String, String>,
-    tasks: Option<Vec<Task>>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
-#[serde(rename_all = "lowercase")]
-enum OverrideStrategy {
-    /// Apply the first override whose condition is met.
-    #[default]
-    First,
-    /// Apply all overrides whose condition is met, in order.
-    Merge,
+    tasks: Option<Vec<TaskConfig<Condition>>>,
 }
 
 #[derive(Deserialize)]
@@ -94,7 +83,7 @@ struct RawTaskFile {
     #[serde(default = "default_true")]
     close_game: bool,
     #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
-    tasks: Option<Vec<TaskDefinition>>,
+    tasks: Option<Vec<TaskConfig<Condition>>>,
     /// The accounts to log in to one after another.
     #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
     sessions: Option<Vec<RawSession>>,
@@ -122,114 +111,14 @@ struct RawSession {
     set: BTreeMap<String, String>,
     /// Used instead of the `tasks` at the top level.
     #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
-    tasks: Option<Vec<TaskDefinition>>,
-}
-
-// Serde buffers internally tagged variants, so each new deserializer needs its own path.
-fn with_path<'de, D: Deserializer<'de>, T: Deserialize<'de>>(de: D) -> Result<T, D::Error> {
-    serde_path_to_error::deserialize(de).map_err(D::Error::custom)
+    tasks: Option<Vec<TaskConfig<Condition>>>,
 }
 
 impl<'de> Deserialize<'de> for TaskFile {
     fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
-        let raw: RawTaskFile = with_path(de)?;
+        let raw: RawTaskFile = serde_path_to_error::deserialize(de).map_err(D::Error::custom)?;
         Self::try_from(raw).map_err(D::Error::custom)
     }
-}
-
-macro_rules! task_definitions {
-    (
-        StartUp => start_up [$($start:literal),+],
-        CloseDown => close_down [$($close:literal),+],
-        $($kind:ident => $module:ident [$($alias:literal),+],)*
-    ) => {
-        #[derive(Deserialize)]
-        #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema), schemars(rename = "Task"))]
-        #[serde(tag = "type")]
-        enum TaskDefinition {
-            #[serde($(alias = $start),+)]
-            #[cfg_attr(any(test, feature = "schema"), schemars(skip))]
-            StartUp,
-            #[serde($(alias = $close),+)]
-            #[cfg_attr(any(test, feature = "schema"), schemars(skip))]
-            CloseDown,
-            $(#[serde($(alias = $alias),+)]
-            $kind(#[serde(deserialize_with = "with_path")] Box<TaskTemplate<
-                maa_task_params::$module::Params,
-                maa_task_params::$module::Inputs,
-            >>),)*
-        }
-
-        #[derive(Clone, Debug, PartialEq)]
-        enum Task {
-            $($kind(Box<TaskTemplate<maa_task_params::$module::Params, maa_task_params::$module::Inputs>>),)*
-        }
-
-        macro_rules! with_task {
-            ($value:expr, |$task:ident| $body:expr) => {
-                match $value {
-                    $(Task::$kind($task) => $body,)*
-                }
-            };
-        }
-
-        impl TaskDefinition {
-            fn into_task(self) -> Result<Task, String> {
-                match self {
-                    Self::StartUp => Err("StartUp is not supported, use `start_game` instead".to_owned()),
-                    Self::CloseDown => Err("CloseDown is not supported, use `close_game` instead".to_owned()),
-                    $(Self::$kind(mut task) => {
-                        task.inputs.prepare(&task.params)?;
-                        task.warn_unknown(task.inputs.extra.keys());
-                        Ok(Task::$kind(task))
-                    },)*
-                }
-            }
-        }
-    };
-}
-
-maa_task_params::for_each_task!(task_definitions);
-
-mod evaluate;
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-struct TaskTemplate<P: Default, I: Default> {
-    /// Only for display.
-    name: Option<String>,
-    /// The task is skipped unless this is met.
-    #[serde(rename = "if")]
-    condition: Option<Condition>,
-    /// The parameters of MaaCore, see <https://docs.maa.plus/en-us/protocol/integration.html>.
-    #[serde(default)]
-    params: P,
-    /// The parameters to ask for before the run.
-    #[serde(default)]
-    inputs: I,
-    /// Fixed values to apply before asking for inputs.
-    #[cfg_attr(any(test, feature = "schema"), schemars(length(min = 1)))]
-    #[serde(default, deserialize_with = "deserialize_overrides")]
-    overrides: Vec<Override<P>>,
-    /// Which overrides to apply if the conditions of several are met.
-    #[serde(default)]
-    override_strategy: OverrideStrategy,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-struct Override<P> {
-    #[serde(rename = "if")]
-    condition: Condition,
-    params: P,
-}
-
-fn deserialize_overrides<'de, D: Deserializer<'de>, P: Deserialize<'de>>(
-    de: D,
-) -> Result<Vec<Override<P>>, D::Error> {
-    non_empty("overrides", Vec::deserialize(de)?).map_err(D::Error::custom)
 }
 
 fn default_true() -> bool {
@@ -248,8 +137,6 @@ impl TaskFile {
     }
 }
 
-// The items of the lists are converted here instead of by `serde(try_from)`, which does not tell
-// the index of a wrong item.
 impl TryFrom<RawTaskFile> for TaskFile {
     type Error = String;
 
@@ -267,8 +154,7 @@ impl TryFrom<RawTaskFile> for TaskFile {
         if sessions.is_some() && !start_game {
             return Err("`sessions` need `start_game: true` to switch accounts".to_owned());
         }
-        let tasks = tasks.map(|list| convert("tasks", list, TaskDefinition::into_task));
-        let tasks = tasks.transpose()?;
+        let tasks = tasks.map(|list| non_empty("tasks", list)).transpose()?;
         let session = |raw: RawSession| {
             let RawSession {
                 account,
@@ -278,8 +164,7 @@ impl TryFrom<RawTaskFile> for TaskFile {
             if account.is_empty() {
                 return Err("`account` cannot be empty".to_owned());
             }
-            let own = own.map(|list| convert("tasks", list, TaskDefinition::into_task));
-            let own = own.transpose()?;
+            let own = own.map(|list| non_empty("tasks", list)).transpose()?;
             let Some(executed) = own.as_ref().or(tasks.as_ref()) else {
                 return Err("`tasks` is required without a top-level `tasks`".to_owned());
             };
@@ -293,49 +178,29 @@ impl TryFrom<RawTaskFile> for TaskFile {
                 tasks: own,
             })
         };
-        let sessions = sessions.map(|list| convert("sessions", list, session));
+        let sessions = sessions
+            .map(|list| non_empty("sessions", list))
+            .transpose()?
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(i, raw)| session(raw).map_err(|error| format!("`sessions[{i}]`: {error}")))
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             start_game,
             close_game,
-            sessions: sessions.transpose()?.unwrap_or_default(),
+            sessions,
             tasks: tasks.unwrap_or_default(),
         })
     }
 }
 
-/// Converts all items of a list that cannot be empty.
-fn convert<T, U>(
-    name: &str,
-    list: Vec<T>,
-    mut item: impl FnMut(T) -> Result<U, String>,
-) -> Result<Vec<U>, String> {
-    let list = non_empty(name, list)?.into_iter().enumerate();
-    list.map(|(i, raw)| item(raw).map_err(|error| format!("`{name}[{i}]`: {error}")))
-        .collect()
-}
-
-fn input_ids(tasks: &[Task]) -> BTreeSet<&str> {
+fn input_ids(tasks: &[TaskConfig<Condition>]) -> BTreeSet<&str> {
     let mut ids = BTreeSet::new();
     for task in tasks {
-        with_task!(task, |task| ids.extend(task.inputs.ids()));
+        task.collect_input_ids(&mut ids);
     }
     ids
-}
-
-impl<P: Parameters + Default, I: Default> TaskTemplate<P, I> {
-    fn warn_unknown<'a>(&'a self, inputs: impl Iterator<Item = &'a String>) {
-        let overrides = self
-            .overrides
-            .iter()
-            .flat_map(|item| item.params.extra().keys());
-        let names = self.params.extra().keys().chain(inputs).chain(overrides);
-        for name in names.collect::<BTreeSet<_>>() {
-            warn!(
-                "{} has no parameter `{name}`, passing it to MaaCore anyway",
-                P::KIND
-            );
-        }
-    }
 }
 
 fn deserialize_answers<'de, D: Deserializer<'de>>(
@@ -388,7 +253,7 @@ sessions:
   - account: "0123"
   - account: "5678"
     set: { stage: CE-6 }
-    tasks: [{ type: fight, inputs: { stage: { id: stage, default: x } } }]
+    tasks: [{ type: Fight, inputs: { stage: { id: stage, default: x } } }]
 "#,
         )
         .unwrap();
@@ -399,7 +264,7 @@ start_game = true
 close_game = false
 
 [[tasks]]
-type = "FIGHT"
+type = "Fight"
 name = "daily"
 if = { time_from = "16:00" }
 params.series = 0
@@ -457,11 +322,11 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
             ),
             (
                 "{ version: 2, tasks: [{ type: Mall }, { type: StartUp }] }",
-                "`tasks[1]`: StartUp is not supported, use `start_game` instead",
+                "tasks[1].type: unknown variant `StartUp`",
             ),
             (
                 "{ version: 2, close_game: false, tasks: [{ type: CloseDown }] }",
-                "`tasks[0]`: CloseDown is not supported, use `close_game` instead",
+                "tasks[0].type: unknown variant `CloseDown`",
             ),
             (
                 "{ version: 2, start_game: false, tasks: [{ type: Mall }], \
@@ -487,12 +352,12 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
                 "`sessions[1]`: `tasks` is required without a top-level `tasks`",
             ),
             (
-                "[{ account: a, tasks: [{ type: StartUp }] }]",
-                "`sessions[0]`: `tasks[0]`: StartUp is not supported",
+                "[{ account: a, tasks: [{ type: startup }] }]",
+                "sessions[0].tasks[0].type: unknown variant `startup`",
             ),
             (
-                "[{ account: a, tasks: [{ type: Mall }, { type: Fight, inputs: { future: { default: [] } } }] }]",
-                "sessions[0].tasks[1]: sessions[0].tasks: inputs: future:",
+                "[{ account: a, tasks: [{ type: Mall }, { type: Fight, inputs: { times: { default: [] } } }] }]",
+                "sessions[0].tasks[1]: sessions[0].tasks: inputs.times:",
             ),
             (
                 "[{ account: a, set: { x: 1 }, tasks: [{ type: Mall }] }]",
@@ -530,10 +395,6 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
                 "`DrGrandet`: a parameter cannot be in both `params` and `inputs`",
             ),
             (
-                "{ type: Fight, params: { stage: null } }",
-                "tasks[0]: tasks: params.stage: invalid type",
-            ),
-            (
                 "{ type: Fight, overrides: [{ params: {} }] }",
                 "missing field `if`",
             ),
@@ -559,14 +420,14 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
     #[test]
     fn parameters_of_the_profile_are_rejected() {
         for (params, expected) in [
-            ("params: { server: CN }", "`server` is set by the profile"),
+            ("params: { server: CN }", "unknown field `server`"),
             (
                 "inputs: { penguin_id: { default: x } }",
-                "`penguin_id` is set by the profile",
+                "unknown field `penguin_id`",
             ),
             (
                 "overrides: [{ if: { weekdays: [Mon] }, params: { client_type: txwy } }]",
-                "`client_type` is set by the profile",
+                "unknown field `client_type`",
             ),
         ] {
             assert_error(
@@ -593,7 +454,7 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
             ),
             (
                 "inputs: { medicine: { default: '1' } }",
-                "tasks[0]: tasks: inputs.medicine: unknown variant `string`, expected `int`",
+                "tasks[0]: tasks: inputs.medicine: invalid type: string \"1\", expected i32",
             ),
             (
                 "overrides: [{ if: { weekdays: [Mon] }, params: { stage: 1 } }]",
@@ -602,7 +463,7 @@ tasks = [{ type = "Fight", inputs = { stage = { id = "stage", default = "x" } } 
         ] {
             let yaml = |kind| format!("{{ version: 2, tasks: [{{ type: {kind}, {params} }}] }}");
             assert_error(&yaml("Fight"), expected);
-            assert!(yaml_serde::from_str::<TaskFile>(&yaml("Mall")).is_ok());
+            assert_error(&yaml("Mall"), "unknown field");
         }
     }
 }
