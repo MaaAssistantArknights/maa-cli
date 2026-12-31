@@ -1,38 +1,38 @@
 {
-  "version": "0.8.0-nightly.1798592881+sha.670ac4c",
+  "version": "0.8.0-nightly.1798678242+sha.8c5cf60",
   "details": {
     "tag": "nightly",
-    "commit": "670ac4c8b3927b4e7ed5f9088aa50e51d207f991",
+    "commit": "8c5cf60d01c07bb6440db8e5a4085708fb910267",
     "assets": {
       "aarch64-apple-darwin": {
-        "name": "maa_cli-v0.8.0-nightly.1798592881+sha.670ac4c-aarch64-apple-darwin.tar.gz",
-        "size": 10075158,
-        "sha256sum": "35914a50aba38ae676595495f7379d34cd677d9ee4c18c731c43e3268567d2f6"
+        "name": "maa_cli-v0.8.0-nightly.1798678242+sha.8c5cf60-aarch64-apple-darwin.tar.gz",
+        "size": 9708949,
+        "sha256sum": "c771b5d037bc537a9231cad2dbbc18ede1065c5e5b5bf44254edc2ad216aaf18"
       },
       "aarch64-pc-windows-msvc": {
-        "name": "maa_cli-v0.8.0-nightly.1798592881+sha.670ac4c-aarch64-pc-windows-msvc.zip",
-        "size": 10807843,
-        "sha256sum": "b30e96960efbdec663681242033d2dbb2ac9675282c49910d2a3a8808fb81430"
+        "name": "maa_cli-v0.8.0-nightly.1798678242+sha.8c5cf60-aarch64-pc-windows-msvc.zip",
+        "size": 10464612,
+        "sha256sum": "1d3728896792602e47d4955dbe36216a90ccd8dc8eb2b7995225dc8e9525b391"
       },
       "aarch64-unknown-linux-gnu": {
-        "name": "maa_cli-v0.8.0-nightly.1798592881+sha.670ac4c-aarch64-unknown-linux-gnu.tar.gz",
-        "size": 10252986,
-        "sha256sum": "16c552d4c4e9b5d9bbe5ee5ab2ae16bd3207fa8d308658f995ca58b69a371ffe"
+        "name": "maa_cli-v0.8.0-nightly.1798678242+sha.8c5cf60-aarch64-unknown-linux-gnu.tar.gz",
+        "size": 9872496,
+        "sha256sum": "5e088f04e6fe99210bd9a21d4fc1d1cbd18ca25ae2c52870d1793e74b91843ca"
       },
       "x86_64-apple-darwin": {
-        "name": "maa_cli-v0.8.0-nightly.1798592881+sha.670ac4c-x86_64-apple-darwin.tar.gz",
-        "size": 10824255,
-        "sha256sum": "3b66f862a97078609d2c2b771925e16db864bce72deade80ee87bb96b65c3e1e"
+        "name": "maa_cli-v0.8.0-nightly.1798678242+sha.8c5cf60-x86_64-apple-darwin.tar.gz",
+        "size": 10471665,
+        "sha256sum": "face681ef953df0f8ce8c5f9b5d056daf1312363bcd60765774c1ce3150be7c1"
       },
       "x86_64-pc-windows-msvc": {
-        "name": "maa_cli-v0.8.0-nightly.1798592881+sha.670ac4c-x86_64-pc-windows-msvc.zip",
-        "size": 11624807,
-        "sha256sum": "57174c05f385111bf4ed88d2a35238786e52949729d3dcba285eab1bb3de6a15"
+        "name": "maa_cli-v0.8.0-nightly.1798678242+sha.8c5cf60-x86_64-pc-windows-msvc.zip",
+        "size": 11233778,
+        "sha256sum": "39668cc64e7687648af50ab63fa26e51ab6512d51cd397593a4432f22b9685f4"
       },
       "x86_64-unknown-linux-gnu": {
-        "name": "maa_cli-v0.8.0-nightly.1798592881+sha.670ac4c-x86_64-unknown-linux-gnu.tar.gz",
-        "size": 11049734,
-        "sha256sum": "0b3395c9fbb5c4bcb30d3e2f76db475e6f46d9372a8c75264ebae8e3b3328541"
+        "name": "maa_cli-v0.8.0-nightly.1798678242+sha.8c5cf60-x86_64-unknown-linux-gnu.tar.gz",
+        "size": 10710956,
+        "sha256sum": "62e6d023300c4de58c9911d6b1f24926497cdbfb0625fd230c66b3949c6e82c2"
       }
     }
   }
