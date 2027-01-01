@@ -6,12 +6,13 @@ use log::{error, warn};
 pub async fn interrupted() {
     if let Err(error) = wait().await {
         error!("Failed to wait for a signal: {error}");
-        return;
+        return std::future::pending().await;
     }
     warn!("Stopping, interrupt again to exit immediately");
     tokio::spawn(async {
-        let _ = wait().await;
-        std::process::exit(1);
+        if wait().await.is_ok() {
+            std::process::exit(1);
+        }
     });
 }
 
