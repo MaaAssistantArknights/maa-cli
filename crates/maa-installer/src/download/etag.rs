@@ -7,8 +7,8 @@ use crate::error::{Error, ErrorKind, Result, WithDesc};
 
 /// Updates a small file using conditional GET and its sibling `.etag` file.
 ///
-/// A recent check skips the request if both files exist. The two files are
-/// replaced under one destination lock. Hold the return value until the file has been read.
+/// Fresh cache hits share a read lock. Updates hold an exclusive lock on both
+/// files. Hold the return value until the file has been read.
 ///
 /// # Errors
 ///
@@ -19,20 +19,23 @@ pub async fn download_with_etag(
     dest: &Path,
     check_interval: Option<time::Duration>,
 ) -> Result<Download> {
-    let download = Download::lock(dest)?;
     let etag_file = dest.with_added_extension("etag");
-
-    let etag = if dest.is_file() && etag_file.is_file() {
-        let modified = etag_file.metadata().ok().and_then(|m| m.modified().ok());
-        if let Some(check_interval) = check_interval
-            && let Some(modified) = modified
-            && let Ok(duration) = time::SystemTime::now().duration_since(modified)
-            && duration < check_interval
+    if let Some(interval) = check_interval {
+        let cached = Download::lock(dest, fs::File::try_lock_shared)?;
+        if dest.is_file()
+            && let Ok(meta) = etag_file.metadata()
+            && meta.is_file()
+            && let Ok(modified) = meta.modified()
+            && let Ok(age) = modified.elapsed()
+            && age < interval
         {
             log::trace!("File {} is fresh", dest.display());
-            return Ok(download);
+            return Ok(cached);
         }
+    }
 
+    let download = Download::lock(dest, fs::File::try_lock)?;
+    let etag = if dest.is_file() && etag_file.is_file() {
         fs::read(&etag_file)
             .ok()
             .filter(|bytes| !bytes.is_empty())
@@ -284,16 +287,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recent_check_skips_request() {
+    async fn fresh_cache_hits_share_the_lock_and_skip_requests() {
         // The ETag file was just written, so the last check is within the interval.
         let cache = Cache::new("cached manifest", "\"current\"");
 
         // No server is running: any request would fail.
-        cache
-            .download("not a valid URL", Some(time::Duration::from_hours(24)))
-            .await
-            .unwrap();
-
+        let interval = Some(time::Duration::from_hours(24));
+        let first = cache.download("invalid", interval).await.unwrap();
+        let second = cache.download("invalid", interval).await.unwrap();
+        drop(first);
+        assert_eq!(
+            super::super::remove_cached_file(second.path())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
         assert_eq!(cache.body(), "cached manifest");
         assert_eq!(cache.etag(), "\"current\"");
     }

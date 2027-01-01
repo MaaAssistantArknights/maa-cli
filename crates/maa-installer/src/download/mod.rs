@@ -31,76 +31,13 @@ impl Download {
         &self.path
     }
 
-    fn lock(dest: &Path) -> Result<Self> {
-        let lock = lock_file(&dest.with_added_extension("download.lock"))
+    fn lock(dest: &Path, acquire: TryLock) -> Result<Self> {
+        let lock = lock_file(&dest.with_added_extension("download.lock"), acquire)
             .then_with_desc(|| format!("Cannot lock download destination {}", dest.display()))?;
         Ok(Self {
             path: dest.to_owned(),
             _lock: lock,
         })
-    }
-}
-
-/// Removes one cached file or sidecar under the corresponding download lock.
-///
-/// # Errors
-///
-/// Returns `WouldBlock` if the destination is in use, or an I/O error on failure.
-pub fn remove_cached_file(path: &Path) -> io::Result<()> {
-    // Atomic writes use random temporary names. A live temporary file must
-    // already have a download lock in the same directory.
-    if path
-        .file_name()
-        .is_some_and(|name| name.as_encoded_bytes().starts_with(b".tmp"))
-        && let Some(parent) = path.parent()
-    {
-        for entry in parent.read_dir()? {
-            let sibling = entry?.path();
-            if is_lock(&sibling) {
-                let _lock = lock_file(&sibling)?;
-            }
-        }
-    }
-    let lock_path = cache_lock_path(path);
-    let _lock = lock_file(&lock_path)?;
-    if path != lock_path {
-        remove_if_present(path)?;
-    }
-    remove_if_present(&lock_path)
-}
-
-fn is_lock(path: &Path) -> bool {
-    path.as_os_str()
-        .as_encoded_bytes()
-        .ends_with(b".download.lock")
-}
-
-fn cache_lock_path(path: &Path) -> PathBuf {
-    if is_lock(path) {
-        return path.to_owned();
-    }
-    let mut dest = path.to_owned();
-    for ext in ["etag", "partial"] {
-        if dest.extension().is_some_and(|e| e == ext) {
-            dest.set_extension("");
-        }
-    }
-    dest.with_added_extension("download.lock")
-}
-
-fn lock_file(path: &Path) -> io::Result<Handle> {
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
-    lock.try_lock().map_err(io::Error::from)?;
-    // Cleanup can unlink a lock file between open and try_lock.
-    let lock = Handle::from_file(lock)?;
-    match Handle::from_path(path) {
-        Ok(current) if current == lock => Ok(lock),
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Err(io::ErrorKind::WouldBlock.into()),
     }
 }
 
@@ -122,7 +59,7 @@ pub async fn download(
     mut verifier: impl Verifier,
     progress: &ProgressBar,
 ) -> Result<Download> {
-    let download = Download::lock(dest)?;
+    let download = Download::lock(dest, File::try_lock)?;
     let partial = dest.with_added_extension("partial");
     let metadata = partial.with_added_extension("etag");
     let (mut response, offset, total) = request(client, url, &partial, &metadata).await?;
@@ -177,6 +114,72 @@ pub async fn download(
     }
     fs::rename(partial, dest).with_desc("Failed to publish downloaded package")?;
     Ok(download)
+}
+
+/// Removes one cached file or sidecar under the corresponding download lock.
+///
+/// # Errors
+///
+/// Returns `WouldBlock` if the destination is in use, or an I/O error on failure.
+pub fn remove_cached_file(path: &Path) -> io::Result<()> {
+    // Atomic writes use random temporary names. A live temporary file must
+    // already have a download lock in the same directory.
+    if path
+        .file_name()
+        .is_some_and(|name| name.as_encoded_bytes().starts_with(b".tmp"))
+        && let Some(parent) = path.parent()
+    {
+        for entry in parent.read_dir()? {
+            let sibling = entry?.path();
+            if is_lock(&sibling) {
+                let _lock = lock_file(&sibling, File::try_lock)?;
+            }
+        }
+    }
+    let lock_path = cache_lock_path(path);
+    let _lock = lock_file(&lock_path, File::try_lock)?;
+    if path != lock_path {
+        remove_if_present(path)?;
+    }
+    remove_if_present(&lock_path)
+}
+
+fn is_lock(path: &Path) -> bool {
+    path.as_os_str()
+        .as_encoded_bytes()
+        .ends_with(b".download.lock")
+}
+
+fn cache_lock_path(path: &Path) -> PathBuf {
+    if is_lock(path) {
+        return path.to_owned();
+    }
+    let mut dest = path.to_owned();
+    for ext in ["etag", "partial"] {
+        if dest.extension().is_some_and(|e| e == ext) {
+            dest.set_extension("");
+        }
+    }
+    dest.with_added_extension("download.lock")
+}
+
+type TryLock = fn(&File) -> std::result::Result<(), fs::TryLockError>;
+
+fn lock_file(path: &Path, acquire: TryLock) -> io::Result<Handle> {
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    acquire(&lock).map_err(io::Error::from)?;
+    // Cleanup can unlink a lock file between open and try_lock.
+    let lock = Handle::from_file(lock)?;
+    match Handle::from_path(path) {
+        Ok(current) if current == lock => Ok(lock),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Err(io::ErrorKind::WouldBlock.into()),
+    }
 }
 
 /// Returns the response, the number of bytes already on disk and the full file size.

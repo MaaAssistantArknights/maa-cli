@@ -6,7 +6,7 @@
 
 | 模块 | 主要类型和入口 | 状态归属 |
 | --- | --- | --- |
-| [download](src/download/mod.rs) | `download`、`download_with_etag`、`remove_cached_file`、`Download` | `Download` 持有目标路径和独占锁，`path()` 借出路径 |
+| [download](src/download/mod.rs) | `download`、`download_with_etag`、`remove_cached_file`、`Download` | `Download` 持有目标路径和文件锁，`path()` 借出路径 |
 | [verify](src/verify.rs) | `Verifier`、`SizeVerifier`、`DigestVerifier<D>` | 每次传输拥有独立的校验状态 |
 | [extract](src/extract.rs) | `Archive`、`Entries`、`Entry`、`EntryKind` | 归档拥有读取器，条目按需借用它 |
 | [error](src/error.rs) | `Result<T>`、`Error`、`ErrorKind`、`WithDesc` | 错误保留类别、可选说明和底层错误 |
@@ -34,7 +34,7 @@ pub async fn download_with_etag(
 pub fn remove_cached_file(path: &Path) -> io::Result<()>;
 ```
 
-两个下载函数在发起请求前独占目标文件旁的 `<dest>.download.lock`。目标正在使用时立即返回 I/O 错误，不同目标可以并发下载。两个函数都返回 `Download`，调用方在使用文件期间持有它。例如 CLI 读完版本清单再释放锁，安装包则在安装成功并删除文件后释放锁。下载过程不持有 Store 写锁。
+两个下载函数在发起请求前独占目标文件旁的 `<dest>.download.lock`。命中新鲜缓存时只持有共享锁，允许多个任务同时读取。锁冲突时立即返回 I/O 错误，不同目标可以并发下载。两个函数都返回 `Download`，调用方在使用文件期间持有它。例如 CLI 读完版本清单再释放锁，安装包则在安装成功并删除文件后释放锁。下载过程不持有 Store 写锁。
 
 `maa cleanup` 按文件调用 `remove_cached_file`。安装包、`.partial`、`.partial.etag` 和 `.etag` 都使用对应目标的下载锁。清理时跳过正在使用的文件，继续清理其他目标，包括热更新目录内的文件。删除闲置锁文件时仍持有该锁。下载方取得锁后核对文件身份，避免误用已被清理的旧锁。
 
