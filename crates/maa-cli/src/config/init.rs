@@ -69,7 +69,7 @@ pub fn init(cx: &AppContext, device: Device, name: &str) -> Result<()> {
     }
     let path = config_path(&path, "toml");
     std::fs::create_dir_all(dir)?;
-    maa_atomic_fs::write(&path, device.template())?;
+    maa_fs::atomic::write(&path, device.template())?;
     eprintln!("Created {}", path.display());
     Ok(())
 }

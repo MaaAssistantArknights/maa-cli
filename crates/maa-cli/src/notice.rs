@@ -35,7 +35,7 @@ pub fn show(app: &AppContext) -> io::Result<bool> {
     }
 
     dir.ensure()?;
-    maa_atomic_fs::write(path, state::CLI_VERSION_STR)?;
+    maa_fs::atomic::write(path, state::CLI_VERSION_STR)?;
     if let Notice::Show(text) = notice {
         writeln!(io::stderr(), "{text}")?;
     }

@@ -79,7 +79,7 @@ async fn install(cx: &AppContext, sha256: [u8; 32]) -> Result<String> {
             DigestVerifier::<Sha256>::new(sha256.into()),
         )
         .await?;
-        maa_atomic_fs::copy(file, library)?;
+        maa_fs::atomic::copy(file, library)?;
     }
     Ok(std::path::absolute(root)?.to_utf8_string()?)
 }

@@ -10,7 +10,7 @@ fn main() -> Result<()> {
         let path = dir.join(name);
         let mut json = serde_json::to_vec_pretty(&schema)?;
         json.push(b'\n');
-        maa_atomic_fs::write(&path, json)
+        maa_fs::atomic::write(&path, json)
             .with_context(|| format!("Failed to write {}", path.display()))?;
     }
     Ok(())

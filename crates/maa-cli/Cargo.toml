@@ -23,7 +23,7 @@ gix = { workspace = true }
 indicatif = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
-maa-atomic-fs = { workspace = true }
+maa-fs = { workspace = true }
 maa-config = { workspace = true, features = ["clap"] }
 maa-core = { workspace = true, features = ["runtime"] }
 maa-daemon = { workspace = true }

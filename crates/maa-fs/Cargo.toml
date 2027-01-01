@@ -1,8 +1,8 @@
 [package]
-name = "maa-atomic-fs"
+name = "maa-fs"
 version = "0.1.0"
 edition.workspace = true
-description = "Atomic file replacement utilities"
+description = "File operations for atomic replacement and immutable file reuse"
 repository.workspace = true
 license.workspace = true
 

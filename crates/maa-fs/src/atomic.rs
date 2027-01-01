@@ -1,5 +1,3 @@
-#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
-
 //! Utilities for creating or atomically replacing individual files.
 //!
 //! Writes are staged in a temporary file beside the destination and synchronized

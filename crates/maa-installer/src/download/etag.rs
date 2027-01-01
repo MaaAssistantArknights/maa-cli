@@ -57,12 +57,12 @@ pub async fn download_with_etag(
         StatusCode::OK => {
             log::trace!("Downloaded file {}", dest.display());
             let etag = response.headers().get("ETag").cloned();
-            maa_atomic_fs::write(dest, response.bytes().await?)
+            maa_fs::atomic::write(dest, response.bytes().await?)
                 .then_with_desc(|| format!("Failed to update file at {}", dest.display()))?;
 
             if let Some(etag) = etag.as_ref().and_then(|v| v.to_str().ok()) {
                 log::trace!("Updated ETag {}", etag_file.display());
-                maa_atomic_fs::write(&etag_file, etag).then_with_desc(|| {
+                maa_fs::atomic::write(&etag_file, etag).then_with_desc(|| {
                     format!("Failed to update ETag at {}", etag_file.display())
                 })?;
             } else if let Err(error) = fs::remove_file(&etag_file)

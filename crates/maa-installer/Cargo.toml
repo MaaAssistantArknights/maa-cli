@@ -14,7 +14,7 @@ gix-hash = { workspace = true }
 gix-object = { workspace = true }
 indicatif = { workspace = true }
 log = { workspace = true }
-maa-atomic-fs = { workspace = true }
+maa-fs = { workspace = true }
 reqwest = { workspace = true }
 semver = { workspace = true }
 tar = { workspace = true }

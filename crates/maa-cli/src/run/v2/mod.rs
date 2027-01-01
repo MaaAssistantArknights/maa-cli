@@ -365,7 +365,7 @@ pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Resu
         stdout.write_all(&png)?;
         stdout.flush()?;
     } else {
-        maa_atomic_fs::write(file, png)
+        maa_fs::atomic::write(file, png)
             .with_context(|| format!("Failed to save screenshot to {}", file.display()))?;
     }
     Ok(())

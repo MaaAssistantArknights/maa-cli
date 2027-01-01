@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
-maa-atomic-fs.workspace = true
+maa-fs.workspace = true
 maa-config = { workspace = true, features = ["schema"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 x-lib.workspace = true

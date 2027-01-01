@@ -20,7 +20,7 @@ CLI 用 `anyhow` 给错误补充操作上下文，库用 `thiserror` 等方式�
 
 `maa-sys` 提供 MaaCore 的原始 FFI 绑定，`maa-core` 封装调用这些绑定所需的 `unsafe` 代码，其他 crate 通过 `maa-core` 的安全接口调用 MaaCore。与 C 接口交换字符串时使用 `maa-ffi-string`。
 
-目录通过 `maa-dirs` 解析，以尊重用户的环境变量设置。路径与 UTF-8 字符串之间的转换使用 `maa-str-ext`，处理非 UTF-8 路径的转换错误。替换其他进程可能正在读取的文件时使用 `maa-atomic-fs`。它只保证单个文件的原子替换，不提供锁或跨文件事务。
+目录通过 `maa-dirs` 解析，以尊重用户的环境变量设置。路径与 UTF-8 字符串之间的转换使用 `maa-str-ext`，处理非 UTF-8 路径的转换错误。替换其他进程可能正在读取的文件时使用 `maa_fs::atomic`。它只保证单个文件的原子替换，不提供锁或跨文件事务。
 
 配置 v1 在 0.9 移除前只接受缺陷修复。新配置功能在 v2 中实现。
 

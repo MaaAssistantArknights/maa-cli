@@ -206,7 +206,7 @@ impl<T: Serialize + DeserializeOwned> Writer<'_, T> {
         let path = self.store.record_path();
         serde_json::to_vec(&record)
             .map_err(io::Error::from)
-            .and_then(|record| maa_atomic_fs::write(&path, record))
+            .and_then(|record| maa_fs::atomic::write(&path, record))
             .map_err(at(path))?;
         // From now on the directory must outlive this process.
         let _ = staging.0.keep();
