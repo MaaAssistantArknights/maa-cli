@@ -217,12 +217,7 @@ impl Store {
         if current.is_some_and(|path| path.starts_with(&snapshots)) {
             remove_record(&self.legacy_record())?;
             let versions = self.root.join("versions");
-            visit_dirs(&versions, None, |path| {
-                if path.join(USAGE_LOCK).try_exists()? {
-                    remove_unused(path)?;
-                }
-                Ok(())
-            })?;
+            visit_dirs(&versions, None, remove_unused)?;
             match fs::remove_dir(versions) {
                 Err(e)
                     if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty) => {}

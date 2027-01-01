@@ -15,6 +15,8 @@ fn legacy_record_is_pinned_until_the_last_reader_leaves() {
     let tmp = tempfile::tempdir().unwrap();
     let store = Store::new(tmp.path());
     let old = tmp.path().join("versions/random");
+    let orphan = tmp.path().join("versions/unfinished");
+    fs::create_dir_all(&orphan).unwrap();
     fs::create_dir_all(&old).unwrap();
     fs::write(old.join(USAGE_LOCK), []).unwrap();
     fs::write(
@@ -37,6 +39,7 @@ fn legacy_record_is_pinned_until_the_last_reader_leaves() {
     assert!(store.legacy_record().exists());
     publish(&store, "2.0.0");
     assert!(!store.legacy_record().exists());
+    assert!(!orphan.exists());
     assert!(old.exists());
     drop(reader);
     fs::write(store.legacy_record(), "stale").unwrap();
