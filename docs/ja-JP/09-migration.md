@@ -131,7 +131,7 @@ backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 ```
 
-`libgit2` バックエンドは廃止されました。旧設定で `libgit2` を指定していた場合は内蔵の `gix` に自動で切り替わります。
+`backend` を省略した場合や、旧設定で `"libgit2"` を指定していた場合は、内蔵の `gix` を使用します。引き続きシステムの Git を使うには、`backend = "git"` を指定し、Git 2.41 以降をインストールしてください。
 
 ## WPF GUI からのタスク移行
 

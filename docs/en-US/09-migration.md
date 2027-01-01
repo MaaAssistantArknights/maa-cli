@@ -131,7 +131,7 @@ backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 ```
 
-The `libgit2` backend is gone. If your old configuration specifies `libgit2`, maa-cli automatically uses the built-in `gix` instead.
+If you omit `backend` or previously selected `"libgit2"`, maa-cli now uses the built-in `gix` client. To keep using system Git, set `backend = "git"` and install Git 2.41 or later.
 
 ## Import tasks from the WPF GUI
 

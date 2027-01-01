@@ -131,7 +131,7 @@ backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 ```
 
-`libgit2` 백엔드는 삭제되었습니다. 기존 설정에서 `libgit2`를 지정했다면 maa-cli가 자동으로 내장 `gix`를 사용합니다.
+`backend`를 생략하거나 기존 설정에서 `"libgit2"`를 지정한 경우 내장 `gix`를 사용합니다. 시스템 Git을 계속 사용하려면 `backend = "git"`으로 설정하고 Git 2.41 이상을 설치하세요.
 
 ## WPF GUI 작업 가져오기
 

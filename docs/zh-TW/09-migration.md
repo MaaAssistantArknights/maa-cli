@@ -133,7 +133,7 @@ backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 ```
 
-`libgit2` 後端已移除。舊設定如果指定了 `libgit2`，maa-cli 會自動改用內建的 `gix`。
+省略 `backend` 或沿用 `"libgit2"` 時，maa-cli 會使用內建的 `gix`。若要繼續使用系統 Git，請設定 `backend = "git"` 並安裝 Git 2.41 或更新版本。
 
 ## 移轉 WPF GUI 的任務
 

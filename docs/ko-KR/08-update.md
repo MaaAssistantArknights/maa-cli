@@ -46,7 +46,7 @@ auto_update = true
 
 ## 다운로드 속도가 느릴 때
 
-maa-cli와 리소스는 기본적으로 GitHub에서 다운로드합니다. MaaCore는 미러도 여러 개 제공하며 다운로드 전에 자동으로 속도를 측정해 가장 빠른 미러를 선택합니다.
+maa-cli와 리소스는 기본적으로 GitHub에서 다운로드합니다. MaaCore는 버전 목록에 지정된 다운로드 URL을 사용합니다.
 
 MaaCore나 maa-cli 다운로드가 느리면 `cli.toml` 최상위(모든 `[테이블 이름]` 앞)에 `github_proxy`를 설정하세요. maa-cli가 GitHub 다운로드 주소 앞에 이 값을 붙입니다. 프록시가 다운로드 파일을 변조할 수 있으므로 신뢰할 수 있는 프록시만 사용하세요.
 
@@ -64,12 +64,14 @@ MaaCore나 maa-cli 다운로드가 느리면 `cli.toml` 최상위(모든 `[테�
 | 필드 | 기본값 | 설명 |
 | --- | --- | --- |
 | `channel` | `"Stable"` | 업데이트 채널: `"Stable"`, `"Beta"`, `"Alpha"`(Windows 전용) |
-| `test_time` | `3` | 미러별 속도 측정 시간(초). `0`이면 측정 생략 |
+| `test_time` | `3` | 기존 설정과의 호환성을 위해 허용하지만 속도를 측정하지 않습니다. |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 최신 버전 조회 주소 |
 
 maa-cli는 같은 버전의 MaaCore 동적 라이브러리와 기본 리소스를 함께 설치합니다. 추가 리소스만 업데이트하려면 `maa hot-update`를 실행하세요.
 
-`maa update`는 `maa install`로 설치한 MaaCore를 더 높은 버전으로만 업데이트합니다. 설치 파일이 없거나 손상되었다면 `maa install --force`로 선택한 채널의 버전을 다시 설치하세요.
+`maa update`는 `maa install`로 설치한 MaaCore를 더 높은 버전으로만 업데이트합니다. 설치 파일이 없거나 손상되었다면 MaaCore를 사용하는 모든 작업을 중지한 뒤 `maa install --force`로 선택한 채널의 버전을 다시 설치하세요.
+
+다운로드한 패키지의 크기 검사가 통과되면 기존 설치를 삭제합니다. 그 이후 설치가 중단되면 `maa install`을 다시 실행하세요.
 
 ## maa-cli
 
@@ -100,7 +102,6 @@ MaaCore 기본 리소스는 버전별로 함께 배포됩니다. 게임 업데�
 ```toml
 [resource.source]
 type = "git"
-backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # branch = "main"
 # ssh_key = "~/.ssh/id_ed25519"
@@ -108,10 +109,12 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 
 | 필드 | 기본값 | 설명 |
 | --- | --- | --- |
-| `backend` | `"git"` | `"git"`은 시스템 `git`을 호출하며 설치되어 있지 않으면 내장 `"gix"` 사용 |
+| `backend` | `"gix"` | 기본값은 내장 `gix`입니다. `"git"`으로 설정하면 시스템에 Git 2.41 이상이 필요합니다. Git을 찾을 수 없으면 업데이트에 실패합니다. |
 | `url` | GitHub의 MaaResource | 저장소 주소. HTTPS 및 SSH 지원 |
 | `branch` | 저장소 기본 브랜치 | 브랜치 이름 |
 | `ssh_key` | `ssh` 기본 키 | SSH 주소 사용 시 개인 키 경로 |
+
+HTTPS로 다운로드할 때 내장 `gix` 백엔드는 Git의 `http.proxy` 설정을 사용합니다. 빈 문자열로 설정하면 프록시가 비활성화됩니다. 프록시를 거치지 않고 직접 연결할 호스트는 `NO_PROXY` 환경 변수로 지정할 수 있습니다.
 
 SSH 주소를 사용하려면 `ssh`가 설치되어 있어야 합니다. 개인 키에 암호가 있으면 `ssh`가 터미널에서 입력을 요청합니다. 예약 작업은 대화형 입력이 불가능하므로 `ssh-agent`를 미리 설정하세요.
 
@@ -140,6 +143,8 @@ check_interval = 600
 이벤트 정보에는 현재 열린 이벤트와 스테이지가 기록되며 [`on_side_story`](06-tasks.md#조건) 조건을 판단할 때 사용됩니다. `--dry-run` 미리보기와 `maa closedown`은 업데이트를 실행하지 않습니다. 다운로드에 실패하면 maa-cli가 경고를 표시하고 로컬 파일을 계속 사용합니다.
 
 `[hot_update]`는 이벤트 정보와 일부 긴급 수정 리소스의 업데이트를 제어합니다. MirrorChyan 설정과 달리 여기서 지정한 확인 간격은 직접 실행한 `maa hot-update`에도 적용됩니다.
+
+`maa hot-update`는 이 파일들과 MaaResource를 동시에 업데이트합니다. 파일 다운로드에 실패하면 MaaResource 업데이트가 끝날 때까지 기다린 후 오류를 보고합니다. 성공한 업데이트는 그대로 유지됩니다.
 
 | 필드 | 기본값 | 설명 |
 | --- | --- | --- |

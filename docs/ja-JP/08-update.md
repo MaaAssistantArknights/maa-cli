@@ -46,7 +46,7 @@ auto_update = true
 
 ## ダウンロードが遅いとき
 
-maa-cli とリソースは既定で GitHub からダウンロードします。MaaCore には複数のミラーもあり、事前に速度を測定して最速のものを選びます。
+maa-cli とリソースは既定で GitHub からダウンロードします。MaaCore はリリース情報に記載された URL を使用します。
 
 MaaCore や maa-cli のダウンロードが遅い場合は `cli.toml` の最上位（すべての `[テーブル名]` より前）に `github_proxy` を設定できます。GitHub のダウンロード URL の先頭にこの値が付きます。ファイルが改ざんされるおそれがあるため、信頼できるプロキシだけを使ってください。
 
@@ -64,12 +64,14 @@ MaaCore や maa-cli のダウンロードが遅い場合は `cli.toml` の最上
 | 項目 | 既定値 | 説明 |
 | --- | --- | --- |
 | `channel` | `"Stable"` | 更新チャネル。`"Stable"`、`"Beta"`、`"Alpha"`（Windows のみ） |
-| `test_time` | `3` | 各ミラーの速度測定時間（秒）。`0` で測定なし |
+| `test_time` | `3` | 旧設定との互換性のために受け付けます。速度測定は行いません。 |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 最新バージョンの問い合わせ先 |
 
 maa-cli は同じリリースの MaaCore 動的ライブラリと基本リソースを一緒にインストールします。追加リソースだけを更新するには `maa hot-update` を実行してください。
 
-`maa update` は `maa install` でインストールした MaaCore を新しいバージョンに更新します。ファイルが欠落または破損している場合は、`maa install --force` で選択したチャンネルのバージョンを再インストールしてください。
+`maa update` は `maa install` でインストールした MaaCore を新しいバージョンに更新します。ファイルが欠落または破損している場合は、MaaCore を使用するすべてのタスクを停止してから、`maa install --force` で選択したチャンネルのバージョンを再インストールしてください。
+
+ダウンロードしたパッケージのサイズを確認した後、修復処理は既存のインストールを削除します。その後で処理が中断した場合は、再度 `maa install` を実行してください。
 
 ## maa-cli
 
@@ -100,7 +102,6 @@ MaaCore 付属リソースは本体と同時に配布されます。ゲーム更
 ```toml
 [resource.source]
 type = "git"
-backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # branch = "main"
 # ssh_key = "~/.ssh/id_ed25519"
@@ -108,10 +109,12 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 
 | 項目 | 既定値 | 説明 |
 | --- | --- | --- |
-| `backend` | `"git"` | `"git"` はシステムの `git` を呼び出し、未導入なら内蔵の `"gix"` を使用 |
+| `backend` | `"gix"` | 既定では内蔵の `gix` を使用します。`"git"` に設定すると、システムの Git 2.41 以降が必要です。Git が見つからない場合は更新に失敗します。 |
 | `url` | GitHub の MaaResource | リポジトリの URL。HTTPS と SSH に対応 |
 | `branch` | リポジトリの既定ブランチ | ブランチ名 |
 | `ssh_key` | `ssh` の既定の鍵 | SSH 接続時の秘密鍵のパス |
+
+HTTPS でダウンロードする際、内蔵の `gix` バックエンドは Git の `http.proxy` 設定を使用します。空文字列を設定するとプロキシが無効になります。直接接続するホストは環境変数 `NO_PROXY` で指定できます。
 
 SSH の URL を使うには `ssh` が必要です。秘密鍵にパスフレーズがあると `ssh` がターミナルで入力を求めます。定期実行では入力できないので、先に `ssh-agent` を設定してください。
 
@@ -140,6 +143,8 @@ check_interval = 600
 開催中のイベントと開放中のステージの情報は [`on_side_story`](06-tasks.md#条件) の条件判定に使います。`--dry-run` によるプレビューと `maa closedown` では更新しません。ダウンロードに失敗すると警告を出してローカルファイルを使い続けます。
 
 `[hot_update]` はイベント情報と一部の緊急修正リソースの更新設定です。MirrorChyan と異なり、手動の `maa hot-update` にも確認間隔が適用されます。
+
+`maa hot-update` はこれらのファイルと MaaResource を並行して更新します。ファイルのダウンロードに失敗した場合は、MaaResource の更新が終わってからエラーを報告します。成功した更新はそのまま残ります。
 
 | 項目 | 既定値 | 説明 |
 | --- | --- | --- |

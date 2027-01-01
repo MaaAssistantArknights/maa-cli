@@ -42,17 +42,19 @@ auto_update = true
 
 ## MaaCore
 
-`[core]` 适用于 `maa install` 和 `maa update`。下载前，maa-cli 会对可用的镜像测速，选择速度最快的镜像。
+`[core]` 适用于 `maa install` 和 `maa update`。安装包由版本清单指定。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `channel` | `"Stable"` | [更新通道](#更新通道) |
-| `test_time` | `3` | 每个镜像的测速时间（秒），设为 `0` 时不测速 |
+| `test_time` | `3` | 仅为兼容旧配置保留，不再测速 |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 版本查询地址 |
 
 安装或更新 MaaCore 时，maa-cli 会一起安装同一版本的动态库和基础资源。只需更新额外资源时，请运行 `maa hot-update`。
 
-`maa update` 只将通过 `maa install` 安装的 MaaCore 更新到更高版本。如果安装文件损坏或丢失，请运行 `maa install --force` 重新安装所选通道的版本。
+`maa update` 只将通过 `maa install` 安装的 MaaCore 更新到更高版本。如果安装文件损坏或丢失，请先停止所有使用 MaaCore 的任务，再运行 `maa install --force` 重新安装所选通道的版本。
+
+安装包通过大小校验后，修复操作会删除旧安装。如果此后安装中断，请重新运行 `maa install`。
 
 ## maa-cli
 
@@ -90,10 +92,12 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `backend` | `"git"` | `"git"` 调用系统 Git，找不到 Git 时改用内置实现。`"gix"` 直接使用内置实现 |
+| `backend` | `"gix"` | 默认使用内置的 `gix`。设为 `"git"` 时需要系统 Git 2.41 或更高版本，找不到 Git 时更新失败。 |
 | `url` | GitHub 上的 MaaResource | 仓库地址，支持 HTTPS 和 SSH |
 | `branch` | 仓库的默认分支 | 需要下载的分支 |
 | `ssh_key` | `ssh` 默认密钥 | 通过 SSH 访问仓库时使用的私钥路径，例如 `"~/.ssh/id_ed25519"` |
+
+通过 HTTPS 下载时，内置的 `gix` 后端会使用 Git 配置中的 `http.proxy`。将其设为空字符串可禁用代理。可用环境变量 `NO_PROXY` 指定直连的主机。
 
 使用 SSH 地址时，系统中需安装 `ssh`。私钥有密码时，`ssh` 会在终端中提示输入。定时任务无法交互输入密码，需预先配置 `ssh-agent`。
 
@@ -128,7 +132,7 @@ check_interval = 600
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api"` | 活动数据和紧急修复文件的下载地址 |
 | `check_interval` | `600` | 检查更新的最短间隔（秒）。设为 `0` 时每次都检查 |
 
-此处的 `check_interval` 同样适用于手动执行的 `maa hot-update`。手动更新这些文件失败时，命令会报错退出。
+此处的 `check_interval` 同样适用于手动执行的 `maa hot-update`。这些文件与 MaaResource 并发更新，互不回滚。手动更新这些文件失败时，命令会等 MaaResource 更新结束后报错退出。
 
 ## 下载较慢
 

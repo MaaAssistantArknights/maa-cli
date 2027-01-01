@@ -236,5 +236,5 @@ source <(MAA_COMPLETE=bash maa)
 | `maa update` | [更新 MaaCore 和资源](08-update.md) |
 | `maa hot-update` | 更新资源和活动数据，保留当前 MaaCore 版本 |
 | `maa self update` | 更新命令行工具 maa-cli |
-| `maa cleanup` | 列出要清理的缓存、日志、调试文件和 0.7 遗留文件，按回车确认。清理时保留 MaaResource 仓库，若已安装 Git 则运行 `git gc --auto` |
+| `maa cleanup` | 列出要清理的缓存、日志、调试文件和 0.7 遗留文件，按回车确认。跳过正在使用的下载文件，保留 MaaResource 仓库。若已安装 Git，则尝试运行 `git gc --auto` |
 | `maa mangen --path <目录>` | 生成 man 手册 |
