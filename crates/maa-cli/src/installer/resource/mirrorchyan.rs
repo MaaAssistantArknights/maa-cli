@@ -33,9 +33,7 @@ async fn update_at(
 ) -> Result<()> {
     let interval = Duration::from_secs(config.check_interval);
     let previous = store.current()?;
-    // A Git snapshot may have the same timestamp but a different set of files.
-    let installed = previous.as_ref().filter(|s| !s.name().starts_with("git-"));
-    if is_auto && installed.is_some() && store.age().is_some_and(|age| age < interval) {
+    if is_auto && previous.is_some() && store.age().is_some_and(|age| age < interval) {
         return Ok(());
     }
     let cdk = config
@@ -46,8 +44,9 @@ async fn update_at(
         .context("MirrorChyan CDK is not configured")?;
     log::info!("Checking MaaResource updates via MirrorChyan...");
     let release = latest(agent, endpoint, cdk.trim()).await?;
-    if let Some(snapshot) = installed
-        && read_version(snapshot.path())? == release.version_name
+    if let Some(snapshot) = &previous
+        && let Ok(version) = read_version(snapshot.path())
+        && version == release.version_name
     {
         return Ok(store.confirm(snapshot)?);
     }
@@ -163,7 +162,7 @@ fn install_archive(
             release.version_name
         );
     }
-    Ok(writer.publish(&format!("mirror-{}", release.version_number))?)
+    Ok(writer.publish(&format!("mirrorchyan-{}", release.version_number))?)
 }
 
 fn read_version(root: &Path) -> Result<String> {
@@ -362,7 +361,7 @@ mod tests {
         install_archive(&store, &package, &release(2), Some(&previous), None).unwrap();
         drop(previous);
         let current = store.current().unwrap().unwrap();
-        assert_eq!(current.name(), "mirror-2");
+        assert_eq!(current.name(), "mirrorchyan-2");
         assert!(old_path.exists());
         store.gc().unwrap();
         assert!(!old_path.exists());
@@ -665,7 +664,7 @@ mod tests {
         update().await?;
         worker.join().unwrap();
         let current = store.current()?.unwrap();
-        assert_eq!(current.path(), root.join("snapshots/mirror-381"));
+        assert_eq!(current.path(), root.join("snapshots/mirrorchyan-381"));
         assert!(!record.exists());
         assert_eq!(
             current.index().unwrap()[&tasks],
@@ -684,16 +683,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn switching_from_git_installs_full_package_even_with_the_same_timestamp() -> Result<()> {
+    async fn missing_local_version_downloads_and_validates_the_full_package() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let cx = AppContext::for_test_at(tmp.path());
         let store = super::super::store(cx.dirs());
         let version = "2026-12-31 16:06:27.000";
         let metadata = serde_json::json!({"last_updated": version}).to_string();
         let mut writer = store.create()?;
-        writer.write(Path::new("resource/version.json"), metadata.as_bytes(), &[])?;
         writer.write(Path::new("resource/git-only"), b"old".as_slice(), &[])?;
-        writer.publish("git-abc")?;
+        writer.publish("unversioned")?;
 
         let package = tmp.path().join("resource.zip");
         archive(&package, &[
@@ -728,7 +726,7 @@ mod tests {
         });
         let config = MirrorChyanConfig {
             cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
-            check_interval: 600,
+            check_interval: 0,
         };
         update_at(
             &config,
@@ -741,7 +739,7 @@ mod tests {
         .await?;
         worker.join().unwrap();
         let current = store.current()?.unwrap();
-        assert_eq!(current.name(), "mirror-381");
+        assert_eq!(current.name(), "mirrorchyan-381");
         assert_eq!(read_version(current.path())?, version);
         assert!(!current.path().join("resource/git-only").exists());
         assert!(current.path().join("resource/tasks.json").is_file());
@@ -749,9 +747,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn up_to_date_check_does_not_request_full_download() {
+    async fn matching_version_keeps_the_snapshot_regardless_of_its_name() {
         let tmp = tempfile::tempdir().unwrap();
-        let store = seed_snapshot(tmp.path());
+        let store = Store::new(tmp.path().join("store"));
+        let mut writer = store.create().unwrap();
+        for (path, body) in snapshot_entries() {
+            writer.write(Path::new(path), body.as_bytes(), &[]).unwrap();
+        }
+        writer.publish("git-abc").unwrap();
         let hour = Duration::from_secs(3600);
         fs::OpenOptions::new()
             .write(true)
@@ -789,6 +792,7 @@ mod tests {
         }
         worker.join().unwrap();
         assert_unchanged(&store);
+        assert_eq!(store.current().unwrap().unwrap().name(), "git-abc");
         assert!(store.age().unwrap() < hour);
     }
 

@@ -133,6 +133,9 @@ fn asset_name(version: &Version, os: &str, arch: &str) -> String {
 }
 
 fn extract_mapper(src: &Path, lib_dir: &Path, resource_dir: &Path) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return map_windows(src, lib_dir, resource_dir);
+    }
     let mut path_components = src.components();
     for c in path_components.by_ref() {
         match c {
@@ -161,12 +164,34 @@ fn extract_mapper(src: &Path, lib_dir: &Path, resource_dir: &Path) -> Option<Pat
     None
 }
 
+fn map_windows(src: &Path, lib_dir: &Path, resource_dir: &Path) -> Option<PathBuf> {
+    if let Ok(path) = src.strip_prefix(RESOURCE) {
+        return Some(resource_dir.join(path));
+    }
+    // Only DLLs beside MaaCore.dll are dependencies. Localized assemblies share file names.
+    (src.components().count() == 1 && src.extension()?.eq_ignore_ascii_case("dll"))
+        .then(|| lib_dir.join(src))
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use maa_dirs::MAA_CORE_LIB;
 
     use super::*;
+
+    #[test]
+    fn windows_keeps_root_libraries_and_skips_localized_assemblies() {
+        let map = |name: &str| map_windows(Path::new(name), Path::new("lib"), Path::new("res"));
+        assert_eq!(map("MaaCore.dll").unwrap(), Path::new("lib/MaaCore.dll"));
+        assert_eq!(
+            map("resource/config.json").unwrap(),
+            Path::new("res/config.json")
+        );
+        assert_eq!(map("externals/locales/de/Forms.resources.dll"), None);
+        assert_eq!(map("externals/locales/fr/Forms.resources.dll"), None);
+        assert_eq!(map("MaaCore.dll.config"), None);
+    }
 
     #[test]
     fn test_extract_mapper() {
@@ -666,12 +691,15 @@ mod tests {
             let fixture = Fixture::new();
             fixture.release("1.0.0", &[(MAA_CORE_LIB, "old"), (CONFIG, "base")]);
             fixture.install(false).unwrap();
-            let duplicate = format!("extras/{MAA_CORE_LIB}");
-            for (first, second) in [("old", "different"), ("different", "old"), ("old", "old")] {
+            for (first, second) in [
+                ("base", "different"),
+                ("different", "base"),
+                ("base", "base"),
+            ] {
                 fixture.release("2.0.0", &[
-                    (MAA_CORE_LIB, first),
-                    (&duplicate, second),
-                    (CONFIG, "base"),
+                    (MAA_CORE_LIB, "old"),
+                    (CONFIG, first),
+                    ("resource/./config.json", second),
                 ]);
                 let error = fixture.update().unwrap_err();
                 assert_eq!(
