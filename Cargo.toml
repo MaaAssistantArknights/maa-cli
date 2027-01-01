@@ -48,6 +48,7 @@ maa-executor = { path = "crates/maa-executor", version = "0.1" }
 maa-ffi-string = { path = "crates/maa-ffi-string", version = "0.1" }
 maa-ffi-types = { path = "crates/maa-ffi-types", version = "1" }
 maa-fs = { path = "crates/maa-fs", version = "0.1" }
+maa-git-fetch = { path = "crates/maa-git-fetch", version = "0.1" }
 maa-installer = { path = "crates/maa-installer", version = "0.2" }
 maa-json-ext = { path = "crates/maa-json-ext", version = "0.1" }
 maa-question = { path = "crates/maa-question", version = "0.1" }

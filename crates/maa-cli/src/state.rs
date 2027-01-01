@@ -33,15 +33,7 @@ pub fn http_client(https_only: bool) -> anyhow::Result<reqwest::Client> {
 }
 
 #[cfg(target_os = "android")]
-pub fn android_tls() -> Result<rustls::ClientConfig, rustls::Error> {
-    let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    Ok(rustls::ClientConfig::builder_with_provider(
-        rustls::crypto::aws_lc_rs::default_provider().into(),
-    )
-    .with_safe_default_protocol_versions()?
-    .with_root_certificates(roots)
-    .with_no_client_auth())
-}
+pub(crate) use maa_git_fetch::android_tls;
 
 #[cfg(test)]
 mod tests {

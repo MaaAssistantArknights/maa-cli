@@ -2233,6 +2233,7 @@ dependencies = [
  "maa-dirs",
  "maa-executor",
  "maa-fs",
+ "maa-git-fetch",
  "maa-installer",
  "maa-json-ext",
  "maa-question",
@@ -2248,7 +2249,6 @@ dependencies = [
  "prettytable",
  "regex",
  "reqwest",
- "rustls",
  "self-replace",
  "semver",
  "serde",
@@ -2261,7 +2261,6 @@ dependencies = [
  "tiny_http",
  "tokio",
  "toml",
- "webpki-roots",
  "windows-sys 0.101.0",
  "winreg",
  "yaml_serde",
@@ -2376,6 +2375,20 @@ name = "maa-fs"
 version = "0.1.0"
 dependencies = [
  "tempfile",
+]
+
+[[package]]
+name = "maa-git-fetch"
+version = "0.1.0"
+dependencies = [
+ "gix",
+ "maa-str-ext",
+ "reqwest",
+ "rustls",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tiny_http",
+ "webpki-roots",
 ]
 
 [[package]]

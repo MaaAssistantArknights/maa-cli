@@ -23,12 +23,13 @@ gix = { workspace = true }
 indicatif = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
-maa-fs = { workspace = true }
 maa-config = { workspace = true, features = ["clap"] }
 maa-core = { workspace = true, features = ["runtime"] }
 maa-daemon = { workspace = true }
 maa-dirs = { workspace = true }
 maa-executor = { workspace = true }
+maa-fs = { workspace = true }
+maa-git-fetch = { workspace = true }
 maa-installer = { workspace = true }
 maa-json-ext = { workspace = true }
 maa-question = { workspace = true }
@@ -54,10 +55,6 @@ tokio = { workspace = true, features = ["macros", "rt", "signal", "time"] }
 toml = { workspace = true }
 yaml_serde = { workspace = true }
 zip = { workspace = true }
-
-[target.'cfg(target_os = "android")'.dependencies]
-rustls = { workspace = true }
-webpki-roots = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Console"] }
