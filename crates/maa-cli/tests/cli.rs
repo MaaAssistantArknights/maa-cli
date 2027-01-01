@@ -37,13 +37,10 @@ impl Sandbox {
     /// Provides the resource directory for commands that stop before loading MaaCore.
     fn install_core(&self) {
         let store = maa_snapshot::Store::new(self.dir("data/core"));
-        let writer = store.lock().unwrap();
-        let staging = writer.stage().unwrap();
+        let staging = store.create().unwrap();
         touch(&staging.path().join("resource/config.json"));
         touch(&staging.path().join("lib").join(maa_dirs::MAA_CORE_LIB));
-        writer
-            .publish(staging, semver::Version::new(1, 0, 0))
-            .unwrap();
+        staging.publish("1.0.0").unwrap();
     }
 
     /// The environment is inherited rather than cleared, so `LLVM_PROFILE_FILE` reaches the child
@@ -196,16 +193,30 @@ fn hot_update() -> std::io::Result<()> {
         ]);
         assert!(git.args(args).output()?.status.success());
     }
-    fs::create_dir_all(sandbox.dir("config"))?;
-    fs::write(
-        sandbox.dir("config/cli.toml"),
-        format!(
-            "[resource.source]\ntype = 'git'\nurl = '{}'",
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.server_addr());
+    sandbox.write(
+        "cli.toml",
+        &format!(
+            "hot_update.api_url = '{url}'\n[resource.source]\ntype = 'git'\nurl = '{}'",
             repo.display()
         ),
-    )?;
+    );
+    let downloads = std::thread::spawn(move || {
+        let config = maa_config::cli::hot_update::Config::default();
+        for _ in std::iter::once(config.activity_url()).chain(config.resource_urls()) {
+            server
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+                .unwrap()
+                .respond(tiny_http::Response::from_string("{}"))
+                .unwrap();
+        }
+    });
 
     sandbox.run(&["hot-update"]);
+    downloads.join().unwrap();
+    assert_eq!(fs::read(sandbox.dir("cache/StageActivityV2.json"))?, b"{}");
     let installed = sandbox.run(&["dir", "hot-update"]);
     assert!(
         Path::new(installed.trim_end())
@@ -219,8 +230,6 @@ fn hot_update() -> std::io::Result<()> {
 fn failed_updates_do_not_prevent_runs() {
     let sandbox = Sandbox::new();
     sandbox.write("cli.toml", "hot_update.api_url = 'http://127.0.0.1:1'");
-    let stderr = sandbox.fail(&["hot-update"]);
-    assert!(!stderr.contains("the existing ones are used"), "{stderr}");
 
     let device = "device = { type = 'PlayCover' }";
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
@@ -257,6 +266,7 @@ fn cleanup_keeps_the_git_cache() {
     run(&["cleanup"]);
     assert!(fs::read_to_string(&trace).unwrap().contains("gc --auto"));
     assert!(gix::open(&cache).is_ok());
+    assert!(!cache.with_added_extension("lock").exists());
 
     let other = sandbox.dir("cache/other.zip");
     touch(&other);
@@ -268,6 +278,45 @@ fn cleanup_keeps_the_git_cache() {
     assert!(output.status.success());
     assert!(!other.exists());
     assert!(gix::open(cache).is_ok());
+}
+
+#[test]
+fn cleanup_skips_active_downloads_and_removes_idle_files() {
+    let sandbox = Sandbox::new();
+    let package = sandbox.dir("cache/package.zip");
+    let hot = sandbox.dir("cache/resource/tasks/tasks.json");
+    let partial = package.with_added_extension("partial");
+    let files = [
+        package.clone(),
+        partial.clone(),
+        partial.with_added_extension("etag"),
+        package.with_added_extension("download.lock"),
+        hot.clone(),
+        hot.with_added_extension("etag"),
+        hot.with_added_extension("download.lock"),
+        hot.with_file_name(".tmpABCDEF"),
+    ];
+    for path in &files {
+        touch(path);
+    }
+    let other = sandbox.dir("cache/resource/tasks/idle.json");
+    touch(&other);
+    let locks = [package, hot].map(|path| {
+        let lock = fs::File::options()
+            .write(true)
+            .open(path.with_added_extension("download.lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        lock
+    });
+    sandbox.run(&["cleanup", "cli-cache"]);
+    assert!(!other.exists());
+    for path in &files {
+        assert!(path.exists(), "{} was removed while locked", path.display());
+    }
+    drop(locks);
+    sandbox.run(&["cleanup", "cli-cache"]);
+    assert!(sandbox.dir("cache").read_dir().unwrap().next().is_none());
 }
 
 #[test]

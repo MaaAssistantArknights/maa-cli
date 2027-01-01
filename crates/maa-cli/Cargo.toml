@@ -44,7 +44,7 @@ maa-version = { workspace = true, features = ["clap"], optional = true }
 maa-worker = { workspace = true }
 prettytable = { workspace = true }
 reqwest = { workspace = true, features = ["blocking", "gzip", "json", "rustls", "socks"] }
-self-replace = { workspace = true }
+self-replace = { workspace = true, optional = true }
 semver = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
@@ -54,7 +54,6 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "signal", "time"] }
 toml = { workspace = true }
 yaml_serde = { workspace = true }
-zip = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Console"] }
@@ -68,13 +67,14 @@ serde_test = { workspace = true }
 tar = { workspace = true }
 tiny_http = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+zip = { workspace = true }
 
 [features]
 default = ["cli_installer", "core_installer"]
 # Common features used to install and update MAA Core and maa-cli self
 __installer = ["dep:maa-version"]
 # Features used to install update maa-cli self
-cli_installer = ["__installer"]
+cli_installer = ["__installer", "dep:self-replace"]
 # Features used to install and update MAA Core
 core_installer = ["__installer"]
 

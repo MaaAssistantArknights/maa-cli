@@ -8,11 +8,8 @@ pub struct CommonArgs {
     /// Defaults to `core.channel` in `cli.toml`, or stable if unset.
     /// The alpha channel is available only on Windows.
     pub channel: Option<Channel>,
-    /// Seconds to test each download mirror
-    ///
-    /// Defaults to `core.test_time` in `cli.toml`, or 3 seconds if unset.
-    /// Set to 0 to skip speed tests.
-    #[arg(short, long)]
+    /// Accepted for compatibility. Download mirrors are no longer benchmarked.
+    #[arg(short, long, hide = true)]
     pub test_time: Option<u64>,
     /// Override the MaaCore version lookup URL (`core.api_url` in `cli.toml`)
     #[arg(long)]

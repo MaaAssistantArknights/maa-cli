@@ -9,22 +9,23 @@ use std::{
 
 use maa_snapshot::Store;
 
-fn publish(store: &Store<String>, name: &str) {
-    let writer = store.lock().unwrap();
-    let staging = writer.stage().unwrap();
-    fs::write(staging.path().join("name"), name).unwrap();
-    writer.publish(staging, name.to_owned()).unwrap();
+fn publish(store: &Store, name: &str) {
+    let mut writer = store.create().unwrap();
+    writer.write("name".as_ref(), name.as_bytes(), &[]).unwrap();
+    writer.publish(name).unwrap();
 }
 
-fn count_versions(store: &Store<String>) -> usize {
-    fs::read_dir(store.root().join("versions")).unwrap().count()
+fn count_versions(store: &Store) -> usize {
+    fs::read_dir(store.root().join("snapshots"))
+        .unwrap()
+        .count()
 }
 
 #[test]
 fn versions_stay_on_disk_while_another_process_uses_them() {
     const ENV: &str = "MAA_TEST_SNAPSHOT_STORE";
     if let Some(root) = env::var_os(ENV) {
-        let (_, snapshot) = Store::<String>::new(root).current().unwrap().unwrap();
+        let snapshot = Store::new(root).current().unwrap().unwrap();
         println!("ready");
         io::stdin().read_line(&mut String::new()).unwrap();
         let name = fs::read_to_string(snapshot.path().join("name")).unwrap();
@@ -53,6 +54,6 @@ fn versions_stay_on_disk_while_another_process_uses_them() {
     assert_eq!(count_versions(&store), 2);
     reader.stdin.take().unwrap().write_all(b"\n").unwrap();
     assert!(reader.wait().unwrap().success());
-    store.lock().unwrap().confirm().unwrap();
+    store.gc().unwrap();
     assert_eq!(count_versions(&store), 1);
 }

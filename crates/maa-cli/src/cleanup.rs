@@ -1,5 +1,6 @@
 use std::{
-    fs::{DirEntry, read_dir},
+    fs::{self, DirEntry, read_dir},
+    io,
     path::{Path, PathBuf},
 };
 
@@ -110,13 +111,6 @@ impl PathProvider for CleanupTarget {
             _ => true,
         }
     }
-
-    #[cfg(feature = "core_installer")]
-    fn should_keep(&self, entry: &DirEntry, dirs: &Dirs) -> bool {
-        matches!(self, CliCache)
-            && installer::maa_core::installed_package(dirs)
-                .is_some_and(|name| entry.file_name() == *name)
-    }
 }
 
 /// Deletes the files and directories of the targets after a confirmation.
@@ -177,12 +171,12 @@ fn entries(dir: &Path) -> impl Iterator<Item = DirEntry> + use<> {
 
 /// List the cleanup actions and run them after confirmation.
 fn remove(mut target_paths: Vec<PathBuf>, dirs: &Dirs, resolver: &mut Resolver<'_>) -> Result<()> {
+    let cache = dirs.cache().join(resource::GIT_CACHE);
     if target_paths.is_empty() {
         println!("No files or directories to clean up.");
         return Ok(());
     }
 
-    let cache = dirs.cache().join(resource::GIT_CACHE);
     let gc = target_paths.contains(&cache);
     if gc {
         target_paths.retain(|p| p != &cache);
@@ -204,19 +198,27 @@ fn remove(mut target_paths: Vec<PathBuf>, dirs: &Dirs, resolver: &mut Resolver<'
         return Ok(());
     }
 
-    if gc && let Err(error) = resource::gc(dirs, &cache) {
+    if gc && let Err(error) = resource::gc(&cache) {
         warn!("Failed to maintain {}: {error}", cache.display());
     }
 
     let mut has_err = false;
 
     for path in target_paths {
-        print!("Deleting {}", path.display());
-        if let Err(e) = del_item(&path) {
-            println!(", \x1B[31mfailed\x1B[0m: {e}");
-            has_err = true;
+        let result = if path.parent() == Some(dirs.cache()) {
+            remove_cache_entry(&path)
         } else {
-            println!(", \x1B[32msuccess\x1B[0m.");
+            del_item(&path)
+        };
+        match result {
+            Ok(()) => println!("Deleting {}, \x1B[32msuccess\x1B[0m.", path.display()),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                println!("Skipping {} (in use).", path.display());
+            }
+            Err(e) => {
+                println!("Deleting {}, \x1B[31mfailed\x1B[0m: {e}", path.display());
+                has_err = true;
+            }
         }
     }
 
@@ -227,6 +229,29 @@ fn remove(mut target_paths: Vec<PathBuf>, dirs: &Dirs, resolver: &mut Resolver<'
     }
 
     Ok(())
+}
+
+fn remove_cache_entry(path: &Path) -> io::Result<()> {
+    let meta = match path.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    if !meta.is_dir() {
+        return maa_installer::download::remove_cached_file(path);
+    }
+    // Hot update files have independent locks inside the resource directory.
+    for entry in path.read_dir()? {
+        match remove_cache_entry(&entry?.path()) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+            result => result?,
+        }
+    }
+    match fs::remove_dir(path) {
+        Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {
+            Err(io::ErrorKind::WouldBlock.into())
+        }
+        result => result,
+    }
 }
 
 /// Delete a file or directory

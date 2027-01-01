@@ -8,11 +8,20 @@ pub mod hot_update;
 pub mod modavd;
 pub mod resource;
 
-use std::path::PathBuf;
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+};
 
+use anyhow::{Context, Result};
+use indicatif::{ProgressBar, ProgressStyle};
 use maa_dirs::Dirs;
+use maa_installer::extract::{Archive, EntryKind};
 
-pub async fn update_resources(cx: &crate::context::AppContext) -> anyhow::Result<()> {
+const LIBRARY: &str = "lib";
+const RESOURCE: &str = "resource";
+
+pub async fn update_resources(cx: &crate::context::AppContext) -> Result<()> {
     hot_update::update(cx, false).await?;
     resource::update(cx, false).await?;
     print_cleanup_hint(cx.dirs());
@@ -25,8 +34,8 @@ pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
         .current()
         .ok()
         .flatten()
-        .is_some_and(|(_, snapshot)| core_files::check_package(snapshot.path()).is_ok());
-    let has_resource = matches!(resource::store(dirs).current(), Ok(Some(_)));
+        .is_some_and(|snapshot| core_files::check_package(snapshot.path()).is_ok());
+    let has_resource = matches!(resource::installed(dirs), Ok(Some(_)));
     let mut paths: Vec<_> = [
         (has_core, dirs.data().join("lib")),
         (has_core, dirs.data().join("resource")),
@@ -73,12 +82,159 @@ fn print_cleanup_hint(dirs: &Dirs) {
     }
 }
 
+#[cfg(feature = "__installer")]
+async fn manifest<T: serde::de::DeserializeOwned>(
+    cx: &crate::context::AppContext,
+    url: &str,
+    name: &str,
+) -> Result<maa_version::VersionManifest<T>> {
+    use maa_dirs::Ensure;
+    let path = cx.dirs().cache().ensure()?.join(name);
+    let manifest = maa_installer::download::download_with_etag(cx.http()?, url, &path, None)
+        .await
+        .context("Failed to fetch version manifest")?;
+    serde_json::from_reader(std::fs::File::open(manifest.path())?)
+        .context("Failed to parse version manifest")
+}
+
+#[cfg(feature = "__installer")]
+async fn package(
+    cx: &crate::context::AppContext,
+    url: &str,
+    name: &str,
+    verifier: impl maa_installer::verify::Verifier,
+) -> Result<maa_installer::download::Download> {
+    anyhow::ensure!(
+        Path::new(name).file_name() == Some(name.as_ref()) && !name.contains('\\'),
+        "Invalid package name"
+    );
+    let dest = cx.dirs().cache().join(name);
+    let rewritten = cx
+        .config()?
+        .github_proxy()
+        .and_then(|proxy| rewrite_github_url(url, proxy));
+    let bar = progress(name);
+    let result = maa_installer::download::download(
+        cx.http()?,
+        rewritten.as_deref().unwrap_or(url),
+        &dest,
+        verifier,
+        &bar,
+    )
+    .await;
+    bar.finish_and_clear();
+    Ok(result?)
+}
+
+#[cfg(feature = "__installer")]
+fn remove_package(path: &Path) {
+    if let Err(err) = std::fs::remove_file(path) {
+        log::warn!("Cannot remove {}: {err}", path.display());
+    }
+}
+
+fn progress(name: &str) -> ProgressBar {
+    ProgressBar::no_length()
+        .with_message(name.to_owned())
+        .with_style(
+            ProgressStyle::with_template(
+                "{msg} [{elapsed_precise}] [{bar:40}] {percent}% {bytes}/{total_bytes} ETA {eta}",
+            )
+            .expect("valid static progress template")
+            .progress_chars("=> "),
+        )
+}
+
+/// Recheck the snapshot used for the update decision after acquiring the write lock.
+fn create_snapshot<'a>(
+    store: &'a maa_snapshot::Store,
+    previous: Option<&maa_snapshot::Snapshot>,
+) -> Result<maa_snapshot::Writer<'a>> {
+    let writer = store.create()?;
+    anyhow::ensure!(
+        writer.current()?.as_ref().map(|s| s.path()) == previous.map(|s| s.path()),
+        "Installation changed during update, please retry"
+    );
+    Ok(writer)
+}
+
+/// Maps archive entries into the new snapshot before reading selected file contents.
+fn extract(
+    archive: &Path,
+    writer: &mut maa_snapshot::Writer<'_>,
+    sources: &[&maa_snapshot::Snapshot],
+    map: impl Fn(&Path) -> Option<PathBuf>,
+    links: bool,
+) -> Result<()> {
+    let mut archive = Archive::open(archive)?;
+    let mut entries = archive.entries()?;
+    let mut data = Vec::new();
+    while let Some(mut entry) = entries.next_entry()? {
+        let Some(path) = map(entry.path()) else {
+            continue;
+        };
+        match entry.kind() {
+            EntryKind::File => {
+                data.clear();
+                entry.read_to_end(&mut data)?;
+                writer.write(&path, data.as_slice(), sources)
+            }
+            EntryKind::Symlink if links => {
+                writer.symlink(&path, entry.link_target().context("Missing link target")?)
+            }
+            _ => continue,
+        }
+        .with_context(|| format!("Failed to install {}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Prefixes a GitHub release download URL with the proxy, returning `None` for other URLs or an
+/// invalid proxy. The proxy prefix must omit trailing slashes.
+fn rewrite_github_url(url: &str, proxy: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://github.com/")?;
+    if !rest.contains("/releases/download/") {
+        return None;
+    }
+    let url = format!("{proxy}/{url}");
+    reqwest::Url::parse(&url).ok()?;
+    Some(url)
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn rewrite_github_release_url() {
+        let url = "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz";
+        let result = rewrite_github_url(url, "https://hk.gh-proxy.org");
+        assert_eq!(
+            result,
+            Some("https://hk.gh-proxy.org/https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v4.26.1/MAA-v4.26.1-linux-x86_64.tar.gz".to_string())
+        );
+    }
+
+    #[test]
+    fn non_github_url_unchanged() {
+        let url = "https://example.com/file.tar.gz";
+        assert_eq!(rewrite_github_url(url, "https://hk.gh-proxy.org"), None);
+    }
+
+    #[test]
+    fn github_raw_url_unchanged() {
+        let url = "https://github.com/MaaAssistantArknights/MaaRelease/raw/main/version.json";
+        assert_eq!(rewrite_github_url(url, "https://hk.gh-proxy.org"), None);
+    }
+
+    #[test]
+    fn invalid_proxy_is_ignored() {
+        let url = "https://github.com/a/b/releases/download/v1/file";
+        assert_eq!(rewrite_github_url(url, "invalid proxy"), None);
+    }
 
     #[test]
     fn only_complete_snapshots_replace_older_installations() {
@@ -97,20 +253,14 @@ mod tests {
         assert!(replaced_dirs(&dirs).is_empty());
 
         let core = core_files::store(&dirs);
-        let writer = core.lock().unwrap();
-        let staging = writer.stage().unwrap();
+        let staging = core.create().unwrap();
         fs::create_dir(staging.path().join("lib")).unwrap();
-        writer
-            .publish(staging, semver::Version::new(1, 0, 0))
-            .unwrap();
+        staging.publish("1.0.0").unwrap();
         assert!(replaced_dirs(&dirs).is_empty());
 
         let store = resource::store(&dirs);
-        let writer = store.lock().unwrap();
-        let staging = writer.stage().unwrap();
-        writer
-            .publish(staging, resource::Version::Git("id".to_owned()))
-            .unwrap();
+        let staging = store.create().unwrap();
+        staging.publish("git-id").unwrap();
         let expected = [
             "data/MaaResource",
             "data/MirrorChyan",
@@ -119,15 +269,12 @@ mod tests {
         ];
         assert_eq!(replaced_dirs(&dirs), expected.map(path));
 
-        let writer = core.lock().unwrap();
-        let staging = writer.stage().unwrap();
+        let staging = core.create().unwrap();
         for (dir, file) in [("lib", maa_dirs::MAA_CORE_LIB), ("resource", "config.json")] {
             fs::create_dir(staging.path().join(dir)).unwrap();
             fs::write(staging.path().join(dir).join(file), "").unwrap();
         }
-        writer
-            .publish(staging, semver::Version::new(2, 0, 0))
-            .unwrap();
+        staging.publish("2.0.0").unwrap();
         let paths = replaced_dirs(&dirs);
         assert_eq!(paths.len(), 9);
         assert!(!paths.contains(&path("old/config")));

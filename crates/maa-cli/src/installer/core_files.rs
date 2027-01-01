@@ -4,13 +4,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use maa_dirs::{Dirs, MAA_CORE_LIB};
-use maa_installer::index::{LIBRARY, RESOURCE};
 use maa_snapshot::Snapshot;
-use semver::Version;
 
+use super::{LIBRARY, RESOURCE};
 use crate::worker;
 
-pub(super) fn store(dirs: &Dirs) -> maa_snapshot::Store<Version> {
+pub(super) fn store(dirs: &Dirs) -> maa_snapshot::Store {
     maa_snapshot::Store::new(dirs.data().join("core"))
 }
 
@@ -38,7 +37,7 @@ impl CoreFiles {
     /// Uses an external installation only when maa-cli has no snapshot.
     pub fn find(dirs: &Dirs) -> Result<Self> {
         Ok(match store(dirs).current()? {
-            Some((_, snapshot)) => Self::Installed(snapshot),
+            Some(snapshot) => Self::Installed(snapshot),
             None => Self::External {
                 library: dirs.find_library().map(|dir| dir.into_owned()),
                 resource: dirs.find_resource().map(|dir| dir.into_owned()),

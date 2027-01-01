@@ -34,7 +34,10 @@ pub(crate) enum Command {
     Install {
         #[command(flatten)]
         common: config::cli::maa_core::CommonArgs,
-        /// Reinstall MaaCore even if it is already installed
+        /// Reinstall MaaCore after stopping all tasks that use it
+        ///
+        /// Removes the previous installation once the package passes the size check.
+        /// If rebuilding fails after removal, run `maa install` again.
         #[arg(short, long)]
         force: bool,
     },

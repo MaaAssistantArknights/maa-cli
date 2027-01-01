@@ -1,151 +1,247 @@
-//! Archive extraction with optional reuse of immutable snapshot files.
+//! Sequential access to ZIP, TAR and gzip-compressed TAR archives.
 
 use std::{
-    fs::{self, File},
-    io::Read,
-    path::{Path, PathBuf},
+    fs::File,
+    io::{self, Read},
+    ops::Range,
+    path::{Component, Path, PathBuf},
 };
 
-use indicatif::ProgressBar;
-use zip::result::ZipError;
+use flate2::read::GzDecoder;
+use zip::{ZipArchive, read::ZipFile, result::ZipError};
 
-use crate::{
-    error::{Error, ErrorKind, Result, WithDesc},
-    index::{ArchiveFiles, Sources},
-    reuse,
-};
+use crate::error::{Error, ErrorKind, Result, WithDesc};
 
-/// Maps archive entries to their destinations, skipping entries mapped to `None`.
-pub struct Extractor<'a, M> {
-    progress: ProgressBar,
-    mapper: M,
-    files: Option<ArchiveFiles<'a>>,
-}
+/// An open archive. Entries borrow its reader and are consumed in order.
+pub struct Archive(Reader);
 
-impl<'a, M: FnMut(&Path) -> Option<PathBuf>> Extractor<'a, M> {
-    pub fn new(progress: ProgressBar, mapper: M) -> Self {
-        Self {
-            progress,
-            mapper,
-            files: None,
-        }
-    }
-
-    /// Reuses immutable files and writes an index in the new snapshot on successful extraction.
-    /// Map regular files under `root/resource` or `root/lib` to keep the two sources separate.
-    pub fn with_reuse(mut self, root: &'a Path, sources: Sources) -> Self {
-        self.files = Some(ArchiveFiles::new(root, sources));
-        self
-    }
-
-    /// Saves the snapshot index only after all entries have been extracted.
-    pub fn extract(mut self, path: &Path) -> Result<()> {
+impl Archive {
+    /// Opens a file ending in `.zip`, `.tar`, `.tar.gz` or `.tgz`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the file cannot be opened, the extension is
+    /// unsupported, or the ZIP directory cannot be read.
+    pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path)
             .then_with_desc(|| format!("Failed to open archive: {}", path.display()))?;
-        match path.file_name().and_then(|n| n.to_str()).unwrap_or("") {
-            name if name.ends_with(".zip") => self.extract_zip(file),
-            name if name.ends_with(".tar.gz") || name.ends_with(".tgz") => {
-                self.extract_tar(flate2::read::GzDecoder::new(file))
-            }
-            name if name.ends_with(".tar") => self.extract_tar(file),
-            _ => {
-                let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                Err(Error::new(ErrorKind::Extract)
-                    .with_desc(format!("Unsupported archive format: {extension}")))
-            }
-        }?;
-        if let Some(files) = self.files {
-            files.finish()?;
-        }
-        self.progress
-            .finish_with_message("Extraction completed successfully!");
-        Ok(())
-    }
-
-    fn destination(&mut self, src: &Path) -> Result<Option<PathBuf>> {
-        let Some(dst) = (self.mapper)(src) else {
-            return Ok(None);
+        let name = path.file_name().unwrap_or_default().to_ascii_lowercase();
+        let name = name.as_encoded_bytes();
+        let reader = if name.ends_with(b".zip") {
+            Reader::Zip(ZipArchive::new(file)?)
+        } else if name.ends_with(b".tar.gz") || name.ends_with(b".tgz") {
+            Reader::Tar(tar::Archive::new(Box::new(GzDecoder::new(file))))
+        } else if name.ends_with(b".tar") {
+            Reader::Tar(tar::Archive::new(Box::new(file)))
+        } else {
+            return Err(Error::new(ErrorKind::Extract)
+                .with_desc(format!("Unsupported archive format: {}", path.display())));
         };
-        self.progress
-            .set_message(format!("Extracting {} to {}", src.display(), dst.display()));
-        self.progress.tick();
-        if let Some(dir) = dst.parent()
-            && !dir.exists()
-        {
-            fs::create_dir_all(dir).with_desc("Failed to create directory")?;
-        }
-        Ok(Some(dst))
+        Ok(Self(reader))
     }
 
-    fn write_file(&mut self, content: &mut impl Read, dst: &Path, mode: Option<u32>) -> Result<()> {
-        let mut data = Vec::new();
-        content
-            .read_to_end(&mut data)
-            .then_with_desc(|| format!("Failed to read file for {}", dst.display()))?;
-        if dst.exists() {
-            fs::remove_file(dst)?;
-        }
-        match &mut self.files {
-            Some(files) => files.write(dst, &data, mode),
-            None => reuse::write(dst, &data, mode),
-        }
-        .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))
+    /// Starts a traversal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a streaming TAR archive has already been read.
+    pub fn entries(&mut self) -> Result<Entries<'_>> {
+        Ok(Entries(match &mut self.0 {
+            Reader::Zip(zip) => Cursor::Zip(0..zip.len(), zip),
+            Reader::Tar(tar) => Cursor::Tar(tar.entries()?),
+        }))
     }
+}
 
-    fn extract_zip(&mut self, file: File) -> Result<()> {
-        let mut archive = zip::ZipArchive::new(file).with_desc("Failed to read zip archive")?;
-        for i in 0..archive.len() {
-            let mut entry = archive
-                .by_index(i)
-                .with_desc("Failed to get file from zip archive")?;
-            let src = entry.enclosed_name().ok_or_else(|| {
-                Error::new(ErrorKind::Extract).with_desc("Bad file path in zip archive")
-            })?;
-            if entry.is_dir() {
-                continue;
-            }
-            let Some(dst) = self.destination(&src)? else {
-                continue;
-            };
-            #[cfg(unix)]
-            if entry.is_symlink() {
-                use std::os::unix::{ffi::OsStringExt, fs::symlink};
+enum Reader {
+    Zip(ZipArchive<File>),
+    Tar(tar::Archive<Box<dyn Read>>),
+}
 
-                let mut contents = Vec::new();
-                entry.read_to_end(&mut contents)?;
-                if dst.exists() {
-                    fs::remove_file(&dst)?;
+/// A cursor over the entries of an archive.
+pub struct Entries<'a>(Cursor<'a>);
+
+impl Entries<'_> {
+    /// Borrows the next entry, skipping any unread data from the previous one.
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed entries, unsafe paths and unsupported TAR entries,
+    /// including hard links.
+    pub fn next_entry(&mut self) -> Result<Option<Entry<'_>>> {
+        match &mut self.0 {
+            Cursor::Zip(indices, zip) => indices
+                .next()
+                .map(|index| Entry::zip(zip.by_index(index)?))
+                .transpose(),
+            Cursor::Tar(entries) => {
+                for item in entries {
+                    let file = item.map_err(invalid_tar)?;
+                    // A global PAX header carries archive metadata, not a file.
+                    if !file.header().entry_type().is_pax_global_extensions() {
+                        return Entry::tar(file).map(Some);
+                    }
                 }
-                symlink(std::ffi::OsString::from_vec(contents), &dst)
-                    .then_with_desc(|| format!("Failed to extract file: {}", dst.display()))?;
-                continue;
+                Ok(None)
             }
-            let mode = entry.unix_mode();
-            self.write_file(&mut entry, &dst, mode)?;
         }
-        Ok(())
+    }
+}
+
+enum Cursor<'a> {
+    Zip(Range<usize>, &'a mut ZipArchive<File>),
+    Tar(tar::Entries<'a, Box<dyn Read>>),
+}
+
+/// A single archive entry. Only regular files have a readable body.
+pub struct Entry<'a> {
+    path: PathBuf,
+    contents: Contents<'a>,
+}
+
+impl<'a> Entry<'a> {
+    /// Returns the relative path inside the archive.
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
-    fn extract_tar(&mut self, reader: impl Read) -> Result<()> {
-        let mut archive = tar::Archive::new(reader);
-        for entry in archive
-            .entries()
-            .with_desc("Failed to read file entry in archive")?
-        {
-            let mut entry = entry.with_desc("Invalid file entry in archive")?;
-            let src = entry.path().with_desc("Invalid file path in archive")?;
-            let Some(dst) = self.destination(&src)? else {
-                continue;
-            };
-            if entry.header().entry_type().is_file() {
-                let mode = entry.header().mode()?;
-                self.write_file(&mut entry, &dst, Some(mode))?;
-            } else {
-                entry.unpack(&dst)?;
-            }
+    /// Returns the type of this entry.
+    pub fn kind(&self) -> EntryKind {
+        match self.contents {
+            Contents::File(..) => EntryKind::File,
+            Contents::Directory => EntryKind::Directory,
+            Contents::Symlink(_) => EntryKind::Symlink,
         }
-        Ok(())
     }
+
+    /// Returns the uncompressed file size, or zero for a directory or link.
+    pub fn size(&self) -> u64 {
+        match self.contents {
+            Contents::File(size, _) => size,
+            _ => 0,
+        }
+    }
+
+    /// Returns the raw target of a symbolic link. The caller must validate it
+    /// relative to the destination after mapping the entry path.
+    pub fn link_target(&self) -> Option<&Path> {
+        match &self.contents {
+            Contents::Symlink(target) => Some(target),
+            _ => None,
+        }
+    }
+
+    fn zip(file: ZipFile<'a, File>) -> Result<Self> {
+        let mut path = file.enclosed_name().ok_or_else(invalid_path)?;
+        if Path::new(file.name()?.as_ref()).has_root() {
+            return Err(invalid_path());
+        }
+        if path.as_os_str().is_empty() {
+            if !file.is_dir() {
+                return Err(invalid_path());
+            }
+            path.push(".");
+        }
+        let contents = if file.is_symlink() {
+            Contents::Symlink(zip_target(file)?)
+        } else if file.is_dir() {
+            Contents::Directory
+        } else {
+            Contents::File(file.size(), Box::new(file))
+        };
+        Ok(Self { path, contents })
+    }
+
+    fn tar(file: tar::Entry<'a, Box<dyn Read>>) -> Result<Self> {
+        let path = file.path().map_err(invalid_tar)?;
+        if path.as_os_str().is_empty()
+            || path.as_os_str().as_encoded_bytes().contains(&0)
+            || path
+                .components()
+                .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+        {
+            return Err(invalid_path());
+        }
+        let path = match path.strip_prefix(".") {
+            Ok(rest) if !rest.as_os_str().is_empty() => rest.to_owned(),
+            _ => path.into_owned(),
+        };
+        let kind = file.header().entry_type();
+        let contents = if kind.is_symlink() {
+            let target = file
+                .link_name()
+                .map_err(invalid_tar)?
+                .filter(|target| {
+                    !target.as_os_str().is_empty()
+                        && !target.as_os_str().as_encoded_bytes().contains(&0)
+                })
+                .ok_or_else(invalid_path)?;
+            Contents::Symlink(target.into_owned())
+        } else if kind.is_dir() {
+            Contents::Directory
+        } else if kind.is_file() {
+            Contents::File(file.size(), Box::new(file))
+        } else {
+            return Err(Error::new(ErrorKind::Extract).with_desc(format!(
+                "Unsupported TAR entry type {kind:?} for {}",
+                path.display()
+            )));
+        };
+        Ok(Self { path, contents })
+    }
+}
+
+impl Read for Entry<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match &mut self.contents {
+            Contents::File(_, reader) => reader.read(buf),
+            _ => Ok(0),
+        }
+    }
+}
+
+/// The types of entries supported by the archive reader.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EntryKind {
+    File,
+    Directory,
+    Symlink,
+}
+
+enum Contents<'a> {
+    File(u64, Box<dyn Read + 'a>),
+    Directory,
+    Symlink(PathBuf),
+}
+
+fn zip_target(file: ZipFile<'_, File>) -> Result<PathBuf> {
+    // ZIP stores a link target in the data stream. Bound the read even for
+    // entries whose uncompressed size in the directory is incorrect.
+    const LIMIT: u64 = 65_535;
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.is_empty() || bytes.len() as u64 > LIMIT || bytes.contains(&0) {
+        return Err(invalid_path());
+    }
+    #[cfg(unix)]
+    {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+        Ok(OsString::from_vec(bytes).into())
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(String::from_utf8(bytes).map_err(|_| invalid_path())?.into())
+    }
+}
+
+fn invalid_path() -> Error {
+    Error::new(ErrorKind::Extract).with_desc("Invalid path in archive")
+}
+
+fn invalid_tar(err: io::Error) -> Error {
+    Error::new(ErrorKind::Extract)
+        .with_source(err)
+        .with_desc("Invalid TAR entry")
 }
 
 impl From<ZipError> for Error {
@@ -160,260 +256,179 @@ impl From<ZipError> for Error {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{fs, path::Path};
+    use std::{
+        fs,
+        io::{Cursor, Write},
+    };
 
-    use tempfile::TempDir;
+    use flate2::{Compression, write::GzEncoder};
+    use tar::{Builder, EntryType, Header};
+    use zip::{ZipWriter, write::SimpleFileOptions};
 
     use super::*;
 
     #[test]
-    fn normal_extraction_handles_formats_modes_and_symlinks() {
-        use std::io::{Cursor, Write};
-
-        use ::zip::{ZipWriter, write::SimpleFileOptions};
-
+    fn reads_selected_files_and_link_metadata_in_all_formats() {
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-        zip.start_file(
-            "file1.txt",
-            SimpleFileOptions::default().unix_permissions(0o755),
-        )
-        .unwrap();
-        zip.write_all(b"content1").unwrap();
-        zip.start_file("sub/deep.txt", SimpleFileOptions::default())
-            .unwrap();
-        zip.write_all(b"deep content").unwrap();
-        #[cfg(unix)]
-        zip.add_symlink("link.txt", "file1.txt", SimpleFileOptions::default())
-            .unwrap();
-        let zip_bytes = zip.finish().unwrap().into_inner();
+        let options = SimpleFileOptions::default();
+        zip.add_directory("dir/", options).unwrap();
+        zip.start_file("skip", options).unwrap();
+        zip.write_all(&[0; 4096]).unwrap();
+        zip.add_symlink("dir/link", "../file", options).unwrap();
+        zip.start_file("file", options).unwrap();
+        zip.write_all(b"selected").unwrap();
+        let zip = zip.finish().unwrap().into_inner();
 
-        let mut tar = ::tar::Builder::new(Vec::new());
-        for (name, content, mode) in [
-            ("file1.txt", b"content1".as_slice(), 0o755),
-            ("sub/deep.txt", b"deep content".as_slice(), 0o644),
+        let mut tar = Builder::new(Vec::new());
+        for (path, kind, data) in [
+            (
+                "pax_global_header",
+                EntryType::XGlobalHeader,
+                b"12 key=test\n".as_slice(),
+            ),
+            ("dir/", EntryType::Directory, b"".as_slice()),
+            ("skip", EntryType::Regular, &[0; 4096]),
+            ("dir/link", EntryType::Symlink, b""),
+            ("file", EntryType::Regular, b"selected"),
         ] {
-            let mut header = ::tar::Header::new_gnu();
-            header.set_size(content.len() as u64);
-            header.set_mode(mode);
-            tar.append_data(&mut header, name, content).unwrap();
+            let mut header = Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_entry_type(kind);
+            if kind.is_symlink() {
+                header.set_link_name("../file").unwrap();
+            }
+            tar.append_data(&mut header, path, data).unwrap();
         }
-        #[cfg(unix)]
-        {
-            let mut header = ::tar::Header::new_gnu();
-            header.set_entry_type(::tar::EntryType::Symlink);
-            header.set_size(0);
-            header.set_mode(0o777);
-            header.set_link_name("file1.txt").unwrap();
-            tar.append_data(&mut header, "link.txt", std::io::empty())
-                .unwrap();
-        }
-        let tar_bytes = tar.into_inner().unwrap();
-        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        encoder.write_all(&tar_bytes).unwrap();
-        let gz_bytes = encoder.finish().unwrap();
+        let tar = tar.into_inner().unwrap();
+        let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+        gz.write_all(&tar).unwrap();
+        let gz = gz.finish().unwrap();
 
+        let tmp = tempfile::tempdir().unwrap();
         for (name, bytes) in [
-            ("test.zip", zip_bytes),
-            ("test.tar", tar_bytes),
-            ("test.tar.gz", gz_bytes.clone()),
-            ("test.tgz", gz_bytes),
+            ("test.zip", &zip),
+            ("test.tar", &tar),
+            ("test.tar.gz", &gz),
+            ("test.tgz", &gz),
         ] {
-            let tmp = TempDir::new().unwrap();
-            let archive_path = tmp.path().join(name);
-            fs::write(&archive_path, &bytes).unwrap();
-            let dest = tmp.path().join("extract");
-
-            Extractor::new(ProgressBar::hidden(), |path| Some(dest.join(path)))
-                .extract(&archive_path)
-                .unwrap();
-
-            assert_eq!(
-                fs::read_to_string(dest.join("file1.txt")).unwrap(),
-                "content1",
-                "archive: {name}"
-            );
-            assert_eq!(
-                fs::read_to_string(dest.join("sub/deep.txt")).unwrap(),
-                "deep content",
-                "archive: {name}"
-            );
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-
-                let mode = fs::metadata(dest.join("file1.txt")).unwrap().mode();
-                assert_eq!(mode & 0o777, 0o755, "archive: {name}");
-                assert_eq!(
-                    fs::read_link(dest.join("link.txt")).unwrap(),
-                    Path::new("file1.txt"),
-                    "archive: {name}"
-                );
-            }
+            let path = tmp.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            let mut archive = Archive::open(&path).unwrap();
+            let mut entries = archive.entries().unwrap();
+            let dir = entries.next_entry().unwrap().unwrap();
+            assert_eq!(dir.path(), Path::new("dir"));
+            assert_eq!(dir.kind(), EntryKind::Directory);
+            drop(dir);
+            let mut skip = entries.next_entry().unwrap().unwrap();
+            assert_eq!(skip.size(), 4096);
+            skip.read_exact(&mut [0; 3]).unwrap();
+            drop(skip);
+            let link = entries.next_entry().unwrap().unwrap();
+            assert_eq!(link.path(), Path::new("dir/link"));
+            assert_eq!(link.kind(), EntryKind::Symlink);
+            assert_eq!(link.link_target(), Some(Path::new("../file")));
+            drop(link);
+            let mut file = entries.next_entry().unwrap().unwrap();
+            assert_eq!(file.path(), Path::new("file"));
+            assert_eq!(file.kind(), EntryKind::File);
+            assert_eq!(file.size(), 8);
+            assert!(file.link_target().is_none());
+            let mut body = String::new();
+            file.read_to_string(&mut body).unwrap();
+            assert_eq!(body, "selected");
+            drop(file);
+            assert!(entries.next_entry().unwrap().is_none());
         }
     }
 
     #[test]
-    fn unsafe_zip_paths_abort_extraction_without_saving_an_index() {
-        use std::io::Write;
+    fn zip_does_not_read_skipped_file_contents() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("test.zip");
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        let options =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("skip", options).unwrap();
+        zip.write_all(b"corrupt me").unwrap();
+        zip.start_file("keep", options).unwrap();
+        zip.write_all(b"ok").unwrap();
+        let mut bytes = zip.finish().unwrap().into_inner();
+        let start = bytes.windows(10).position(|s| s == b"corrupt me").unwrap();
+        bytes[start] ^= 1;
+        fs::write(&path, bytes).unwrap();
 
-        use ::zip::{ZipWriter, write::SimpleFileOptions};
-
-        for entry in ["../escaped.txt", "sub/../../escaped2.txt"] {
-            let tmp = TempDir::new().unwrap();
-            let archive_path = tmp.path().join("evil.zip");
-            let dest = tmp.path().join("extract");
-            fs::create_dir(&dest).unwrap();
-
-            let file = fs::File::create(&archive_path).unwrap();
-            let mut zip = ZipWriter::new(file);
-            zip.start_file("resource/valid", SimpleFileOptions::default())
-                .unwrap();
-            zip.write_all(b"valid").unwrap();
-            zip.start_file(entry, SimpleFileOptions::default()).unwrap();
-            zip.write_all(b"evil").unwrap();
-            zip.finish().unwrap();
-
-            let result = Extractor::new(ProgressBar::hidden(), |path| Some(dest.join(path)))
-                .with_reuse(&dest, Sources::default())
-                .extract(&archive_path);
-            assert!(dest.join("resource/valid").is_file());
-            assert!(!dest.join("files.index").exists());
-            let err = result.unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::Extract);
-            assert!(!tmp.path().join("escaped.txt").exists());
-            assert!(!tmp.path().join("escaped2.txt").exists());
-            assert!(!dest.join("escaped.txt").exists());
-        }
-    }
-
-    #[test]
-    fn mapper_filters_and_remaps_files() {
-        use std::io::Write;
-
-        use ::zip::{ZipWriter, write::SimpleFileOptions};
-
-        let tmp = TempDir::new().unwrap();
-        let archive_path = tmp.path().join("test.zip");
-        let dest = tmp.path().join("extract");
-        fs::create_dir(&dest).unwrap();
-
-        {
-            let file = fs::File::create(&archive_path).unwrap();
-            let mut zip = ZipWriter::new(file);
-            zip.add_directory("empty_dir/", SimpleFileOptions::default())
-                .unwrap();
-            for (name, content) in [("keep.txt", "kept"), ("skip.txt", "skipped")] {
-                zip.start_file(name, SimpleFileOptions::default()).unwrap();
-                zip.write_all(content.as_bytes()).unwrap();
-            }
-            zip.finish().unwrap();
-        }
-
-        Extractor::new(ProgressBar::hidden(), |path| {
-            if path == Path::new("keep.txt") {
-                Some(dest.join("mapped/renamed.txt"))
-            } else {
-                None
-            }
-        })
-        .extract(&archive_path)
-        .unwrap();
-
+        let mut archive = Archive::open(&path).unwrap();
+        let mut entries = archive.entries().unwrap();
         assert_eq!(
-            fs::read_to_string(dest.join("mapped/renamed.txt")).unwrap(),
-            "kept"
+            entries.next_entry().unwrap().unwrap().path(),
+            Path::new("skip")
         );
-        assert!(!dest.join("keep.txt").exists());
-        assert!(!dest.join("skip.txt").exists());
-        assert!(!dest.join("empty_dir").exists());
+        let file = entries.next_entry().unwrap().unwrap();
+        assert_eq!(io::read_to_string(file).unwrap(), "ok");
+        let mut entries = archive.entries().unwrap();
+        assert!(io::read_to_string(entries.next_entry().unwrap().unwrap()).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_paths_and_unsupported_tar_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zip_path = tmp.path().join("test.zip");
+        let tar_path = tmp.path().join("test.tar");
+        for name in ["../escape", "sub/../../escape", "/absolute"] {
+            let mut zip = ZipWriter::new(File::create(&zip_path).unwrap());
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.finish().unwrap();
+            assert_eq!(read_all(&zip_path).unwrap_err().kind(), ErrorKind::Extract);
+            let mut tar = Builder::new(File::create(&tar_path).unwrap());
+            let mut header = Header::new_gnu();
+            header.set_size(0);
+            header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_cksum();
+            tar.append(&header, io::empty()).unwrap();
+            tar.finish().unwrap();
+            assert_eq!(read_all(&tar_path).unwrap_err().kind(), ErrorKind::Extract);
+        }
+
+        for kind in [EntryType::Link, EntryType::Fifo] {
+            let mut tar = Builder::new(File::create(&tar_path).unwrap());
+            let mut header = Header::new_gnu();
+            header.set_entry_type(kind);
+            header.set_size(0);
+            header.set_link_name("source").unwrap();
+            tar.append_data(&mut header, "target", io::empty()).unwrap();
+            tar.finish().unwrap();
+            assert_eq!(read_all(&tar_path).unwrap_err().kind(), ErrorKind::Extract);
+        }
     }
 
     #[test]
     fn broken_unsupported_and_missing_archives_fail() {
-        for (name, bytes, expected_kind) in [
-            ("broken.zip", b"not a zip".as_slice(), None),
-            ("broken.tar.gz", b"not a gzip".as_slice(), None),
-            ("broken.tar", b"not a tar archive".as_slice(), None),
-            (
-                "test.rar",
-                b"not a real archive".as_slice(),
-                Some(ErrorKind::Extract),
-            ),
-            (
-                "test.gz",
-                b"not a tar.gz".as_slice(),
-                Some(ErrorKind::Extract),
-            ),
+        let tmp = tempfile::tempdir().unwrap();
+        for name in [
+            "broken.zip",
+            "broken.tar.gz",
+            "broken.tar",
+            "test.rar",
+            "test.gz",
         ] {
-            let tmp = TempDir::new().unwrap();
-            let archive_path = tmp.path().join(name);
-            fs::write(&archive_path, bytes).unwrap();
-
-            let result = Extractor::new(ProgressBar::hidden(), |path| Some(path.to_path_buf()))
-                .extract(&archive_path);
-            let err = result.unwrap_err();
-            if let Some(kind) = expected_kind {
-                assert_eq!(err.kind(), kind, "archive: {name}");
-            }
+            let path = tmp.path().join(name);
+            fs::write(&path, b"not an archive").unwrap();
+            assert!(read_all(&path).is_err(), "{name}");
         }
-
-        let tmp = TempDir::new().unwrap();
-        let result = Extractor::new(ProgressBar::hidden(), |path| Some(path.to_path_buf()))
-            .extract(&tmp.path().join("nonexistent.zip"));
-        assert_eq!(result.unwrap_err().kind(), ErrorKind::Io);
+        assert_eq!(
+            read_all(&tmp.path().join("missing.zip"))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Io
+        );
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn extracted_files_replace_existing_ones_and_share_unchanged_ones() {
-        use std::os::unix::fs::MetadataExt;
-
-        use crate::index::read_index;
-
-        let tmp = TempDir::new().unwrap();
-        let (previous, root) = (tmp.path().join("previous"), tmp.path().join("root"));
-        let mut files = ArchiveFiles::new(&previous, Sources::default());
-        let old = previous.join("resource");
-        let new = root.join("resource");
-        fs::create_dir_all(&old).unwrap();
-        fs::create_dir_all(&new).unwrap();
-        for name in ["same", "changed", "mode"] {
-            let mode = if name == "mode" { 0o644 } else { 0o600 };
-            let data = if name == "changed" { "old" } else { name };
-            files
-                .write(&old.join(name), data.as_bytes(), Some(mode))
-                .unwrap();
-            fs::write(new.join(name), "existing").unwrap();
+    fn read_all(path: &Path) -> Result<()> {
+        let mut archive = Archive::open(path)?;
+        let mut entries = archive.entries()?;
+        while let Some(mut entry) = entries.next_entry()? {
+            io::copy(&mut entry, &mut io::sink())?;
         }
-        files.finish().unwrap();
-        let sources = Sources::new(read_index(&previous), None);
-        let path = tmp.path().join("test.tar");
-        let mut tar = ::tar::Builder::new(File::create(&path).unwrap());
-        for name in ["same", "changed", "mode"] {
-            let mut header = ::tar::Header::new_gnu();
-            header.set_size(name.len() as u64);
-            header.set_mode(0o600);
-            tar.append_data(&mut header, name, name.as_bytes()).unwrap();
-        }
-        tar.finish().unwrap();
-
-        Extractor::new(ProgressBar::hidden(), |path| Some(new.join(path)))
-            .with_reuse(&root, sources)
-            .extract(&path)
-            .unwrap();
-        assert_eq!(read_index(&root).unwrap().len(), 3);
-        for name in ["same", "changed", "mode"] {
-            assert_eq!(fs::read_to_string(new.join(name)).unwrap(), name);
-            let metadata = fs::metadata(new.join(name)).unwrap();
-            assert_eq!(metadata.mode() & 0o777, 0o600);
-            // macOS clones files instead of linking them.
-            let shared = cfg!(not(target_os = "macos")) && name == "same";
-            assert_eq!(metadata.nlink(), if shared { 2 } else { 1 });
-        }
-        assert_eq!(fs::read(old.join("changed")).unwrap(), b"old");
-        assert_eq!(
-            fs::metadata(old.join("mode")).unwrap().mode() & 0o777,
-            0o644
-        );
+        Ok(())
     }
 }

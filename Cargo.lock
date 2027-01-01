@@ -2398,13 +2398,11 @@ dependencies = [
  "base16ct",
  "digest",
  "flate2",
- "gix-hash",
- "gix-object",
  "indicatif",
  "log",
  "maa-fs",
  "reqwest",
- "semver",
+ "same-file",
  "sha2",
  "tar",
  "tempfile",
@@ -2461,12 +2459,12 @@ dependencies = [
 name = "maa-snapshot"
 version = "0.1.0"
 dependencies = [
+ "gix-hash",
+ "gix-object",
  "log",
  "maa-fs",
- "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
 ]
 
 [[package]]
