@@ -7,7 +7,13 @@ mod callback;
 mod external;
 mod task;
 
-use std::{path::Path, sync::atomic};
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{self, AtomicBool},
+    },
+};
 
 use anyhow::{Context, Result, bail};
 use asst::{AsstConfig, Preset, ResolvedProfile};
@@ -17,13 +23,14 @@ use maa_core::Assistant;
 use maa_dirs::{Ensure, MAA_CORE_LIB};
 use maa_executor::{DeviceLock, address_dir};
 use maa_types::InstanceOptionKey;
+use signal_hook::consts::TERM_SIGNALS;
 use task::TaskConfigTemplate;
 
 use crate::{
     config::FindFile,
     context::AppContext,
     installer::{self, core_files::CoreFiles},
-    run::{CommonArgs, Files, interrupt_flag},
+    run::{CommonArgs, Files},
 };
 
 fn find_profile(root: impl AsRef<Path>, profile: Option<&str>) -> Result<AsstConfig> {
@@ -194,6 +201,20 @@ fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     stop_bool.store(true, atomic::Ordering::Relaxed);
 
     Ok(())
+}
+
+/// Returns a flag that is set by Ctrl-C and termination signals.
+///
+/// While it is set, another one of these signals ends the process.
+fn interrupt_flag() -> Result<Arc<AtomicBool>> {
+    let flag = Arc::new(AtomicBool::new(false));
+    for signal in TERM_SIGNALS {
+        signal_hook::flag::register_conditional_default(*signal, Arc::clone(&flag))
+            .context("Failed to register signal handler!")?;
+        signal_hook::flag::register(*signal, Arc::clone(&flag))
+            .context("Failed to register signal handler!")?;
+    }
+    Ok(flag)
 }
 
 // Wrapper for run_core, always try to display summary even if error occurred

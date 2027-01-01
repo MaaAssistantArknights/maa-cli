@@ -4,12 +4,11 @@ use std::{sync::Once, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use jiff::{Timestamp, tz::TimeZone};
-use log::{error, warn};
+use log::warn;
 use maa_daemon::{Client, ClientError, Daemon, Listener};
 use maa_executor::Executor;
 use maa_run_types::{CurrentTask, Outcome, Phase, RunId, RunSummary, Waiting};
 use prettytable::{Table, format, row};
-use tokio::select;
 
 use crate::{
     context::AppContext,
@@ -35,34 +34,9 @@ pub fn serve(app: &AppContext, idle_timeout: Duration) -> Result<()> {
     worker::block_on(async {
         let listener = Listener::bind(app.dirs().state()).context("Failed to start the daemon")?;
         println!("The daemon is ready");
-        maa_daemon::serve(daemon, listener, NAME, async {
-            if let Err(error) = interrupted().await {
-                error!("Failed to wait for a signal: {error}");
-            }
-            warn!("Stopping, interrupt again to exit immediately");
-            tokio::spawn(async {
-                let _ = interrupted().await;
-                std::process::exit(1);
-            });
-        })
-        .await;
+        maa_daemon::serve(daemon, listener, NAME, crate::signal::interrupted()).await;
         Ok(())
     })?
-}
-
-/// Waits for Ctrl-C or another request to stop, without waking up in the meantime.
-async fn interrupted() -> std::io::Result<()> {
-    #[cfg(unix)]
-    let mut stop = {
-        use tokio::signal::unix::{SignalKind, signal};
-        signal(SignalKind::terminate())?
-    };
-    #[cfg(windows)]
-    let mut stop = tokio::signal::windows::ctrl_break()?;
-    select! {
-        result = tokio::signal::ctrl_c() => result,
-        _ = stop.recv() => Ok(()),
-    }
 }
 
 const RESTART: &str = "After all runs finish, run `maa daemon restart` for the service or restart `maa daemon serve` manually.";

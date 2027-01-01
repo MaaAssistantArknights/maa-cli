@@ -8,15 +8,13 @@ use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
     str::FromStr,
-    sync::{Arc, atomic::AtomicBool},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use clap::Args;
 use log::warn;
 use maa_config::task::{TimeZone, current_remainder};
 use maa_types::ClientType;
-use signal_hook::consts::TERM_SIGNALS;
 pub(crate) use v2::{ActiveRun, Summary, click, screencap};
 
 use crate::{
@@ -77,20 +75,6 @@ pub struct CommonArgs {
     /// submitted. Use `maa watch` to see their progress and results.
     #[arg(short, long, conflicts_with = "dry_run")]
     pub detach: bool,
-}
-
-/// Returns a flag that is set by Ctrl-C and termination signals.
-///
-/// While it is set, another one of these signals ends the process.
-pub(crate) fn interrupt_flag() -> Result<Arc<AtomicBool>> {
-    let flag = Arc::new(AtomicBool::new(false));
-    for signal in TERM_SIGNALS {
-        signal_hook::flag::register_conditional_default(*signal, Arc::clone(&flag))
-            .context("Failed to register signal handler!")?;
-        signal_hook::flag::register(*signal, Arc::clone(&flag))
-            .context("Failed to register signal handler!")?;
-    }
-    Ok(flag)
 }
 
 /// Runs a single task, which requires a profile of config v2.

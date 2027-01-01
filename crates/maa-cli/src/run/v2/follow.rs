@@ -1,13 +1,6 @@
 //! The progress and the result of a run.
 
-use std::{
-    pin::pin,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::{pin::pin, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use jiff::tz::TimeZone;
@@ -17,26 +10,10 @@ use maa_executor::Error;
 use maa_run_types::{
     Outcome, Phase, RunError, RunEvent, RunInfo, RunStatus, TaskDetail, TaskState, Waiting,
 };
-use tokio::{select, time::sleep};
+use tokio::select;
 
-use super::{super::interrupt_flag, messages};
+use super::messages;
 use crate::{context::AppContext, daemon};
-
-/// A flag that the first Ctrl-C or termination signal sets. The next one ends the process.
-pub struct Interrupt(Arc<AtomicBool>);
-
-impl Interrupt {
-    pub fn register() -> Result<Self> {
-        Ok(Self(interrupt_flag()?))
-    }
-
-    /// Waits for the first signal.
-    pub async fn wait(&self) {
-        while !self.0.load(Ordering::Relaxed) {
-            sleep(Duration::from_millis(100)).await;
-        }
-    }
-}
 
 /// A run in the daemon or in this process.
 pub enum ActiveRun {
@@ -81,7 +58,6 @@ impl ActiveRun {
                 notification = self.recv() => notification?,
                 () = &mut interrupted, if !cancelled => {
                     cancelled = true;
-                    warn!("Stopping, interrupt again to exit immediately");
                     self.cancel().await?;
                     continue;
                 }

@@ -1,6 +1,9 @@
 //! Installation of MaaResource, the resources that change between the releases of MaaCore.
 
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use anyhow::{Context, Result};
 pub(crate) use git::gc;
@@ -35,7 +38,11 @@ pub fn root(dirs: &Dirs) -> Result<PathBuf> {
     })
 }
 
-pub(super) async fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
+pub(super) async fn update(
+    cx: &AppContext,
+    is_auto: bool,
+    interrupt: Arc<AtomicBool>,
+) -> Result<()> {
     let config = cx.config()?.resource_config();
     if is_auto && !config.auto_update() {
         return Ok(());
@@ -46,9 +53,11 @@ pub(super) async fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
             let git = git.clone();
             let cache = cx.dirs().cache().join(GIT_CACHE);
             let core = core_files::store(cx.dirs());
-            tokio::task::spawn_blocking(move || git::update(&git, &cache, &store, &core))
-                .await
-                .context("Git resource update task failed")?
+            tokio::task::spawn_blocking(move || {
+                git::update(&git, &cache, &store, &core, &interrupt)
+            })
+            .await
+            .context("Git resource update task failed")?
         }
         ResourceSource::MirrorChyan(mirror) => {
             mirrorchyan::update(cx, mirror, &store, is_auto).await

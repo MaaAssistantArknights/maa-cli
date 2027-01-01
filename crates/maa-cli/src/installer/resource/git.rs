@@ -4,6 +4,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -18,7 +19,13 @@ use maa_snapshot::{Blob, Snapshot, Store, Writer};
 
 use crate::installer::create_snapshot;
 
-pub(super) fn update(config: &GitConfig, cache: &Path, store: &Store, core: &Store) -> Result<()> {
+pub(super) fn update(
+    config: &GitConfig,
+    cache: &Path,
+    store: &Store,
+    core: &Store,
+    interrupt: &AtomicBool,
+) -> Result<()> {
     let previous = store.current()?;
     let key = ssh_key(&config.remote)?;
     let remote = maa_git_fetch::Remote {
@@ -30,8 +37,9 @@ pub(super) fn update(config: &GitConfig, cache: &Path, store: &Store, core: &Sto
         GitBackend::Git => Backend::Git,
         GitBackend::Gix => Backend::Gix,
     };
-    let (repository, commit) = maa_git_fetch::fetch(cache, &remote, backend)
+    let (repository, commit) = maa_git_fetch::fetch(cache, &remote, backend, interrupt)
         .context("Failed to fetch the resource repository")?;
+    ensure!(!interrupt.load(Ordering::Relaxed), "Interrupted by user!");
     let resource = repository
         .find_commit(commit)?
         .tree()?
@@ -50,8 +58,15 @@ pub(super) fn update(config: &GitConfig, cache: &Path, store: &Store, core: &Sto
     let core = core.current().ok().flatten();
     let mut writer = create_snapshot(store, previous.as_ref())?;
     let sources = previous.iter().chain(core.as_ref()).collect::<Vec<_>>();
-    export(&resource, Path::new("resource"), &mut writer, &sources)
-        .context("Failed to write the resources")?;
+    export(
+        &resource,
+        Path::new("resource"),
+        &mut writer,
+        &sources,
+        interrupt,
+    )
+    .context("Failed to write the resources")?;
+    ensure!(!interrupt.load(Ordering::Relaxed), "Interrupted by user!");
     Ok(writer.publish(&name)?)
 }
 
@@ -93,8 +108,10 @@ fn export(
     dest: &Path,
     writer: &mut Writer<'_>,
     sources: &[&Snapshot],
+    interrupt: &AtomicBool,
 ) -> Result<()> {
     for entry in tree.iter() {
+        ensure!(!interrupt.load(Ordering::Relaxed), "Interrupted by user!");
         let entry = entry?;
         let name = gix::validate::path::component(
             entry.filename(),
@@ -104,7 +121,13 @@ fn export(
         let name = name.to_str()?;
         let path = dest.join(name);
         match entry.kind() {
-            EntryKind::Tree => export(&entry.object()?.try_into_tree()?, &path, writer, sources)?,
+            EntryKind::Tree => export(
+                &entry.object()?.try_into_tree()?,
+                &path,
+                writer,
+                sources,
+                interrupt,
+            )?,
             EntryKind::Blob | EntryKind::BlobExecutable => {
                 writer
                     .write(&path, GitBlob(entry.id()), sources)
@@ -144,8 +167,12 @@ mod tests {
     use super::*;
     use crate::{
         context::AppContext,
-        installer::resource::{installed, update},
+        installer::resource::{self, installed},
     };
+
+    async fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
+        resource::update(cx, is_auto, Default::default()).await
+    }
 
     fn git(repo: &Path, args: &[&str]) -> String {
         let output = Command::new("git")
@@ -334,7 +361,13 @@ mod tests {
         let tree = repo.find_tree(id)?;
         let resources = Store::new(tmp.path().join("resources"));
         let mut writer = resources.create()?;
-        export(&tree, Path::new("resource"), &mut writer, &[&source])?;
+        export(
+            &tree,
+            Path::new("resource"),
+            &mut writer,
+            &[&source],
+            &AtomicBool::new(false),
+        )?;
         writer.publish("resources")?;
         let snapshot = resources.current()?.unwrap();
         let dest = Path::new("resource/new");

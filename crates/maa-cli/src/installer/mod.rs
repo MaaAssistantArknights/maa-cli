@@ -11,10 +11,20 @@ pub mod resource;
 use std::{
     io::Read,
     path::{Path, PathBuf},
+    pin::pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use anyhow::{Context, Result};
+use futures_util::{
+    FutureExt,
+    future::{FusedFuture, join},
+};
 use indicatif::{ProgressBar, ProgressStyle};
+use maa_config::cli::resource::ResourceSource;
 use maa_dirs::Dirs;
 use maa_installer::extract::{Archive, EntryKind};
 
@@ -22,11 +32,22 @@ const LIBRARY: &str = "lib";
 const RESOURCE: &str = "resource";
 
 pub async fn update_resources(cx: &crate::context::AppContext, is_auto: bool) -> Result<()> {
-    let (hot, resource) = futures_util::future::join(
-        hot_update::update(cx, is_auto),
-        resource::update(cx, is_auto),
-    )
-    .await;
+    let interrupt = Arc::new(AtomicBool::new(false));
+    let mut resources = pin!(resource::update(cx, is_auto, interrupt.clone()).fuse());
+    let (hot, resource) = tokio::select! {
+        biased;
+        () = crate::signal::interrupted() => {
+            interrupt.store(true, Ordering::Relaxed);
+            // Only Git runs on a blocking thread. Let it release its locks before exiting.
+            if !resources.is_terminated()
+                && matches!(cx.config()?.resource_config().source(), ResourceSource::Git(_))
+            {
+                let _ = resources.await;
+            }
+            anyhow::bail!("Interrupted by user!");
+        }
+        result = join(hot_update::update(cx, is_auto), &mut resources) => result,
+    };
     hot?;
     resource?;
     if !is_auto {

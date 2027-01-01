@@ -32,7 +32,6 @@ use maa_task_params::Task;
 use maa_types::{ClientType, TaskType};
 use tokio::select;
 
-use self::follow::Interrupt;
 pub use self::{follow::ActiveRun, summary::Summary};
 use super::{
     CommonArgs, Files,
@@ -275,17 +274,17 @@ impl<'a> Runner<'a> {
             },
             detached: self.args.detach,
         };
-        let interrupt = Interrupt::register()?;
+        let mut interrupt = std::pin::pin!(crate::signal::interrupted());
         let run = select! {
             run = ActiveRun::submit(self.app, submission) => run?,
-            () = interrupt.wait() => bail!("Interrupted by user!"),
+            () = &mut interrupt => bail!("Interrupted by user!"),
         };
         if self.args.detach {
             let RunInfo { id, name, .. } = &**run.info();
             println!("Submitted run {id} ({name}), see its progress with `maa watch {id}`");
             return Ok(());
         }
-        let status = &run.follow(interrupt.wait()).await?.status;
+        let status = &run.follow(interrupt).await?.status;
         if !self.args.no_summary && !status.sessions.is_empty() {
             print!("{}", Summary::new(status));
         }

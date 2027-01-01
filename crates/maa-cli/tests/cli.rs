@@ -171,9 +171,7 @@ fn broken_cli_config_only_blocks_commands_that_require_it() -> std::io::Result<(
     Ok(())
 }
 
-#[test]
-fn hot_update() -> std::io::Result<()> {
-    let sandbox = Sandbox::new();
+fn resource_repo(sandbox: &Sandbox) -> std::io::Result<PathBuf> {
     let repo = sandbox.dir("repo");
     touch(&repo.join("resource/version.json"));
     for args in [&["init"][..], &["add", "."], &[
@@ -193,6 +191,13 @@ fn hot_update() -> std::io::Result<()> {
         ]);
         assert!(git.args(args).output()?.status.success());
     }
+    Ok(repo)
+}
+
+#[test]
+fn hot_update() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    let repo = resource_repo(&sandbox)?;
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let url = format!("http://{}", server.server_addr());
     sandbox.write(
@@ -223,6 +228,57 @@ fn hot_update() -> std::io::Result<()> {
             .join("resource/version.json")
             .is_file()
     );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn interrupting_git_drops_the_shallow_lock() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    let repo = resource_repo(&sandbox)?;
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/repo.git", server.server_addr());
+    sandbox.write("cli.toml", &format!(
+        "hot_update.api_url = 'http://127.0.0.1:1'\nresource.warn_on_update_failure = true\n[resource.source]\ntype = 'git'\nurl = '{url}'"
+    ));
+    let log = sandbox.dir("log");
+    let mut child = sandbox
+        .command(&["hot-update", "--batch"])
+        .env("NO_PROXY", "127.0.0.1")
+        .env("no_proxy", "127.0.0.1")
+        .stderr(fs::File::create(&log)?)
+        .spawn()?;
+    let receive = || {
+        server
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap()
+    };
+    let refs = Command::new("git")
+        .args(["upload-pack", "--stateless-rpc", "--advertise-refs"])
+        .arg(&repo)
+        .output()?;
+    assert!(refs.status.success());
+    let mut body = b"001e# service=git-upload-pack\n0000".to_vec();
+    body.extend(refs.stdout);
+    let header = tiny_http::Header::from_bytes(
+        "Content-Type",
+        "application/x-git-upload-pack-advertisement",
+    )
+    .unwrap();
+    receive().respond(tiny_http::Response::from_data(body).with_header(header))?;
+
+    // Hold the fetch response until the CLI has received Ctrl-C.
+    let request = receive();
+    let lock = sandbox.dir("cache/MaaResource.git/shallow.lock");
+    assert!(lock.exists());
+    kill("-INT", &child);
+    wait_for_log(&log, "Stopping", &mut child);
+    let _ = request.respond(tiny_http::Response::empty(500));
+    assert!(!child.wait()?.success());
+    assert!(fs::read_to_string(log)?.contains("Interrupted by user!"));
+    assert!(!lock.exists());
+    assert!(!sandbox.dir("data/resources/current").exists());
     Ok(())
 }
 

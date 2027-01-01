@@ -16,6 +16,7 @@ pub(super) fn fetch(
     url: &str,
     refspec: &str,
     ssh_command: Option<String>,
+    interrupt: &AtomicBool,
 ) -> gix::Result<gix::ObjectId> {
     if let Some(ssh_command) = ssh_command {
         let mut config = repository.config_snapshot_mut();
@@ -34,7 +35,7 @@ pub(super) fn fetch(
     let outcome = connection
         .prepare_fetch(Discard, gix::remote::ref_map::Options::default())?
         .with_shallow(Shallow::DepthAtRemote(NonZeroU32::MIN))
-        .receive(Discard, &AtomicBool::new(false))?;
+        .receive(Discard, interrupt)?;
     outcome
         .ref_map
         .mappings
@@ -106,7 +107,7 @@ mod tests {
 
     use tiny_http::{Method, Response, Server};
 
-    use super::fetch;
+    use super::{AtomicBool, fetch};
 
     #[test]
     fn git_proxy_and_exclusions_apply_to_fetch() {
@@ -133,7 +134,16 @@ mod tests {
                     assert_eq!(request.url(), target);
                     request.respond(Response::empty(404)).unwrap();
                 });
-                assert!(fetch(&mut repo, &url, "+HEAD:refs/maa/resource", None).is_err());
+                assert!(
+                    fetch(
+                        &mut repo,
+                        &url,
+                        "+HEAD:refs/maa/resource",
+                        None,
+                        &AtomicBool::new(false)
+                    )
+                    .is_err()
+                );
                 request.join().unwrap();
             });
         };

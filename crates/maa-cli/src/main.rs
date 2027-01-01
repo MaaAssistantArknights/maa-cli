@@ -19,6 +19,7 @@ mod legacy;
 mod notice;
 mod run;
 mod service;
+mod signal;
 mod tasks;
 mod worker;
 
