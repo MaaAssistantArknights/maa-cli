@@ -117,7 +117,9 @@ Preview the old files with --dry-run -vv and the new files with --dry-run. Use t
 
 Remove `[core.components]` and `[cli.components]` from `cli.toml` and drop `--no-resource` from installation and update scripts. Both sections are ignored. The MaaCore library and base resources now update together. Setting `binary = false` no longer prevents `maa self update` from updating the executable.
 
-maa-cli no longer tests the speed of MaaCore download mirrors. You can remove `test_time` from `[core]` in `cli.toml` and `--test-time` (`-t`) from install and update scripts.
+maa-cli no longer tests the speed of MaaCore download mirrors. Remove `--test-time` (`-t`) from install and update scripts or the commands will fail. You can leave `core.test_time` in `cli.toml`. It is ignored.
+
+Every automatic resource check now queries MirrorChyan when it is the selected source. The old `resource.source.check_interval` setting is ignored. The `hot_update.check_interval` setting still controls checks for event data and urgent fixes.
 
 0.8 still supports `resource.backend` and `[resource.remote]`. If you switch to the new [`[resource.source]`](08-update.md#resources) format, remove both old settings. You can't mix the two formats.
 

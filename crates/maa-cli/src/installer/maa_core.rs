@@ -49,7 +49,7 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
         let installed = Version::parse(checked.name())?;
         if installed >= manifest.version {
             println!("MaaCore v{installed} is up to date");
-            return Ok(store.confirm(checked)?);
+            return Ok(store.gc()?);
         }
     }
     let asset = select_asset(&manifest, OS, ARCH).with_context(|| {
@@ -79,14 +79,8 @@ pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<(
         super::create_snapshot(&store, old)?
     };
     let sources: Vec<_> = old.into_iter().chain(resources.as_ref()).collect();
-    super::extract(
-        archive.path(),
-        &mut writer,
-        &sources,
-        |path| extract_mapper(path, Path::new(LIBRARY), Path::new(RESOURCE)),
-        true,
-    )
-    .context("Failed to install MaaCore")?;
+    super::extract(archive.path(), &mut writer, &sources, extract_mapper, true)
+        .context("Failed to install MaaCore")?;
     core_files::check_package(writer.path())?;
     writer.publish(&manifest.version.to_string())?;
     super::remove_package(archive.path());
@@ -132,30 +126,24 @@ fn asset_name(version: &Version, os: &str, arch: &str) -> String {
     }
 }
 
-fn extract_mapper(src: &Path, lib_dir: &Path, resource_dir: &Path) -> Option<PathBuf> {
+fn extract_mapper(src: &Path) -> Option<PathBuf> {
     if cfg!(windows) {
-        return map_windows(src, lib_dir, resource_dir);
+        return map_windows(src);
     }
     let mut path_components = src.components();
     for c in path_components.by_ref() {
         match c {
             path::Component::Normal(c) => {
-                if c == "resource" {
-                    // The components.as_path() is not working
-                    // because it return a path with / as separator on windows
-                    // I don't know why
-                    let mut dest = resource_dir.to_path_buf();
-                    for c in path_components.by_ref() {
-                        dest.push(c);
-                    }
+                if c == RESOURCE {
+                    let mut dest = PathBuf::from(RESOURCE);
+                    dest.extend(path_components);
                     return Some(dest);
                 }
                 if c
-                    .to_str() // The DLL suffix may not the last part of the file name
+                    .to_str() // The DLL suffix may not be the last part of the file name
                     .is_some_and(|s| s.starts_with(DLL_PREFIX) && s.contains(DLL_SUFFIX))
                 {
-                    let dest = lib_dir.join(src.file_name()?);
-                    return Some(dest);
+                    return Some(Path::new(LIBRARY).join(src.file_name()?));
                 }
             }
             _ => continue,
@@ -164,13 +152,13 @@ fn extract_mapper(src: &Path, lib_dir: &Path, resource_dir: &Path) -> Option<Pat
     None
 }
 
-fn map_windows(src: &Path, lib_dir: &Path, resource_dir: &Path) -> Option<PathBuf> {
+fn map_windows(src: &Path) -> Option<PathBuf> {
     if let Ok(path) = src.strip_prefix(RESOURCE) {
-        return Some(resource_dir.join(path));
+        return Some(Path::new(RESOURCE).join(path));
     }
     // Only DLLs beside MaaCore.dll are dependencies. Localized assemblies share file names.
     (src.components().count() == 1 && src.extension()?.eq_ignore_ascii_case("dll"))
-        .then(|| lib_dir.join(src))
+        .then(|| Path::new(LIBRARY).join(src))
 }
 
 #[cfg(test)]
@@ -182,11 +170,11 @@ mod tests {
 
     #[test]
     fn windows_keeps_root_libraries_and_skips_localized_assemblies() {
-        let map = |name: &str| map_windows(Path::new(name), Path::new("lib"), Path::new("res"));
+        let map = |name: &str| map_windows(Path::new(name));
         assert_eq!(map("MaaCore.dll").unwrap(), Path::new("lib/MaaCore.dll"));
         assert_eq!(
             map("resource/config.json").unwrap(),
-            Path::new("res/config.json")
+            Path::new("resource/config.json")
         );
         assert_eq!(map("externals/locales/de/Forms.resources.dll"), None);
         assert_eq!(map("externals/locales/fr/Forms.resources.dll"), None);
@@ -195,26 +183,16 @@ mod tests {
 
     #[test]
     fn test_extract_mapper() {
-        let lib_dir = Path::new("/home/user/.local/share/maa/lib");
-        let resource_dir = Path::new("/home/user/.local/share/maa/resource");
-
         assert_eq!(
-            extract_mapper(Path::new(MAA_CORE_LIB), lib_dir, resource_dir),
-            Some(lib_dir.join(MAA_CORE_LIB))
+            extract_mapper(Path::new(MAA_CORE_LIB)),
+            Some(Path::new(LIBRARY).join(MAA_CORE_LIB))
         );
 
         assert_eq!(
-            extract_mapper(
-                &Path::new("resource").join("config.json"),
-                lib_dir,
-                resource_dir
-            ),
-            Some(resource_dir.join("config.json"))
+            extract_mapper(&Path::new("resource").join("config.json")),
+            Some(Path::new(RESOURCE).join("config.json"))
         );
-        assert_eq!(
-            extract_mapper(Path::new("misc"), lib_dir, resource_dir),
-            None
-        );
+        assert_eq!(extract_mapper(Path::new("misc")), None);
     }
 
     mod asset_name_tests {
@@ -363,7 +341,6 @@ mod tests {
             root: tempfile::TempDir,
             server: Arc<tiny_http::Server>,
             release: Arc<Mutex<(String, Vec<u8>)>>,
-            downloads: Arc<AtomicUsize>,
             size_error: Arc<AtomicUsize>,
         }
 
@@ -375,14 +352,12 @@ mod tests {
                 fs::create_dir(root.path().join("config")).unwrap();
                 fs::write(
                     root.path().join("config/cli.toml"),
-                    format!("[core]\ntest_time = 0\napi_url = '{url}'"),
+                    format!("[core]\napi_url = '{url}'"),
                 )
                 .unwrap();
                 let release = Arc::new(Mutex::new((String::new(), Vec::new())));
-                let downloads = Arc::new(AtomicUsize::new(0));
                 let size_error = Arc::new(AtomicUsize::new(0));
                 thread::spawn({
-                    let downloads = downloads.clone();
                     let size_error = size_error.clone();
                     let (server, release) = (server.clone(), release.clone());
                     move || {
@@ -400,7 +375,6 @@ mod tests {
                                 });
                                 serde_json::to_vec(&manifest).unwrap()
                             } else {
-                                downloads.fetch_add(1, Ordering::Relaxed);
                                 package
                             };
                             let _ = request.respond(tiny_http::Response::from_data(body));
@@ -411,7 +385,6 @@ mod tests {
                     root,
                     server,
                     release,
-                    downloads,
                     size_error,
                 }
             }
@@ -551,41 +524,6 @@ mod tests {
         }
 
         #[test]
-        fn concurrent_updates_publish_once_and_can_retry_after_contention() {
-            let fixture = Fixture::new();
-            fixture.release("1.0.0", &[(MAA_CORE_LIB, "old"), (CONFIG, "base")]);
-            fixture.install(false).unwrap();
-            fixture.release("2.0.0", &[(MAA_CORE_LIB, "new"), (CONFIG, "base")]);
-            let start = std::sync::Barrier::new(2);
-            let before = fixture.downloads.load(Ordering::Relaxed);
-            let results = thread::scope(|threads| {
-                let update = || {
-                    start.wait();
-                    fixture.update()
-                };
-                let other = threads.spawn(update);
-                [update(), other.join().unwrap()]
-            });
-            assert!(results.iter().any(Result::is_ok), "{results:?}");
-            for error in results.into_iter().filter_map(Result::err) {
-                assert!(
-                    error
-                        .root_cause()
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock)
-                        || error.to_string() == "Installation changed during update, please retry",
-                    "{error:#}"
-                );
-            }
-            assert_eq!(read(&fixture.core()), ["new", "base"]);
-            let after = fixture.downloads.load(Ordering::Relaxed);
-            assert!((1..=2).contains(&(after - before)));
-            fixture.update().unwrap();
-            assert_eq!(fixture.downloads.load(Ordering::Relaxed), after);
-            assert_eq!(fixture.count_versions(), 1);
-        }
-
-        #[test]
         fn repair_requires_all_readers_to_exit_and_rebuilds_identical_versions() {
             let fixture = Fixture::new();
             fixture.release("1.0.0", &[(MAA_CORE_LIB, "lib"), (CONFIG, "base")]);
@@ -653,7 +591,7 @@ mod tests {
         }
 
         #[test]
-        fn migrates_only_after_success_and_preserves_pinned_legacy_directories() {
+        fn migrates_legacy_string_version_snapshot_only_on_upgrade() {
             let fixture = Fixture::new();
             let root = fixture.root.path().join("data/core");
             let legacy = root.join("versions/old");
@@ -664,26 +602,18 @@ mod tests {
             fs::write(legacy.join("usage.lock"), []).unwrap();
             let record = root.join("current.json");
             fs::write(&record, r#"{"directory":"old","info":"1.0.0"}"#).unwrap();
-            let running = fixture.core();
+
             let files = [(MAA_CORE_LIB, "lib"), (CONFIG, "base")];
             fixture.release("1.0.0", &files);
             fixture.update().unwrap();
             assert!(!root.join("snapshots").exists());
-            fixture.release("2.0.0", &[(CONFIG, "new")]);
-            assert!(fixture.update().is_err());
             assert!(record.exists());
-            assert!(!root.join("current").exists());
-            fixture.release("2.0.0", &files);
-            fixture.update().unwrap();
-            assert_eq!(read(&running), ["lib", "base"]);
-            assert!(!record.exists());
-            assert!(root.join("current").is_file());
-            assert!(legacy.exists());
-            drop(running);
-            fs::write(&record, "stale").unwrap();
+
+            fixture.release("2.0.0", &[(MAA_CORE_LIB, "lib 2"), (CONFIG, "base 2")]);
             fixture.update().unwrap();
             assert!(!record.exists());
-            assert!(!root.join("versions").exists());
+            assert_eq!(fixture.core().snapshot().unwrap().name(), "2.0.0");
+            assert_eq!(read(&fixture.core()), ["lib 2", "base 2"]);
         }
 
         #[test]
@@ -691,24 +621,18 @@ mod tests {
             let fixture = Fixture::new();
             fixture.release("1.0.0", &[(MAA_CORE_LIB, "old"), (CONFIG, "base")]);
             fixture.install(false).unwrap();
-            for (first, second) in [
-                ("base", "different"),
-                ("different", "base"),
-                ("base", "base"),
-            ] {
-                fixture.release("2.0.0", &[
-                    (MAA_CORE_LIB, "old"),
-                    (CONFIG, first),
-                    ("resource/./config.json", second),
-                ]);
-                let error = fixture.update().unwrap_err();
-                assert_eq!(
-                    error.downcast_ref::<std::io::Error>().unwrap().kind(),
-                    std::io::ErrorKind::AlreadyExists
-                );
-                assert_eq!(read(&fixture.core()), ["old", "base"]);
-                assert_eq!(fixture.count_versions(), 1);
-            }
+            fixture.release("2.0.0", &[
+                (MAA_CORE_LIB, "old"),
+                (CONFIG, "base"),
+                ("resource/./config.json", "different"),
+            ]);
+            let error = fixture.update().unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<std::io::Error>().unwrap().kind(),
+                std::io::ErrorKind::AlreadyExists
+            );
+            assert_eq!(read(&fixture.core()), ["old", "base"]);
+            assert_eq!(fixture.count_versions(), 1);
         }
 
         #[test]

@@ -106,12 +106,6 @@ pub struct GitConfig {
 #[derive(Deserialize, Clone)]
 pub struct MirrorChyanConfig {
     pub cdk: Secret,
-    #[serde(default = "default_mirror_check_interval")]
-    pub check_interval: u64,
-}
-
-fn default_mirror_check_interval() -> u64 {
-    600
 }
 
 /// Git implementation used to fetch resources.
@@ -282,21 +276,18 @@ mod tests {
             );
         }
 
-        for (toml, cdk, check_interval) in [
+        for (toml, cdk) in [
             (
                 "[source]\ntype = 'mirrorchyan'\ncdk = false",
                 Secret::Prompt(false),
-                600,
             ),
             (
                 "[source]\ntype = 'mirrorchyan'\ncdk = 'my-token'",
                 Secret::Plain("my-token".into()),
-                600,
             ),
             (
                 "[source]\ntype = 'mirrorchyan'\ncdk = false\ncheck_interval = 0",
                 Secret::Prompt(false),
-                0,
             ),
         ] {
             let config: Config = toml::from_str(toml).unwrap();
@@ -304,7 +295,6 @@ mod tests {
                 panic!("expected MirrorChyan source, toml: {toml}");
             };
             assert_eq!(mirror.cdk, cdk, "toml: {toml}");
-            assert_eq!(mirror.check_interval, check_interval, "toml: {toml}");
         }
         assert!(!toml::from_str::<Config>("").unwrap().auto_update());
     }

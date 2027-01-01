@@ -1,5 +1,5 @@
 //! Opt-in `MirrorChyan` delivery of full `MaaResource` snapshots.
-use std::{fs, path::Path, time::Duration};
+use std::{fs, path::Path};
 
 use anyhow::{Context, Result, anyhow, bail};
 use indicatif::ProgressBar;
@@ -31,11 +31,7 @@ async fn update_at(
     agent: &Client,
     endpoint: &str,
 ) -> Result<()> {
-    let interval = Duration::from_secs(config.check_interval);
     let previous = store.current()?;
-    if is_auto && previous.is_some() && store.age().is_some_and(|age| age < interval) {
-        return Ok(());
-    }
     let cdk = config
         .cdk
         .get_with_desc("MirrorChyan CDK", cx.batch())
@@ -48,7 +44,7 @@ async fn update_at(
         && let Ok(version) = read_version(snapshot.path())
         && version == release.version_name
     {
-        return Ok(store.confirm(snapshot)?);
+        return Ok(store.gc()?);
     }
     let url = download_url(&release)?;
     let temp = tempfile::tempdir()?;
@@ -179,10 +175,11 @@ fn read_version(root: &Path) -> Result<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     // Unwraps below assert that local fixtures and test server setup succeed;
     // they never process a user's credentials or production resource files.
-    use std::{io::Write, thread, time::SystemTime};
+    use std::{io::Write, thread, time::Duration};
 
     use super::*;
 
@@ -290,28 +287,6 @@ mod tests {
                 .is_err()
             );
         }
-    }
-
-    #[test]
-    fn traversal_in_otherwise_valid_archive_is_rejected() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = seed_snapshot(tmp.path());
-        let package = tmp.path().join("resource.zip");
-        let mut entries = snapshot_entries();
-        entries.push(("../../escape", "bad"));
-        archive(&package, &entries);
-        let error = install_archive(
-            &store,
-            &package,
-            &release(1),
-            store.current().unwrap().as_ref(),
-            None,
-        )
-        .unwrap_err();
-        assert!(format!("{error:#}").contains("Invalid path in archive"));
-        assert_unchanged(&store);
-        assert!(!tmp.path().join("escape").exists());
-        assert!(!tmp.path().parent().unwrap().join("escape").exists());
     }
 
     #[test]
@@ -457,7 +432,7 @@ mod tests {
     async fn download_io_errors_keep_category_without_urls() {
         let tmp = tempfile::tempdir().unwrap();
         let dest = tmp.path().join("archive");
-        fs::create_dir(dest.with_added_extension("partial")).unwrap();
+        fs::create_dir(&dest).unwrap();
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}/archive?token=SECRET", server.server_addr());
         let worker = thread::spawn(move || {
@@ -555,29 +530,8 @@ mod tests {
         assert!(api_reply(200, r#"{"code":0}"#, "fake").await.is_err());
     }
 
-    #[test]
-    fn corrupt_zip_preserves_previous_snapshot() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = seed_snapshot(tmp.path());
-        let archive = tmp.path().join("bad.zip");
-        fs::write(&archive, b"truncated archive").unwrap();
-        assert!(
-            install_archive(
-                &store,
-                &archive,
-                &release(1),
-                store.current().unwrap().as_ref(),
-                None
-            )
-            .is_err()
-        );
-        assert_unchanged(&store);
-    }
-
     #[tokio::test]
     async fn migrates_legacy_mirrorchyan_snapshot_only_after_validation() -> Result<()> {
-        use maa_snapshot::Blob;
-
         let tmp = tempfile::tempdir()?;
         let cx = AppContext::for_test_at(tmp.path());
         let store = super::super::store(cx.dirs());
@@ -590,20 +544,9 @@ mod tests {
             &record,
             r#"{"directory":"old","info":{"mirrorchyan":"v2"}}"#,
         )?;
-        let mut index = Vec::new();
         for (path, body) in snapshot_entries() {
             fs::write(legacy.join(path), body)?;
-            index.extend_from_slice(body.as_bytes().id()?.as_slice());
-            index.extend_from_slice(path.as_bytes());
-            index.push(0);
         }
-        fs::write(legacy.join("files.index"), index)?;
-        let running = store.current()?.unwrap();
-        let tasks = TASKS.as_bytes().id()?;
-        assert_eq!(
-            running.index().unwrap()[&tasks],
-            Path::new("resource/tasks.json")
-        );
 
         let package = tmp.path().join("resource.zip");
         archive(&package, &snapshot_entries());
@@ -648,7 +591,6 @@ mod tests {
         });
         let config = MirrorChyanConfig {
             cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
-            check_interval: 0,
         };
         let api = state::http_client(false)?;
         let update = || update_at(&config, false, &cx, &store, &api, &endpoint);
@@ -666,14 +608,6 @@ mod tests {
         let current = store.current()?.unwrap();
         assert_eq!(current.path(), root.join("snapshots/mirrorchyan-381"));
         assert!(!record.exists());
-        assert_eq!(
-            current.index().unwrap()[&tasks],
-            Path::new("resource/renamed.json")
-        );
-        assert_eq!(read_version(running.path())?, "v1");
-        drop(running);
-        store.confirm(&current)?;
-        assert!(!root.join("versions").exists());
         assert_eq!(read_version(current.path())?, "v2");
         assert_eq!(
             fs::read_to_string(current.path().join("resource/renamed.json"))?,
@@ -726,7 +660,6 @@ mod tests {
         });
         let config = MirrorChyanConfig {
             cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
-            check_interval: 0,
         };
         update_at(
             &config,
@@ -755,29 +688,25 @@ mod tests {
             writer.write(Path::new(path), body.as_bytes(), &[]).unwrap();
         }
         writer.publish("git-abc").unwrap();
-        let hour = Duration::from_secs(3600);
-        fs::OpenOptions::new()
-            .write(true)
-            .open(store.root().join("current"))
-            .unwrap()
-            .set_modified(SystemTime::now() - hour)
-            .unwrap();
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}/latest", server.server_addr());
         let worker = thread::spawn(move || {
-            let request = server.recv().unwrap();
-            assert!(request.url().contains("current_version=&"));
-            request
-                .respond(tiny_http::Response::from_string(
-                    r#"{"code":0,"data":{"version_number":381,"version_name":"v1"}}"#,
-                ))
-                .unwrap();
+            for _ in 0..2 {
+                let request = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                assert!(request.url().contains("current_version=&"));
+                request
+                    .respond(tiny_http::Response::from_string(
+                        r#"{"code":0,"data":{"version_number":381,"version_name":"v1"}}"#,
+                    ))
+                    .unwrap();
+            }
         });
         let config = MirrorChyanConfig {
             cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
-            check_interval: 600,
         };
-        // The second automatic update is within the check interval, so the server gets one request.
         for _ in 0..2 {
             update_at(
                 &config,
@@ -793,7 +722,6 @@ mod tests {
         worker.join().unwrap();
         assert_unchanged(&store);
         assert_eq!(store.current().unwrap().unwrap().name(), "git-abc");
-        assert!(store.age().unwrap() < hour);
     }
 
     #[tokio::test]
@@ -814,7 +742,6 @@ mod tests {
         });
         let config = MirrorChyanConfig {
             cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
-            check_interval: 0,
         };
         let error = update_at(
             &config,

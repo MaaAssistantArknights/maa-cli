@@ -125,7 +125,6 @@ GitHub 대신 외부 다운로드 서비스인 [MirrorChyan](https://mirrorchyan
 [resource.source]
 type = "mirrorchyan"
 cdk = { env = "MAA_MIRRORCHYAN_CDK" }
-check_interval = 600
 ```
 
 | `cdk` 설정 예시 | 출처 |
@@ -135,13 +134,13 @@ check_interval = 600
 | `"CDK"` | 설정 파일에 평문으로 저장 |
 | `true` | 매번 터미널에서 입력. `--batch`에서는 사용 불가 |
 
-`check_interval`은 리소스 업데이트를 자동으로 확인하는 최소 간격(초)입니다. 기본값은 `600`이며 `0`이면 매번 확인합니다. `maa hot-update`를 직접 실행하면 항상 즉시 MirrorChyan 리소스를 확인합니다.
+자동으로 업데이트를 확인하거나 `maa hot-update`를 직접 실행할 때마다 MirrorChyan에 최신 리소스 버전을 조회합니다. 로컬 버전과 같으면 다운로드를 건너뜁니다.
 
 ## 이벤트 정보
 
 이벤트 정보에는 현재 열린 이벤트와 스테이지가 기록되며 [`on_side_story`](06-tasks.md#조건) 조건을 판단할 때 사용됩니다. `--dry-run` 미리보기와 `maa closedown`은 업데이트를 실행하지 않습니다. 다운로드에 실패하면 maa-cli가 경고를 표시하고 로컬 파일을 계속 사용합니다.
 
-`[hot_update]`는 이벤트 정보와 일부 긴급 수정 리소스의 업데이트를 제어합니다. MirrorChyan 설정과 달리 여기서 지정한 확인 간격은 직접 실행한 `maa hot-update`에도 적용됩니다.
+`[hot_update]`는 이벤트 정보와 일부 긴급 수정 리소스의 업데이트를 제어합니다. 여기서 지정한 확인 간격은 직접 실행한 `maa hot-update`에도 적용됩니다.
 
 `maa hot-update`는 이 파일들과 MaaResource를 동시에 업데이트합니다. 파일 다운로드에 실패하면 MaaResource 업데이트가 끝날 때까지 기다린 후 오류를 보고합니다. 성공한 업데이트는 그대로 유지됩니다.
 

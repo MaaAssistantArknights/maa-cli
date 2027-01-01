@@ -125,7 +125,6 @@ To download resources from the third-party service [MirrorChyan](https://mirrorc
 [resource.source]
 type = "mirrorchyan"
 cdk = { env = "MAA_MIRRORCHYAN_CDK" }
-check_interval = 600
 ```
 
 | `cdk` syntax | Source |
@@ -135,13 +134,13 @@ check_interval = 600
 | `"CDK"` | Plain text in the configuration file |
 | `true` | Prompt in the terminal each time. Not available with `--batch`. |
 
-`check_interval` sets the minimum time between automatic resource checks in seconds (default `600`). Set it to `0` to check every time. A manual `maa hot-update` always checks MirrorChyan resources immediately.
+Each automatic check and each manual `maa hot-update` queries MirrorChyan for the latest resource version. If it matches the local version, maa-cli skips the download.
 
 ## Event data
 
 Event data lists open events and stages for conditions such as [`on_side_story`](06-tasks.md#conditions). Neither `--dry-run` nor `maa closedown` triggers an update. If the download fails, maa-cli warns you and keeps using the local file.
 
-`[hot_update]` controls updates to event data and a small set of urgent resource fixes. Unlike the MirrorChyan interval, this interval also applies to manual `maa hot-update` runs.
+`[hot_update]` controls updates to event data and a small set of urgent resource fixes. This interval also applies to manual `maa hot-update` runs.
 
 `maa hot-update` updates these files and MaaResource concurrently. If these files fail to download, the command waits for the MaaResource update to finish before reporting the error. Successful updates remain in place.
 

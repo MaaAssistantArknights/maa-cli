@@ -152,7 +152,9 @@ v1 的预览需要已安装的 MaaCore 和资源。摘要中的 `Unstarted` 表�
 
 请从 `cli.toml` 中删除 `[core.components]` 和 `[cli.components]` 两节，并从安装或更新脚本中移除 `--no-resource`。这两节配置已不再生效。MaaCore 的动态库和基础资源随同一个安装包更新，`binary = false` 也不再阻止 `maa self update` 更新命令行程序。
 
-maa-cli 不再对 MaaCore 下载镜像测速。可以从 `cli.toml` 的 `[core]` 中删除 `test_time`，并从安装和更新脚本中移除 `--test-time`（`-t`）。
+maa-cli 不再对 MaaCore 下载镜像测速。请从安装和更新脚本中移除 `--test-time`（`-t`），否则命令会报错。`cli.toml` 中的 `core.test_time` 仍可保留，但不再生效。
+
+使用 Mirror酱 时，每次自动检查都会查询最新资源版本。旧的 `resource.source.check_interval` 会被忽略。`hot_update.check_interval` 仍控制活动数据和紧急修复文件的检查间隔。
 
 0.8 仍接受 `resource.backend` 和 `[resource.remote]`。省略 `backend` 或沿用 `"libgit2"` 时，默认使用内置的 `gix`。若需继续使用系统 Git，请显式设置 `backend = "git"` 并安装 Git 2.41 或更高版本。
 

@@ -33,8 +33,8 @@
 MaaCore 和 MaaResource 各有一个 Store。Git 和 MirrorChyan 共用 MaaResource 的 Store。CLI 从 Store 取得当前快照，由本次选用的后端按自己的规则检查更新，无需识别上一次使用的后端。
 
 - MaaCore 将 `snapshot.name()` 解析为发行版本，与清单中的版本比较。
-- Git 用本次获取的 `resource` 子树 OID 构造目标名称 `git-<OID>`。若与 `snapshot.name()` 完全相同，继续使用当前快照。否则按目标树构建新快照。
-- MirrorChyan 比较当前快照中 `resource/version.json` 的 `last_updated` 与远端 `version_name`。两者相同就继续使用当前快照，即使目录名是 `git-<OID>`。本地版本不可用或与远端不同则下载全量包。发布前必须核对新目录中的 `last_updated` 与远端一致。`version_number` 只用于命名新目录，例如 `mirrorchyan-381`。
+- Git 用本次获取的提交 OID 构造目标名称 `git-<提交 OID>`。若与 `snapshot.name()` 相同，继续使用当前快照。否则从该提交的 `resource` 子树构建新快照。
+- MirrorChyan 比较当前快照中 `resource/version.json` 的 `last_updated` 与远端 `version_name`。两者相同就继续使用当前快照，即使目录名是 `git-<提交 OID>`。本地版本不可用或与远端不同则下载全量包。发布前必须核对新目录中的 `last_updated` 与远端一致。`version_number` 只用于命名新目录，例如 `mirrorchyan-381`。
 
 MirrorChyan 每次检查只请求一次 `/latest`，将 `current_version` 留空以请求全量包。是否下载取决于上述版本判断。是否能复用某个文件取决于它的内容和可用索引。即使无法确定本地版本，已有索引仍可用于复用。
 
@@ -44,7 +44,7 @@ CLI 允许并发检查和下载，不持有覆盖整个安装流程的锁。并�
 
 手动和自动更新共用同一入口。CLI 并发更新热更新文件和 MaaResource，等待双方结束后再返回。两者独立生效，一方失败不会取消另一方。Git 获取、导出和快照发布在 Tokio 阻塞线程池中执行，避免阻塞单线程运行时上的 HTTP 下载。
 
-CLI 先取得当前快照并检查更新。无需更新时，调用 `store.confirm` 刷新检查时间并回收旧目录，不调用 `store.create()`。需要记录检查间隔时，CLI 用当前指向文件的修改时间表示最近一次成功发布或确认的时间。确认无需更新时，只刷新本次检查所依据的记录，不能把检查结果记到并发发布的新快照上。检查失败时不刷新时间。
+CLI 先取得当前快照并检查更新。无需更新时，调用 `store.gc()` 回收闲置目录，不创建 Writer，也不修改当前指向。
 
 确定需要写入后，CLI 先取得复用所需的来源快照，再调用 `store.create()`。取得 Store 独占锁后，通过 `writer.current()` 重新核对当前快照。若指向已发生变化，放弃基于旧快照的决定并提示重试。来源快照随安装操作结束而释放。发布时 GC 会跳过仍被持有的上一版，后续发布或确认无需更新时再回收无人使用的旧目录。
 
@@ -54,9 +54,9 @@ CLI 先取得当前快照并检查更新。无需更新时，调用 `store.confi
 
 ## 5. 资源后端和中断
 
-[Git 后端](src/installer/resource/git.rs) 用 [maa-git-fetch](../maa-git-fetch/DESIGN.md) 返回的提交定位资源树。只有其他路径发生变化的提交不会触发重建。`GitBlob` 持有借用仓库的对象 ID，实现 `Blob`。只有索引未命中时才读取文件内容。
+[Git 后端](src/installer/resource/git.rs) 直接比较 [maa-git-fetch](../maa-git-fetch/DESIGN.md) 返回的提交 OID，仅在需要构建快照时读取资源树。即使两个提交的资源树相同，它们也有各自的快照名，文件仍可按 Blob OID 复用。`GitBlob` 持有借用仓库的对象 ID，实现 `Blob`。只有索引未命中时才读取文件内容。
 
-[MirrorChyan 后端](src/installer/resource/mirrorchyan.rs) 把 `/latest` 的响应解析成 `Release`。自动检查尊重检查间隔，手动检查直接查询。下载 URL 只在需要全量包时读取，错误输出不包含 CDK 或签名地址。API 请求成功和新目录通过校验是两个独立条件。
+[MirrorChyan 后端](src/installer/resource/mirrorchyan.rs) 把 `/latest` 的响应解析成 `Release`。自动和手动检查每次都查询远端版本。下载 URL 只在需要全量包时读取，错误输出不包含 CDK 或签名地址。API 请求成功和新目录通过校验是两个独立条件。
 
 自动更新热更新文件失败时，CLI 警告并继续使用上次的文件。MaaResource 自动更新由 `resource.auto_update` 控制，更新失败按 `warn_on_update_failure` 决定是否只告警。普通错误不会取消另一项更新，用户中断则终止整个操作。
 

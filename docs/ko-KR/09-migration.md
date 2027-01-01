@@ -117,7 +117,9 @@ maa --version을 실행하고 <ref>를 해당 버전 태그(Nightly는 nightly)�
 
 `cli.toml`에서 `[core.components]`와 `[cli.components]`를 삭제하고 설치 및 업데이트 스크립트에서 `--no-resource`를 제거하세요. 두 설정은 더 이상 적용되지 않습니다. MaaCore 동적 라이브러리와 기본 리소스는 함께 업데이트됩니다. `binary = false`를 지정해도 `maa self update`는 실행 파일을 업데이트합니다.
 
-maa-cli는 더 이상 MaaCore 다운로드 미러의 속도를 측정하지 않습니다. `cli.toml`의 `[core]`에서 `test_time`을 삭제하고 설치 및 업데이트 스크립트에서 `--test-time`(`-t`)을 제거해도 됩니다.
+maa-cli는 더 이상 MaaCore 다운로드 미러의 속도를 측정하지 않습니다. 설치 및 업데이트 스크립트에서 `--test-time`(`-t`)을 제거하세요. 그대로 두면 명령이 실패합니다. `cli.toml`의 `core.test_time`은 남겨 두어도 무시됩니다.
+
+MirrorChyan을 사용하면 자동 업데이트를 확인할 때마다 최신 리소스 버전을 조회합니다. 기존 `resource.source.check_interval` 설정은 무시됩니다. 이벤트 정보와 긴급 수정 파일의 확인 간격에는 여전히 `hot_update.check_interval`이 적용됩니다.
 
 0.8에서도 `resource.backend`와 `[resource.remote]`를 지원합니다. 새 [`[resource.source]`](08-update.md#리소스)로 전환하려면 기존 설정 두 개를 모두 삭제하세요. 두 방식은 함께 사용할 수 없습니다.
 

@@ -57,7 +57,6 @@ core/
 | `writer.write(path, blob, sources)` | 写入或复用普通文件，成功后向索引追加一条记录 |
 | `writer.symlink(path, target)` | 创建相对符号链接，不写入普通文件索引 |
 | `writer.publish(name)` | 接收 `&str`，刷新索引写缓冲区，将临时目录发布为 `snapshots/<name>/`，原子更新 `current`，随后尝试回收旧目录 |
-| `store.age()`、`store.confirm(checked)` | 前者返回当前记录距上次修改的时长，后者在锁内核对指向，只为仍是当前的快照刷新时间并尝试回收闲置目录 |
 | `store.ensure_unused()`、`writer.ensure_unused()` | 在下载前和清除旧安装前检查已有快照是否仍在使用 |
 | `writer.clear()` | 确认所有快照无人使用，移除 `current` 并清理旧目录，保留 Writer 的临时目录 |
 | `store.gc()` | 独立回收非当前且无人使用的快照目录 |
@@ -93,7 +92,7 @@ Writer 持有 Store 独占锁，从空目录开始构建。新快照只包含调
 
 ## 7. 文件写入与复用
 
-`maa-snapshot` 使用 `gix_hash::ObjectId`，统一采用 Git Blob 的 SHA-1 OID。归档字节通过 `gix-object` 按 Git Blob 格式计算，Git 树条目可以直接提供已有的 Blob OID。Writer 只用单个文件的 Blob OID 查找相同内容。整个资源树的 OID 由 CLI 的 Git 更新后端使用。
+`maa-snapshot` 使用 `gix_hash::ObjectId`，统一采用 Git Blob 的 SHA-1 OID。归档字节通过 `gix-object` 按 Git Blob 格式计算，Git 树条目可以直接提供已有的 Blob OID。Writer 只用单个文件的 Blob OID 查找相同内容。
 
 ```rust
 pub trait Blob {
@@ -130,5 +129,5 @@ Writer 不维护内存索引，也不从正在构建的快照内部复用文件�
 新旧布局共用 `maa-snapshot` 的读锁、写锁和目录回收逻辑。
 
 1. `store.current()` 和 `writer.current()` 优先读取 `current`，仅当文件不存在时读取 `current.json` 的 `directory` 字段，打开 `versions/<directory>/`。若 `info` 是字符串，就将它用作快照名称，否则沿用目录名。Store 无需解析旧记录中的版本对象。
-2. 无需更新时继续使用旧目录，`store.confirm(checked)` 刷新对应记录的修改时间。缺少 `files.index` 的旧快照仍可读取，只跳过文件复用。
+2. 无需更新时继续使用旧目录，保留原有记录。缺少 `files.index` 的旧快照仍可读取，只跳过文件复用。
 3. 普通更新成功切换 `current` 后，Store 在同一把写锁内删除 `current.json` 并扫描 `versions/`。GC 跳过仍有读者的目录，回收无人使用的目录，包括缺少 `usage.lock` 的遗留目录。`versions/` 清空后一起删除。发布前失败时旧记录和目录保持不变。

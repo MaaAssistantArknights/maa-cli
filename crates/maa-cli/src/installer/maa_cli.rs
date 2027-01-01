@@ -5,10 +5,9 @@ use std::{
     process::{Command, Stdio},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use maa_dirs::MAA_CLI_EXE;
 use maa_installer::{
-    error::{Error, ErrorKind, WithDesc},
     extract::{Archive, EntryKind},
     verify::{SizeVerifier, digest::DigestVerifier},
 };
@@ -90,18 +89,18 @@ fn extract_binary(archive: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn check_binary(binary: &Path) -> maa_installer::error::Result<()> {
+fn check_binary(binary: &Path) -> Result<()> {
     let output = Command::new(binary)
         .arg("--version")
         .stdout(Stdio::null())
         .output()
-        .with_desc("Failed to run downloaded maa-cli; current installation was not changed")?;
+        .context("Failed to run downloaded maa-cli; current installation was not changed")?;
     if !output.status.success() {
         let status = output.status;
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(Error::new(ErrorKind::Other).with_desc(format!(
+        bail!(
             "Downloaded maa-cli failed its startup check ({status}); current installation was not changed.\n{stderr}"
-        )));
+        );
     }
     Ok(())
 }
@@ -124,8 +123,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let error = check_binary(&tmp.path().join(MAA_CLI_EXE))
             .expect_err("the test binary does not exist");
-        assert_eq!(error.kind(), ErrorKind::Io);
-        assert!(std::error::Error::source(&error).is_some());
+        assert!(error.root_cause().is::<io::Error>());
         assert!(
             error
                 .to_string()
@@ -142,7 +140,6 @@ mod tests {
 
         let error = check_binary(&fixtures.join("check_binary_failure.sh"))
             .expect_err("the test binary exits with status 42");
-        assert_eq!(error.kind(), ErrorKind::Other);
         let message = error.to_string();
         assert!(message.contains("42"));
         assert!(message.contains("missing GLIBC_2.39"));

@@ -8,9 +8,6 @@ pub struct CommonArgs {
     /// Defaults to `core.channel` in `cli.toml`, or stable if unset.
     /// The alpha channel is available only on Windows.
     pub channel: Option<Channel>,
-    /// Accepted for compatibility. Download mirrors are no longer benchmarked.
-    #[arg(short, long, hide = true)]
-    pub test_time: Option<u64>,
     /// Override the MaaCore version lookup URL (`core.api_url` in `cli.toml`)
     #[arg(long)]
     pub api_url: Option<String>,
@@ -21,9 +18,6 @@ impl CommonArgs {
     pub fn apply(&self, mut config: Config) -> Config {
         if let Some(channel) = self.channel {
             config.set_channel(channel);
-        }
-        if let Some(test_time) = self.test_time {
-            config.set_test_time(test_time);
         }
         if let Some(api_url) = &self.api_url {
             config.set_api_url(api_url);
@@ -37,10 +31,6 @@ impl CommonArgs {
 mod tests {
     use super::*;
 
-    fn settings(config: &Config) -> (Channel, u64, String) {
-        (config.channel(), config.test_time(), config.api_url())
-    }
-
     #[test]
     fn arguments_override_only_requested_fields() {
         let base: Config = toml::from_str(
@@ -48,61 +38,39 @@ mod tests {
         )
         .unwrap();
 
-        let with_channel = |channel| {
-            let mut config = base.clone();
-            config.set_channel(channel);
-            config
-        };
-        let with_test_time = |test_time| {
-            let mut config = base.clone();
-            config.set_test_time(test_time);
-            config
-        };
-        let with_api_url = |api_url: &str| {
-            let mut config = base.clone();
-            config.set_api_url(api_url);
-            config
-        };
-        let mut all = base.clone();
-        all.set_channel(Channel::Stable);
-        all.set_test_time(5);
-        all.set_api_url("https://all.example/");
-
-        let cases = [
-            (CommonArgs::default(), base.clone()),
+        for (channel, api_url, expected_channel, expected_url) in [
             (
-                CommonArgs {
-                    channel: Some(Channel::Alpha),
-                    ..Default::default()
-                },
-                with_channel(Channel::Alpha),
+                None,
+                None,
+                Channel::Beta,
+                "https://base.example/core/beta.json",
             ),
             (
-                CommonArgs {
-                    test_time: Some(0),
-                    ..Default::default()
-                },
-                with_test_time(0),
+                Some(Channel::Alpha),
+                None,
+                Channel::Alpha,
+                "https://base.example/core/alpha.json",
             ),
             (
-                CommonArgs {
-                    api_url: Some("https://override.example/core/".to_string()),
-                    ..Default::default()
-                },
-                with_api_url("https://override.example/core/"),
+                None,
+                Some("https://override.example/"),
+                Channel::Beta,
+                "https://override.example/beta.json",
             ),
             (
-                CommonArgs {
-                    channel: Some(Channel::Stable),
-                    test_time: Some(5),
-                    api_url: Some("https://all.example/".to_string()),
-                },
-                all,
+                Some(Channel::Stable),
+                Some("https://all.example/"),
+                Channel::Stable,
+                "https://all.example/stable.json",
             ),
-        ];
-
-        for (args, expected) in cases {
-            assert_eq!(settings(&args.apply(base.clone())), settings(&expected));
+        ] {
+            let args = CommonArgs {
+                channel,
+                api_url: api_url.map(str::to_owned),
+            };
+            let config = args.apply(base.clone());
+            assert_eq!(config.channel(), expected_channel);
+            assert_eq!(config.api_url(), expected_url);
         }
     }
 }

@@ -125,7 +125,6 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 [resource.source]
 type = "mirrorchyan"
 cdk = { env = "MAA_MIRRORCHYAN_CDK" }
-check_interval = 600
 ```
 
 | `cdk` 寫法 | 來源 |
@@ -135,13 +134,13 @@ check_interval = 600
 | `"CDK"` | 設定檔中的明碼 |
 | `true` | 每次在終端機中輸入，不適用於 `--batch` |
 
-`check_interval` 指定自動檢查資源更新的最短間隔（秒），預設 `600`，設為 `0` 表示每次都檢查。手動執行 `maa hot-update` 時始終立即檢查 Mirror醬 資源。
+每次自動檢查或手動執行 `maa hot-update` 時，maa-cli 都會查詢 Mirror醬 的最新資源版本。版本與本機一致時會略過下載。
 
 ## 活動資訊
 
 活動資訊記錄目前開放的活動和關卡，供 [`on_side_story`](06-tasks.md#條件) 條件判斷。`--dry-run` 預覽和 `maa closedown` 不觸發更新。下載失敗時，maa-cli 會發出警告並繼續使用本機檔案。
 
-`[hot_update]` 控制活動資訊和少量緊急修復資源的更新。與 Mirror醬 的設定不同，此處的檢查間隔也適用於手動執行的 `maa hot-update`。
+`[hot_update]` 控制活動資訊和少量緊急修復資源的更新。此處的檢查間隔也適用於手動執行的 `maa hot-update`。
 
 `maa hot-update` 會同時更新這些檔案與 MaaResource。若這些檔案下載失敗，指令會等 MaaResource 更新結束後再回報錯誤。已成功的更新仍會保留。
 

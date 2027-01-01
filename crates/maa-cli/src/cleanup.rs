@@ -19,9 +19,9 @@ pub trait PathProvider {
     /// Returns the paths to remove after confirmation.
     fn paths(&self, dirs: &Dirs) -> Vec<PathBuf>;
 
-    fn paths_in(&self, dir: &Path, dirs: &Dirs) -> Vec<PathBuf> {
+    fn paths_in(&self, dir: &Path) -> Vec<PathBuf> {
         entries(dir)
-            .filter(|entry| self.should_delete(entry) && !self.should_keep(entry, dirs))
+            .filter(|entry| self.should_delete(entry))
             .map(|entry| entry.path())
             .collect()
     }
@@ -31,32 +31,9 @@ pub trait PathProvider {
         None
     }
 
-    /// Determine whether an entry in the directory should be deleted
-    ///
-    /// Default implementation always returns true, meaning all files and directories will be
-    /// deleted. This method and `should_keep` determine whether an entry should be deleted.
-    /// If this method returns true and `should_keep` returns false, the entry will be deleted.
-    /// Otherwise, the entry will not be deleted.
-    #[expect(
-        unused_variables,
-        reason = "This is default implementation, the variable may used by other implementations"
-    )]
-    fn should_delete(&self, entry: &DirEntry) -> bool {
+    /// Selects all entries for deletion by default.
+    fn should_delete(&self, _entry: &DirEntry) -> bool {
         true
-    }
-
-    /// Determine whether an entry in the directory should be kept
-    ///
-    /// Default implementation always returns false, meaning no files and directories will be kept.
-    /// This method and `should_delete` determine whether an entry should be deleted.
-    /// If `should_delete` returns true and this method returns false, the entry will be deleted.
-    /// Otherwise, the entry will not be deleted.
-    #[expect(
-        unused_variables,
-        reason = "This is default implementation, the variable may used by other implementations"
-    )]
-    fn should_keep(&self, entry: &DirEntry, dirs: &Dirs) -> bool {
-        false
     }
 }
 
@@ -79,9 +56,9 @@ use CleanupTarget::*;
 impl PathProvider for CleanupTarget {
     fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
         match *self {
-            CliCache => self.paths_in(dirs.cache(), dirs),
-            CoreCache => self.paths_in(&dirs.state().join("cache"), dirs),
-            Debug | Log => self.paths_in(dirs.log(), dirs),
+            CliCache => self.paths_in(dirs.cache()),
+            CoreCache => self.paths_in(&dirs.state().join("cache")),
+            Debug | Log => self.paths_in(dirs.log()),
             OldInstall => installer::replaced_dirs(dirs),
         }
     }
@@ -157,7 +134,7 @@ where
         paths.extend(target.paths(dirs));
         if let Some(name) = target.device_dir() {
             for (dir, _) in devices {
-                paths.extend(target.paths_in(&dir.join(name), dirs));
+                paths.extend(target.paths_in(&dir.join(name)));
             }
         }
     }
@@ -268,7 +245,7 @@ fn del_item(path: &Path) -> Result<(), std::io::Error> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{collections::BTreeSet, env::temp_dir};
+    use std::env::temp_dir;
 
     use super::*;
     use crate::dirs::Ensure;
@@ -386,34 +363,19 @@ mod tests {
         use maa_str_ext::ToUtf8String;
 
         impl PathProvider for All {
-            fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
-                self.paths_in(&join!(temp_dir(), "maa-cli-test-cleanup"), dirs)
+            fn paths(&self, _dirs: &Dirs) -> Vec<PathBuf> {
+                self.paths_in(&join!(temp_dir(), "maa-cli-test-cleanup"))
             }
         }
 
         struct BlackList(Vec<&'static str>);
 
         impl PathProvider for BlackList {
-            fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
-                self.paths_in(&join!(temp_dir(), "maa-cli-test-cleanup"), dirs)
+            fn paths(&self, _dirs: &Dirs) -> Vec<PathBuf> {
+                self.paths_in(&join!(temp_dir(), "maa-cli-test-cleanup"))
             }
 
             fn should_delete(&self, entry: &DirEntry) -> bool {
-                entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|x| self.0.contains(&x))
-            }
-        }
-
-        struct WhiteList(Vec<&'static str>);
-
-        impl PathProvider for WhiteList {
-            fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
-                self.paths_in(&join!(temp_dir(), "maa-cli-test-cleanup"), dirs)
-            }
-
-            fn should_keep(&self, entry: &DirEntry, _dirs: &Dirs) -> bool {
                 entry
                     .file_name()
                     .to_str()
@@ -448,29 +410,14 @@ mod tests {
         );
         cleanup(&cx, &[All]).unwrap();
 
-        create_test_files();
-        cleanup(&cx, &[WhiteList(vec!["test1", "test2"])]).unwrap();
-        assert_eq!(
-            test_root
-                .read_dir()
-                .unwrap()
-                .map(|x| x.unwrap().file_name().to_utf8_string().unwrap())
-                .collect::<BTreeSet<_>>(),
-            ["test1", "test2"]
-                .iter()
-                .map(|x| x.to_string())
-                .collect::<BTreeSet<_>>()
-        );
-        cleanup(&cx, &[All]).unwrap();
-
         std::fs::remove_dir(&test_root).unwrap();
 
         // A missing target directory leaves nothing to clean up
         struct Missing(PathBuf);
 
         impl PathProvider for Missing {
-            fn paths(&self, dirs: &Dirs) -> Vec<PathBuf> {
-                self.paths_in(&self.0, dirs)
+            fn paths(&self, _dirs: &Dirs) -> Vec<PathBuf> {
+                self.paths_in(&self.0)
             }
         }
 

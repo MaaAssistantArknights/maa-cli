@@ -132,11 +132,12 @@ async fn package(
     name: &str,
     verifier: impl maa_installer::verify::Verifier,
 ) -> Result<maa_installer::download::Download> {
+    use maa_dirs::Ensure;
     anyhow::ensure!(
         Path::new(name).file_name() == Some(name.as_ref()) && !name.contains('\\'),
         "Invalid package name"
     );
-    let dest = cx.dirs().cache().join(name);
+    let dest = cx.dirs().cache().ensure()?.join(name);
     let rewritten = cx
         .config()?
         .github_proxy()
@@ -309,5 +310,25 @@ mod tests {
 
         dirs.old_data = Some(path("data"));
         assert!(!replaced_dirs(&dirs).contains(&path("data/core")));
+    }
+
+    #[test]
+    fn create_snapshot_rejects_stale_update_decision() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = maa_snapshot::Store::new(tmp.path());
+
+        create_snapshot(&store, None)
+            .unwrap()
+            .publish("v1")
+            .unwrap();
+        assert!(create_snapshot(&store, None).is_err());
+
+        let v1 = store.current().unwrap().unwrap();
+        create_snapshot(&store, Some(&v1))
+            .unwrap()
+            .publish("v2")
+            .unwrap();
+        assert!(create_snapshot(&store, Some(&v1)).is_err());
+        assert_eq!(store.current().unwrap().unwrap().name(), "v2");
     }
 }

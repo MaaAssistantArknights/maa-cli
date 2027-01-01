@@ -63,14 +63,15 @@ pub(super) fn relative(path: &Path) -> bool {
         && !path.starts_with(super::USAGE_LOCK)
 }
 
-pub(super) fn regular_file(root: &Path, path: &Path) -> bool {
-    let mut file = root.to_owned();
-    let mut parts = path.components().peekable();
-    while let Some(part) = parts.next() {
-        file.push(part);
-        if parts.peek().is_some() && !file.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-            return false;
+/// Reject symlink parents in an on-disk index. `maa_fs::reuse` checks the file itself.
+pub(super) fn source_path(root: &Path, relative: &Path) -> Option<PathBuf> {
+    let mut path = root.to_owned();
+    for part in relative.parent()?.components() {
+        path.push(part);
+        if !path.symlink_metadata().ok()?.is_dir() {
+            return None;
         }
     }
-    true
+    path.push(relative.file_name()?);
+    Some(path)
 }

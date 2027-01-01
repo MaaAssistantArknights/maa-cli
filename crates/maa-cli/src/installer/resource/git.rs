@@ -40,6 +40,15 @@ pub(super) fn update(
     let (repository, commit) = maa_git_fetch::fetch(cache, &remote, backend, interrupt)
         .context("Failed to fetch the resource repository")?;
     ensure!(!interrupt.load(Ordering::Relaxed), "Interrupted by user!");
+    let name = format!("git-{commit}");
+    if previous
+        .as_ref()
+        .is_some_and(|snapshot| snapshot.name() == name)
+    {
+        debug!("The resources are up to date");
+        return Ok(store.gc()?);
+    }
+
     let resource = repository
         .find_commit(commit)?
         .tree()?
@@ -47,14 +56,6 @@ pub(super) fn update(
         .context("The resource repository has no directory `resource`")?
         .object()?
         .try_into_tree()?;
-    let name = format!("git-{}", resource.id);
-    if let Some(snapshot) = &previous
-        && snapshot.name() == name
-    {
-        debug!("The resources are up to date");
-        return Ok(store.confirm(snapshot)?);
-    }
-
     let core = core.current().ok().flatten();
     let mut writer = create_snapshot(store, previous.as_ref())?;
     let sources = previous.iter().chain(core.as_ref()).collect::<Vec<_>>();
@@ -253,16 +254,28 @@ mod tests {
         assert_eq!(fs::read(old.path().join("resource/a")).unwrap(), b"a1");
         assert_eq!(fs::read(old.path().join("resource/dir/b")).unwrap(), b"b1");
 
-        // Commits that do not change the resources keep the version.
-        let current = installed(cx.dirs()).unwrap().unwrap().path().to_owned();
+        // A new commit gets its own snapshot even when the resource tree is unchanged.
+        let previous = installed(cx.dirs()).unwrap().unwrap();
         commit(&repo, "README.md", "readme");
         update(cx, false).await.unwrap();
-        assert_eq!(installed(cx.dirs()).unwrap().unwrap().path(), current);
+        let current = installed(cx.dirs()).unwrap().unwrap();
+        let head = git(&repo, &["rev-parse", "HEAD"]);
+        assert_eq!(current.name(), format!("git-{head}"));
+        assert_ne!(previous.path(), current.path());
+        assert_eq!(previous.index(), current.index());
+        update(cx, false).await.unwrap();
+        assert_eq!(
+            installed(cx.dirs()).unwrap().unwrap().path(),
+            current.path()
+        );
 
         // A forced branch update cannot replace an in-use directory.
         git(&repo, &["reset", "--hard", "HEAD~3"]);
         assert!(update(cx, false).await.is_err());
-        assert_eq!(installed(cx.dirs()).unwrap().unwrap().path(), current);
+        assert_eq!(
+            installed(cx.dirs()).unwrap().unwrap().path(),
+            current.path()
+        );
         assert_eq!(fs::read(old.path().join("resource/a")).unwrap(), b"a1");
 
         // The snapshot's index remains usable even when the Git cache disappears.
@@ -313,29 +326,19 @@ mod tests {
         let old = serde_json::json!({"directory": "old", "info": {"git": tree}});
         fs::write(&record, old.to_string())?;
 
-        let running = installed(cx.dirs())?.unwrap();
-        assert_eq!(running.path(), legacy);
-        assert!(running.index().is_none());
+        let legacy_snapshot = installed(cx.dirs())?.unwrap();
+        assert_eq!(legacy_snapshot.path(), legacy);
+        assert!(legacy_snapshot.index().is_none());
+        drop(legacy_snapshot);
+
         update(&cx, false).await?;
         let migrated = installed(cx.dirs())?.unwrap();
-        assert_eq!(migrated.name(), format!("git-{tree}"));
+        let head = git(&repo, &["rev-parse", "HEAD"]);
+        assert_eq!(migrated.name(), format!("git-{head}"));
         assert_eq!(migrated.index().unwrap().len(), 2);
-        assert!(!record.exists());
-
-        commit(&repo, "resource/a", "a2");
-        update(&cx, false).await?;
-        let tree = git(&repo, &["rev-parse", "HEAD:resource"]);
-        let current = installed(cx.dirs())?.unwrap();
-        assert_eq!(current.path(), root.join(format!("snapshots/git-{tree}")));
-        assert_eq!(current.index().unwrap().len(), 2);
-        assert_eq!(read(&cx, "a").as_deref(), Some("a2"));
+        assert_eq!(read(&cx, "a").as_deref(), Some("a1"));
         assert_eq!(read(&cx, "dir/b").as_deref(), Some("b1"));
         assert!(!record.exists());
-        assert_eq!(fs::read(running.path().join("resource/a"))?, b"a1");
-
-        drop(running);
-        update(&cx, false).await?;
-        assert!(!root.join("versions").exists());
         Ok(())
     }
 

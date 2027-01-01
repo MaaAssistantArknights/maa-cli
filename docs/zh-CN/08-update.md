@@ -108,7 +108,6 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 [resource.source]
 type = "mirrorchyan"
 cdk = { env = "MAA_MIRRORCHYAN_CDK" }
-check_interval = 600
 ```
 
 | `cdk` 写法 | 来源 |
@@ -118,7 +117,7 @@ check_interval = 600
 | `true` | 在终端中输入，不适用于 `--batch` |
 | `"CDK"` | 保存在配置文件中的明文 |
 
-建议通过环境变量或密码管理器提供 CDK。`check_interval` 仅限制任务前自动检查 Mirror酱 更新的频率，默认间隔为 600 秒，设为 `0` 时每次都检查。手动执行 `maa hot-update` 时不受此间隔限制。
+建议通过环境变量或密码管理器提供 CDK。每次自动检查或手动执行 `maa hot-update` 时，maa-cli 都会查询 Mirror酱 的最新资源版本。版本与本地一致时跳过下载。
 
 ## 活动信息
 

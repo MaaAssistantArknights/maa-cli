@@ -59,6 +59,7 @@ pub fn make_executable(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 

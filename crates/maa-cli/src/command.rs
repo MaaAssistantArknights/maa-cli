@@ -499,28 +499,6 @@ mod test {
         );
 
         assert_matches!(
-            parse_from(["maa", "install", "-t5"]).command,
-            Command::Install {
-                common: config::cli::maa_core::CommonArgs {
-                    test_time: Some(5),
-                    ..
-                },
-                ..
-            }
-        );
-
-        assert_matches!(
-            parse_from(["maa", "install", "--test-time", "5"]).command,
-            Command::Install {
-                common: config::cli::maa_core::CommonArgs {
-                    test_time: Some(5),
-                    ..
-                },
-                ..
-            }
-        );
-
-        assert_matches!(
             parse_from(["maa", "install", "--api-url", "url"]).command,
             Command::Install {
                 common: config::cli::maa_core::CommonArgs {

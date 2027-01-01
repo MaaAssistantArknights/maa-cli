@@ -8,7 +8,6 @@ use std::{
     io::{self, BufWriter, ErrorKind, Write},
     path::{Component, Path, PathBuf},
     sync::OnceLock,
-    time::{Duration, SystemTime},
 };
 
 pub use index::{Blob, Index, ObjectId};
@@ -53,11 +52,12 @@ impl Store {
                     .truncate(false)
                     .read(true)
                     .write(true)
-                    .open(path)?
+                    .open(&path)
+                    .map_err(at("failed to open", &path))?
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(at("failed to open", &path)(e)),
         };
-        lock.lock_shared()?;
+        lock.lock_shared().map_err(at("failed to lock", &path))?;
         self.read_current()
     }
 
@@ -80,44 +80,6 @@ impl Store {
             _lock: lock,
             failed: false,
         })
-    }
-
-    /// Returns the time since publication or the last successful confirmation.
-    pub fn age(&self) -> Option<Duration> {
-        fs::metadata(self.record())
-            .or_else(|e| match e.kind() {
-                ErrorKind::NotFound => fs::metadata(self.legacy_record()),
-                _ => Err(e),
-            })
-            .ok()?
-            .modified()
-            .ok()?
-            .elapsed()
-            .ok()
-    }
-
-    /// Refreshes the check time only if the checked snapshot is still current.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the current record cannot be accessed, refreshed or its old snapshots collected.
-    pub fn confirm(&self, checked: &Snapshot) -> io::Result<()> {
-        let _lock = self.lock()?;
-        if let Some(current) = self.read_current()? {
-            if current.path() == checked.path() {
-                let record = if current.path().starts_with(self.snapshots()) {
-                    self.record()
-                } else {
-                    self.legacy_record()
-                };
-                File::options()
-                    .write(true)
-                    .open(record)?
-                    .set_modified(SystemTime::now())?;
-            }
-            self.collect(Some(current.path()))?;
-        }
-        Ok(())
     }
 
     /// Removes obsolete, unused snapshots and abandoned staging directories.
@@ -147,7 +109,10 @@ impl Store {
         for root in [self.snapshots(), self.root.join("versions")] {
             visit_dirs(&root, staging, |path| {
                 if !unused(path)? {
-                    return Err(io::Error::new(ErrorKind::WouldBlock, "snapshot is in use"));
+                    return Err(io::Error::new(
+                        ErrorKind::WouldBlock,
+                        format!("snapshot {} is in use", path.display()),
+                    ));
                 }
                 Ok(())
             })?;
@@ -168,24 +133,33 @@ impl Store {
     }
 
     fn read_current(&self) -> io::Result<Option<Snapshot>> {
-        let name = match fs::read_to_string(self.record()) {
+        let record = self.record();
+        let name = match fs::read_to_string(&record) {
             Ok(name) => name,
             Err(e) if e.kind() == ErrorKind::NotFound => return self.read_legacy(),
-            Err(e) => return Err(e),
+            Err(e) => return Err(at("failed to read", &record)(e)),
         };
-        check_name(&name)?;
+        check_name(&name).map_err(at("failed to parse", &record))?;
         Snapshot::open(self.snapshots().join(name)).map(Some)
     }
 
     fn read_legacy(&self) -> io::Result<Option<Snapshot>> {
-        let file = match File::open(self.legacy_record()) {
+        let record_path = self.legacy_record();
+        let file = match File::open(&record_path) {
             Ok(file) => file,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e),
+            Err(e) => return Err(at("failed to open", &record_path)(e)),
         };
-        let record: serde_json::Value = serde_json::from_reader(file)?;
-        let directory = record["directory"].as_str().ok_or(ErrorKind::InvalidData)?;
-        check_name(directory)?;
+        let record: serde_json::Value = serde_json::from_reader(file)
+            .map_err(|e| at("failed to parse", &record_path)(e.into()))?;
+        let directory = record["directory"].as_str().ok_or_else(|| {
+            io_err(
+                ErrorKind::InvalidData,
+                "missing snapshot directory in",
+                &record_path,
+            )
+        })?;
+        check_name(directory).map_err(at("failed to parse", &record_path))?;
         let mut snapshot = Snapshot::open(self.root.join("versions").join(directory))?;
         if let Some(name) = record["info"].as_str() {
             snapshot.name = name.to_owned();
@@ -195,12 +169,14 @@ impl Store {
 
     fn lock(&self) -> io::Result<File> {
         fs::create_dir_all(&self.root)?;
+        let path = self.root.join("update.lock");
         let lock = File::options()
             .write(true)
             .create(true)
             .truncate(false)
-            .open(self.root.join("update.lock"))?;
-        lock.lock()?;
+            .open(&path)
+            .map_err(at("failed to open", &path))?;
+        lock.lock().map_err(at("failed to lock", &path))?;
         Ok(lock)
     }
 
@@ -244,16 +220,26 @@ impl Snapshot {
     /// Fails if the path is not a directory or its shared lock cannot be taken.
     pub fn open(path: impl Into<PathBuf>) -> io::Result<Self> {
         let path = path.into();
-        if !path.symlink_metadata()?.is_dir() {
-            return Err(ErrorKind::InvalidData.into());
+        if !path
+            .symlink_metadata()
+            .map_err(at("failed to access snapshot", &path))?
+            .is_dir()
+        {
+            return Err(io_err(
+                ErrorKind::InvalidData,
+                "snapshot is not a directory:",
+                &path,
+            ));
         }
         let name = path
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or(ErrorKind::InvalidData)?
+            .ok_or_else(|| io_err(ErrorKind::InvalidData, "invalid snapshot path:", &path))?
             .to_owned();
-        let lock = File::open(path.join(USAGE_LOCK))?;
-        lock.lock_shared()?;
+        let lock_path = path.join(USAGE_LOCK);
+        let lock = File::open(&lock_path).map_err(at("failed to open", &lock_path))?;
+        lock.lock_shared()
+            .map_err(at("failed to lock", &lock_path))?;
         Ok(Self {
             path,
             name,
@@ -329,8 +315,8 @@ impl Writer<'_> {
         let mut reused = false;
         for source in sources {
             if let Some(relative) = source.index().and_then(|index| index.get(&oid))
-                && index::regular_file(source.path(), relative)
-                && maa_fs::reuse(&source.path().join(relative), &dest)?
+                && let Some(path) = index::source_path(source.path(), relative)
+                && maa_fs::reuse(&path, &dest)?
             {
                 reused = true;
                 break;
@@ -392,15 +378,20 @@ impl Writer<'_> {
                 || !dest.symlink_metadata()?.is_dir()
                 || !unused(&dest)?
             {
-                return Err(ErrorKind::AlreadyExists.into());
+                return Err(io_err(
+                    ErrorKind::AlreadyExists,
+                    "snapshot already exists:",
+                    &dest,
+                ));
             }
             fs::remove_dir_all(&dest)?;
         }
-        fs::rename(self.dir.path(), &dest)?;
+        fs::rename(self.dir.path(), &dest).map_err(at("failed to publish snapshot", &dest))?;
         let _ = self.dir.keep();
-        if let Err(e) = maa_fs::atomic::write(self.store.record(), name) {
+        let record = self.store.record();
+        if let Err(e) = maa_fs::atomic::write(&record, name) {
             let _ = fs::remove_dir_all(&dest);
-            return Err(e);
+            return Err(at("failed to update", &record)(e));
         }
         if let Err(e) = self.store.collect(Some(&dest)) {
             warn!("Failed to collect obsolete snapshots: {e}");
@@ -479,7 +470,7 @@ fn check_name(name: &str) -> io::Result<()> {
     {
         return Err(io::Error::new(
             ErrorKind::InvalidInput,
-            "invalid snapshot directory name",
+            format!("invalid snapshot directory name {name:?}"),
         ));
     }
     Ok(())
@@ -497,6 +488,19 @@ fn unused(path: &Path) -> io::Result<bool> {
         Err(TryLockError::WouldBlock) => Ok(false),
         Err(TryLockError::Error(e)) => Err(e),
     }
+}
+
+fn at<'a>(action: &'a str, path: &'a Path) -> impl FnOnce(io::Error) -> io::Error + 'a {
+    move |error| {
+        io::Error::new(
+            error.kind(),
+            format!("{action} {}: {error}", path.display()),
+        )
+    }
+}
+
+fn io_err(kind: ErrorKind, action: &str, path: &Path) -> io::Error {
+    io::Error::new(kind, format!("{action} {}", path.display()))
 }
 
 #[cfg(test)]
