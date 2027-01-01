@@ -66,12 +66,12 @@ fn main() -> Result<()> {
         #[cfg(feature = "core_installer")]
         Command::Install { force, common } => worker::block_on(async {
             maa_core::install(cx, maa_core::Mode::Install { force }, &common).await?;
-            installer::update_resources(cx).await
+            installer::update_resources(cx, false).await
         })??,
         #[cfg(feature = "core_installer")]
         Command::Update { common } => worker::block_on(async {
             maa_core::install(cx, maa_core::Mode::Update, &common).await?;
-            installer::update_resources(cx).await
+            installer::update_resources(cx, false).await
         })??,
         #[cfg(feature = "cli_installer")]
         Command::SelfC(self_c) => match self_c {
@@ -79,7 +79,7 @@ fn main() -> Result<()> {
                 worker::block_on(installer::maa_cli::update(cx, &common, force))??
             }
         },
-        Command::HotUpdate => worker::block_on(installer::update_resources(cx))??,
+        Command::HotUpdate => worker::block_on(installer::update_resources(cx, false))??,
         Command::Dir { dir } => match dir {
             Dir::Data => println!("{}", dirs::data().display()),
             Dir::Library => {

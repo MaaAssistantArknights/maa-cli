@@ -74,11 +74,7 @@ fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
         asst_config.resource.use_user_resource();
     }
 
-    // Auto update hot update resource
-    crate::worker::block_on(async {
-        installer::hot_update::update(app, true).await?;
-        installer::resource::update(app, true).await
-    })??;
+    crate::worker::block_on(installer::update_resources(app, true))??;
 
     let mut cx = RunContext::new(app, asst_config)?;
 

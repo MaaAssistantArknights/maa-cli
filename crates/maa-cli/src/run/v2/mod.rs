@@ -327,8 +327,7 @@ impl<'a> Runner<'a> {
         if self.args.dry_run {
             return Ok(());
         }
-        installer::hot_update::update(self.app, true).await?;
-        installer::resource::update(self.app, true).await
+        installer::update_resources(self.app, true).await
     }
 
     fn files(&self) -> Result<Files> {

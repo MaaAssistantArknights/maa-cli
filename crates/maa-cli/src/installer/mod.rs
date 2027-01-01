@@ -4,7 +4,7 @@ pub mod maa_cli;
 pub mod maa_core;
 
 pub mod core_files;
-pub mod hot_update;
+mod hot_update;
 pub mod modavd;
 pub mod resource;
 
@@ -21,10 +21,17 @@ use maa_installer::extract::{Archive, EntryKind};
 const LIBRARY: &str = "lib";
 const RESOURCE: &str = "resource";
 
-pub async fn update_resources(cx: &crate::context::AppContext) -> Result<()> {
-    hot_update::update(cx, false).await?;
-    resource::update(cx, false).await?;
-    print_cleanup_hint(cx.dirs());
+pub async fn update_resources(cx: &crate::context::AppContext, is_auto: bool) -> Result<()> {
+    let (hot, resource) = futures_util::future::join(
+        hot_update::update(cx, is_auto),
+        resource::update(cx, is_auto),
+    )
+    .await;
+    hot?;
+    resource?;
+    if !is_auto {
+        print_cleanup_hint(cx.dirs());
+    }
     Ok(())
 }
 

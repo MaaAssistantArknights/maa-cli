@@ -227,6 +227,69 @@ fn hot_update() -> std::io::Result<()> {
 }
 
 #[test]
+fn hot_update_and_git_fetch_overlap() {
+    let sandbox = Sandbox::new();
+    let hot = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let git = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    sandbox.write(
+        "cli.toml",
+        &format!(
+            "hot_update.api_url = 'http://{}'
+             resource.warn_on_update_failure = true
+             [resource.source]
+             type = 'git'
+             url = 'http://{}/repo.git'",
+            hot.server_addr(),
+            git.server_addr(),
+        ),
+    );
+    let requests = std::thread::spawn(move || {
+        // Neither request can finish until both have reached the server.
+        let timeout = std::time::Duration::from_secs(10);
+        let fetch = git.recv_timeout(timeout).unwrap().unwrap();
+        let download = hot.recv_timeout(timeout).unwrap().unwrap();
+        download.respond(tiny_http::Response::empty(500)).unwrap();
+        fetch.respond(tiny_http::Response::empty(404)).unwrap();
+    });
+    let output = sandbox
+        .command(&["hot-update", "--batch"])
+        .env("PATH", sandbox.dir("empty"))
+        .env("NO_PROXY", "127.0.0.1")
+        .env("no_proxy", "127.0.0.1")
+        .output()
+        .unwrap();
+    requests.join().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success(), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert!(stderr.contains("Failed to update resources"), "{stderr}");
+    assert!(!stderr.contains("the existing ones are used"), "{stderr}");
+}
+
+#[test]
+fn explicit_system_git_requires_the_executable() {
+    let sandbox = Sandbox::new();
+    sandbox.write(
+        "cli.toml",
+        "[resource.source]\ntype = 'git'\nbackend = 'git'\nurl = 'http://127.0.0.1:1/repo.git'",
+    );
+    let config = maa_config::cli::hot_update::Config::default();
+    let activity = std::iter::once(sandbox.dir("cache/StageActivityV2.json"));
+    for path in activity.chain(config.resource_files(&sandbox.dir("cache/resource"))) {
+        touch(&path);
+        touch(&path.with_added_extension("etag"));
+    }
+    let output = sandbox
+        .command(&["hot-update", "--batch"])
+        .env("PATH", sandbox.dir("empty"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("Failed to execute system Git"), "{stderr}");
+}
+
+#[test]
 fn failed_updates_do_not_prevent_runs() {
     let sandbox = Sandbox::new();
     sandbox.write("cli.toml", "hot_update.api_url = 'http://127.0.0.1:1'");

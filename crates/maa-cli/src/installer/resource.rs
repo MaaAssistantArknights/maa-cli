@@ -35,7 +35,7 @@ pub fn root(dirs: &Dirs) -> Result<PathBuf> {
     })
 }
 
-pub async fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
+pub(super) async fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
     let config = cx.config()?.resource_config();
     if is_auto && !config.auto_update() {
         return Ok(());
