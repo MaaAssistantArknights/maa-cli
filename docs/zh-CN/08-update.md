@@ -42,12 +42,11 @@ auto_update = true
 
 ## MaaCore
 
-`[core]` 适用于 `maa install` 和 `maa update`。安装包由版本清单指定。
+`[core]` 适用于 `maa install` 和 `maa update`。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `channel` | `"Stable"` | [更新通道](#更新通道) |
-| `test_time` | `3` | 仅为兼容旧配置保留，不再测速 |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 版本查询地址 |
 
 安装或更新 MaaCore 时，maa-cli 会一起安装同一版本的动态库和基础资源。只需更新额外资源时，请运行 `maa hot-update`。

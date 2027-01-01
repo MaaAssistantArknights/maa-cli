@@ -56,7 +56,7 @@ pub fn remove_cached_file(path: &Path) -> io::Result<()>;
 
 MaaCore 安装成功或 CLI 自更新成功后，调用方删除对应安装包。MirrorChyan 的安装包随临时目录清理。版本清单和热更新文件继续使用独立的 ETag 缓存。
 
-断点续传自动生效。旧配置 `core.test_time` 和命令行 `--test-time` 仍可解析，设置值不影响下载。下载接口不提供镜像测速、并行分段或独立的 Builder。CLI 创建并结束 `indicatif::ProgressBar`，设置样式和显示名称。下载函数只更新总量和已完成字节数，静默调用可传入 `ProgressBar::hidden()`。进度消息和网络错误都应避免暴露签名 URL。
+断点续传自动生效。CLI 创建并结束 `indicatif::ProgressBar`，设置样式和显示名称。下载函数只更新总量和已完成字节数，静默调用可传入 `ProgressBar::hidden()`。进度消息和网络错误都应避免暴露签名 URL。
 
 ### 跟踪远端变化的小文件
 

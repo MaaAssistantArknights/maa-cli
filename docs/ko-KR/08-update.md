@@ -46,7 +46,7 @@ auto_update = true
 
 ## 다운로드 속도가 느릴 때
 
-maa-cli와 리소스는 기본적으로 GitHub에서 다운로드합니다. MaaCore는 버전 목록에 지정된 다운로드 URL을 사용합니다.
+maa-cli와 리소스는 기본적으로 GitHub에서 다운로드합니다.
 
 MaaCore나 maa-cli 다운로드가 느리면 `cli.toml` 최상위(모든 `[테이블 이름]` 앞)에 `github_proxy`를 설정하세요. maa-cli가 GitHub 다운로드 주소 앞에 이 값을 붙입니다. 프록시가 다운로드 파일을 변조할 수 있으므로 신뢰할 수 있는 프록시만 사용하세요.
 
@@ -64,7 +64,6 @@ MaaCore나 maa-cli 다운로드가 느리면 `cli.toml` 최상위(모든 `[테�
 | 필드 | 기본값 | 설명 |
 | --- | --- | --- |
 | `channel` | `"Stable"` | 업데이트 채널: `"Stable"`, `"Beta"`, `"Alpha"`(Windows 전용) |
-| `test_time` | `3` | 기존 설정과의 호환성을 위해 허용하지만 속도를 측정하지 않습니다. |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 최신 버전 조회 주소 |
 
 maa-cli는 같은 버전의 MaaCore 동적 라이브러리와 기본 리소스를 함께 설치합니다. 추가 리소스만 업데이트하려면 `maa hot-update`를 실행하세요.

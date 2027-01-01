@@ -46,7 +46,7 @@ auto_update = true
 
 ## 下載較慢
 
-maa-cli 和資源預設從 GitHub 下載，MaaCore 使用版本清單指定的下載網址。
+maa-cli 和資源預設從 GitHub 下載。
 
 下載 MaaCore 或 maa-cli 較慢時，可在 `cli.toml` 最外層（所有 `[表名]` 之前）設定 `github_proxy`。maa-cli 會在 GitHub 下載網址前加上該前綴。代理伺服器可能竄改下載檔案，請只使用可信任的代理伺服器。
 
@@ -64,7 +64,6 @@ maa-cli 和資源預設從 GitHub 下載，MaaCore 使用版本清單指定的�
 | 欄位 | 預設值 | 說明 |
 | --- | --- | --- |
 | `channel` | `"Stable"` | 更新通道，可選 `"Stable"`、`"Beta"` 和 `"Alpha"`（僅 Windows） |
-| `test_time` | `3` | 僅保留以相容舊設定，不再測速 |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 最新版本查詢網址 |
 
 安裝或更新 MaaCore 時，maa-cli 會一併安裝相同版本的動態連結庫和基本資源。若只需更新額外資源，請執行 `maa hot-update`。

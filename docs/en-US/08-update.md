@@ -46,7 +46,7 @@ auto_update = true
 
 ## Slow downloads
 
-By default, maa-cli and resources download from GitHub. MaaCore uses the package URL in its release manifest.
+By default, maa-cli and resources download from GitHub.
 
 For slow MaaCore or maa-cli downloads, set `github_proxy` at the top of `cli.toml`, before any `[table]` headers. maa-cli prepends it to GitHub download URLs. Only use a proxy you trust: a proxy can tamper with downloaded files.
 
@@ -64,7 +64,6 @@ For slow MaaCore or maa-cli downloads, set `github_proxy` at the top of `cli.tom
 | Setting | Default | Description |
 | --- | --- | --- |
 | `channel` | `"Stable"` | `"Stable"`, `"Beta"`, or `"Alpha"` (Windows only) |
-| `test_time` | `3` | Accepted for compatibility. Mirror speed tests have been removed. |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | Latest version endpoint |
 
 maa-cli installs the MaaCore shared library and base resources from the same release. To update additional resources separately, run `maa hot-update`.

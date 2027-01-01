@@ -117,6 +117,8 @@ maa --version を実行し、<ref> を対応するバージョンタグ（Nightl
 
 `cli.toml` から `[core.components]` と `[cli.components]` を削除し、インストールや更新用のスクリプトから `--no-resource` を削除してください。これらの設定は無視されます。MaaCore の動的ライブラリと基本リソースは一緒に更新されます。`binary = false` を指定していても、`maa self update` は実行ファイルを更新します。
 
+MaaCore のダウンロードミラーの速度測定は廃止されました。`cli.toml` の `[core]` から `test_time` を、インストールや更新用のスクリプトから `--test-time`（`-t`）を削除できます。
+
 0.8 では `resource.backend` と `[resource.remote]` も使えます。新しい [`[resource.source]`](08-update.md#リソース) に移行する場合は旧設定の両方を削除してください。併用はできません。
 
 システムの Git でリソースを取得する例です。
