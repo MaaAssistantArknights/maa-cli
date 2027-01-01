@@ -24,7 +24,7 @@ maa startup && maa fight 1-7 --times 1 && maa closedown
 | `maa copilot <공략>...` | [공략](#공략)에 따라 자동 전투 수행. 여러 공략을 한 번에 실행 가능 |
 | `maa ssscopilot <공략>` | 공략에 따라 보안 파견 진행 |
 | `maa paradoxcopilot <공략>...` | 공략에 따라 패러독스 시뮬레이션 진행 |
-| `maa roguelike <테마>` | 통합 전략. 테마: `Phantom`, `Mizuki`, `Sami`, `Sarkaz`, `JieGarden` |
+| `maa roguelike <테마>` | 통합 전략. `Phantom`, `Mizuki`, `Sami`, `Sarkaz`, `JieGarden`, `BlackFlow` 중 선택합니다. `BlackFlow`에서는 점수 획득(기본값)과 각뿔 투자(`--mode 1`)만 지원합니다 |
 | `maa reclamation <테마>` | 생존연산. 테마: `Tales` |
 
 ## 사용자 지정 작업

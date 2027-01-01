@@ -24,7 +24,7 @@ maa startup && maa fight 1-7 --times 1 && maa closedown
 | `maa copilot <作業>...` | 按[作業](#作業)自動戰鬥，可一次執行多份 |
 | `maa ssscopilot <作業>` | 按作業執行保全派駐 |
 | `maa paradoxcopilot <作業>...` | 按作業執行悖論模擬 |
-| `maa roguelike <主題>` | 集成戰略，主題可選 `Phantom`、`Mizuki`、`Sami`、`Sarkaz` 或 `JieGarden` |
+| `maa roguelike <主題>` | 集成戰略，主題可選 `Phantom`、`Mizuki`、`Sami`、`Sarkaz`、`JieGarden` 或 `BlackFlow`。黑流樹海（`BlackFlow`）僅支援刷分（預設）和刷源石錠（`--mode 1`） |
 | `maa reclamation <主題>` | 生息演算，主題可選 `Tales` |
 
 ## 自訂任務

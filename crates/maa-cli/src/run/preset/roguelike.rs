@@ -6,10 +6,10 @@ use maa_task_params::{Count, Difficulty, RoguelikeMode, RoguelikeTheme, roguelik
 pub struct RoguelikeParams {
     /// Theme of the roguelike
     #[arg(value_parser = PossibleValuesParser::new([
-        "Phantom", "Mizuki", "Sami", "Sarkaz", "JieGarden",
+        "Phantom", "Mizuki", "Sami", "Sarkaz", "JieGarden", "BlackFlow",
     ]).try_map(|s| s.parse::<RoguelikeTheme>()))]
     theme: RoguelikeTheme,
-    /// Mode of the roguelike
+    /// Mode of the roguelike (BlackFlow supports only 0 and 1 in this command)
     ///
     /// 0: mode for score;
     /// 1: mode for ingots;
@@ -245,7 +245,15 @@ mod tests {
             );
         }
 
-        assert!(parse(["maa", "roguelike", "BlackFlow"]).is_err());
+        assert_eq!(
+            parse(["maa", "roguelike", "BlackFlow"]).unwrap(),
+            default_params.join(object!("theme" => "BlackFlow")),
+        );
+        assert_eq!(
+            parse(["maa", "roguelike", "BlackFlow", "--mode=1"]).unwrap(),
+            default_params.join(object!("theme" => "BlackFlow", "mode" => 1)),
+        );
+        assert!(parse(["maa", "roguelike", "BlackFlow", "--mode=4"]).is_err());
         assert_eq!(
             parse(["maa", "roguelike", "Sami", "--difficulty", "-1"]).unwrap()["difficulty"],
             -1

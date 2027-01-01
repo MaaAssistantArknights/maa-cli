@@ -24,7 +24,7 @@ maa startup && maa fight 1-7 --times 1 && maa closedown
 | `maa copilot <作戦ファイル>...` | [作戦ファイル](#作戦ファイル)に従って自動戦闘（複数指定可） |
 | `maa ssscopilot <作戦ファイル>` | 作戦ファイルに従って保全駐在を実行 |
 | `maa paradoxcopilot <作戦ファイル>...` | 作戦ファイルに従って逆理演算を実行 |
-| `maa roguelike <テーマ>` | 統合戦略。テーマは `Phantom`、`Mizuki`、`Sami`、`Sarkaz`、`JieGarden` から選択 |
+| `maa roguelike <テーマ>` | 統合戦略。テーマは `Phantom`、`Mizuki`、`Sami`、`Sarkaz`、`JieGarden`、`BlackFlow` から選択。`BlackFlow` ではポイント稼ぎ（デフォルト）と源石錐の投資（`--mode 1`）のみに対応 |
 | `maa reclamation <テーマ>` | 生息演算。テーマは `Tales` |
 
 ## カスタムタスク

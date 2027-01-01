@@ -24,7 +24,7 @@ Without a stage name, `maa fight` uses the current or last selected stage. `--ti
 | `maa copilot <plan>...` | Run one or more [battle plans](#battle-plans) automatically |
 | `maa ssscopilot <plan>` | Run a Stationary Security Service plan |
 | `maa paradoxcopilot <plan>...` | Run Paradox Simulation plans |
-| `maa roguelike <theme>` | Play Integrated Strategies: `Phantom`, `Mizuki`, `Sami`, `Sarkaz`, or `JieGarden` |
+| `maa roguelike <theme>` | Play Integrated Strategies with `Phantom`, `Mizuki`, `Sami`, `Sarkaz`, `JieGarden`, or `BlackFlow`. For `BlackFlow`, this command only supports farming points (default) or investing ingots (`--mode 1`) |
 | `maa reclamation <theme>` | Play Reclamation Algorithm: `Tales` |
 
 ## Custom tasks
