@@ -674,7 +674,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::{run::preset::build_params, state::http_client, worker::block_on};
+    use crate::{context::http_client, run::preset::build_params, worker::block_on};
 
     fn http() -> Client {
         http_client(false).unwrap()

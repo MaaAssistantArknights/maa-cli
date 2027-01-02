@@ -97,12 +97,24 @@ fn notice_is_shown_once_in_a_terminal() {
         String::from_utf8(output.stdout).unwrap()
     };
 
+    touch(&sandbox.dir("data/lib/old"));
     let output = sandbox.command(&["dir", "config"]).output().unwrap();
     assert!(output.stderr.is_empty());
-    assert!(in_terminal().contains("Welcome to maa-cli!"));
-    assert!(!in_terminal().contains("Welcome"));
+    let welcome = in_terminal();
+    assert!(welcome.contains("Welcome to maa-cli!"));
+    assert!(welcome.contains("maa cleanup"));
+    let repeat = in_terminal();
+    assert!(!repeat.contains("Welcome"));
+    assert!(!repeat.contains("maa cleanup"));
+
+    fs::write(sandbox.dir("state/last-version"), "0.8.0-0").unwrap();
+    assert!(in_terminal().contains("maa cleanup"));
+    sandbox.run(&["cleanup", "old-install"]);
+    assert!(!sandbox.dir("data/lib").exists());
     fs::write(sandbox.dir("state/last-version"), "0.1.0").unwrap();
-    assert!(in_terminal().contains("maa-cli has been updated from 0.1 to"));
+    let update = in_terminal();
+    assert!(update.contains("maa-cli has been updated from 0.1 to"));
+    assert!(!update.contains("maa cleanup"));
 }
 
 #[test]
@@ -447,6 +459,9 @@ fn cleanup() {
     let device = sandbox.dir("state").join("devices").join("127.0.0.1_5555");
     let device_cache = device.join("cache").join("foo");
     let device_debug = device.join("debug").join("asst.log");
+    let old_resource = sandbox.dir("data/resource/config.json");
+    let old_git = sandbox.dir("data/MaaResource/resource/tasks.json");
+    let old_mirror = sandbox.dir("data/MirrorChyan/resource/tasks.json");
     let lock = device.join("device.lock");
     let paths = [
         &cli_cache,
@@ -454,6 +469,9 @@ fn cleanup() {
         &debug,
         &device_cache,
         &device_debug,
+        &old_resource,
+        &old_git,
+        &old_mirror,
     ];
     for path in paths {
         touch(path);

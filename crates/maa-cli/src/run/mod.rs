@@ -20,7 +20,7 @@ pub(crate) use v2::{ActiveRun, Summary, click, screencap};
 use crate::{
     config::{find_config_file, is_v2, read_version},
     context::AppContext,
-    legacy, worker,
+    legacy, notice, worker,
 };
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -162,11 +162,6 @@ pub(crate) fn task_file(app: &AppContext, path: &Path) -> PathBuf {
     find_config_file(&path).unwrap_or(path)
 }
 
-fn migration_guide() -> String {
-    let docs = crate::state::docs_url(&crate::state::CLI_VERSION);
-    format!("{docs}/09-migration.md#migrate-v1-files")
-}
-
 /// Runs a task file, which must have the same version as the profile.
 ///
 /// `answers` are the answers to questions by their ID, which require config v2.
@@ -188,7 +183,7 @@ pub fn run_custom(
         bail!(
             "The profile uses config v2, but the task file {} does not. See {}",
             file.display(),
-            migration_guide()
+            notice::migration_guide()
         );
     }
     if !answers.is_empty() {
@@ -202,7 +197,7 @@ pub fn run_custom(
             "{} uses config v1, which 0.9 will not support. See {} or set \
              `version` to 1 to hide this warning",
             file.display(),
-            migration_guide()
+            notice::migration_guide()
         );
     }
     legacy::run(app, &file, args)

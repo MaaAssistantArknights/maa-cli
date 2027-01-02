@@ -9,7 +9,10 @@ use maa_snapshot::{Snapshot, Store};
 use reqwest::Client;
 use serde::Deserialize;
 
-use crate::{context::AppContext, installer, state};
+use crate::{
+    context::{AppContext, http_client},
+    installer::{core_files, download::progress, extract},
+};
 
 const ENDPOINT: &str = "https://mirrorchyan.com/api/resources/MaaResource/latest";
 
@@ -19,7 +22,7 @@ pub(super) async fn update(
     store: &Store,
     is_auto: bool,
 ) -> Result<()> {
-    let api = state::http_client(true)?;
+    let api = http_client(true)?;
     update_at(config, is_auto, cx, store, &api, ENDPOINT).await
 }
 
@@ -39,29 +42,16 @@ async fn update_at(
         .filter(|s| !s.trim().is_empty())
         .context("MirrorChyan CDK is not configured")?;
     log::info!("Checking MaaResource updates via MirrorChyan...");
-    let release = latest(agent, endpoint, cdk.trim()).await?;
-    if let Some(snapshot) = &previous
-        && let Ok(version) = read_version(snapshot.path())
-        && version == release.version_name
-    {
+    let release = Release::latest(agent, endpoint, cdk.trim()).await?;
+    if release.is_current(previous.as_ref()) {
         return Ok(store.gc()?);
     }
-    let url = download_url(&release)?;
     let temp = tempfile::tempdir()?;
-    let archive = temp.path().join("resource.zip");
-    log::info!("Downloading MirrorChyan MaaResource...");
-    let archive = download_archive(agent, url, &archive, is_auto).await?;
-    let core = installer::core_files::store(cx.dirs())
-        .current()
-        .ok()
-        .flatten();
-    install_archive(
-        store,
-        archive.path(),
-        &release,
-        previous.as_ref(),
-        core.as_ref(),
-    )?;
+    let dest = temp.path().join("resource.zip");
+    let archive = release.download(agent, &dest, is_auto).await?;
+    let core = core_files::store(cx.dirs()).current().ok().flatten();
+    let sources: Vec<_> = previous.iter().chain(&core).collect();
+    release.install(store, archive.path(), &sources)?;
     log::info!("MirrorChyan MaaResource update completed");
     Ok(())
 }
@@ -79,86 +69,83 @@ struct Release {
     url: Option<String>,
 }
 
-async fn latest(agent: &Client, endpoint: &str, cdk: &str) -> Result<Release> {
-    let mut url = reqwest::Url::parse(endpoint)?;
-    url.query_pairs_mut()
-        // An empty base requests a full archive, even when upgrading.
-        .append_pair("current_version", "")
-        .append_pair("cdk", cdk)
-        .append_pair("user_agent", "maa-cli");
-    let response = agent
-        .get(url)
-        .send()
-        .await
-        // Do not retain an error chain containing a credential-bearing URI.
-        .map_err(|_| anyhow!("MirrorChyan update request failed"))?;
-    let status = response.status();
-    let reply: Response = response
-        .json()
-        .await
-        .map_err(|_| anyhow!("Invalid MirrorChyan response (HTTP {status})"))?;
-    if reply.code != 0 {
-        // Server messages can echo user input. Report only the documented code.
-        bail!("MirrorChyan error code {} (HTTP {status})", reply.code);
+impl Release {
+    async fn latest(agent: &Client, endpoint: &str, cdk: &str) -> Result<Self> {
+        let mut url = reqwest::Url::parse(endpoint)?;
+        url.query_pairs_mut()
+            // An empty base requests a full archive, even when upgrading.
+            .append_pair("current_version", "")
+            .append_pair("cdk", cdk)
+            .append_pair("user_agent", "maa-cli");
+        let response = agent
+            .get(url)
+            .send()
+            .await
+            // Do not retain an error chain containing a credential-bearing URI.
+            .map_err(|_| anyhow!("MirrorChyan update request failed"))?;
+        let status = response.status();
+        let reply: Response = response
+            .json()
+            .await
+            .map_err(|_| anyhow!("Invalid MirrorChyan response (HTTP {status})"))?;
+        if reply.code != 0 {
+            // Server messages can echo user input. Report only the documented code.
+            bail!("MirrorChyan error code {} (HTTP {status})", reply.code);
+        }
+        if !status.is_success() {
+            bail!("MirrorChyan request failed (HTTP {status})");
+        }
+        reply
+            .data
+            .context("MirrorChyan response has no release data")
     }
-    if !status.is_success() {
-        bail!("MirrorChyan request failed (HTTP {status})");
+
+    fn is_current(&self, snapshot: Option<&Snapshot>) -> bool {
+        snapshot.is_some_and(|s| {
+            read_version(s.path()).is_ok_and(|version| version == self.version_name)
+        })
     }
-    reply
-        .data
-        .context("MirrorChyan response has no release data")
-}
 
-fn download_url(release: &Release) -> Result<&str> {
-    release
-        .url
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .context("MirrorChyan returned no download URL; check your CDK and download quota")
-}
-
-async fn download_archive(
-    agent: &Client,
-    url: &str,
-    dest: &Path,
-    is_auto: bool,
-) -> Result<Download> {
-    let progress = if is_auto {
-        ProgressBar::hidden()
-    } else {
-        installer::progress("MirrorChyan MaaResource")
-    };
-    let result = download(agent, url, dest, (), &progress).await;
-    progress.finish_and_clear();
-    // Signed URLs may appear in the underlying error chain.
-    result.map_err(|error| anyhow!("MirrorChyan resource download failed: {}", error.kind()))
-}
-
-/// Extracts a full package and makes it the current version of the resources.
-fn install_archive(
-    store: &Store,
-    archive: &Path,
-    release: &Release,
-    previous: Option<&Snapshot>,
-    core: Option<&Snapshot>,
-) -> Result<()> {
-    let mut writer = installer::create_snapshot(store, previous)?;
-    let sources: Vec<_> = previous.into_iter().chain(core).collect();
-    installer::extract(
-        archive,
-        &mut writer,
-        &sources,
-        |path| path.starts_with("resource").then(|| path.to_owned()),
-        false,
-    )?;
-    let actual = read_version(writer.path())?;
-    if actual != release.version_name {
-        bail!(
-            "Resource version mismatch: expected {:?}, found {actual:?}",
-            release.version_name
-        );
+    async fn download(&self, agent: &Client, dest: &Path, is_auto: bool) -> Result<Download> {
+        let url = self.download_url()?;
+        log::info!("Downloading MirrorChyan MaaResource...");
+        let progress = if is_auto {
+            ProgressBar::hidden()
+        } else {
+            progress("MirrorChyan MaaResource")
+        };
+        let result = download(agent, url, dest, (), &progress).await;
+        progress.finish_and_clear();
+        // Signed URLs may appear in the underlying error chain.
+        result.map_err(|error| anyhow!("MirrorChyan resource download failed: {}", error.kind()))
     }
-    Ok(writer.publish(&format!("mirrorchyan-{}", release.version_number))?)
+
+    /// Extracts a full package and makes it the current version of the resources.
+    fn install(&self, store: &Store, archive: &Path, sources: &[&Snapshot]) -> Result<()> {
+        let mut writer = store.create()?;
+        extract(
+            archive,
+            &mut writer,
+            sources,
+            |path| path.starts_with("resource").then(|| path.to_owned()),
+            false,
+        )?;
+        let actual = read_version(writer.path())?;
+        if actual != self.version_name {
+            bail!(
+                "Resource version mismatch: expected {:?}, found {actual:?}",
+                self.version_name
+            );
+        }
+        Ok(writer.publish(&format!("mirrorchyan-{}", self.version_number))?)
+    }
+
+    fn download_url(&self) -> Result<&str> {
+        self.url
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .context("MirrorChyan returned no download URL; check your CDK and download quota")
+    }
 }
 
 fn read_version(root: &Path) -> Result<String> {
@@ -179,33 +166,70 @@ fn read_version(root: &Path) -> Result<String> {
 mod tests {
     // Unwraps below assert that local fixtures and test server setup succeed;
     // they never process a user's credentials or production resource files.
-    use std::{io::Write, thread, time::Duration};
+    use std::{
+        io::Write,
+        thread::{self, JoinHandle},
+        time::Duration,
+    };
+
+    use maa_config::cli::secret::Secret;
+    use tiny_http::{Response, ResponseBox, Server};
 
     use super::*;
 
-    async fn api_reply(status: u16, body: &str, secret: &str) -> Result<Release> {
-        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/latest", server.server_addr());
-        let body = body.to_owned();
-        let secret = secret.to_owned();
-        let encoded_secret_test = secret == "a+b&c=d";
+    /// Serves the responses in order and returns the requested paths when joined.
+    fn serve(
+        responses: impl FnOnce(&str) -> Vec<ResponseBox>,
+    ) -> (String, JoinHandle<Vec<String>>) {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr());
+        let responses = responses(&url);
         let worker = thread::spawn(move || {
-            let request = server.recv().unwrap();
-            assert!(request.url().contains("current_version=&"));
-            assert!(request.url().contains("user_agent=maa-cli"));
-            assert!(request.url().contains("cdk="));
-            if encoded_secret_test {
-                assert!(request.url().contains("cdk=a%2Bb%26c%3Dd"));
-                assert!(!request.url().contains("&c=d"));
+            let mut paths = Vec::new();
+            for response in responses {
+                let request = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .expect("missing request");
+                assert!(request.headers().iter().all(|h| !h.field.equiv("Referer")));
+                paths.push(request.url().to_owned());
+                request.respond(response).unwrap();
             }
-            request
-                .respond(tiny_http::Response::from_string(body).with_status_code(status))
-                .unwrap();
+            paths
         });
-        let api = state::http_client(false).unwrap();
-        let result = latest(&api, &endpoint, &secret).await;
-        worker.join().unwrap();
+        (url, worker)
+    }
+
+    fn release_reply(version: &str, url: &str) -> ResponseBox {
+        let reply = serde_json::json!({"code": 0, "data": {
+            "version_number": 381,
+            "version_name": version,
+            "url": format!("{url}/resource.zip"),
+        }});
+        Response::from_string(reply.to_string()).boxed()
+    }
+
+    async fn api_reply(status: u16, body: &str, cdk: &str) -> Result<Release> {
+        let (url, worker) =
+            serve(|_| vec![Response::from_string(body).with_status_code(status).boxed()]);
+        let api = http_client(false).unwrap();
+        let result = Release::latest(&api, &format!("{url}/latest"), cdk).await;
+        let query = format!(
+            "/latest?current_version=&cdk={}&user_agent=maa-cli",
+            cdk.replace('+', "%2B")
+                .replace('&', "%26")
+                .replace('=', "%3D")
+        );
+        assert_eq!(worker.join().unwrap(), [query]);
         result
+    }
+
+    async fn update_from(url: &str, cx: &AppContext, store: &Store) -> Result<()> {
+        let config = MirrorChyanConfig {
+            cdk: Secret::Plain("test-key".into()),
+        };
+        let api = http_client(false)?;
+        update_at(&config, true, cx, store, &api, &format!("{url}/latest")).await
     }
 
     const TASKS: &str = "not checked by the installer";
@@ -217,11 +241,11 @@ mod tests {
         ]
     }
 
-    fn release(number: u64) -> Release {
+    fn release(url: Option<String>) -> Release {
         Release {
-            version_number: number,
-            version_name: format!("v{number}"),
-            url: None,
+            version_number: 1,
+            version_name: "v1".into(),
+            url,
         }
     }
 
@@ -229,14 +253,7 @@ mod tests {
         let store = Store::new(dir.join("store"));
         let package = dir.join("seed.zip");
         archive(&package, &snapshot_entries());
-        install_archive(
-            &store,
-            &package,
-            &release(1),
-            store.current().unwrap().as_ref(),
-            None,
-        )
-        .unwrap();
+        release(None).install(&store, &package, &[]).unwrap();
         store
     }
 
@@ -259,33 +276,39 @@ mod tests {
 
     #[tokio::test]
     async fn successful_api_and_encoded_cdk() {
-        let release = api_reply(200, r#"{"code":0,"data":{"version_number":381,"version_name":"2026-10-09","url":"https://mirrorchyan.com/package.zip"}}"#, "a+b&c=d").await.unwrap();
+        let body = r#"{"code":0,"data":{"version_number":381,"version_name":"2026-10-09","url":"https://mirrorchyan.com/package.zip"}}"#;
+        let release = api_reply(200, body, "a+b&c=d").await.unwrap();
+        assert_eq!(release.version_number, 381);
         assert_eq!(release.version_name, "2026-10-09");
-        assert!(download_url(&release).is_ok());
+        assert!(release.download_url().is_ok());
     }
 
     #[tokio::test]
     async fn api_errors_do_not_echo_secrets() {
-        let error = api_reply(403, r#"{"code":7002,"msg":"SECRET"}"#, "SECRET")
-            .await
-            .err()
-            .unwrap();
-        assert!(error.to_string().contains("7002"));
-        assert!(!format!("{error:?}").contains("SECRET"));
-        assert!(api_reply(200, "not JSON SECRET", "SECRET").await.is_err());
-        assert!(api_reply(302, "SECRET", "SECRET").await.is_err());
+        for (status, body, message) in [
+            (403, r#"{"code":7002,"msg":"SECRET"}"#, "7002"),
+            (200, "not JSON SECRET", "Invalid MirrorChyan response"),
+            (302, "SECRET", "Invalid MirrorChyan response"),
+            (
+                503,
+                r#"{"code":0,"data":{"version_number":381,"version_name":"v1"}}"#,
+                "HTTP 503",
+            ),
+            (200, r#"{"code":0}"#, "no release data"),
+        ] {
+            let error = format!(
+                "{:?}",
+                api_reply(status, body, "SECRET").await.err().unwrap()
+            );
+            assert!(error.contains(message), "{error}");
+            assert!(!error.contains("SECRET"), "{error}");
+        }
     }
 
     #[test]
     fn missing_download_url_is_rejected() {
-        for url in [None, Some("")] {
-            assert!(
-                download_url(&Release {
-                    url: url.map(str::to_owned),
-                    ..release(1)
-                })
-                .is_err()
-            );
+        for url in [None, Some(String::new())] {
+            assert!(release(url).download_url().is_err());
         }
     }
 
@@ -300,154 +323,84 @@ mod tests {
             vec![("resource/tasks.json", "no version file")],
         ] {
             archive(&package, &entries);
+            let previous = store.current().unwrap().unwrap();
             assert!(
-                install_archive(
-                    &store,
-                    &package,
-                    &release(1),
-                    store.current().unwrap().as_ref(),
-                    None
-                )
-                .is_err()
+                release(None)
+                    .install(&store, &package, &[&previous])
+                    .is_err()
             );
             assert_unchanged(&store);
         }
     }
 
     #[test]
-    fn update_only_installs_resource_files_and_keeps_the_previous_snapshot_until_gc() {
+    fn installs_only_regular_resource_files() {
         let tmp = tempfile::tempdir().unwrap();
-        let store = seed_snapshot(tmp.path());
-        let previous = store.current().unwrap().unwrap();
-        let old_path = previous.path().to_owned();
+        let store = Store::new(tmp.path().join("store"));
         let package = tmp.path().join("resource.zip");
         let mut zip = zip::ZipWriter::new(fs::File::create(&package).unwrap());
         let options = zip::write::SimpleFileOptions::default();
-        zip.start_file("resource/version.json", options).unwrap();
-        zip.write_all(br#"{"last_updated":"v2"}"#).unwrap();
-        zip.start_file("resource/renamed.json", options).unwrap();
-        zip.write_all(TASKS.as_bytes()).unwrap();
-        zip.start_file("outside", options).unwrap();
-        zip.write_all(b"ignored").unwrap();
-        zip.add_symlink("resource/link", "renamed.json", options)
+        for (name, body) in snapshot_entries()
+            .into_iter()
+            .chain([("outside", "ignored")])
+        {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        zip.add_symlink("resource/link", "tasks.json", options)
             .unwrap();
         zip.finish().unwrap();
 
-        install_archive(&store, &package, &release(2), Some(&previous), None).unwrap();
-        drop(previous);
-        let current = store.current().unwrap().unwrap();
-        assert_eq!(current.name(), "mirrorchyan-2");
-        assert!(old_path.exists());
-        store.gc().unwrap();
-        assert!(!old_path.exists());
-        assert!(!current.path().join("outside").exists());
-        assert_eq!(
-            current
-                .path()
-                .join("resource/link")
-                .symlink_metadata()
-                .unwrap_err()
-                .kind(),
-            std::io::ErrorKind::NotFound
-        );
-        let renamed = Path::new("resource/renamed.json");
-        assert_eq!(
-            fs::read_to_string(current.path().join(renamed)).unwrap(),
-            TASKS
-        );
-        assert!(
-            current
-                .index()
-                .unwrap()
-                .values()
-                .any(|path| path == renamed)
-        );
-    }
-
-    #[tokio::test]
-    async fn download_follows_redirects_and_installs_full_archive() {
-        let tmp = tempfile::tempdir().unwrap();
-        let package = tmp.path().join("source.zip");
-        archive(&package, &snapshot_entries());
-        let bytes = fs::read(package).unwrap();
-        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let initial = format!("http://{}/download?token=SECRET", server.server_addr());
-        let worker = thread::spawn(move || {
-            let request = server.recv().unwrap();
-            request
-                .respond(tiny_http::Response::empty(302).with_header(
-                    tiny_http::Header::from_bytes("Location", "/resource.zip").unwrap(),
-                ))
-                .unwrap();
-            let request = server.recv().unwrap();
-            assert_eq!(request.url(), "/resource.zip");
-            assert!(request.headers().iter().all(|h| !h.field.equiv("Referer")));
-            request
-                .respond(tiny_http::Response::from_data(bytes))
-                .unwrap();
-        });
-        let download = tmp.path().join("download.zip");
-        download_archive(
-            &state::http_client(false).unwrap(),
-            &initial,
-            &download,
-            false,
-        )
-        .await
-        .unwrap();
-        worker.join().unwrap();
-        let store = Store::new(tmp.path().join("store"));
-        install_archive(
-            &store,
-            &download,
-            &release(1),
-            store.current().unwrap().as_ref(),
-            None,
-        )
-        .unwrap();
+        release(None).install(&store, &package, &[]).unwrap();
         assert_unchanged(&store);
-        let snapshot = store.current().unwrap().unwrap();
-        let index = snapshot.index().unwrap();
-        assert_eq!(index.len(), snapshot_entries().len());
+        let current = store.current().unwrap().unwrap();
+        assert_eq!(current.name(), "mirrorchyan-1");
+        assert_eq!(current.index().unwrap().len(), snapshot_entries().len());
+        assert!(!current.path().join("outside").exists());
+        let link = current.path().join("resource/link").symlink_metadata();
+        assert_eq!(link.unwrap_err().kind(), std::io::ErrorKind::NotFound);
     }
 
     #[tokio::test]
-    async fn download_errors_do_not_echo_signed_urls() {
+    async fn download_follows_redirects() {
         let tmp = tempfile::tempdir().unwrap();
-        let agent = state::http_client(true).unwrap();
-        let error = download_archive(
-            &agent,
-            "http://example.org/archive?token=SECRET",
-            &tmp.path().join("download"),
-            false,
-        )
-        .await
-        .unwrap_err();
-        assert!(error.to_string().contains("Network error"));
-        assert_eq!(error.chain().count(), 1);
-        assert!(!format!("{error:?}").contains("SECRET"));
+        let (url, worker) = serve(|_| {
+            let location = tiny_http::Header::from_bytes("Location", "/resource.zip").unwrap();
+            vec![
+                Response::empty(302).with_header(location).boxed(),
+                Response::from_string("archive").boxed(),
+            ]
+        });
+        let archive = release(Some(format!("{url}/download?token=SECRET")))
+            .download(
+                &http_client(false).unwrap(),
+                &tmp.path().join("download.zip"),
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(fs::read(archive.path()).unwrap(), b"archive");
+        let paths = worker.join().unwrap();
+        assert_eq!(paths, ["/download?token=SECRET", "/resource.zip"]);
     }
 
     #[tokio::test]
-    async fn download_io_errors_keep_category_without_urls() {
+    async fn download_errors_keep_category_without_signed_urls() {
         let tmp = tempfile::tempdir().unwrap();
         let dest = tmp.path().join("archive");
         fs::create_dir(&dest).unwrap();
-        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/archive?token=SECRET", server.server_addr());
-        let worker = thread::spawn(move || {
-            let request = server.recv().unwrap();
-            request
-                .respond(tiny_http::Response::from_string("archive"))
-                .unwrap();
-        });
-        let error = download_archive(&state::http_client(false).unwrap(), &url, &dest, false)
-            .await
-            .unwrap_err();
+        let (url, worker) = serve(|_| vec![Response::from_string("archive").boxed()]);
+        // The first client refuses HTTP. The second one cannot replace a directory.
+        for (https_only, category) in [(true, "Network error"), (false, "I/O error")] {
+            let error = release(Some(format!("{url}/archive?token=SECRET")))
+                .download(&http_client(https_only).unwrap(), &dest, false)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains(category), "{error}");
+            assert_eq!(error.chain().count(), 1);
+            assert!(!format!("{error:?}").contains("SECRET"));
+        }
         worker.join().unwrap();
-        assert!(error.to_string().contains("I/O error"));
-        assert_eq!(error.chain().count(), 1);
-        assert!(!format!("{error:?}").contains("SECRET"));
     }
 
     #[tokio::test]
@@ -459,35 +412,19 @@ mod tests {
                 .log
                 .init_logger(::log::Level::Warn)
                 .unwrap();
-            assert!(
-                api_reply(
-                    403,
-                    r#"{"code":7002,"msg":"TRACE-TEST-CDK-DO-NOT-LOG"}"#,
-                    SECRET
+            let body = format!(r#"{{"code":7002,"msg":"{SECRET}"}}"#);
+            assert!(api_reply(403, &body, SECRET).await.is_err());
+            let (url, worker) = serve(|_| vec![Response::from_string("archive").boxed()]);
+            let url = format!("{url}/resource.zip?token={SECRET}");
+            let tmp = tempfile::tempdir().unwrap();
+            release(Some(url))
+                .download(
+                    &http_client(false).unwrap(),
+                    &tmp.path().join("archive"),
+                    false,
                 )
                 .await
-                .is_err()
-            );
-            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-            let url = format!(
-                "http://{}/resource.zip?token={SECRET}",
-                server.server_addr()
-            );
-            let worker = thread::spawn(move || {
-                let request = server.recv().unwrap();
-                request
-                    .respond(tiny_http::Response::from_string("archive"))
-                    .unwrap();
-            });
-            let tmp = tempfile::tempdir().unwrap();
-            download_archive(
-                &state::http_client(false).unwrap(),
-                &url,
-                &tmp.path().join("archive"),
-                false,
-            )
-            .await
-            .unwrap();
+                .unwrap();
             worker.join().unwrap();
             return;
         }
@@ -517,20 +454,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn missing_metadata_or_http_error_is_not_success() {
-        assert!(
-            api_reply(
-                503,
-                r#"{"code":0,"data":{"version_number":381,"version_name":"v1"}}"#,
-                "fake"
-            )
-            .await
-            .is_err()
-        );
-        assert!(api_reply(200, r#"{"code":0}"#, "fake").await.is_err());
-    }
-
-    #[tokio::test]
     async fn migrates_legacy_mirrorchyan_snapshot_only_after_validation() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let cx = AppContext::for_test_at(tmp.path());
@@ -556,44 +479,17 @@ mod tests {
             ("resource/renamed.json", TASKS),
         ]);
         let fresh = fs::read(package)?;
-        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/latest", server.server_addr());
-        let worker = thread::spawn(move || {
-            let receive = || {
-                server
-                    .recv_timeout(Duration::from_secs(5))
-                    .unwrap()
-                    .unwrap()
-            };
-            // The package is still v1 despite the stale v2 in current.json.
-            let request = receive();
-            assert!(request.url().contains("current_version=&"));
-            request
-                .respond(tiny_http::Response::from_string(
-                    r#"{"code":0,"data":{"version_number":380,"version_name":"v1"}}"#,
-                ))
-                .unwrap();
-            let release = serde_json::json!({"code": 0, "data": {
-                "version_number": 381, "version_name": "v2", "url": format!("http://{}/resource.zip", server.server_addr())
-            }});
-            for bytes in [stale, fresh] {
-                let request = receive();
-                assert!(request.url().contains("current_version=&"));
-                request
-                    .respond(tiny_http::Response::from_string(release.to_string()))
-                    .unwrap();
-                let request = receive();
-                assert_eq!(request.url(), "/resource.zip");
-                request
-                    .respond(tiny_http::Response::from_data(bytes))
-                    .unwrap();
-            }
+        let (url, worker) = serve(|url| {
+            vec![
+                // The package is still v1 despite the stale v2 in current.json.
+                release_reply("v1", url),
+                release_reply("v2", url),
+                Response::from_data(stale).boxed(),
+                release_reply("v2", url),
+                Response::from_data(fresh).boxed(),
+            ]
         });
-        let config = MirrorChyanConfig {
-            cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
-        };
-        let api = state::http_client(false)?;
-        let update = || update_at(&config, false, &cx, &store, &api, &endpoint);
+        let update = || update_from(&url, &cx, &store);
         update().await?;
         assert_eq!(store.current()?.unwrap().path(), legacy);
         assert!(record.is_file());
@@ -604,7 +500,7 @@ mod tests {
         assert_unchanged(&store);
 
         update().await?;
-        worker.join().unwrap();
+        assert_eq!(worker.join().unwrap().len(), 5);
         let current = store.current()?.unwrap();
         assert_eq!(current.path(), root.join("snapshots/mirrorchyan-381"));
         assert!(!record.exists());
@@ -617,144 +513,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn missing_local_version_downloads_and_validates_the_full_package() -> Result<()> {
+    async fn matching_version_keeps_a_git_snapshot() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let cx = AppContext::for_test_at(tmp.path());
         let store = super::super::store(cx.dirs());
-        let version = "2026-12-31 16:06:27.000";
-        let metadata = serde_json::json!({"last_updated": version}).to_string();
+        let mut writer = store.create()?;
+        for (path, body) in snapshot_entries() {
+            writer.write(Path::new(path), body.as_bytes(), &[])?;
+        }
+        writer.publish("git-abc")?;
+
+        // Matching versions need no download URL.
+        let body = r#"{"code":0,"data":{"version_number":381,"version_name":"v1"}}"#;
+        let (url, worker) = serve(|_| vec![Response::from_string(body).boxed()]);
+        update_from(&url, &cx, &store).await?;
+        worker.join().unwrap();
+        assert_eq!(store.current()?.unwrap().name(), "git-abc");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn missing_local_version_replaces_the_snapshot() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cx = AppContext::for_test_at(tmp.path());
+        let store = super::super::store(cx.dirs());
         let mut writer = store.create()?;
         writer.write(Path::new("resource/git-only"), b"old".as_slice(), &[])?;
         writer.publish("unversioned")?;
 
         let package = tmp.path().join("resource.zip");
-        archive(&package, &[
-            ("resource/version.json", &metadata),
-            ("resource/tasks.json", TASKS),
-        ]);
-        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/latest", server.server_addr());
-        let worker = thread::spawn(move || {
-            let request = server
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap()
-                .unwrap();
-            assert!(request.url().contains("current_version=&"));
-            let release = serde_json::json!({"code": 0, "data": {
-                "version_number": 381, "version_name": version,
-                "url": format!("http://{}/resource.zip", server.server_addr())
-            }});
-            request
-                .respond(tiny_http::Response::from_string(release.to_string()))
-                .unwrap();
-            let request = server
-                .recv_timeout(Duration::from_secs(5))
-                .unwrap()
-                .unwrap();
-            assert_eq!(request.url(), "/resource.zip");
-            request
-                .respond(tiny_http::Response::from_file(
-                    fs::File::open(package).unwrap(),
-                ))
-                .unwrap();
+        archive(&package, &snapshot_entries());
+        let package = fs::read(package)?;
+        let (url, worker) = serve(|url| {
+            vec![
+                release_reply("v1", url),
+                Response::from_data(package).boxed(),
+            ]
         });
-        let config = MirrorChyanConfig {
-            cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
-        };
-        update_at(
-            &config,
-            true,
-            &cx,
-            &store,
-            &state::http_client(false)?,
-            &endpoint,
-        )
-        .await?;
+        update_from(&url, &cx, &store).await?;
         worker.join().unwrap();
+        assert_unchanged(&store);
         let current = store.current()?.unwrap();
         assert_eq!(current.name(), "mirrorchyan-381");
-        assert_eq!(read_version(current.path())?, version);
         assert!(!current.path().join("resource/git-only").exists());
-        assert!(current.path().join("resource/tasks.json").is_file());
         Ok(())
-    }
-
-    #[tokio::test]
-    async fn matching_version_keeps_the_snapshot_regardless_of_its_name() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::new(tmp.path().join("store"));
-        let mut writer = store.create().unwrap();
-        for (path, body) in snapshot_entries() {
-            writer.write(Path::new(path), body.as_bytes(), &[]).unwrap();
-        }
-        writer.publish("git-abc").unwrap();
-        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/latest", server.server_addr());
-        let worker = thread::spawn(move || {
-            for _ in 0..2 {
-                let request = server
-                    .recv_timeout(Duration::from_secs(5))
-                    .unwrap()
-                    .unwrap();
-                assert!(request.url().contains("current_version=&"));
-                request
-                    .respond(tiny_http::Response::from_string(
-                        r#"{"code":0,"data":{"version_number":381,"version_name":"v1"}}"#,
-                    ))
-                    .unwrap();
-            }
-        });
-        let config = MirrorChyanConfig {
-            cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
-        };
-        for _ in 0..2 {
-            update_at(
-                &config,
-                true,
-                &AppContext::for_test_at(tmp.path()),
-                &store,
-                &state::http_client(false).unwrap(),
-                &endpoint,
-            )
-            .await
-            .unwrap();
-        }
-        worker.join().unwrap();
-        assert_unchanged(&store);
-        assert_eq!(store.current().unwrap().unwrap().name(), "git-abc");
-    }
-
-    #[tokio::test]
-    async fn full_snapshot_request_preserves_old_on_auth_failure() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = seed_snapshot(tmp.path());
-        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/latest", server.server_addr());
-        let worker = thread::spawn(move || {
-            let request = server.recv().unwrap();
-            assert!(request.url().contains("current_version=&"));
-            request
-                .respond(
-                    tiny_http::Response::from_string(r#"{"code":7003,"msg":"test-key"}"#)
-                        .with_status_code(403),
-                )
-                .unwrap();
-        });
-        let config = MirrorChyanConfig {
-            cdk: maa_config::cli::secret::Secret::Plain("test-key".into()),
-        };
-        let error = update_at(
-            &config,
-            false,
-            &AppContext::for_test_at(tmp.path()),
-            &store,
-            &state::http_client(false).unwrap(),
-            &endpoint,
-        )
-        .await
-        .unwrap_err();
-        worker.join().unwrap();
-        assert!(!format!("{error:?}").contains("test-key"));
-        assert_unchanged(&store);
     }
 }

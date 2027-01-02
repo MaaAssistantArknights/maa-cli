@@ -103,10 +103,10 @@ fn run_core(app: &AppContext, file: &Path, args: CommonArgs) -> Result<()> {
     // Create and setup Assistant
     let auto_reconnect = profile.behavior.auto_reconnect && !args.no_auto_reconnect;
     let http = reqwest::blocking::Client::builder()
-        .user_agent(format!("maa-cli/{}", crate::state::CLI_VERSION_STR))
+        .user_agent(format!("maa-cli/{}", crate::CLI_VERSION_STR))
         .connect_timeout(std::time::Duration::from_secs(30));
     #[cfg(target_os = "android")]
-    let http = http.tls_backend_preconfigured(crate::state::android_tls()?);
+    let http = http.tls_backend_preconfigured(crate::context::android_tls()?);
     let (maa_callback, offline_stop) = callback::MaaCallback::new(http.build()?, auto_reconnect);
     let asst = Assistant::new_with_callback(maa_callback)
         .context("Failed to create Assistant: resources may not be loaded")?;

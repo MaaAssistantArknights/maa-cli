@@ -55,6 +55,10 @@ tokio = { workspace = true, features = ["macros", "rt", "signal", "time"] }
 toml = { workspace = true }
 yaml_serde = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { workspace = true }
+webpki-roots = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Console"] }
 winreg = { workspace = true }

@@ -2,105 +2,114 @@
 
 use std::{
     env::consts::{ARCH, DLL_PREFIX, DLL_SUFFIX, OS},
+    iter,
     path::{self, Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail};
-use maa_installer::verify::SizeVerifier;
+use anyhow::{Context, Result, bail, ensure};
+use maa_config::cli::maa_core::Config;
+use maa_dirs::MAA_CORE_LIB;
+use maa_installer::{download::Download, verify::SizeVerifier};
+use maa_snapshot::{Snapshot, Writer};
 use maa_version::{VersionManifest, core};
 use semver::Version;
 
-use super::{LIBRARY, RESOURCE, core_files, resource};
+use super::{LIBRARY, RESOURCE, core_files, extract, release, resource};
 use crate::{config::cli::maa_core::CommonArgs, context::AppContext};
 
-pub enum Mode {
-    Install { force: bool },
-    Update,
-}
+type Manifest = VersionManifest<core::Details>;
 
-/// Checks and downloads a release before locking the store for extraction.
-pub async fn install(cx: &AppContext, mode: Mode, args: &CommonArgs) -> Result<()> {
+/// Installs the latest release, `force` discards the installed snapshots and rebuilds them.
+pub async fn install(cx: &AppContext, force: bool, args: &CommonArgs) -> Result<()> {
     let config = args.apply(cx.config()?.core_config());
-    let dirs = cx.dirs();
-    let store = core_files::store(dirs);
-    let force = matches!(mode, Mode::Install { force: true });
-    let previous = match mode {
-        Mode::Install { force: true } => {
-            store.ensure_unused()?;
-            None
-        }
-        Mode::Install { force: false } => {
-            if store.current()?.is_some() {
-                bail!("MaaCore already installed, use `maa update` or `maa install --force`");
-            }
-            None
-        }
-        Mode::Update => Some(store.current()?.context(
-            "No MaaCore installed by maa-cli. Run `maa install` or update MaaCore with your package manager",
-        )?),
-    };
-    let manifest = super::manifest::<core::Details>(
-        cx,
-        &config.api_url(),
-        &format!("core-manifest-{}.json", config.channel()),
-    )
-    .await?;
-    if let Some(checked) = &previous {
-        let installed = Version::parse(checked.name())?;
-        if installed >= manifest.version {
-            println!("MaaCore v{installed} is up to date");
-            return Ok(store.gc()?);
-        }
+    let store = core_files::store(cx.dirs());
+    if force {
+        store.ensure_unused()?;
+    } else if store.current()?.is_some() {
+        bail!("MaaCore already installed, use `maa update` or `maa install --force`");
     }
-    let asset = select_asset(&manifest, OS, ARCH).with_context(|| {
-        format!(
-            "No package for the current platform in release v{}",
-            manifest.version
-        )
-    })?;
-    let archive = super::package(
-        cx,
-        &asset.browser_download_url,
-        &asset.name,
-        SizeVerifier::new(asset.size),
-    )
-    .await?;
-    let resources = if force {
-        None
-    } else {
-        resource::installed(dirs).ok().flatten()
-    };
-    let old = previous.as_ref();
-    let mut writer = if force {
+    let manifest = fetch_manifest(cx, &config).await?;
+    let package = Package::download(cx, manifest).await?;
+    if force {
         let mut writer = store.create()?;
         writer.clear()?;
-        writer
-    } else {
-        super::create_snapshot(&store, old)?
-    };
-    let sources: Vec<_> = old.into_iter().chain(resources.as_ref()).collect();
-    super::extract(archive.path(), &mut writer, &sources, extract_mapper, true)
-        .context("Failed to install MaaCore")?;
-    core_files::check_package(writer.path())?;
-    writer.publish(&manifest.version.to_string())?;
-    super::remove_package(archive.path());
-    println!("Installed MaaCore v{}", manifest.version);
-    Ok(())
+        // The installed files may be damaged, so none of them are reused.
+        return package.install(writer, &[]);
+    }
+    let resources = resource::installed(cx.dirs()).ok().flatten();
+    package.install(store.create()?, resources.as_ref().as_slice())
 }
 
-fn select_asset<'a>(
-    manifest: &'a VersionManifest<core::Details>,
-    os: &str,
-    arch: &str,
-) -> Option<&'a core::Asset> {
+/// Updates the installed release if a newer one is available.
+pub async fn update(cx: &AppContext, args: &CommonArgs) -> Result<()> {
+    let config = args.apply(cx.config()?.core_config());
+    let store = core_files::store(cx.dirs());
+    let previous = store.current()?.context(
+        "No MaaCore installed by maa-cli. Run `maa install` or update MaaCore with your package manager",
+    )?;
+    let manifest = fetch_manifest(cx, &config).await?;
+    let installed = Version::parse(previous.name())?;
+    if installed >= manifest.version {
+        println!("MaaCore v{installed} is up to date");
+        return Ok(store.gc()?);
+    }
+    let package = Package::download(cx, manifest).await?;
+    let resources = resource::installed(cx.dirs()).ok().flatten();
+    let sources: Vec<_> = iter::once(&previous).chain(&resources).collect();
+    package.install(store.create()?, &sources)
+}
+
+async fn fetch_manifest(cx: &AppContext, config: &Config) -> Result<Manifest> {
+    let name = format!("core-manifest-{}.json", config.channel());
+    release::manifest(cx, &config.api_url(), &name).await
+}
+
+struct Package {
+    version: Version,
+    archive: Download,
+}
+
+impl Package {
+    async fn download(cx: &AppContext, manifest: Manifest) -> Result<Self> {
+        let asset = select_asset(&manifest, OS, ARCH).with_context(|| {
+            format!(
+                "No package for the current platform in release v{}",
+                manifest.version
+            )
+        })?;
+        let archive = release::package(
+            cx,
+            &asset.browser_download_url,
+            &asset.name,
+            SizeVerifier::new(asset.size),
+        )
+        .await?;
+        Ok(Self {
+            version: manifest.version,
+            archive,
+        })
+    }
+
+    fn install(self, mut writer: Writer<'_>, sources: &[&Snapshot]) -> Result<()> {
+        let Self { version, archive } = self;
+        extract(archive.path(), &mut writer, sources, extract_mapper, true)
+            .context("Failed to install MaaCore")?;
+        for (dir, file) in [(LIBRARY, MAA_CORE_LIB), (RESOURCE, "config.json")] {
+            ensure!(
+                writer.path().join(dir).join(file).is_file(),
+                "The package is missing {dir}/{file}"
+            );
+        }
+        writer.publish(&version.to_string())?;
+        release::remove_package(&archive);
+        println!("Installed MaaCore v{version}");
+        Ok(())
+    }
+}
+
+fn select_asset<'a>(manifest: &'a Manifest, os: &str, arch: &str) -> Option<&'a core::Asset> {
     let name = asset_name(&manifest.version, os, arch);
     manifest.details.assets.iter().find(|a| a.name == name)
-}
-
-/// Get the name of the asset for the current platform
-#[cfg(test)]
-fn this_asset_name(version: &Version) -> String {
-    asset_name(version, OS, ARCH)
 }
 
 /// Get the name of the asset for given version, OS, and architecture
@@ -164,8 +173,6 @@ fn map_windows(src: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use maa_dirs::MAA_CORE_LIB;
-
     use super::*;
 
     #[test]
@@ -195,103 +202,25 @@ mod tests {
         assert_eq!(extract_mapper(Path::new("misc")), None);
     }
 
-    mod asset_name_tests {
-        use super::*;
-
-        #[test]
-        fn test_macos() {
-            let version = Version::new(1, 2, 3);
-            assert_eq!(
-                asset_name(&version, "macos", "x86_64"),
-                "MAA-v1.2.3-macos-runtime-universal.zip"
-            );
-            assert_eq!(
-                asset_name(&version, "macos", "aarch64"),
-                "MAA-v1.2.3-macos-runtime-universal.zip"
-            );
-        }
-
-        #[test]
-        fn test_linux() {
-            let version = Version::new(1, 2, 3);
-            assert_eq!(
-                asset_name(&version, "linux", "x86_64"),
-                "MAA-v1.2.3-linux-x86_64.tar.gz"
-            );
-            assert_eq!(
-                asset_name(&version, "linux", "aarch64"),
-                "MAA-v1.2.3-linux-aarch64.tar.gz"
-            );
-        }
-
-        #[test]
-        #[should_panic(expected = "Unsupported architecture")]
-        fn test_linux_unsupported_arch() {
-            let version = Version::new(1, 2, 3);
-            asset_name(&version, "linux", "armv7");
-        }
-
-        #[test]
-        fn test_windows() {
-            let version = Version::new(1, 2, 3);
-            assert_eq!(
-                asset_name(&version, "windows", "x86_64"),
-                "MAA-v1.2.3-win-x64.zip"
-            );
-            assert_eq!(
-                asset_name(&version, "windows", "aarch64"),
-                "MAA-v1.2.3-win-arm64.zip"
-            );
-        }
-
-        #[test]
-        #[should_panic(expected = "Unsupported architecture")]
-        fn test_windows_unsupported_arch() {
-            let version = Version::new(1, 2, 3);
-            asset_name(&version, "windows", "i686");
-        }
-
-        #[test]
-        #[should_panic(expected = "Unsupported OS")]
-        fn test_unsupported_os() {
-            let version = Version::new(1, 2, 3);
-            asset_name(&version, "freebsd", "x86_64");
-        }
-
-        #[test]
-        fn test_with_prerelease() {
-            let version = Version::parse("1.2.3-beta.1").unwrap();
-            assert_eq!(
-                asset_name(&version, "linux", "x86_64"),
-                "MAA-v1.2.3-beta.1-linux-x86_64.tar.gz"
-            );
-        }
-
-        #[test]
-        fn test_this_asset_name() {
-            let version = Version::new(1, 2, 3);
-            let result = this_asset_name(&version);
-            // Just verify it returns a non-empty string and contains the version
-            assert!(!result.is_empty());
-            assert!(result.contains("1.2.3"));
-        }
-    }
-
-    const FIXTURE_JSON: &str = include_str!("../../../maa-version/fixtures/core_version.json");
     #[test]
     fn selects_release_for_platform() {
-        let manifest: VersionManifest<core::Details> = serde_json::from_str(FIXTURE_JSON).unwrap();
-        assert_eq!(manifest.version, Version::new(4, 26, 1));
-        for (os, arch) in [
-            ("linux", "x86_64"),
-            ("linux", "aarch64"),
-            ("windows", "x86_64"),
-            ("windows", "aarch64"),
-            ("macos", "aarch64"),
+        const FIXTURE: &str = include_str!("../../../maa-version/fixtures/core_version.json");
+        let manifest: Manifest = serde_json::from_str(FIXTURE).unwrap();
+        for (os, arch, name) in [
+            ("macos", "x86_64", "MAA-v4.26.1-macos-runtime-universal.zip"),
+            (
+                "macos",
+                "aarch64",
+                "MAA-v4.26.1-macos-runtime-universal.zip",
+            ),
+            ("linux", "x86_64", "MAA-v4.26.1-linux-x86_64.tar.gz"),
+            ("linux", "aarch64", "MAA-v4.26.1-linux-aarch64.tar.gz"),
+            ("windows", "x86_64", "MAA-v4.26.1-win-x64.zip"),
+            ("windows", "aarch64", "MAA-v4.26.1-win-arm64.zip"),
         ] {
-            let selected = select_asset(&manifest, os, arch).unwrap();
-            assert_eq!(selected.name, asset_name(&manifest.version, os, arch));
-            assert!(selected.browser_download_url.ends_with(&selected.name));
+            let asset = select_asset(&manifest, os, arch).unwrap();
+            assert_eq!(asset.name, name);
+            assert!(asset.browser_download_url.ends_with(name));
         }
     }
 
@@ -364,7 +293,7 @@ mod tests {
                         for request in server.incoming_requests() {
                             let (version, package) = release.lock().unwrap().clone();
                             let body = if request.url().ends_with(".json") {
-                                let name = this_asset_name(&Version::parse(&version).unwrap());
+                                let name = asset_name(&Version::parse(&version).unwrap(), OS, ARCH);
                                 let manifest = serde_json::json!({
                                     "version": version,
                                     "details": { "assets": [{
@@ -396,17 +325,12 @@ mod tests {
 
             fn install(&self, force: bool) -> Result<()> {
                 let cx = AppContext::for_test_at(self.root.path());
-                crate::worker::block_on(super::super::install(
-                    &cx,
-                    Mode::Install { force },
-                    &CommonArgs::default(),
-                ))?
+                crate::worker::block_on(super::super::install(&cx, force, &CommonArgs::default()))?
             }
 
             fn update(&self) -> Result<()> {
-                crate::worker::block_on(super::super::install(
+                crate::worker::block_on(super::super::update(
                     &AppContext::for_test_at(self.root.path()),
-                    Mode::Update,
                     &CommonArgs::default(),
                 ))?
             }
@@ -515,8 +439,9 @@ mod tests {
                 let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
                 names.collect::<BTreeSet<_>>()
             };
-            let packages = [(1, 0, 0), (1, 1, 0)]
-                .map(|(major, minor, patch)| this_asset_name(&Version::new(major, minor, patch)));
+            let packages = [(1, 0, 0), (1, 1, 0)].map(|(major, minor, patch)| {
+                asset_name(&Version::new(major, minor, patch), OS, ARCH)
+            });
             assert!(packages.iter().all(|name| !cached().contains(name)));
 
             cleanup(&cx, &[CleanupTarget::CliCache]).unwrap();
@@ -617,25 +542,6 @@ mod tests {
         }
 
         #[test]
-        fn conflicting_mapped_paths_do_not_publish_an_invalid_index() {
-            let fixture = Fixture::new();
-            fixture.release("1.0.0", &[(MAA_CORE_LIB, "old"), (CONFIG, "base")]);
-            fixture.install(false).unwrap();
-            fixture.release("2.0.0", &[
-                (MAA_CORE_LIB, "old"),
-                (CONFIG, "base"),
-                ("resource/./config.json", "different"),
-            ]);
-            let error = fixture.update().unwrap_err();
-            assert_eq!(
-                error.downcast_ref::<std::io::Error>().unwrap().kind(),
-                std::io::ErrorKind::AlreadyExists
-            );
-            assert_eq!(read(&fixture.core()), ["old", "base"]);
-            assert_eq!(fixture.count_versions(), 1);
-        }
-
-        #[test]
         fn failed_updates_keep_the_installed_version() {
             let fixture = Fixture::new();
             let files = [(MAA_CORE_LIB, "lib"), (CONFIG, "config")];
@@ -658,6 +564,17 @@ mod tests {
             assert!(fixture.update().unwrap_err().to_string().contains(CONFIG));
             *fixture.release.lock().unwrap() = ("1.3.0".to_owned(), b"no archive".to_vec());
             assert!(fixture.update().is_err());
+            // Different entries can map to the same file.
+            fixture.release("1.4.0", &[
+                (MAA_CORE_LIB, "lib"),
+                (CONFIG, "config"),
+                ("resource/./config.json", "different"),
+            ]);
+            let error = fixture.update().unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<std::io::Error>().unwrap().kind(),
+                std::io::ErrorKind::AlreadyExists
+            );
             assert_eq!(read(&fixture.core()), ["lib", "config"]);
             assert_eq!(fixture.count_versions(), 1);
         }

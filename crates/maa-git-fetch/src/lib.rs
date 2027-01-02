@@ -7,8 +7,6 @@ mod system;
 
 use std::{io, path::Path, process::ExitStatus, sync::atomic::AtomicBool};
 
-#[cfg(target_os = "android")]
-pub use builtin::android_tls;
 use maa_str_ext::ToUtf8String;
 
 // Keep the existing ref so an upgraded cache does not retain a stale second tip.

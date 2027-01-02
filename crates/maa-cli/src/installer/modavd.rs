@@ -9,6 +9,7 @@ use maa_installer::{download::download, verify::digest::DigestVerifier};
 use maa_str_ext::ToUtf8String;
 use sha2::Sha256;
 
+use super::download::proxied_url;
 use crate::context::AppContext;
 
 const VERSION: &str = "v1.0.2";
@@ -57,11 +58,7 @@ async fn install(cx: &AppContext, sha256: [u8; 32]) -> Result<String> {
     if !library.is_file() {
         let url =
             format!("https://github.com/ModAVD/ModAVDExtras/releases/download/{VERSION}/{name}");
-        let url = cx
-            .config()?
-            .github_proxy()
-            .and_then(|proxy| super::rewrite_github_url(&url, proxy))
-            .unwrap_or(url);
+        let url = proxied_url(cx, &url)?;
         // Keep the previous library available until the new one passes verification.
         fs::create_dir_all(&dir)?;
         let staging = tempfile::tempdir_in(&dir)?;

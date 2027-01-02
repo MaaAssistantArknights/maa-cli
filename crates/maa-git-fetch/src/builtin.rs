@@ -90,7 +90,7 @@ fn http_options(
 
 /// Creates the Android TLS configuration with bundled public root certificates.
 #[cfg(target_os = "android")]
-pub fn android_tls() -> Result<rustls::ClientConfig, rustls::Error> {
+fn android_tls() -> Result<rustls::ClientConfig, rustls::Error> {
     let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     Ok(rustls::ClientConfig::builder_with_provider(
         rustls::crypto::aws_lc_rs::default_provider().into(),

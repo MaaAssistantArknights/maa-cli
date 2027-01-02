@@ -17,8 +17,6 @@ use maa_config::cli::{
 use maa_git_fetch::Backend;
 use maa_snapshot::{Blob, Snapshot, Store, Writer};
 
-use crate::installer::create_snapshot;
-
 pub(super) fn update(
     config: &GitConfig,
     cache: &Path,
@@ -57,7 +55,7 @@ pub(super) fn update(
         .object()?
         .try_into_tree()?;
     let core = core.current().ok().flatten();
-    let mut writer = create_snapshot(store, previous.as_ref())?;
+    let mut writer = store.create()?;
     let sources = previous.iter().chain(core.as_ref()).collect::<Vec<_>>();
     export(
         &resource,
@@ -377,19 +375,6 @@ mod tests {
         assert_eq!(snapshot.index().unwrap()[&data.id()?], dest);
         assert_eq!(fs::read(snapshot.path().join(dest))?, data);
         Ok(())
-    }
-
-    #[tokio::test]
-    async fn failures_can_be_downgraded_to_warnings() {
-        let tmp = tempfile::tempdir().unwrap();
-        fs::create_dir_all(tmp.path().join("config")).unwrap();
-        for (warn, succeeds) in [(false, false), (true, true)] {
-            let cx = context(
-                tmp.path(),
-                &format!("[resource]\nauto_update = true\nwarn_on_update_failure = {warn}"),
-            );
-            assert_eq!(update(&cx, true).await.is_ok(), succeeds);
-        }
     }
 
     #[tokio::test]

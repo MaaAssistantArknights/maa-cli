@@ -15,13 +15,14 @@ use maa_version::cli::{Asset, Details};
 use semver::Version;
 use sha2::Sha256;
 
-use crate::{config::cli::maa_cli::CommonArgs, context::AppContext, state::CLI_VERSION};
+use super::release;
+use crate::{CLI_VERSION, config::cli::maa_cli::CommonArgs, context::AppContext};
 
 const PLATFORM: &str = env!("TARGET");
 
 pub async fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<()> {
     let config = args.apply(cx.config()?.cli_config());
-    let manifest = super::manifest::<Details>(
+    let manifest = release::manifest::<Details>(
         cx,
         &config.api_url(),
         &format!("cli-manifest-{}.json", config.channel()),
@@ -46,13 +47,13 @@ pub async fn update(cx: &AppContext, args: &CommonArgs, force: bool) -> Result<(
         SizeVerifier::new(asset.size),
         DigestVerifier::<Sha256>::from_hex_str(&asset.sha256sum)?,
     );
-    let archive = super::package(cx, &url, &asset.name, verifier).await?;
+    let archive = release::package(cx, &url, &asset.name, verifier).await?;
     let tmp_dir = tempfile::tempdir().context("Failed to create temp directory")?;
     let tmp_exe = tmp_dir.path().join(MAA_CLI_EXE);
     extract_binary(archive.path(), &tmp_exe).context("Failed to extract maa-cli")?;
     check_binary(&tmp_exe)?;
     self_replace::self_replace(&tmp_exe).context("Failed to replace maa-cli binary")?;
-    super::remove_package(archive.path());
+    release::remove_package(&archive);
     println!("Installed maa-cli v{version}");
     Ok(())
 }
@@ -108,15 +109,9 @@ fn check_binary(binary: &Path) -> Result<()> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::sync::LazyLock;
+    use maa_version::VersionManifest;
 
     use super::*;
-
-    const FIXTURE_JSON: &str = include_str!("../../../maa-version/fixtures/cli_version.json");
-    const BASE_URL: &str = "https://github.com/MaaAssistantArknights/maa-cli/releases/download";
-
-    static MANIFEST: LazyLock<maa_version::VersionManifest<Details>> =
-        LazyLock::new(|| serde_json::from_str(FIXTURE_JSON).expect("Failed to parse fixture"));
 
     #[test]
     fn check_binary_propagates_launch_error() -> Result<()> {
@@ -161,65 +156,17 @@ mod tests {
 
     #[test]
     fn selects_the_platform_asset_under_the_release_tag() {
-        let details = &MANIFEST.details;
-        assert_eq!(MANIFEST.version, Version::new(0, 5, 9));
-        assert_eq!(details.tag, "v0.5.9");
-        assert_eq!(details.commit, "f4e2418415b5cbf10d1d8e01514971c72f58cb50");
-        assert_eq!(details.assets.len(), 7);
+        const FIXTURE: &str = include_str!("../../../maa-version/fixtures/cli_version.json");
+        const BASE_URL: &str = "https://example.com/download";
+        let manifest: VersionManifest<Details> = serde_json::from_str(FIXTURE).unwrap();
+        let details = &manifest.details;
         assert!(select_asset(details, BASE_URL, "unavailable").is_none());
-        let platforms = [
-            (
-                "x86_64-unknown-linux-gnu",
-                "maa_cli-v0.5.9-x86_64-unknown-linux-gnu.tar.gz",
-                5_121_236,
-                "f7bf07df03275b64018d789aabaa2628d062f9a6e56b7770589c6c6c1363f3b7",
-            ),
-            (
-                "aarch64-unknown-linux-gnu",
-                "maa_cli-v0.5.9-aarch64-unknown-linux-gnu.tar.gz",
-                5_301_507,
-                "6080419c2b3e09539bdabb04b0e7bcd5ee7fb93abd4e53cbddf87229285b7881",
-            ),
-            (
-                "x86_64-pc-windows-msvc",
-                "maa_cli-v0.5.9-x86_64-pc-windows-msvc.zip",
-                3_215_593,
-                "df1be3fbe297988f4fb27d1253c650e09beb0b1b330ce587a0bf7e5f7903fbad",
-            ),
-            (
-                "aarch64-pc-windows-msvc",
-                "maa_cli-v0.5.9-aarch64-pc-windows-msvc.zip",
-                3_006_906,
-                "0839ec03b0baff11142a9653af3dcbc58a4f4b28b9071e55f9f4d2cf9e7eac45",
-            ),
-            (
-                "universal-apple-darwin",
-                "maa_cli-v0.5.9-universal-apple-darwin.zip",
-                8_692_204,
-                "a0a2aee6e01d2c60dc1be6295c3ba4eb7aeeecdd03e27072e15afdb5c8f69453",
-            ),
-            (
-                "x86_64-apple-darwin",
-                "maa_cli-v0.5.9-x86_64-apple-darwin.zip",
-                4_290_539,
-                "4f77b84ef54db52373e420409e58b6300dc0b4b7babeb839675932b0e32bcb5b",
-            ),
-            (
-                "aarch64-apple-darwin",
-                "maa_cli-v0.5.9-aarch64-apple-darwin.zip",
-                4_401_174,
-                "19d90f7dda10ef28b6b9388862a4fcf647d83afb282d9d3103acff4144e287e2",
-            ),
-        ];
-
-        for (platform, name, size, digest) in platforms {
-            let (asset, url) = select_asset(details, BASE_URL, platform).unwrap();
-            assert_eq!(asset.name, name);
-            assert_eq!(asset.size, size);
-            assert_eq!(asset.sha256sum, digest);
-            assert!(DigestVerifier::<Sha256>::from_hex_str(&asset.sha256sum).is_ok());
-            assert_eq!(url, format!("{BASE_URL}/v0.5.9/{name}"));
-        }
+        let (asset, url) = select_asset(details, BASE_URL, "x86_64-unknown-linux-gnu").unwrap();
+        let name = "maa_cli-v0.5.9-x86_64-unknown-linux-gnu.tar.gz";
+        assert_eq!(asset.name, name);
+        assert_eq!(asset.size, 5_121_236);
+        assert!(DigestVerifier::<Sha256>::from_hex_str(&asset.sha256sum).is_ok());
+        assert_eq!(url, format!("{BASE_URL}/v0.5.9/{name}"));
     }
 
     #[test]

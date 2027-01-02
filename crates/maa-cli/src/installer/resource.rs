@@ -6,7 +6,6 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-pub(crate) use git::gc;
 use log::warn;
 use maa_config::cli::resource::ResourceSource;
 use maa_dirs::Dirs;
@@ -17,6 +16,8 @@ use crate::context::AppContext;
 
 mod git;
 mod mirrorchyan;
+
+pub(crate) use git::gc;
 
 pub(crate) const GIT_CACHE: &str = "MaaResource.git";
 
@@ -70,4 +71,30 @@ pub(super) async fn update(
         return Ok(());
     }
     result
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn failures_can_be_downgraded_to_warnings() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        fs::create_dir(tmp.path().join("config"))?;
+        let missing = tmp.path().join("missing");
+        for warn in [false, true] {
+            let config = format!(
+                "[resource]\nauto_update = true\nwarn_on_update_failure = {warn}\n\
+                 [resource.source]\ntype = 'git'\nurl = '{}'\n",
+                missing.display()
+            );
+            fs::write(tmp.path().join("config/cli.toml"), config)?;
+            let cx = AppContext::for_test_at(tmp.path());
+            assert_eq!(update(&cx, true, Default::default()).await.is_ok(), warn);
+        }
+        Ok(())
+    }
 }

@@ -1,4 +1,4 @@
-//! The welcome or update notice in the first interactive run of a new version.
+//! Welcome and update notices and links to the migration guide.
 
 use std::{
     fs,
@@ -12,7 +12,7 @@ use std::{
 use maa_dirs::Ensure;
 use semver::Version;
 
-use crate::{context::AppContext, state};
+use crate::{CLI_VERSION, CLI_VERSION_STR, cleanup, context::AppContext};
 
 /// Shows the notice, and returns whether this is the first run of a new version.
 ///
@@ -29,17 +29,29 @@ pub fn show(app: &AppContext) -> io::Result<bool> {
         Err(error) if matches!(error.kind(), NotFound | InvalidData) => String::new(),
         Err(error) => return Err(error),
     };
-    let notice = version_notice(&recorded, &state::CLI_VERSION);
+    let notice = version_notice(&recorded, &CLI_VERSION);
     if matches!(notice, Notice::Skip) {
         return Ok(false);
     }
 
     dir.ensure()?;
-    maa_fs::atomic::write(path, state::CLI_VERSION_STR)?;
+    maa_fs::atomic::write(path, CLI_VERSION_STR)?;
     if let Notice::Show(text) = notice {
         writeln!(io::stderr(), "{text}")?;
     }
+    if !cleanup::old_install_paths(app.dirs()).is_empty() {
+        writeln!(
+            io::stderr(),
+            "Found files from maa-cli 0.7. Run `maa cleanup` when you no longer need them."
+        )?;
+    }
     Ok(true)
+}
+
+/// Links to the instructions for migrating v1 configuration files.
+pub fn migration_guide() -> String {
+    let docs = docs_url(&CLI_VERSION);
+    format!("{docs}/09-migration.md#migrate-v1-files")
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
@@ -51,7 +63,7 @@ enum Notice {
 
 fn version_notice(recorded: &str, current: &Version) -> Notice {
     let Ok(previous) = Version::parse(recorded.trim()) else {
-        let docs = state::docs_url(current);
+        let docs = docs_url(current);
         return Notice::Show(format!(
             "Welcome to maa-cli!\n\
              Quickstart: {docs}/02-quickstart.md\n\
@@ -71,6 +83,15 @@ fn version_notice(recorded: &str, current: &Version) -> Notice {
         "maa-cli has been updated from {from_major}.{from_minor} to {to_major}.{to_minor}.\n\
          See what's new: {repo}/releases/tag/v{current}"
     ))
+}
+
+fn docs_url(version: &Version) -> String {
+    let tag = if version.pre.starts_with("nightly.") {
+        "nightly".to_owned()
+    } else {
+        format!("v{version}")
+    };
+    format!("{}/blob/{tag}/docs/en-US", env!("CARGO_PKG_REPOSITORY"))
 }
 
 #[cfg(test)]

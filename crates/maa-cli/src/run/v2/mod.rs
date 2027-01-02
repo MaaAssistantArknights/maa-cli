@@ -41,7 +41,7 @@ use crate::{
     activity,
     config::{FromFile, find_config_file, is_v2, read_version},
     context::AppContext,
-    daemon, installer, worker,
+    daemon, installer, notice, worker,
 };
 
 /// Finds the file of the selected profile.
@@ -73,7 +73,7 @@ impl<'a> Runner<'a> {
         bail!(
             "The profile {} uses config v1, but config v2 is required. See {}",
             find_profile(app, args)?.display(),
-            super::migration_guide()
+            notice::migration_guide()
         )
     }
 

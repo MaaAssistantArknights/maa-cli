@@ -9,11 +9,7 @@ use log::warn;
 use maa_executor::DeviceLock;
 use maa_question::{Confirm, Resolver};
 
-use crate::{
-    context::AppContext,
-    dirs::Dirs,
-    installer::{self, resource},
-};
+use crate::{context::AppContext, dirs::Dirs, installer::resource};
 
 pub trait PathProvider {
     /// Returns the paths to remove after confirmation.
@@ -63,7 +59,7 @@ impl PathProvider for CleanupTarget {
             CliCache => self.paths_in(dirs.cache()),
             CoreCache => self.paths_in(&dirs.state().join("cache")),
             Debug | Log => self.paths_in(dirs.log()),
-            OldInstall => installer::replaced_dirs(dirs),
+            OldInstall => old_install_paths(dirs),
         }
     }
 
@@ -92,6 +88,41 @@ impl PathProvider for CleanupTarget {
             _ => true,
         }
     }
+}
+
+/// Files left by maa-cli 0.7, excluding user configuration and directories still in use.
+pub(crate) fn old_install_paths(dirs: &Dirs) -> Vec<PathBuf> {
+    // An override or a symbolic link may still point into an old directory.
+    let in_use: Vec<_> = [
+        dirs.data(),
+        dirs.config(),
+        dirs.cache(),
+        dirs.state(),
+        &dirs.config().join("resource"),
+        dirs.hot_update_resource(),
+    ]
+    .into_iter()
+    .filter_map(|dir| dir.canonicalize().ok())
+    .collect();
+    let unused = |path: &Path| {
+        path.canonicalize()
+            .is_ok_and(|root| !in_use.iter().any(|dir| dir.starts_with(&root)))
+    };
+    let mut paths: Vec<_> = ["lib", "resource", "MaaResource", "MirrorChyan"]
+        .map(|name| dirs.data().join(name))
+        .into_iter()
+        .filter(|dir| dir.is_dir() && unused(dir))
+        .collect();
+    for root in dirs.old_data.iter().chain(&dirs.old_cache) {
+        if unused(root) {
+            paths.extend(
+                entries(root)
+                    .filter(|entry| entry.file_name() != "config")
+                    .map(|entry| entry.path()),
+            );
+        }
+    }
+    paths
 }
 
 /// Deletes the files and directories of the targets after a confirmation.
@@ -274,6 +305,36 @@ mod tests {
                 assert_eq!(target.paths(dirs), [file]);
             }
             assert!(OldInstall.paths(dirs).is_empty());
+        }
+
+        #[test]
+        fn old_install_keeps_config_and_active_directories() -> io::Result<()> {
+            let tmp = tempfile::tempdir()?;
+            let path = |name| tmp.path().join(name);
+            let mut dirs =
+                Dirs::from_roots(path("data"), path("data"), path("cache"), path("state"));
+            dirs.old_data = Some(path("old"));
+            dirs.old_cache = Some(path("old-cache"));
+            for dir in [
+                "data/lib",
+                "data/resource",
+                "old/config",
+                "old/resources",
+                "old-cache/git",
+            ] {
+                fs::create_dir_all(path(dir))?;
+            }
+            assert_eq!(
+                OldInstall.paths(&dirs),
+                ["data/lib", "old/resources", "old-cache/git"].map(path)
+            );
+
+            dirs.old_data = Some(path("data"));
+            assert_eq!(OldInstall.paths(&dirs), [
+                path("data/lib"),
+                path("old-cache/git")
+            ]);
+            Ok(())
         }
 
         fn create_target_entry(dir: &Path, name: &str) -> Result<DirEntry> {

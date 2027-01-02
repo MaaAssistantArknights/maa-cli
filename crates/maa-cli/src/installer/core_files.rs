@@ -1,8 +1,8 @@
 //! The installed MaaCore.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use maa_dirs::{Dirs, MAA_CORE_LIB};
 use maa_snapshot::Snapshot;
 
@@ -11,16 +11,6 @@ use crate::worker;
 
 pub(super) fn store(dirs: &Dirs) -> maa_snapshot::Store {
     maa_snapshot::Store::new(dirs.data().join("core"))
-}
-
-pub(super) fn check_package(root: &Path) -> Result<()> {
-    for (dir, file) in [(LIBRARY, MAA_CORE_LIB), (RESOURCE, "config.json")] {
-        ensure!(
-            root.join(dir).join(file).is_file(),
-            "The package is missing {dir}/{file}"
-        );
-    }
-    Ok(())
 }
 
 /// Keeps the library and base resources of a run on the same snapshot.
