@@ -56,11 +56,11 @@ pub fn remove_cached_file(path: &Path) -> io::Result<()>;
 
 `extract::Archive::open(path)` 按扩展名识别 `.zip`、`.tar`、`.tar.gz` 和 `.tgz`。`archive.entries()?` 返回顺序游标。流式 TAR 只能遍历一次。`entries.next_entry()?` 返回 `Option<Entry<'_>>`，到达末尾时返回 `None`。读取下一个条目前须结束对当前条目的借用，未读内容会跳过。
 
-| `EntryKind` | `size()` | `Read` | `link_target()` |
-| --- | --- | --- | --- |
-| `File` | 解压后字节数 | 普通文件内容 | `None` |
-| `Directory` | 0 | 空 | `None` |
-| `Symlink` | 0 | 空 | 原始链接目标 |
+| `EntryKind` | `Read` | `link_target()` |
+| --- | --- | --- |
+| `File` | 普通文件内容 | `None` |
+| `Directory` | 空 | `None` |
+| `Symlink` | 空 | 原始链接目标 |
 
 `path()` 返回归档中的相对路径，`kind()` 返回条目类型。游标拒绝越出归档的路径和不支持的 TAR 条目，包括硬链接和设备文件。调用方负责筛选、映射和写入条目，并按映射后的位置验证符号链接目标。
 

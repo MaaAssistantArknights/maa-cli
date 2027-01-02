@@ -9,7 +9,6 @@ use std::{
 pub use etag::download_with_etag;
 use indicatif::ProgressBar;
 use reqwest::{Client, Response, StatusCode, header};
-use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -23,7 +22,7 @@ mod etag;
 #[derive(Debug)]
 pub struct Download {
     path: PathBuf,
-    _lock: Handle,
+    _lock: File,
 }
 
 impl Download {
@@ -122,20 +121,6 @@ pub async fn download(
 ///
 /// Returns `WouldBlock` if the destination is in use, or an I/O error on failure.
 pub fn remove_cached_file(path: &Path) -> io::Result<()> {
-    // Atomic writes use random temporary names. A live temporary file must
-    // already have a download lock in the same directory.
-    if path
-        .file_name()
-        .is_some_and(|name| name.as_encoded_bytes().starts_with(b".tmp"))
-        && let Some(parent) = path.parent()
-    {
-        for entry in parent.read_dir()? {
-            let sibling = entry?.path();
-            if is_lock(&sibling) {
-                let _lock = lock_file(&sibling, File::try_lock)?;
-            }
-        }
-    }
     let lock_path = cache_lock_path(path);
     let _lock = lock_file(&lock_path, File::try_lock)?;
     if path != lock_path {
@@ -165,7 +150,7 @@ fn cache_lock_path(path: &Path) -> PathBuf {
 
 type TryLock = fn(&File) -> std::result::Result<(), fs::TryLockError>;
 
-fn lock_file(path: &Path, acquire: TryLock) -> io::Result<Handle> {
+fn lock_file(path: &Path, acquire: TryLock) -> io::Result<File> {
     let lock = File::options()
         .create(true)
         .truncate(false)
@@ -173,13 +158,7 @@ fn lock_file(path: &Path, acquire: TryLock) -> io::Result<Handle> {
         .write(true)
         .open(path)?;
     acquire(&lock).map_err(io::Error::from)?;
-    // Cleanup can unlink a lock file between open and try_lock.
-    let lock = Handle::from_file(lock)?;
-    match Handle::from_path(path) {
-        Ok(current) if current == lock => Ok(lock),
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Err(io::ErrorKind::WouldBlock.into()),
-    }
+    Ok(lock)
 }
 
 /// Returns the response, the number of bytes already on disk and the full file size.

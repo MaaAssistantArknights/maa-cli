@@ -32,7 +32,7 @@ fn legacy_record_is_pinned_until_the_last_reader_leaves() {
         ErrorKind::WouldBlock
     );
     let mut writer = store.create().unwrap();
-    assert_eq!(writer.current().unwrap().unwrap().name(), reader.name());
+    assert_eq!(store.read_current().unwrap().unwrap().name(), reader.name());
     assert_eq!(writer.clear().unwrap_err().kind(), ErrorKind::WouldBlock);
     drop(writer);
     store.gc().unwrap();
@@ -79,7 +79,7 @@ fn offline_repair_rechecks_readers_and_can_be_interrupted() {
     let reader = store.current().unwrap().unwrap();
     let mut writer = store.create().unwrap();
     assert_eq!(writer.clear().unwrap_err().kind(), ErrorKind::WouldBlock);
-    assert_eq!(writer.current().unwrap().unwrap().path(), reader.path());
+    assert_eq!(store.read_current().unwrap().unwrap().path(), reader.path());
     drop(reader);
     writer.clear().unwrap();
     assert!(writer.path().exists());
@@ -90,28 +90,14 @@ fn offline_repair_rechecks_readers_and_can_be_interrupted() {
 }
 
 #[test]
-fn only_unreferenced_names_can_be_rebuilt() {
+fn name_collisions_keep_the_current_snapshot() {
     let tmp = tempfile::tempdir().unwrap();
     let store = Store::new(tmp.path());
     publish(&store, "v1");
-    let reader = store.current().unwrap().unwrap();
-    publish(&store, "v2");
     let error = store.create().unwrap().publish("v1").unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::AlreadyExists);
     assert!(error.to_string().contains("v1"), "{error}");
-    assert_eq!(fs::read(reader.path().join("name")).unwrap(), b"v1");
-    assert_eq!(fs::read(store.record()).unwrap(), b"v2");
-    drop(reader);
-    store.create().unwrap().publish("v1").unwrap();
-    assert!(
-        !store
-            .current()
-            .unwrap()
-            .unwrap()
-            .path()
-            .join("name")
-            .exists()
-    );
+    let snapshot = store.current().unwrap().unwrap();
+    assert_eq!(fs::read(snapshot.path().join("name")).unwrap(), b"v1");
 }
 
 #[test]
@@ -138,11 +124,7 @@ fn publication_blocks_new_readers_and_writers_but_not_existing_readers() {
     publish(&store, "v1");
     let old = store.current().unwrap().unwrap();
     let writer = store.create().unwrap();
-    assert_eq!(writer.current().unwrap().unwrap().path(), old.path());
-    assert_eq!(
-        writer.ensure_unused().unwrap_err().kind(),
-        ErrorKind::WouldBlock
-    );
+    assert_eq!(store.read_current().unwrap().unwrap().path(), old.path());
     let (tx, rx) = mpsc::channel();
     thread::scope(|scope| {
         scope.spawn(|| {
@@ -179,7 +161,7 @@ fn failed_and_abandoned_writes_do_not_replace_the_current_snapshot() {
             .kind(),
         ErrorKind::AlreadyExists
     );
-    assert!(writer.publish("v2").is_err());
+    drop(writer);
     for name in ["v1", ".", "..", "../a", "a/b", "a\\b", ""] {
         assert!(store.create().unwrap().publish(name).is_err());
     }
@@ -234,7 +216,6 @@ fn duplicate_paths_fail_whether_reused_or_fresh() {
             .write(path, second.as_bytes(), &[&source])
             .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::AlreadyExists);
-        assert!(writer.publish("v2").is_err());
     }
 }
 

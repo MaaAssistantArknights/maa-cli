@@ -8,7 +8,8 @@ use std::{
     sync::OnceLock,
 };
 
-pub use index::{Blob, Index, ObjectId};
+use index::Index;
+pub use index::{Blob, ObjectId};
 use log::warn;
 
 mod index;
@@ -76,7 +77,6 @@ impl Store {
             index,
             dir,
             _lock: lock,
-            failed: false,
         })
     }
 
@@ -93,7 +93,7 @@ impl Store {
     }
 
     /// Checks for active readers before starting an expensive offline repair.
-    /// Repeat the check on the writer once new readers are excluded.
+    /// [`Writer::clear`] repeats the check once new readers are excluded.
     ///
     /// # Errors
     ///
@@ -211,13 +211,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Opens a directory pinned by another reader or a legacy record.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the path is not a directory or its shared lock cannot be taken.
-    pub fn open(path: impl Into<PathBuf>) -> io::Result<Self> {
-        let path = path.into();
+    fn open(path: PathBuf) -> io::Result<Self> {
         if !path
             .symlink_metadata()
             .map_err(at("failed to access snapshot", &path))?
@@ -261,7 +255,7 @@ impl Snapshot {
     }
 
     /// Lazily loads the index. Missing and malformed indexes disable reuse.
-    pub fn index(&self) -> Option<&Index> {
+    fn index(&self) -> Option<&Index> {
         self.index.get_or_init(|| index::read(&self.path)).as_ref()
     }
 }
@@ -272,28 +266,17 @@ pub struct Writer<'a> {
     index: BufWriter<File>,
     dir: tempfile::TempDir,
     _lock: File,
-    failed: bool,
 }
 
 impl Writer<'_> {
-    /// Reads the current snapshot without recursively locking the store.
-    pub fn current(&self) -> io::Result<Option<Snapshot>> {
-        self.store.read_current()
-    }
-
     pub fn path(&self) -> &Path {
         self.dir.path()
-    }
-
-    /// Checks that no published snapshot is in use, for offline maintenance.
-    pub fn ensure_unused(&self) -> io::Result<()> {
-        self.store.check_unused(Some(self.path()))
     }
 
     /// Removes the installed snapshots before an offline rebuild. An interrupted
     /// rebuild leaves the store empty, even if the old record was unreadable.
     pub fn clear(&mut self) -> io::Result<()> {
-        self.ensure_unused()?;
+        self.store.check_unused(Some(self.path()))?;
         remove_record(&self.store.legacy_record())?;
         remove_record(&self.store.record())?;
         self.store.collect(Some(self.path()))
@@ -303,18 +286,16 @@ impl Writer<'_> {
     ///
     /// # Errors
     ///
-    /// Rejects duplicate or invalid paths. Any failure to obtain, write or index the blob prevents
-    /// publication.
+    /// Rejects duplicate or invalid paths, and fails if the blob cannot be obtained, written or
+    /// indexed. Discard the writer after an error.
     pub fn write(&mut self, path: &Path, blob: impl Blob, sources: &[&Snapshot]) -> io::Result<()> {
-        self.start_entry()?;
         let name = path.to_str().ok_or(ErrorKind::InvalidInput)?;
         let dest = self.destination(path)?;
         let oid = blob.id()?;
         let mut reused = false;
         for source in sources {
             if let Some(relative) = source.index().and_then(|index| index.get(&oid))
-                && let Some(path) = index::source_path(source.path(), relative)
-                && maa_fs::reuse(&path, &dest)?
+                && maa_fs::reuse(&source.path().join(relative), &dest)?
             {
                 reused = true;
                 break;
@@ -326,7 +307,6 @@ impl Writer<'_> {
         self.index.write_all(oid.as_slice())?;
         self.index.write_all(name.as_bytes())?;
         self.index.write_all(&[0])?;
-        self.failed = false;
         Ok(())
     }
 
@@ -336,7 +316,6 @@ impl Writer<'_> {
     ///
     /// Rejects unsafe targets, existing destinations and writes through symlink parents.
     pub fn symlink(&mut self, path: &Path, target: &Path) -> io::Result<()> {
-        self.start_entry()?;
         let dest = self.destination(path)?;
         // A named component can itself be a link. Only leading ".." components
         // have a known parent, because destination() verified the parent directories.
@@ -353,7 +332,6 @@ impl Writer<'_> {
         std::os::unix::fs::symlink(target, dest)?;
         #[cfg(windows)]
         std::os::windows::fs::symlink_file(target, dest)?;
-        self.failed = false;
         Ok(())
     }
 
@@ -361,29 +339,12 @@ impl Writer<'_> {
     ///
     /// # Errors
     ///
-    /// Fails on a name collision, previous write failure, or failure to flush, rename or switch the
-    /// record.
+    /// Fails on a name collision, or failure to flush, rename or switch the record.
     pub fn publish(mut self, name: &str) -> io::Result<()> {
         check_name(name)?;
-        self.check_writable()?;
         self.index.flush()?;
         drop(self.index);
         let dest = self.store.snapshots().join(name);
-        if dest.try_exists()? {
-            // A crash after rename can leave an unreferenced directory with this name.
-            let current = self.store.read_current()?;
-            if current.as_ref().is_some_and(|s| s.path() == dest)
-                || !dest.symlink_metadata()?.is_dir()
-                || !unused(&dest)?
-            {
-                return Err(io_err(
-                    ErrorKind::AlreadyExists,
-                    "snapshot already exists:",
-                    &dest,
-                ));
-            }
-            fs::remove_dir_all(&dest)?;
-        }
         fs::rename(self.dir.path(), &dest).map_err(at("failed to publish snapshot", &dest))?;
         let _ = self.dir.keep();
         let record = self.store.record();
@@ -393,21 +354,6 @@ impl Writer<'_> {
         }
         if let Err(e) = self.store.collect(Some(&dest)) {
             warn!("Failed to collect obsolete snapshots: {e}");
-        }
-        Ok(())
-    }
-
-    fn start_entry(&mut self) -> io::Result<()> {
-        self.check_writable()?;
-        // A partial file or index record must never become visible, even if
-        // the caller handles a write error and still tries to publish.
-        self.failed = true;
-        Ok(())
-    }
-
-    fn check_writable(&self) -> io::Result<()> {
-        if self.failed {
-            return Err(io::Error::other("a previous snapshot write failed"));
         }
         Ok(())
     }

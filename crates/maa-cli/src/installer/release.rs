@@ -1,11 +1,8 @@
 //! Manifests and packages of maa-cli and MaaCore releases.
 
-use std::{
-    fs::{self, File},
-    path::Path,
-};
+use std::fs::{self, File};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use log::warn;
 use maa_dirs::Ensure;
 use maa_installer::{
@@ -39,10 +36,6 @@ pub(super) async fn package(
     name: &str,
     verifier: impl Verifier,
 ) -> Result<Download> {
-    ensure!(
-        Path::new(name).file_name() == Some(name.as_ref()) && !name.contains('\\'),
-        "Invalid package name"
-    );
     let dest = cx.dirs().cache().ensure()?.join(name);
     let url = proxied_url(cx, url)?;
     let bar = progress(name);

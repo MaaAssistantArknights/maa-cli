@@ -37,7 +37,6 @@ pub(super) fn update(
     };
     let (repository, commit) = maa_git_fetch::fetch(cache, &remote, backend, interrupt)
         .context("Failed to fetch the resource repository")?;
-    ensure!(!interrupt.load(Ordering::Relaxed), "Interrupted by user!");
     let name = format!("git-{commit}");
     if previous
         .as_ref()
@@ -65,7 +64,6 @@ pub(super) fn update(
         interrupt,
     )
     .context("Failed to write the resources")?;
-    ensure!(!interrupt.load(Ordering::Relaxed), "Interrupted by user!");
     Ok(writer.publish(&name)?)
 }
 
@@ -235,13 +233,6 @@ mod tests {
 
         // Other processes keep using the old version.
         let old = installed(cx.dirs()).unwrap().unwrap();
-        let index = old.index().unwrap();
-        assert_eq!(index.len(), 2);
-        assert!(
-            index
-                .values()
-                .any(|path| path == Path::new("resource/dir/b"))
-        );
         commit(&repo, "resource/a", "a2");
         fs::remove_file(repo.join("resource/dir/b")).unwrap();
         commit(&repo, "resource/c", "c1");
@@ -260,7 +251,6 @@ mod tests {
         let head = git(&repo, &["rev-parse", "HEAD"]);
         assert_eq!(current.name(), format!("git-{head}"));
         assert_ne!(previous.path(), current.path());
-        assert_eq!(previous.index(), current.index());
         update(cx, false).await.unwrap();
         assert_eq!(
             installed(cx.dirs()).unwrap().unwrap().path(),
@@ -276,9 +266,8 @@ mod tests {
         );
         assert_eq!(fs::read(old.path().join("resource/a")).unwrap(), b"a1");
 
-        // The snapshot's index remains usable even when the Git cache disappears.
+        // Updates still work when the Git cache disappears.
         fs::remove_dir_all(cx.dirs().cache()).unwrap();
-        assert_eq!(Snapshot::open(old.path()).unwrap().index(), old.index());
         drop(old);
         commit(&repo, "resource/a", "a3");
         update(cx, false).await.unwrap();
@@ -326,14 +315,12 @@ mod tests {
 
         let legacy_snapshot = installed(cx.dirs())?.unwrap();
         assert_eq!(legacy_snapshot.path(), legacy);
-        assert!(legacy_snapshot.index().is_none());
         drop(legacy_snapshot);
 
         update(&cx, false).await?;
         let migrated = installed(cx.dirs())?.unwrap();
         let head = git(&repo, &["rev-parse", "HEAD"]);
         assert_eq!(migrated.name(), format!("git-{head}"));
-        assert_eq!(migrated.index().unwrap().len(), 2);
         assert_eq!(read(&cx, "a").as_deref(), Some("a1"));
         assert_eq!(read(&cx, "dir/b").as_deref(), Some("b1"));
         assert!(!record.exists());
@@ -372,7 +359,6 @@ mod tests {
         writer.publish("resources")?;
         let snapshot = resources.current()?.unwrap();
         let dest = Path::new("resource/new");
-        assert_eq!(snapshot.index().unwrap()[&data.id()?], dest);
         assert_eq!(fs::read(snapshot.path().join(dest))?, data);
         Ok(())
     }

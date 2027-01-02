@@ -35,9 +35,6 @@ impl Remote<'_> {
         let Some(key) = self.ssh_key else {
             return Ok(None);
         };
-        if self.url.starts_with("https://") || self.url.starts_with("http://") {
-            return Ok(None);
-        }
         let key = key.to_utf8_string()?;
         Ok(Some(format!(
             "ssh -i {}",
@@ -209,8 +206,8 @@ mod tests {
     }
 
     #[test]
-    fn ssh_key_is_one_shell_argument_and_ignored_for_https() {
-        let mut remote = Remote {
+    fn ssh_key_is_one_shell_argument() {
+        let remote = Remote {
             url: "git@example.com:repo.git",
             branch: None,
             ssh_key: Some(Path::new("my key's name")),
@@ -219,7 +216,5 @@ mod tests {
             remote.ssh_command().unwrap().as_deref(),
             Some(r"ssh -i 'my key'\''s name'")
         );
-        remote.url = "https://example.com/repo.git";
-        assert_eq!(remote.ssh_command().unwrap(), None);
     }
 }

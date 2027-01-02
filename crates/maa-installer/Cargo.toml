@@ -14,7 +14,6 @@ indicatif = { workspace = true }
 log = { workspace = true }
 maa-fs = { workspace = true }
 reqwest = { workspace = true }
-same-file = { workspace = true }
 sha2 = { workspace = true }
 tar = { workspace = true }
 thiserror = { workspace = true }

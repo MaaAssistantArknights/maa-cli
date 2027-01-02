@@ -37,7 +37,7 @@ impl Blob for &[u8] {
 }
 
 /// One relative path per blob. The on-disk format records all paths.
-pub type Index = HashMap<ObjectId, PathBuf>;
+pub(super) type Index = HashMap<ObjectId, PathBuf>;
 
 pub(super) fn read(root: &Path) -> Option<Index> {
     let bytes = fs::read(root.join(super::INDEX)).ok()?;
@@ -61,17 +61,4 @@ pub(super) fn relative(path: &Path) -> bool {
         && path.components().all(|c| matches!(c, Component::Normal(_)))
         && !path.starts_with(super::INDEX)
         && !path.starts_with(super::USAGE_LOCK)
-}
-
-/// Reject symlink parents in an on-disk index. `maa_fs::reuse` checks the file itself.
-pub(super) fn source_path(root: &Path, relative: &Path) -> Option<PathBuf> {
-    let mut path = root.to_owned();
-    for part in relative.parent()?.components() {
-        path.push(part);
-        if !path.symlink_metadata().ok()?.is_dir() {
-            return None;
-        }
-    }
-    path.push(relative.file_name()?);
-    Some(path)
 }

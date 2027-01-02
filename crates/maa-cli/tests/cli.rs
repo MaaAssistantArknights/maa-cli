@@ -425,7 +425,6 @@ fn cleanup_skips_active_downloads_and_removes_idle_files() {
         hot.clone(),
         hot.with_added_extension("etag"),
         hot.with_added_extension("download.lock"),
-        hot.with_file_name(".tmpABCDEF"),
     ];
     for path in &files {
         touch(path);

@@ -15,7 +15,7 @@
 
 锁存放在目标旁的 `<dest>.download.lock` 中。正文会在发布时被替换，独立的锁文件使发布前后的读写者仍能锁住同一个对象。`Download` 同时保存路径和锁句柄，使使用期限覆盖下载结束后的文件读取。
 
-`remove_cached_file` 从 `.partial`、`.partial.etag` 或 `.etag` 路径推导出同一把目标锁，在持有独占锁时删除指定文件和闲置锁文件。清理可能发生在另一进程打开锁文件和取得锁之间，因此 `lock_file` 取得锁后用 `same_file::Handle` 核对路径仍指向所持有的文件。
+`remove_cached_file` 从 `.partial`、`.partial.etag` 或 `.etag` 路径推导出同一把目标锁，在持有独占锁时删除指定文件和闲置锁文件。
 
 ## 3. 安装包续传
 

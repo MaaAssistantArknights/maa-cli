@@ -355,7 +355,6 @@ mod tests {
         assert_unchanged(&store);
         let current = store.current().unwrap().unwrap();
         assert_eq!(current.name(), "mirrorchyan-1");
-        assert_eq!(current.index().unwrap().len(), snapshot_entries().len());
         assert!(!current.path().join("outside").exists());
         let link = current.path().join("resource/link").symlink_metadata();
         assert_eq!(link.unwrap_err().kind(), std::io::ErrorKind::NotFound);

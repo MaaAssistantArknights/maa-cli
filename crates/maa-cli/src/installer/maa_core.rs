@@ -30,14 +30,15 @@ pub async fn install(cx: &AppContext, force: bool, args: &CommonArgs) -> Result<
     }
     let manifest = fetch_manifest(cx, &config).await?;
     let package = Package::download(cx, manifest).await?;
-    if force {
-        let mut writer = store.create()?;
+    let mut writer = store.create()?;
+    let resources = if force {
         writer.clear()?;
         // The installed files may be damaged, so none of them are reused.
-        return package.install(writer, &[]);
-    }
-    let resources = resource::installed(cx.dirs()).ok().flatten();
-    package.install(store.create()?, resources.as_ref().as_slice())
+        None
+    } else {
+        resource::installed(cx.dirs()).ok().flatten()
+    };
+    package.install(writer, resources.as_ref().as_slice())
 }
 
 /// Updates the installed release if a newer one is available.

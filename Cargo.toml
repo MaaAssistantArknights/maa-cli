@@ -68,7 +68,6 @@ reqwest = { version = "0.13", default-features = false }
 rpassword = "7.5.5"
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 rustix = "1"
-same-file = "1"
 schemars = "1.0"
 self-replace = "1.5.0"
 semver = { version = "1.0.19", features = ["serde"] }

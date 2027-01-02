@@ -2404,7 +2404,6 @@ dependencies = [
  "log",
  "maa-fs",
  "reqwest",
- "same-file",
  "sha2",
  "tar",
  "tempfile",

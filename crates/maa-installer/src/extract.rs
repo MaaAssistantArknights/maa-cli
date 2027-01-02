@@ -108,17 +108,9 @@ impl<'a> Entry<'a> {
     /// Returns the type of this entry.
     pub fn kind(&self) -> EntryKind {
         match self.contents {
-            Contents::File(..) => EntryKind::File,
+            Contents::File(_) => EntryKind::File,
             Contents::Directory => EntryKind::Directory,
             Contents::Symlink(_) => EntryKind::Symlink,
-        }
-    }
-
-    /// Returns the uncompressed file size, or zero for a directory or link.
-    pub fn size(&self) -> u64 {
-        match self.contents {
-            Contents::File(size, _) => size,
-            _ => 0,
         }
     }
 
@@ -147,7 +139,7 @@ impl<'a> Entry<'a> {
         } else if file.is_dir() {
             Contents::Directory
         } else {
-            Contents::File(file.size(), Box::new(file))
+            Contents::File(Box::new(file))
         };
         Ok(Self { path, contents })
     }
@@ -180,7 +172,7 @@ impl<'a> Entry<'a> {
         } else if kind.is_dir() {
             Contents::Directory
         } else if kind.is_file() {
-            Contents::File(file.size(), Box::new(file))
+            Contents::File(Box::new(file))
         } else {
             return Err(Error::new(ErrorKind::Extract).with_desc(format!(
                 "Unsupported TAR entry type {kind:?} for {}",
@@ -194,7 +186,7 @@ impl<'a> Entry<'a> {
 impl Read for Entry<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match &mut self.contents {
-            Contents::File(_, reader) => reader.read(buf),
+            Contents::File(reader) => reader.read(buf),
             _ => Ok(0),
         }
     }
@@ -209,7 +201,7 @@ pub enum EntryKind {
 }
 
 enum Contents<'a> {
-    File(u64, Box<dyn Read + 'a>),
+    File(Box<dyn Read + 'a>),
     Directory,
     Symlink(PathBuf),
 }
@@ -320,7 +312,6 @@ mod tests {
             assert_eq!(dir.kind(), EntryKind::Directory);
             drop(dir);
             let mut skip = entries.next_entry().unwrap().unwrap();
-            assert_eq!(skip.size(), 4096);
             skip.read_exact(&mut [0; 3]).unwrap();
             drop(skip);
             let link = entries.next_entry().unwrap().unwrap();
@@ -331,7 +322,6 @@ mod tests {
             let mut file = entries.next_entry().unwrap().unwrap();
             assert_eq!(file.path(), Path::new("file"));
             assert_eq!(file.kind(), EntryKind::File);
-            assert_eq!(file.size(), 8);
             assert!(file.link_target().is_none());
             let mut body = String::new();
             file.read_to_string(&mut body).unwrap();
