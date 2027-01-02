@@ -1,5 +1,3 @@
-#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
-
 //! Immutable directory snapshots. A store serializes publication and garbage collection.
 //! Existing readers retain a shared lock on their own directory across updates.
 
@@ -504,5 +502,4 @@ fn io_err(kind: ErrorKind, action: &str, path: &Path) -> io::Error {
 }
 
 #[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests;
