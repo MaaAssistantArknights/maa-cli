@@ -32,7 +32,11 @@ pub trait PathProvider {
     }
 
     /// Selects all entries for deletion by default.
-    fn should_delete(&self, _entry: &DirEntry) -> bool {
+    #[expect(
+        unused_variables,
+        reason = "Keep the name `entry` for IDE-generated trait implementations"
+    )]
+    fn should_delete(&self, entry: &DirEntry) -> bool {
         true
     }
 }

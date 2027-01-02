@@ -16,6 +16,8 @@ cargo run -- --help
 
 Rust 模块内的代码按阅读顺序自顶向下组织。先写主要的类型、函数或宏，再写它们用到的辅助类型、函数或宏。类型定义后紧跟它的 `impl`，公开方法放在私有方法之前。文件内的测试模块放在最后。
 
+trait 方法的参数名会出现在 rustdoc 中，IDE 补全实现时也会沿用这些名称。默认实现未使用某个参数时，保留有意义的参数名，在方法上标注 `#[expect(unused_variables, reason = "...")]`。具体 `impl` 中未使用的参数可以加 `_` 前缀。
+
 CLI 用 `anyhow` 给错误补充操作上下文，库用 `thiserror` 等方式定义调用方可以匹配的错误。使用 `unwrap`、`expect` 或 `unsafe` 时说明安全依据。格式字符串直接引用变量名。
 
 `maa-sys` 提供 MaaCore 的原始 FFI 绑定，`maa-core` 封装调用这些绑定所需的 `unsafe` 代码，其他 crate 通过 `maa-core` 的安全接口调用 MaaCore。与 C 接口交换字符串时使用 `maa-ffi-string`。
