@@ -1,41 +1,25 @@
 # maa-fs 设计
 
-## 1. 职责
+## 1. 文件的可见性
 
-`maa-fs` 提供单文件的创建、替换、复用和执行权限设置。调用方决定路径、目录的所有权和并发策略。这个 crate 无需知道文件属于安装包、配置还是快照。
+[调用契约](SPEC.md)按目标路径的可见性区分两种写入方式。读者随时可能打开的路径通过 [atomic](src/atomic.rs) 发布。调用方独占的新目录可以直接使用[根模块](src/lib.rs)的 `reuse`，等整个目录准备好后再对读者开放。
 
-## 2. 组成与接口选择
+## 2. 原子发布
 
-[atomic](src/atomic.rs) 用临时文件发布完整内容，适用于读者随时可能打开的路径。[根模块](src/lib.rs) 的 `reuse` 和 `make_executable` 用于调用方独占的新目录。两组接口的区别在于目标是否已经对读者可见，以及文件能否与其他路径共享。
+`write` 和 `write_from` 分别用 `write_all` 和 `io::copy` 填充文件。`copy` 打开源文件后调用 `write_from`。三者共用 `write_with` 的替换逻辑，因此复制内容时也沿用目标路径的权限规则。
 
-| 接口 | 输入和返回值 | 使用条件 |
-| --- | --- | --- |
-| `atomic::write(path, content)` | 字节切片，返回 `io::Result<()>` | 已有完整内容，如快照的当前指向 |
-| `atomic::write_from(path, reader)` | 从 `Read` 复制，返回字节数 | 内容由流提供 |
-| `atomic::copy(from, to)` | 打开源文件后调用 `write_from`，返回字节数 | 目标遵循替换规则，不继承源文件权限 |
-| `atomic::write_with(path, fill)` | 闭包接收 `&mut File`，发布成功后返回闭包的结果 | 需要直接序列化到文件 |
-| `atomic::create_new_with(path, fill)` | 同上，发布时目标已存在则失败 | 不能覆盖并发创建的文件 |
-| `reuse(src, dest)` | 返回 `io::Result<bool>` | 源文件不可变，目标目录由调用方独占 |
-| `make_executable(path)` | 返回 `io::Result<()>` | 文件归调用方独立所有 |
+`write_with` 和 `create_new_with` 通过内部枚举 `WriteMode` 选择发布方式，共用 `write_with_inner` 的准备过程。
 
-## 3. 单文件发布
+1. `Replace` 通过 `resolve_symlink` 找到最终目标，`CreateNew` 直接使用传入的路径。
+2. 在目标旁创建 `NamedTempFile`，让重命名留在同一文件系统内。Unix 上创建时指定常规文件权限，替换已有文件时再复制目标的权限位。
+3. 调用 `fill` 并执行 `sync_all`，成功后关闭临时文件。此时内容已完整写入，目标路径仍未改变。
+4. `Replace` 使用 `fs::rename`，这样在 Windows 上也能替换允许删除共享的打开文件。`CreateNew` 使用 `persist_noclobber`，将目标是否空闲的判断留到发布时，避免覆盖填充期间由其他写者创建的文件。
 
-两个闭包接口共享 `write_with_inner`，由内部枚举 `WriteMode` 区分替换和仅创建。闭包返回 `Result<T, E>`，其中 `E: From<io::Error>`，因此可以直接传播序列化和文件操作错误。
+## 3. 文件复用
 
-1. `Replace` 解析已有符号链接，替换其目标并保留链接。悬空链接会被普通文件替换。`CreateNew` 不跟随目标链接。
-2. 在最终路径旁创建 `NamedTempFile`。同目录保证临时文件和目标位于同一文件系统。
-3. 调用 `fill` 并执行 `sync_all`。任一步失败都不发布临时文件。
-4. `Replace` 关闭临时文件后用 `rename` 替换目标。`CreateNew` 使用 `persist_noclobber`，即使其他写者在填充期间创建了目标也不会被覆盖。
-
-Unix 替换时保留已有目标的权限位，新文件使用受 umask 限制的 `0o666`。Windows 的新文件从父目录继承 ACL，目标只读或被禁止删除共享的句柄打开时，替换可能失败。
-
-原子替换保证同一路径的读者看到完整文件。多个写者的顺序、多个文件之间的一致性由调用方控制。这里不对父目录执行同步，因此不承诺断电后的目录持久性。
-
-## 4. 不可变文件复用
-
-`reuse` 在新路径建立可独立保留的目录项。返回 `Ok(true)` 表示已完成，`Ok(false)` 表示没有可用的源文件，可以尝试下一份。目标冲突或复制失败返回错误。调用方必须独占目标目录，因为复制过程中目标可能已经可见。
+`reuse` 先用 `symlink_metadata` 筛选普通文件，避免把链接本身复制到新目录。随后按平台选择复用方式。
 
 - macOS 先检查目标不存在，再用 `std::fs::copy` 让 APFS 有机会执行写时复制。此前在 APFS 上的快照测试中，克隆快于逐个创建硬链接。
 - 其他平台优先创建硬链接。目标已存在时直接报错，其他链接错误可回退到 `File::create_new` 和流式复制，并复制权限。
 
-硬链接共享内容和权限。要给独立的可执行文件设置权限，应先单独写入，再调用 `make_executable`。它在 Unix 上保留原权限并增加所有者执行位，在其他平台直接成功。
+硬链接共享权限，因此 `reuse` 不设置执行位。需要独立调整权限的文件应单独写入，再调用 `make_executable`。

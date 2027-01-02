@@ -2,6 +2,8 @@
 
 `Store` 管理一组只读快照和一个当前指向。调用方决定快照名称、内容和可供复用的来源。名称对 Store 没有版本或渠道含义。目录布局、文件索引格式和锁的实现见[设计](DESIGN.md)。
 
+Store 管理的目录只允许通过快照接口写入。以下保证覆盖并发访问、操作失败、进程中断和旧版 Store 遗留的状态。调用方应保持已发布的快照不可变，Store 不负责修复外部改写的内容、权限或索引。
+
 ## 1. 读取与交接
 
 - `Store::new(root)` 创建句柄，不访问磁盘。`store.current()` 返回 `Result<Option<Snapshot>>`。没有当前记录时返回 `Ok(None)`，记录无效或无法打开所指目录时返回错误。
@@ -14,8 +16,28 @@
 1. 调用方先取得需要的来源快照，再调用 `store.create()` 取得 `Writer` 和新的构建目录。持有 Writer 期间，对同一 Store 调用 `current()`、`create()`、`gc()` 或 `ensure_unused()` 都需等待。已有读者可以继续使用原快照。
 2. 如果写入决定依赖先前观察到的当前快照，用 `writer.current()` 复核。此时再次调用同一 Store 的 `store.current()` 会等待自己释放写锁。
 3. 用 `writer.write(path, blob, sources)` 写入普通文件，用 `writer.symlink(path, target)` 创建相对符号链接。条目使用相对路径，普通文件的路径还必须是有效的 UTF-8。不得经符号链接写入或占用根目录的 `usage.lock` 和 `files.index`。每个目标只能创建一次。链接目标可以稍后创建。
-4. `Blob::id()` 必须是 `write_to()` 所提供字节的 Git Blob SHA-1 OID。来源可以跨 Store，按传入顺序查找。命中复用时不会调用 `write_to()`。调用方不得修改复用文件的内容或权限，需要独立修改权限的文件应传入空的来源列表。
+4. 来源可以跨 Store，按传入顺序查找。调用方不得修改复用文件的内容或权限，需要独立修改权限的文件应传入空的来源列表。
 5. 通过 `writer.path()` 检查构建结果。新快照只包含本次写入的条目和管理文件，旧快照中未选中的文件不会自动保留。
+
+### 普通文件的内容标识
+
+```rust
+pub trait Blob {
+    fn id(&self) -> io::Result<ObjectId>;
+    fn write_to(self, writer: &mut impl Write) -> io::Result<()>;
+}
+
+impl Writer<'_> {
+    pub fn write(
+        &mut self,
+        path: &Path,
+        blob: impl Blob,
+        sources: &[&Snapshot],
+    ) -> io::Result<()>;
+}
+```
+
+`&[u8]` 已实现 `Blob`。自定义实现返回的 `ObjectId` 必须是 `write_to()` 所提供字节的 Git Blob SHA-1 OID。命中复用时不会调用 `write_to()`。调用方也可以通过 `index.get(&oid)` 查询文件在来源快照内的相对路径。
 
 ## 3. 发布与回收
 

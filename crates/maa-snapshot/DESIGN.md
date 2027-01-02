@@ -64,7 +64,7 @@ Writer 在 `snapshots/` 下创建临时目录，确保发布时能在同一文�
 
 发布后的回收沿用 Writer 已持有的 Store 独占锁。GC 扫描 `snapshots/`，跳过当前目录和仍有读者的目录，只回收能确认无人使用的其他目录。进程异常退出留下的目录也按同一规则处理，无需判断它是否写完。
 
-快照目录由 Store 统一管理，快照发布后内容保持不变。若外部修改权限导致旧目录无法删除，GC 不尝试改回权限或强制删除。发布和单独调用 `store.gc()` 共用回收逻辑，只有发布路径会将切换后的回收错误记为警告。
+发布和单独调用 `store.gc()` 共用回收逻辑。发布时 `current` 已经切换，回收错误只记为警告，避免调用方误以为发布失败而重试。
 
 ## 5. 路径与符号链接
 
@@ -76,23 +76,7 @@ Writer 在 `snapshots/` 下创建临时目录，确保发布时能在同一文�
 
 `maa-snapshot` 使用 `gix_hash::ObjectId`，统一采用 Git Blob 的 SHA-1 OID。归档字节通过 `gix-object` 按 Git Blob 格式计算，Git 树条目可以直接提供已有的 Blob OID。Writer 只用单个文件的 Blob OID 查找相同内容。
 
-```rust
-pub trait Blob {
-    fn id(&self) -> io::Result<ObjectId>;
-    fn write_to(self, writer: &mut impl Write) -> io::Result<()>;
-}
-
-impl Writer<'_> {
-    pub fn write(
-        &mut self,
-        path: &Path,
-        blob: impl Blob,
-        sources: &[&Snapshot],
-    ) -> io::Result<()>;
-}
-```
-
-字节切片和 CLI 封装的惰性 Git Blob 都能作为写入来源。Writer 先取得 OID，只按顺序查询调用方通过 `sources` 传入的已发布快照。所有来源都未命中时，Writer 创建文件并调用 `write_to`。因此 Git 复用命中时无需从对象库加载 Blob 内容。归档通常先读取选中的文件才能知道 OID，命中时省去的是重新写入。
+Writer 通过 [Blob 接口](SPEC.md)先取得 OID，按顺序查询调用方通过 `sources` 传入的已发布快照。所有来源都未命中时，Writer 才创建文件并调用 `write_to`。因此 Git 复用命中时无需从对象库加载 Blob 内容。归档通常先读取选中的文件才能知道 OID，命中时省去的是重新写入。
 
 ## 7. 索引格式与加载
 
