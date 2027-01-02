@@ -6,7 +6,6 @@ use maa_dirs as dirs;
 extern crate maa_dirs;
 
 mod log;
-mod state;
 
 mod activity;
 mod cleanup;
@@ -19,14 +18,16 @@ mod legacy;
 mod notice;
 mod run;
 mod service;
+mod signal;
 mod tasks;
 mod worker;
 
-use std::time::Duration;
+use std::{sync::LazyLock, time::Duration};
 
 use ::log::Level;
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser};
+use semver::Version;
 
 #[cfg(feature = "core_installer")]
 use crate::installer::maa_core;
@@ -35,6 +36,11 @@ use crate::{
     context::AppContext,
     installer::core_files::CoreFiles,
 };
+
+const CLI_VERSION_STR: &str = env!("MAA_VERSION");
+
+static CLI_VERSION: LazyLock<Version> =
+    LazyLock::new(|| Version::parse(CLI_VERSION_STR).expect("CLI version string should be valid"));
 
 fn main() -> Result<()> {
     CompleteEnv::with_factory(Cli::command)
@@ -65,13 +71,13 @@ fn main() -> Result<()> {
     match cli.command {
         #[cfg(feature = "core_installer")]
         Command::Install { force, common } => worker::block_on(async {
-            maa_core::install(cx, maa_core::Mode::Install { force }, &common).await?;
-            installer::update_resources(cx).await
+            maa_core::install(cx, force, &common).await?;
+            installer::update_resources(cx, false).await
         })??,
         #[cfg(feature = "core_installer")]
         Command::Update { common } => worker::block_on(async {
-            maa_core::install(cx, maa_core::Mode::Update, &common).await?;
-            installer::update_resources(cx).await
+            maa_core::update(cx, &common).await?;
+            installer::update_resources(cx, false).await
         })??,
         #[cfg(feature = "cli_installer")]
         Command::SelfC(self_c) => match self_c {
@@ -79,7 +85,7 @@ fn main() -> Result<()> {
                 worker::block_on(installer::maa_cli::update(cx, &common, force))??
             }
         },
-        Command::HotUpdate => worker::block_on(installer::update_resources(cx))??,
+        Command::HotUpdate => worker::block_on(installer::update_resources(cx, false))??,
         Command::Dir { dir } => match dir {
             Dir::Data => println!("{}", dirs::data().display()),
             Dir::Library => {
@@ -108,7 +114,7 @@ fn main() -> Result<()> {
         Command::Version { component } => {
             match component {
                 Component::All | Component::MaaCLI => {
-                    println!("maa-cli v{}", state::CLI_VERSION_STR)
+                    println!("maa-cli v{CLI_VERSION_STR}")
                 }
                 _ => {}
             }

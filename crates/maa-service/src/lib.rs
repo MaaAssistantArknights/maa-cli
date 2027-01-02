@@ -431,7 +431,7 @@ fn ensure_parent(path: &Path) -> io::Result<()> {
 
 fn write(path: &Path, definition: &str) -> Result<()> {
     ensure_parent(path)?;
-    maa_atomic_fs::write_with(path, |file| {
+    maa_fs::atomic::write_with(path, |file| {
         // Environment variables can contain passwords.
         #[cfg(unix)]
         file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;

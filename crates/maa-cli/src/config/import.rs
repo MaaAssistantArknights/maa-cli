@@ -75,11 +75,11 @@ impl<'a> ImportSource<'a> {
                     .bytes()
                     .await
                     .map_err(reqwest::Error::without_url)?;
-                maa_atomic_fs::write(target, &bytes).with_context(|| {
+                maa_fs::atomic::write(target, &bytes).with_context(|| {
                     format!("Failed to write imported file to {}", target.display())
                 })
             }
-            ImportSource::Local(path) => maa_atomic_fs::copy(path, target)
+            ImportSource::Local(path) => maa_fs::atomic::copy(path, target)
                 .map(|_| ())
                 .with_context(|| {
                     format!(

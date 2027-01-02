@@ -23,12 +23,13 @@ gix = { workspace = true }
 indicatif = { workspace = true }
 jiff = { workspace = true, features = ["serde"] }
 log = { workspace = true }
-maa-atomic-fs = { workspace = true }
 maa-config = { workspace = true, features = ["clap"] }
 maa-core = { workspace = true, features = ["runtime"] }
 maa-daemon = { workspace = true }
 maa-dirs = { workspace = true }
 maa-executor = { workspace = true }
+maa-fs = { workspace = true }
+maa-git-fetch = { workspace = true }
 maa-installer = { workspace = true }
 maa-json-ext = { workspace = true }
 maa-question = { workspace = true }
@@ -43,7 +44,7 @@ maa-version = { workspace = true, features = ["clap"], optional = true }
 maa-worker = { workspace = true }
 prettytable = { workspace = true }
 reqwest = { workspace = true, features = ["blocking", "gzip", "json", "rustls", "socks"] }
-self-replace = { workspace = true }
+self-replace = { workspace = true, optional = true }
 semver = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
@@ -53,7 +54,6 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "signal", "time"] }
 toml = { workspace = true }
 yaml_serde = { workspace = true }
-zip = { workspace = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 rustls = { workspace = true }
@@ -71,13 +71,14 @@ serde_test = { workspace = true }
 tar = { workspace = true }
 tiny_http = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+zip = { workspace = true }
 
 [features]
 default = ["cli_installer", "core_installer"]
 # Common features used to install and update MAA Core and maa-cli self
 __installer = ["dep:maa-version"]
 # Features used to install update maa-cli self
-cli_installer = ["__installer"]
+cli_installer = ["__installer", "dep:self-replace"]
 # Features used to install and update MAA Core
 core_installer = ["__installer"]
 

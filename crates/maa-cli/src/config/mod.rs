@@ -63,7 +63,7 @@ impl Filetype {
     where
         T: serde::Serialize,
     {
-        maa_atomic_fs::write_with(path, |file| self.write_to(file, value))
+        maa_fs::atomic::write_with(path, |file| self.write_to(file, value))
     }
 
     fn write_to<W, T>(&self, mut writer: W, value: &T) -> Result<()>

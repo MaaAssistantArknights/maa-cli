@@ -1,138 +1,94 @@
+//! Installation and updates of maa-cli, MaaCore and the resources.
+
 #[cfg(feature = "cli_installer")]
 pub mod maa_cli;
 #[cfg(feature = "core_installer")]
 pub mod maa_core;
 
 pub mod core_files;
-pub mod hot_update;
 pub mod modavd;
 pub mod resource;
 
-use std::path::PathBuf;
+mod download;
+mod hot_update;
+#[cfg(feature = "__installer")]
+mod release;
 
-use maa_dirs::Dirs;
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+    pin::pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
-pub async fn update_resources(cx: &crate::context::AppContext) -> anyhow::Result<()> {
-    hot_update::update(cx, false).await?;
-    resource::update(cx, false).await?;
-    print_cleanup_hint(cx.dirs());
-    Ok(())
+use anyhow::{Context, Result, bail};
+use futures_util::{
+    FutureExt,
+    future::{FusedFuture, join},
+};
+use maa_config::cli::resource::ResourceSource;
+use maa_installer::extract::{Archive, EntryKind};
+use maa_snapshot::{Snapshot, Writer};
+
+use crate::{context::AppContext, signal};
+
+const LIBRARY: &str = "lib";
+const RESOURCE: &str = "resource";
+
+/// Updates the hot update files and MaaResource concurrently.
+pub async fn update_resources(cx: &AppContext, is_auto: bool) -> Result<()> {
+    let interrupt = Arc::new(AtomicBool::new(false));
+    let mut resources = pin!(resource::update(cx, is_auto, interrupt.clone()).fuse());
+    let (hot, resource) = tokio::select! {
+        biased;
+        () = signal::interrupted() => {
+            interrupt.store(true, Ordering::Relaxed);
+            // Only Git runs on a blocking thread. Let it release its locks before exiting.
+            if !resources.is_terminated()
+                && matches!(cx.config()?.resource_config().source(), ResourceSource::Git(_))
+            {
+                let _ = resources.await;
+            }
+            bail!("Interrupted by user!");
+        }
+        result = join(hot_update::update(cx, is_auto), &mut resources) => result,
+    };
+    hot?;
+    resource
 }
 
-/// Returns files and directories replaced by the current installation.
-pub fn replaced_dirs(dirs: &Dirs) -> Vec<PathBuf> {
-    let has_core = core_files::store(dirs)
-        .current()
-        .ok()
-        .flatten()
-        .is_some_and(|(_, snapshot)| core_files::check_package(snapshot.path()).is_ok());
-    let has_resource = matches!(resource::store(dirs).current(), Ok(Some(_)));
-    let mut paths: Vec<_> = [
-        (has_core, dirs.data().join("lib")),
-        (has_core, dirs.data().join("resource")),
-        (has_resource, dirs.data().join("MaaResource")),
-        (has_resource, dirs.data().join("MirrorChyan")),
-    ]
-    .into_iter()
-    .filter(|(replaced, dir)| *replaced && dir.is_dir())
-    .map(|(_, dir)| dir)
-    .collect();
-
-    let in_use = [dirs.data(), dirs.config(), dirs.cache(), dirs.state()]
-        .into_iter()
-        .filter_map(|dir| dir.canonicalize().ok())
-        .collect::<Vec<_>>();
-    for root in dirs.old_data.iter().chain(&dirs.old_cache) {
-        let Ok(target) = root.canonicalize() else {
+/// Writes the archive entries selected by `map`, reusing identical files of `sources`.
+///
+/// Symbolic links are skipped unless `links` is set.
+fn extract(
+    archive: &Path,
+    writer: &mut Writer<'_>,
+    sources: &[&Snapshot],
+    map: impl Fn(&Path) -> Option<PathBuf>,
+    links: bool,
+) -> Result<()> {
+    let mut archive = Archive::open(archive)?;
+    let mut entries = archive.entries()?;
+    let mut data = Vec::new();
+    while let Some(mut entry) = entries.next_entry()? {
+        let Some(path) = map(entry.path()) else {
             continue;
         };
-        // An override or a symbolic link may still use the old location.
-        if in_use.iter().any(|dir| dir.starts_with(&target)) {
-            continue;
-        }
-        for entry in root.read_dir().into_iter().flatten().flatten() {
-            let replaced = match entry.file_name().to_str() {
-                Some("config") => false,
-                Some("lib" | "resource" | "core") => has_core,
-                _ => has_resource,
-            };
-            if replaced {
-                paths.push(entry.path());
+        match entry.kind() {
+            EntryKind::File => {
+                data.clear();
+                entry.read_to_end(&mut data)?;
+                writer.write(&path, data.as_slice(), sources)
             }
+            EntryKind::Symlink if links => {
+                writer.symlink(&path, entry.link_target().context("Missing link target")?)
+            }
+            _ => continue,
         }
+        .with_context(|| format!("Failed to install {}", path.display()))?;
     }
-    paths
-}
-
-/// Tells the user how to delete the [`replaced_dirs`].
-fn print_cleanup_hint(dirs: &Dirs) {
-    if !replaced_dirs(dirs).is_empty() {
-        println!(
-            "Some files installed by maa-cli 0.7 are no longer used, run `maa cleanup` to delete them"
-        );
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use std::fs;
-
-    use super::*;
-
-    #[test]
-    fn only_complete_snapshots_replace_older_installations() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = |name| tmp.path().join(name);
-        let mut dirs = Dirs::from_roots(path("data"), path("config"), path("cache"), path("state"));
-        dirs.old_data = Some(path("old"));
-        dirs.old_cache = Some(path("old-cache"));
-        for name in ["lib", "resource", "core", "resources", "config"] {
-            fs::create_dir_all(path("old").join(name)).unwrap();
-        }
-        fs::create_dir_all(path("old-cache/git")).unwrap();
-        for name in ["lib", "resource", "MaaResource", "MirrorChyan"] {
-            fs::create_dir_all(dirs.data().join(name)).unwrap();
-        }
-        assert!(replaced_dirs(&dirs).is_empty());
-
-        let core = core_files::store(&dirs);
-        let writer = core.lock().unwrap();
-        let staging = writer.stage().unwrap();
-        fs::create_dir(staging.path().join("lib")).unwrap();
-        writer
-            .publish(staging, semver::Version::new(1, 0, 0))
-            .unwrap();
-        assert!(replaced_dirs(&dirs).is_empty());
-
-        let store = resource::store(&dirs);
-        let writer = store.lock().unwrap();
-        let staging = writer.stage().unwrap();
-        writer
-            .publish(staging, resource::Version::Git("id".to_owned()))
-            .unwrap();
-        let expected = [
-            "data/MaaResource",
-            "data/MirrorChyan",
-            "old/resources",
-            "old-cache/git",
-        ];
-        assert_eq!(replaced_dirs(&dirs), expected.map(path));
-
-        let writer = core.lock().unwrap();
-        let staging = writer.stage().unwrap();
-        for (dir, file) in [("lib", maa_dirs::MAA_CORE_LIB), ("resource", "config.json")] {
-            fs::create_dir(staging.path().join(dir)).unwrap();
-            fs::write(staging.path().join(dir).join(file), "").unwrap();
-        }
-        writer
-            .publish(staging, semver::Version::new(2, 0, 0))
-            .unwrap();
-        let paths = replaced_dirs(&dirs);
-        assert_eq!(paths.len(), 9);
-        assert!(!paths.contains(&path("old/config")));
-
-        dirs.old_data = Some(path("data"));
-        assert!(!replaced_dirs(&dirs).contains(&path("data/core")));
-    }
+    Ok(())
 }

@@ -8,7 +8,6 @@
 # MaaCore installation and updates (maa install, maa update)
 [core]
 channel = "Stable"  # Stable, Beta, or Alpha (Windows only)
-test_time = 3  # Seconds per mirror. Set to 0 to skip speed tests.
 api_url = "https://api.maa.plus/MaaAssistantArknights/api/version/"
 
 # maa-cli updates (maa self update)
@@ -24,7 +23,7 @@ warn_on_update_failure = false  # Set to true to continue with local resources i
 
 [resource.source]
 type = "git"
-backend = "git"  # Use system Git if available. Set to "gix" to always use the built-in client.
+backend = "gix"  # Set to "git" to use system Git 2.41 or later.
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # Omit branch to follow the repository's default branch.
 # branch = "main"

@@ -2,16 +2,16 @@ use std::io;
 
 use crate::error::{Error, ErrorKind, Result};
 
-/// A trait representing a verifier that can verify data.
+/// Checks the bytes of one download, including any resumed prefix.
 pub trait Verifier: Sized {
-    /// Update the verifier with given data.
+    /// Adds a chunk of the download.
     fn update(&mut self, data: &[u8]);
 
-    /// Update the verifier with data from a reader.
+    /// Includes the existing prefix of a resumed download.
     ///
     /// # Errors
     ///
-    /// If failed to read from the reader, return an IO error.
+    /// Propagates errors from the reader.
     fn update_reader<R: io::Read>(&mut self, reader: &mut R) -> Result<()> {
         const READ_BUF_SIZE: usize = 0x2000; // 8KB, which is the same as std::io::copy
 
@@ -26,61 +26,19 @@ pub trait Verifier: Sized {
         Ok(())
     }
 
-    /// Finalize and reset the verifier and test if the data is verified.
+    /// Finishes verification of this download.
     ///
     /// # Errors
     ///
-    /// If the data is not verified, return an error with kind `Verify`.
-    fn verify(&mut self) -> Result<()>;
-
-    /// Convenient method to verify a file.
-    ///
-    /// # Errors
-    ///
-    /// If failed to read from the file, return an error with kind `IO`.
-    /// If the data is not verified, return an error with kind `Verify`.
-    fn verify_file<P: AsRef<std::path::Path>>(&mut self, path: P) -> Result<()> {
-        let mut file = std::fs::File::open(path)?;
-        self.update_reader(&mut file)?;
-        self.verify()
-    }
+    /// Returns an error of kind `Verify` if the downloaded bytes do not match.
+    fn verify(self) -> Result<()>;
 }
 
 impl Verifier for () {
     fn update(&mut self, _data: &[u8]) {}
 
-    fn verify(&mut self) -> Result<()> {
+    fn verify(self) -> Result<()> {
         Ok(())
-    }
-}
-
-impl<V: Verifier> Verifier for Option<V> {
-    fn update(&mut self, data: &[u8]) {
-        if let Some(v) = self.as_mut() {
-            v.update(data);
-        }
-    }
-
-    fn update_reader<R: io::Read>(&mut self, reader: &mut R) -> Result<()> {
-        if let Some(v) = self.as_mut() {
-            v.update_reader(reader)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn verify(&mut self) -> Result<()> {
-        match self {
-            Some(v) => v.verify(),
-            None => Ok(()),
-        }
-    }
-
-    fn verify_file<P: AsRef<std::path::Path>>(&mut self, path: P) -> Result<()> {
-        match self {
-            Some(v) => v.verify_file(path),
-            None => Ok(()),
-        }
     }
 }
 
@@ -90,15 +48,14 @@ impl<V1: Verifier, V2: Verifier> Verifier for (V1, V2) {
         self.1.update(data);
     }
 
-    fn verify(&mut self) -> Result<()> {
+    fn verify(self) -> Result<()> {
         self.0.verify()?;
-        self.1.verify()?;
-        Ok(())
+        self.1.verify()
     }
 }
 
 /// A size verifier that verifies the total size of input data.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct SizeVerifier {
     expected: u64,
     current: u64,
@@ -119,28 +76,13 @@ impl Verifier for SizeVerifier {
         self.current += data.len() as u64;
     }
 
-    fn verify(&mut self) -> Result<()> {
-        let current = std::mem::take(&mut self.current);
-        if current == self.expected {
+    fn verify(self) -> Result<()> {
+        if self.current == self.expected {
             Ok(())
         } else {
             Err(Error::new(ErrorKind::Verify).with_desc(format!(
                 "Size mismatch: expected {} bytes, got {} bytes",
-                self.expected, current
-            )))
-        }
-    }
-
-    fn verify_file<P: AsRef<std::path::Path>>(&mut self, path: P) -> Result<()> {
-        let metadata = std::fs::metadata(path)?;
-        if metadata.len() == self.expected {
-            self.current = 0; // Reset for reuse
-            Ok(())
-        } else {
-            Err(Error::new(ErrorKind::Verify).with_desc(format!(
-                "Size mismatch: expected {} bytes, got {} bytes",
-                self.expected,
-                metadata.len()
+                self.expected, self.current
             )))
         }
     }
@@ -149,7 +91,7 @@ impl Verifier for SizeVerifier {
 pub mod digest {
     use ::digest::{Digest, Output};
 
-    use super::*;
+    use super::{Error, ErrorKind, Result, Verifier};
 
     /// Verifies a download against a digest of the algorithm's output size.
     #[derive(Debug)]
@@ -159,6 +101,7 @@ pub mod digest {
     }
 
     impl<D: Digest> DigestVerifier<D> {
+        /// Creates a verifier for a known binary digest.
         pub fn new(expected: Output<D>) -> Self {
             Self {
                 state: D::new(),
@@ -166,6 +109,11 @@ pub mod digest {
             }
         }
 
+        /// Creates a verifier from raw digest bytes.
+        ///
+        /// # Errors
+        ///
+        /// Returns `ErrorKind::Verifier` if the digest has the wrong length.
         pub fn from_slice(bytes: &[u8]) -> Result<Self> {
             let expected = bytes.try_into().map_err(|_| {
                 Error::new(ErrorKind::Verifier).with_desc(format!(
@@ -177,6 +125,11 @@ pub mod digest {
             Ok(Self::new(expected))
         }
 
+        /// Creates a verifier from a hexadecimal digest.
+        ///
+        /// # Errors
+        ///
+        /// Returns `ErrorKind::Verifier` for a malformed digest or incorrect length.
         pub fn from_hex_str(hex: &str) -> Result<Self> {
             let mut buffer = Output::<D>::default();
             let bytes = base16ct::mixed::decode(hex, &mut buffer).map_err(|e| {
@@ -193,9 +146,8 @@ pub mod digest {
             self.state.update(data);
         }
 
-        fn verify(&mut self) -> Result<()> {
-            let state = std::mem::replace(&mut self.state, D::new());
-            if state.finalize() == self.expected {
+        fn verify(self) -> Result<()> {
+            if self.state.finalize() == self.expected {
                 Ok(())
             } else {
                 Err(Error::new(ErrorKind::Verify).with_desc("digest mismatch"))
@@ -217,89 +169,17 @@ mod tests {
     }
 
     #[test]
-    fn option_verifier() {
-        let mut verifier: Option<()> = None;
-        verifier.update(b"test data");
-        assert!(verifier.verify().is_ok());
+    fn verifies_size_across_chunks() {
+        let mut verifier = SizeVerifier::new(12);
+        verifier.update(b"hello ");
+        verifier.update(b"world");
+        verifier.update(b"\n");
+        verifier.verify().unwrap();
 
-        let mut verifier: Option<()> = Some(());
-        verifier.update(b"test data");
-        assert!(verifier.verify().is_ok());
-    }
-
-    #[test]
-    fn composite_verifier() {
-        let size_verifier = SizeVerifier::new(12);
-        let mut composite = (size_verifier, ());
-
-        composite.update(b"hello ");
-        composite.update(b"world");
-        composite.update(b"\n");
-        assert!(composite.verify().is_ok());
-    }
-
-    mod size_verifier {
-        use super::*;
-
-        #[test]
-        fn base() {
+        for data in [b"short".as_slice(), b"hello world\nextra"] {
             let mut verifier = SizeVerifier::new(12);
-            verifier.update(b"hello ");
-            verifier.update(b"world");
-            verifier.update(b"\n");
-            assert!(verifier.verify().is_ok());
-
-            // Test reuse after successful verification
-            verifier.update(b"hello world\n");
-            assert!(verifier.verify().is_ok());
-        }
-
-        #[test]
-        fn mismatch() {
-            let mut verifier = SizeVerifier::new(12);
-            verifier.update(b"hello world\n");
-            verifier.update(b"extra");
-            let result = verifier.verify();
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
-            verifier.update(b"hello");
-            let result = verifier.verify();
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
-        }
-
-        #[test]
-        fn option_size_verifier() {
-            let mut verifier: Option<SizeVerifier> = Some(SizeVerifier::new(12));
-            verifier.update(b"hello world\n");
-            assert!(verifier.verify().is_ok());
-
-            let mut verifier: Option<SizeVerifier> = None;
-            verifier.update(b"any data");
-            assert!(verifier.verify().is_ok());
-        }
-
-        #[test]
-        fn verify_file() {
-            use std::io::Write;
-
-            use tempfile::NamedTempFile;
-
-            let mut verifier = SizeVerifier::new(12);
-
-            // Create a file with known content
-            let mut file = NamedTempFile::new().unwrap();
-            file.write_all(b"hello world\n").unwrap();
-            file.flush().unwrap();
-            assert!(verifier.verify_file(file.path()).is_ok());
-
-            // Test with wrong size file
-            let mut wrong_file = NamedTempFile::new().unwrap();
-            wrong_file.write_all(b"short").unwrap();
-            wrong_file.flush().unwrap();
-            let result = verifier.verify_file(wrong_file.path());
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
+            verifier.update(data);
+            assert_eq!(verifier.verify().unwrap_err().kind(), ErrorKind::Verify);
         }
     }
 
@@ -332,90 +212,30 @@ mod tests {
         }
 
         #[test]
-        fn hash_from_slice() {
-            let mut verifier = DigestVerifier::<Sha256>::from_slice(HASH).unwrap();
-            verifier.update(b"hello world\n");
-            assert!(verifier.verify().is_ok());
-            verifier.update(b"wrong data\n");
-            let result = verifier.verify();
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
-
-            verifier.update(b"hello ");
-            verifier.update(b"world");
-            verifier.update(b"\n");
-            assert!(verifier.verify().is_ok());
-        }
-
-        #[test]
-        fn hash_from_hex_str() {
+        fn verifies_digest_across_chunks() {
             let mut verifier = DigestVerifier::<Sha256>::from_hex_str(HASH_STR).unwrap();
-            verifier.update(b"hello world\n");
-            assert!(verifier.verify().is_ok());
-            verifier.update(b"wrong data\n");
-            let result = verifier.verify();
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
-
             verifier.update(b"hello ");
-            verifier.update(b"world");
-            verifier.update(b"\n");
-            assert!(verifier.verify().is_ok());
-        }
-
-        #[test]
-        fn hash_verifier_for_file() {
-            use std::io::Write;
-
-            use tempfile::NamedTempFile;
+            verifier.update(b"world\n");
+            verifier.verify().unwrap();
 
             let mut verifier = DigestVerifier::<Sha256>::from_slice(HASH).unwrap();
-
-            let mut file = NamedTempFile::new().unwrap();
-            file.write_all(b"hello world\n").unwrap();
-            file.flush().unwrap();
-
-            assert!(verifier.verify_file(file.path()).is_ok());
-
-            let mut file = NamedTempFile::new().unwrap();
-            file.write_all(b"wrong content\n").unwrap();
-            file.flush().unwrap();
-
-            let result = verifier.verify_file(file.path());
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
+            verifier.update(b"wrong data\n");
+            assert_eq!(verifier.verify().unwrap_err().kind(), ErrorKind::Verify);
         }
 
         #[test]
-        fn option_hash_verifier() {
-            let mut verifier = Some(DigestVerifier::<Sha256>::from_slice(HASH).unwrap());
-            verifier.update(b"hello world\n");
-            assert!(verifier.verify().is_ok());
-            verifier.update(b"wrong data\n");
-            let result = verifier.verify();
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
-
-            let mut verifier: Option<DigestVerifier<Sha256>> = None;
-            verifier.update(b"any data");
-            assert!(verifier.verify().is_ok());
-        }
-
-        #[test]
-        fn composition_size_hash_verifier() {
-            let size_verifier = SizeVerifier::new(12);
-            let hash_verifier = DigestVerifier::<Sha256>::from_slice(HASH).unwrap();
-            let mut verifier = (size_verifier, hash_verifier);
-            verifier.update(b"hello world\n");
-            assert!(verifier.verify().is_ok());
-            verifier.update(b"wrong data\n");
-            let result = verifier.verify();
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
-            verifier.update(b"wrong hash~\n");
-            let result = verifier.verify();
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
+        fn resumed_download_must_match_both_size_and_digest() {
+            let check = |size, tail: &[u8]| {
+                let digest = DigestVerifier::<Sha256>::from_slice(HASH).unwrap();
+                let mut verifier = (SizeVerifier::new(size), digest);
+                verifier.update_reader(&mut b"hello ".as_slice())?;
+                verifier.update(tail);
+                verifier.verify()
+            };
+            check(12, b"world\n").unwrap();
+            for result in [check(11, b"world\n"), check(12, b"wrong\n")] {
+                assert_eq!(result.unwrap_err().kind(), ErrorKind::Verify);
+            }
         }
     }
 }

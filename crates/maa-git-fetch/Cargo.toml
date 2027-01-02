@@ -1,0 +1,25 @@
+[package]
+name = "maa-git-fetch"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Fetch a Git commit into a shallow bare repository with Git or gix"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+gix = { workspace = true }
+maa-str-ext = { workspace = true }
+reqwest = { workspace = true, features = ["socks"] }
+thiserror = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { workspace = true }
+webpki-roots = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tiny_http = { workspace = true }
+
+[lints]
+workspace = true

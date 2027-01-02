@@ -1,365 +1,451 @@
-#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
-
-//! Versions of a directory that stay on disk while they are in use.
-//!
-//! A [`Store`] keeps every version in a directory of its own and records which one is current. An
-//! update writes a new version, makes it the current one and removes the versions that nobody uses
-//! any more. It never changes files that another process is reading.
+//! Immutable directory snapshots. A store serializes publication and garbage collection.
+//! Existing readers retain a shared lock on their own directory across updates.
 
 use std::{
     fs::{self, File, TryLockError},
-    io::{self, ErrorKind},
-    marker::PhantomData,
-    path::{Path, PathBuf},
-    time::{Duration, SystemTime},
+    io::{self, BufWriter, ErrorKind, Write},
+    path::{Component, Path, PathBuf},
+    sync::OnceLock,
 };
 
-use log::{info, warn};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use index::Index;
+pub use index::{Blob, ObjectId};
+use log::warn;
 
-/// The file in every version that its readers lock.
+mod index;
+
 const USAGE_LOCK: &str = "usage.lock";
+const INDEX: &str = "files.index";
 
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("Failed to access {}", path.display())]
-    Io { path: PathBuf, source: io::Error },
-    #[error("Invalid record of the current version in {}", path.display())]
-    Record {
-        path: PathBuf,
-        source: serde_json::Error,
-    },
-}
-
-pub type Result<T, E = Error> = std::result::Result<T, E>;
-
-fn at(path: impl Into<PathBuf>) -> impl FnOnce(io::Error) -> Error {
-    let path = path.into();
-    |source| Error::Io { path, source }
-}
-
-/// The content of `current.json`.
-#[derive(Serialize, Deserialize)]
-struct Record<T> {
-    directory: String,
-    info: T,
-}
-
-/// A version that stays on disk until this is dropped or the process ends.
-pub struct Snapshot {
-    path: PathBuf,
-    _lock: File,
-}
-
-impl Snapshot {
-    /// Returns the directory of the version.
-    ///
-    /// Its files must not be edited in place, because other versions may share them.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Returns the file that is locked to keep the version on disk.
-    ///
-    /// Another process can lock it as well, so that the version outlives this one. It must take a
-    /// shared lock before this is dropped.
-    pub fn lock_path(&self) -> PathBuf {
-        self.path.join(USAGE_LOCK)
-    }
-}
-
-/// The versions of a directory, with information of type `T` about the current one.
-pub struct Store<T> {
+/// A directory of snapshots and an atomic pointer to the active one.
+pub struct Store {
     root: PathBuf,
-    _info: PhantomData<fn() -> T>,
 }
 
-impl<T: Serialize + DeserializeOwned> Store<T> {
-    /// Creates a store that keeps its files under `root`, without accessing them.
+impl Store {
+    /// Creates a handle without accessing the filesystem.
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self {
-            root: root.into(),
-            _info: PhantomData,
-        }
+        Self { root: root.into() }
     }
 
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    fn record_path(&self) -> PathBuf {
+    /// Pins the current snapshot before letting the next writer proceed.
+    /// Returns None only if there is no current record.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the record is invalid or its directory or lock cannot be opened.
+    pub fn current(&self) -> io::Result<Option<Snapshot>> {
+        let path = self.root.join("update.lock");
+        let lock = match File::open(&path) {
+            Ok(lock) => lock,
+            Err(e) if e.kind() == ErrorKind::NotFound && !self.record().try_exists()? => {
+                if !self.legacy_record().try_exists()? {
+                    return Ok(None);
+                }
+                File::options()
+                    .create(true)
+                    .truncate(false)
+                    .read(true)
+                    .write(true)
+                    .open(&path)
+                    .map_err(at("failed to open", &path))?
+            }
+            Err(e) => return Err(at("failed to open", &path)(e)),
+        };
+        lock.lock_shared().map_err(at("failed to lock", &path))?;
+        self.read_current()
+    }
+
+    /// Takes the exclusive store lock and prepares a private directory for publication.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the store cannot be locked or the new snapshot cannot be initialized.
+    pub fn create(&self) -> io::Result<Writer<'_>> {
+        let lock = self.lock()?;
+        let root = self.snapshots();
+        fs::create_dir_all(&root)?;
+        let dir = tempfile::Builder::new().prefix(".tmp-").tempdir_in(root)?;
+        File::create_new(dir.path().join(USAGE_LOCK))?;
+        let index = BufWriter::new(File::create_new(dir.path().join(INDEX))?);
+        Ok(Writer {
+            store: self,
+            index,
+            dir,
+            _lock: lock,
+        })
+    }
+
+    /// Removes obsolete, unused snapshots and abandoned staging directories.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the current record is invalid or a directory cannot be checked or
+    /// removed.
+    pub fn gc(&self) -> io::Result<()> {
+        let _lock = self.lock()?;
+        let current = self.read_current()?;
+        self.collect(current.as_ref().map(Snapshot::path))
+    }
+
+    /// Checks for active readers before starting an expensive offline repair.
+    /// [`Writer::clear`] repeats the check once new readers are excluded.
+    ///
+    /// # Errors
+    ///
+    /// Returns `WouldBlock` for active readers, or an I/O error if the check could not complete.
+    pub fn ensure_unused(&self) -> io::Result<()> {
+        let _lock = self.lock()?;
+        self.check_unused(None)
+    }
+
+    fn check_unused(&self, staging: Option<&Path>) -> io::Result<()> {
+        for root in [self.snapshots(), self.root.join("versions")] {
+            visit_dirs(&root, staging, |path| {
+                if !unused(path)? {
+                    return Err(io::Error::new(
+                        ErrorKind::WouldBlock,
+                        format!("snapshot {} is in use", path.display()),
+                    ));
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    fn snapshots(&self) -> PathBuf {
+        self.root.join("snapshots")
+    }
+
+    fn record(&self) -> PathBuf {
+        self.root.join("current")
+    }
+
+    fn legacy_record(&self) -> PathBuf {
         self.root.join("current.json")
     }
 
-    fn versions(&self) -> PathBuf {
-        self.root.join("versions")
+    fn read_current(&self) -> io::Result<Option<Snapshot>> {
+        let record = self.record();
+        let name = match fs::read_to_string(&record) {
+            Ok(name) => name,
+            Err(e) if e.kind() == ErrorKind::NotFound => return self.read_legacy(),
+            Err(e) => return Err(at("failed to read", &record)(e)),
+        };
+        check_name(&name).map_err(at("failed to parse", &record))?;
+        Snapshot::open(self.snapshots().join(name)).map(Some)
     }
 
-    fn record(&self) -> Result<Option<Record<T>>> {
-        let path = self.record_path();
-        match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map(Some)
-                .map_err(|source| Error::Record { path, source }),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(at(path)(e)),
+    fn read_legacy(&self) -> io::Result<Option<Snapshot>> {
+        let record_path = self.legacy_record();
+        let file = match File::open(&record_path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(at("failed to open", &record_path)(e)),
+        };
+        let record: serde_json::Value = serde_json::from_reader(file)
+            .map_err(|e| at("failed to parse", &record_path)(e.into()))?;
+        let directory = record["directory"].as_str().ok_or_else(|| {
+            io_err(
+                ErrorKind::InvalidData,
+                "missing snapshot directory in",
+                &record_path,
+            )
+        })?;
+        check_name(directory).map_err(at("failed to parse", &record_path))?;
+        let mut snapshot = Snapshot::open(self.root.join("versions").join(directory))?;
+        if let Some(name) = record["info"].as_str() {
+            snapshot.name = name.to_owned();
         }
+        Ok(Some(snapshot))
     }
 
-    /// Returns the current version and keeps it on disk.
-    ///
-    /// Returns `None` if there is no record. A missing recorded version is an error.
-    pub fn current(&self) -> Result<Option<(T, Snapshot)>> {
-        let mut record = self.record()?;
-        while let Some(Record { directory, info }) = record {
-            let path = self.versions().join(&directory);
-            let lock = File::open(path.join(USAGE_LOCK))
-                .and_then(|lock| lock.lock_shared().map(|()| lock));
-            // An update may have replaced and removed the version before it was locked.
-            record = self.record()?;
-            if record.as_ref().is_some_and(|r| r.directory == directory) {
-                let lock = lock.map_err(at(path.join(USAGE_LOCK)))?;
-                return Ok(Some((info, Snapshot { path, _lock: lock })));
-            }
-        }
-        Ok(None)
-    }
-
-    /// Returns the time since the current version was published or confirmed.
-    ///
-    /// Returns `None` if there is no current version or the clock was set back.
-    pub fn age(&self) -> Option<Duration> {
-        let modified = fs::metadata(self.record_path()).and_then(|m| m.modified());
-        modified.ok()?.elapsed().ok()
-    }
-
-    /// Starts an update, after waiting until no other process is updating the store.
-    pub fn lock(&self) -> Result<Writer<'_, T>> {
-        let versions = self.versions();
-        fs::create_dir_all(&versions).map_err(at(versions))?;
+    fn lock(&self) -> io::Result<File> {
+        fs::create_dir_all(&self.root)?;
         let path = self.root.join("update.lock");
-        let wait = || {
-            let lock = File::options()
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(&path)?;
-            match lock.try_lock() {
-                Err(TryLockError::WouldBlock) => {
-                    info!("Waiting for another update to finish...");
-                    lock.lock()?;
-                }
-                result => result?,
-            }
-            Ok(lock)
-        };
-        Ok(Writer {
-            _lock: wait().map_err(at(&path))?,
-            store: self,
-        })
-    }
-}
-
-/// The exclusive right to update a [`Store`].
-pub struct Writer<'a, T> {
-    store: &'a Store<T>,
-    _lock: File,
-}
-
-/// A version that is not published yet and is deleted when this is dropped.
-pub struct Staging(tempfile::TempDir);
-
-impl Staging {
-    pub fn path(&self) -> &Path {
-        self.0.path()
-    }
-}
-
-impl<T: Serialize + DeserializeOwned> Writer<'_, T> {
-    /// Returns the current version and its directory, which exists until a new one is published.
-    pub fn current(&self) -> Result<Option<(T, PathBuf)>> {
-        Ok(self
-            .store
-            .current()?
-            .map(|(info, snapshot)| (info, snapshot.path)))
-    }
-
-    /// Creates the directory of a new version.
-    pub fn stage(&self) -> Result<Staging> {
-        let versions = self.store.versions();
-        let staging = tempfile::Builder::new()
-            .prefix("")
-            .tempdir_in(&versions)
-            .map_err(at(versions))?;
-        let lock = staging.path().join(USAGE_LOCK);
-        File::create(&lock).map_err(at(lock))?;
-        Ok(Staging(staging))
-    }
-
-    /// Makes `staging` the current version and removes the versions that are not in use.
-    pub fn publish(self, staging: Staging, info: T) -> Result<()> {
-        let name = staging.path().file_name().unwrap_or_default();
-        let record = Record {
-            directory: name.to_string_lossy().into_owned(),
-            info,
-        };
-        let path = self.store.record_path();
-        serde_json::to_vec(&record)
-            .map_err(io::Error::from)
-            .and_then(|record| maa_atomic_fs::write(&path, record))
-            .map_err(at(path))?;
-        // From now on the directory must outlive this process.
-        let _ = staging.0.keep();
-        self.collect(&record.directory)
-    }
-
-    /// Records that the current version is up to date and removes the versions that are not in
-    /// use.
-    pub fn confirm(self) -> Result<()> {
-        let Some(record) = self.store.record()? else {
-            return Ok(());
-        };
-        let path = self.store.record_path();
-        File::options()
+        let lock = File::options()
             .write(true)
+            .create(true)
+            .truncate(false)
             .open(&path)
-            .and_then(|file| file.set_modified(SystemTime::now()))
-            .map_err(at(path))?;
-        self.collect(&record.directory)
+            .map_err(at("failed to open", &path))?;
+        lock.lock().map_err(at("failed to lock", &path))?;
+        Ok(lock)
     }
 
-    fn collect(&self, current: &str) -> Result<()> {
-        let versions = self.store.versions();
-        for entry in fs::read_dir(&versions).map_err(at(&versions))? {
-            let entry = entry.map_err(at(&versions))?;
-            if entry.file_name() == current {
-                continue;
+    fn collect(&self, current: Option<&Path>) -> io::Result<()> {
+        let remove_unused = |path: &Path| {
+            if unused(path)? {
+                fs::remove_dir_all(path)?;
             }
-            let path = entry.path();
-            // Without the file, the version was never published or its removal was interrupted.
-            // The lock is released before the removal, because Windows may refuse to delete an open
-            // file. A process that still finds the version then notices that it is not current.
-            let in_use =
-                File::open(path.join(USAGE_LOCK)).is_ok_and(|lock| lock.try_lock().is_err());
-            if !in_use && let Err(e) = fs::remove_dir_all(&path) {
-                warn!("Failed to remove {}: {e}", path.display());
+            Ok(())
+        };
+        let snapshots = self.snapshots();
+        visit_dirs(&snapshots, current, remove_unused)?;
+        // Only retire the old layout after publication or during offline repair.
+        if current.is_some_and(|path| path.starts_with(&snapshots)) {
+            remove_record(&self.legacy_record())?;
+            let versions = self.root.join("versions");
+            visit_dirs(&versions, None, remove_unused)?;
+            match fs::remove_dir(versions) {
+                Err(e)
+                    if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty) => {}
+                result => result?,
             }
         }
         Ok(())
     }
 }
 
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use std::{sync::mpsc, thread};
+/// A read-only snapshot. Keep it alive until the last user has taken its own lock.
+pub struct Snapshot {
+    path: PathBuf,
+    name: String,
+    _lock: File,
+    index: OnceLock<Option<Index>>,
+}
 
-    use super::*;
-
-    fn publish(store: &Store<String>, name: &str) {
-        let writer = store.lock().unwrap();
-        let staging = writer.stage().unwrap();
-        fs::write(staging.path().join("name"), name).unwrap();
-        writer.publish(staging, name.to_owned()).unwrap();
+impl Snapshot {
+    fn open(path: PathBuf) -> io::Result<Self> {
+        if !path
+            .symlink_metadata()
+            .map_err(at("failed to access snapshot", &path))?
+            .is_dir()
+        {
+            return Err(io_err(
+                ErrorKind::InvalidData,
+                "snapshot is not a directory:",
+                &path,
+            ));
+        }
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| io_err(ErrorKind::InvalidData, "invalid snapshot path:", &path))?
+            .to_owned();
+        let lock_path = path.join(USAGE_LOCK);
+        let lock = File::open(&lock_path).map_err(at("failed to open", &lock_path))?;
+        lock.lock_shared()
+            .map_err(at("failed to lock", &lock_path))?;
+        Ok(Self {
+            path,
+            name,
+            _lock: lock,
+            index: OnceLock::new(),
+        })
     }
 
-    fn name(snapshot: &Snapshot) -> String {
-        fs::read_to_string(snapshot.path().join("name")).unwrap()
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
-    fn count_versions(store: &Store<String>) -> usize {
-        fs::read_dir(store.versions()).unwrap().count()
+    /// The published directory name, or the string label from a legacy record.
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
-    #[test]
-    fn versions_stay_on_disk_while_they_are_in_use() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::new(tmp.path().join("store"));
-        assert!(store.current().unwrap().is_none());
-
-        publish(&store, "v1");
-        let (info, v1) = store.current().unwrap().unwrap();
-        assert_eq!((info.as_str(), name(&v1).as_str()), ("v1", "v1"));
-
-        publish(&store, "v2");
-        assert_eq!(name(&store.current().unwrap().unwrap().1), "v2");
-        assert_eq!(name(&v1), "v1");
-
-        // An update that finds nothing new removes the old version as well.
-        drop(v1);
-        store.lock().unwrap().confirm().unwrap();
-        assert_eq!(count_versions(&store), 1);
-        assert_eq!(name(&store.current().unwrap().unwrap().1), "v2");
+    /// Returns the shared lock path for handoff to another process.
+    pub fn lock_path(&self) -> PathBuf {
+        self.path.join(USAGE_LOCK)
     }
 
-    #[test]
-    fn unpublished_versions_are_never_current() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::new(tmp.path());
-        publish(&store, "v1");
-
-        let writer = store.lock().unwrap();
-        drop(writer.stage().unwrap());
-        assert_eq!(count_versions(&store), 1);
-        // The process was killed during an update.
-        let _ = writer.stage().unwrap().0.keep();
-        fs::create_dir(store.versions().join("empty")).unwrap();
-        drop(writer);
-        assert_eq!(name(&store.current().unwrap().unwrap().1), "v1");
-        store.lock().unwrap().confirm().unwrap();
-        assert_eq!(count_versions(&store), 1);
-    }
-
-    #[test]
-    fn missing_snapshot_files_are_errors_until_replacement() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::new(tmp.path());
-        publish(&store, "v1");
-        let lock = store.current().unwrap().unwrap().1.lock_path();
-        fs::remove_file(lock).unwrap();
-        assert!(store.current().is_err());
-        assert!(store.lock().unwrap().current().is_err());
-        fs::remove_dir_all(store.versions()).unwrap();
-        assert!(store.current().is_err());
-        assert!(store.lock().unwrap().current().is_err());
-        publish(&store, "v2");
-        assert_eq!(name(&store.current().unwrap().unwrap().1), "v2");
-    }
-
-    #[test]
-    fn confirming_resets_the_age() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::new(tmp.path());
-        assert!(store.age().is_none());
-        publish(&store, "v1");
-        let hour = Duration::from_secs(3600);
-        File::options()
-            .write(true)
-            .open(store.record_path())
-            .unwrap()
-            .set_modified(SystemTime::now() - hour)
-            .unwrap();
-        assert!(store.age().unwrap() >= hour);
-        store.lock().unwrap().confirm().unwrap();
-        assert!(store.age().unwrap() < hour);
-    }
-
-    #[test]
-    fn updates_wait_for_each_other() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = Store::new(tmp.path());
-        publish(&store, "v1");
-        let writer = store.lock().unwrap();
-        let (sender, receiver) = mpsc::channel();
-        thread::scope(|scope| {
-            scope.spawn(|| {
-                publish(&store, "v3");
-                sender.send(()).unwrap();
-            });
-            assert!(receiver.recv_timeout(Duration::from_millis(50)).is_err());
-            let staging = writer.stage().unwrap();
-            writer.publish(staging, "v2".to_owned()).unwrap();
-        });
-        assert_eq!(store.current().unwrap().unwrap().0, "v3");
+    /// Lazily loads the index. Missing and malformed indexes disable reuse.
+    fn index(&self) -> Option<&Index> {
+        self.index.get_or_init(|| index::read(&self.path)).as_ref()
     }
 }
+
+/// A new snapshot. Dropping it before publication discards all pending changes.
+pub struct Writer<'a> {
+    store: &'a Store,
+    index: BufWriter<File>,
+    dir: tempfile::TempDir,
+    _lock: File,
+}
+
+impl Writer<'_> {
+    pub fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// Removes the installed snapshots before an offline rebuild. An interrupted
+    /// rebuild leaves the store empty, even if the old record was unreadable.
+    pub fn clear(&mut self) -> io::Result<()> {
+        self.store.check_unused(Some(self.path()))?;
+        remove_record(&self.store.legacy_record())?;
+        remove_record(&self.store.record())?;
+        self.store.collect(Some(self.path()))
+    }
+
+    /// Creates a new regular file and indexes it. Sources are tried in order.
+    ///
+    /// # Errors
+    ///
+    /// Rejects duplicate or invalid paths, and fails if the blob cannot be obtained, written or
+    /// indexed. Discard the writer after an error.
+    pub fn write(&mut self, path: &Path, blob: impl Blob, sources: &[&Snapshot]) -> io::Result<()> {
+        let name = path.to_str().ok_or(ErrorKind::InvalidInput)?;
+        let dest = self.destination(path)?;
+        let oid = blob.id()?;
+        let mut reused = false;
+        for source in sources {
+            if let Some(relative) = source.index().and_then(|index| index.get(&oid))
+                && maa_fs::reuse(&source.path().join(relative), &dest)?
+            {
+                reused = true;
+                break;
+            }
+        }
+        if !reused {
+            blob.write_to(&mut File::create_new(&dest)?)?;
+        }
+        self.index.write_all(oid.as_slice())?;
+        self.index.write_all(name.as_bytes())?;
+        self.index.write_all(&[0])?;
+        Ok(())
+    }
+
+    /// Creates a relative file link without requiring the target to exist.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unsafe targets, existing destinations and writes through symlink parents.
+    pub fn symlink(&mut self, path: &Path, target: &Path) -> io::Result<()> {
+        let dest = self.destination(path)?;
+        // A named component can itself be a link. Only leading ".." components
+        // have a known parent, because destination() verified the parent directories.
+        let mut parents = path.components().count() - 1;
+        for part in target.components() {
+            match part {
+                Component::Normal(_) => parents = 0,
+                Component::CurDir => {}
+                Component::ParentDir if parents > 0 => parents -= 1,
+                _ => return Err(ErrorKind::InvalidInput.into()),
+            }
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, dest)?;
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(target, dest)?;
+        Ok(())
+    }
+
+    /// Publishes a fresh directory, then atomically switches the pointer.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a name collision, or failure to flush, rename or switch the record.
+    pub fn publish(mut self, name: &str) -> io::Result<()> {
+        check_name(name)?;
+        self.index.flush()?;
+        drop(self.index);
+        let dest = self.store.snapshots().join(name);
+        fs::rename(self.dir.path(), &dest).map_err(at("failed to publish snapshot", &dest))?;
+        let _ = self.dir.keep();
+        let record = self.store.record();
+        if let Err(e) = maa_fs::atomic::write(&record, name) {
+            let _ = fs::remove_dir_all(&dest);
+            return Err(at("failed to update", &record)(e));
+        }
+        if let Err(e) = self.store.collect(Some(&dest)) {
+            warn!("Failed to collect obsolete snapshots: {e}");
+        }
+        Ok(())
+    }
+
+    fn destination(&self, path: &Path) -> io::Result<PathBuf> {
+        if !index::relative(path) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let mut dest = self.path().to_owned();
+        let mut components = path.components().peekable();
+        while let Some(part) = components.next() {
+            dest.push(part);
+            if components.peek().is_some() {
+                match dest.symlink_metadata() {
+                    Ok(m) if m.is_dir() => {}
+                    Ok(_) => return Err(ErrorKind::NotADirectory.into()),
+                    Err(e) if e.kind() == ErrorKind::NotFound => fs::create_dir(&dest)?,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(dest)
+    }
+}
+
+fn remove_record(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+fn visit_dirs(
+    root: &Path,
+    skip: Option<&Path>,
+    mut visit: impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    match root.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Err(ErrorKind::NotADirectory.into()),
+        Err(e) => return Err(e),
+    }
+    for entry in root.read_dir()? {
+        let entry = entry?;
+        let path = entry.path();
+        if Some(path.as_path()) != skip && entry.file_type()?.is_dir() {
+            visit(&path)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_name(name: &str) -> io::Result<()> {
+    if Path::new(name).file_name() != Some(name.as_ref())
+        || name.contains(['/', '\\', '\0'])
+        || name.starts_with(".tmp-")
+    {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("invalid snapshot directory name {name:?}"),
+        ));
+    }
+    Ok(())
+}
+
+/// The store lock blocks new readers. Close the file before removing the directory on Windows.
+fn unused(path: &Path) -> io::Result<bool> {
+    let file = match File::options().write(true).open(path.join(USAGE_LOCK)) {
+        Ok(file) => file,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(e),
+    };
+    match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+fn at<'a>(action: &'a str, path: &'a Path) -> impl FnOnce(io::Error) -> io::Error + 'a {
+    move |error| {
+        io::Error::new(
+            error.kind(),
+            format!("{action} {}: {error}", path.display()),
+        )
+    }
+}
+
+fn io_err(kind: ErrorKind, action: &str, path: &Path) -> io::Error {
+    io::Error::new(kind, format!("{action} {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests;

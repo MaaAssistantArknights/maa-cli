@@ -47,8 +47,6 @@ fn channel_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 pub struct Config {
     #[serde(default)]
     channel: Channel,
-    #[serde(default = "default_test_time")]
-    test_time: u64,
     #[serde(default = "default_api_url")]
     api_url: String,
 }
@@ -57,7 +55,6 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             channel: Default::default(),
-            test_time: default_test_time(),
             api_url: default_api_url(),
         }
     }
@@ -73,15 +70,6 @@ impl Config {
         self
     }
 
-    pub fn test_time(&self) -> u64 {
-        self.test_time
-    }
-
-    pub fn set_test_time(&mut self, test_time: u64) -> &Self {
-        self.test_time = test_time;
-        self
-    }
-
     pub fn api_url(&self) -> String {
         format!("{}/{}.json", normalize_url(&self.api_url), self.channel())
     }
@@ -90,10 +78,6 @@ impl Config {
         self.api_url = api_url.to_string();
         self
     }
-}
-
-fn default_test_time() -> u64 {
-    3
 }
 
 fn default_api_url() -> String {

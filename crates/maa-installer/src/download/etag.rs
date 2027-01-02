@@ -1,18 +1,84 @@
-//! Manifest cache implementation using ETag for conditional requests.
-//!
-//! This module provides caching functionality to avoid re-downloading manifests
-//! when they haven't changed, using HTTP ETag headers.
-//!
-//! Note: The cache does not use file locking or multi-file transactions. Rare
-//! concurrent successful downloads may therefore leave a complete body paired
-//! with an ETag from another response. This is an accepted cache consistency
-//! tradeoff; each individual file replacement remains atomic.
-
 use std::{fs, io, path::Path, time};
 
-use reqwest::StatusCode;
+use reqwest::{StatusCode, header};
 
+use super::Download;
 use crate::error::{Error, ErrorKind, Result, WithDesc};
+
+/// Updates a small file using conditional GET and its sibling `.etag` file.
+///
+/// Fresh cache hits share a read lock. Updates hold an exclusive lock on both
+/// files. Hold the return value until the file has been read.
+///
+/// # Errors
+///
+/// Returns an error for failed requests, unexpected responses or cache write failures.
+pub async fn download_with_etag(
+    agent: &reqwest::Client,
+    url: &str,
+    dest: &Path,
+    check_interval: Option<time::Duration>,
+) -> Result<Download> {
+    let etag_file = dest.with_added_extension("etag");
+    if let Some(interval) = check_interval {
+        let cached = Download::lock(dest, fs::File::try_lock_shared)?;
+        if dest.is_file()
+            && let Ok(meta) = etag_file.metadata()
+            && meta.is_file()
+            && let Ok(modified) = meta.modified()
+            && let Ok(age) = modified.elapsed()
+            && age < interval
+        {
+            log::trace!("File {} is fresh", dest.display());
+            return Ok(cached);
+        }
+    }
+
+    let download = Download::lock(dest, fs::File::try_lock)?;
+    let etag = if dest.is_file() && etag_file.is_file() {
+        fs::read(&etag_file)
+            .ok()
+            .filter(|bytes| !bytes.is_empty())
+            .and_then(|bytes| header::HeaderValue::from_bytes(&bytes).ok())
+    } else {
+        None
+    };
+
+    let mut request = agent.get(url);
+    if let Some(etag) = &etag {
+        request = request.header(header::IF_NONE_MATCH, etag);
+    }
+    let response = request.send().await?.error_for_status()?;
+
+    match response.status() {
+        StatusCode::OK => {
+            log::trace!("Downloaded file {}", dest.display());
+            let etag = response.headers().get(header::ETAG).cloned();
+            maa_fs::atomic::write(dest, response.bytes().await?)
+                .then_with_desc(|| format!("Failed to update file at {}", dest.display()))?;
+
+            if let Some(etag) = etag.filter(|tag| !tag.is_empty()) {
+                log::trace!("Updated ETag {}", etag_file.display());
+                maa_fs::atomic::write(&etag_file, etag.as_bytes()).then_with_desc(|| {
+                    format!("Failed to update ETag at {}", etag_file.display())
+                })?;
+            } else {
+                super::remove_if_present(&etag_file)
+                    .then_with_desc(|| format!("Failed to remove {}", etag_file.display()))?;
+            }
+
+            Ok(download)
+        }
+        StatusCode::NOT_MODIFIED if etag.is_some() && dest.is_file() => {
+            log::trace!("File {} is up to date", dest.display());
+            if set_modified(&etag_file, time::SystemTime::now()).is_ok() {
+                log::trace!("Touched {}", etag_file.display());
+            }
+            Ok(download)
+        }
+        s => Err(Error::new(ErrorKind::Network).with_desc(format!("unexpected status code {s}"))),
+    }
+}
 
 fn set_modified(path: &Path, modified: time::SystemTime) -> io::Result<()> {
     #[cfg(windows)]
@@ -23,84 +89,16 @@ fn set_modified(path: &Path, modified: time::SystemTime) -> io::Result<()> {
     file.set_modified(modified)
 }
 
-pub async fn download_with_etag(
-    agent: &reqwest::Client,
-    url: &str,
-    dest: &Path,
-    check_interval: Option<time::Duration>,
-) -> Result<()> {
-    let etag_file = dest.with_added_extension("etag");
-
-    let etag = if dest.exists() && etag_file.exists() {
-        let modified = etag_file.metadata().ok().and_then(|m| m.modified().ok());
-        if let Some(check_interval) = check_interval
-            && let Some(modified) = modified
-            && let Ok(duration) = time::SystemTime::now().duration_since(modified)
-            && duration < check_interval
-        {
-            log::trace!("File {} is fresh", dest.display());
-            return Ok(());
-        }
-
-        fs::read_to_string(&etag_file).ok()
-    } else {
-        None
-    };
-
-    let mut request = agent.get(url);
-    if let Some(etag) = etag {
-        request = request.header(reqwest::header::IF_NONE_MATCH, etag);
-    }
-    let response = request.send().await?.error_for_status()?;
-
-    match response.status() {
-        StatusCode::OK => {
-            log::trace!("Downloaded file {}", dest.display());
-            let etag = response.headers().get("ETag").cloned();
-            maa_atomic_fs::write(dest, response.bytes().await?)
-                .then_with_desc(|| format!("Failed to update file at {}", dest.display()))?;
-
-            if let Some(etag) = etag.as_ref().and_then(|v| v.to_str().ok()) {
-                log::trace!("Updated ETag {}", etag_file.display());
-                maa_atomic_fs::write(&etag_file, etag).then_with_desc(|| {
-                    format!("Failed to update ETag at {}", etag_file.display())
-                })?;
-            } else if let Err(error) = fs::remove_file(&etag_file)
-                && error.kind() != io::ErrorKind::NotFound
-            {
-                return Err(error)
-                    .then_with_desc(|| format!("Failed to remove {}", etag_file.display()));
-            }
-
-            Ok(())
-        }
-        StatusCode::NOT_MODIFIED => {
-            log::trace!("File {} is up to date", dest.display());
-            if set_modified(&etag_file, time::SystemTime::now()).is_ok() {
-                log::trace!("Touched {}", etag_file.display());
-            }
-            Ok(())
-        }
-        s => Err(Error::new(ErrorKind::Network).with_desc(format!("unexpected status code {s}"))),
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use std::{
-        fs,
-        io::{Read, Write},
-        net::TcpListener,
-        path::PathBuf,
-        thread,
-    };
+    use std::{fs, net::TcpListener, path::PathBuf, thread};
 
     use tempfile::{TempDir, tempdir};
 
     use super::*;
 
-    /// A cached body and its ETag sidecar in a temporary directory.
+    /// A cached body and its `ETag` sidecar in a temporary directory.
     struct Cache {
         _dir: TempDir,
         dest: PathBuf,
@@ -121,7 +119,11 @@ mod tests {
             }
         }
 
-        async fn download(&self, url: &str, check_interval: Option<time::Duration>) -> Result<()> {
+        async fn download(
+            &self,
+            url: &str,
+            check_interval: Option<time::Duration>,
+        ) -> Result<Download> {
             download_with_etag(&reqwest::Client::new(), url, &self.dest, check_interval).await
         }
 
@@ -147,23 +149,7 @@ mod tests {
     fn serve_once(response: Vec<u8>) -> (String, thread::JoinHandle<Vec<u8>>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let address = listener.local_addr().unwrap();
-        let handle = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            loop {
-                let mut chunk = [0; 1024];
-                let count = stream.read(&mut chunk).unwrap();
-                if count == 0 {
-                    break;
-                }
-                request.extend_from_slice(&chunk[..count]);
-                if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                    break;
-                }
-            }
-            stream.write_all(&response).unwrap();
-            request
-        });
+        let handle = thread::spawn(move || crate::download::tests::exchange(&listener, &response));
         (format!("http://{address}/manifest"), handle)
     }
 
@@ -172,11 +158,20 @@ mod tests {
         let cache = Cache::new("old manifest", "\"old\"");
         let (url, server) = serve_once(ok_response("new manifest", Some("\"new\"")));
 
-        cache.download(&url, None).await.unwrap();
+        let manifest = cache.download(&url, None).await.unwrap();
         server.join().unwrap();
 
+        assert_eq!(
+            super::super::remove_cached_file(manifest.path())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
         assert_eq!(cache.body(), "new manifest");
         assert_eq!(cache.etag(), "\"new\"");
+        drop(manifest);
+        super::super::remove_cached_file(&cache.dest).unwrap();
+        assert!(!cache.dest.exists());
     }
 
     #[tokio::test]
@@ -259,6 +254,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn missing_body_forces_an_unconditional_request() {
+        let cache = Cache::new("deleted", "\"current\"");
+        fs::remove_file(&cache.dest).unwrap();
+        let (url, server) =
+            serve_once(b"HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n".to_vec());
+
+        let error = cache
+            .download(&url, Some(time::Duration::from_hours(1)))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Network);
+        let request = String::from_utf8(server.join().unwrap()).unwrap();
+        assert!(!request.to_ascii_lowercase().contains("if-none-match:"));
+    }
+
+    #[tokio::test]
     async fn not_modified_keeps_cache_and_refreshes_check_time() {
         let cache = Cache::new("cached manifest", "\"current\"");
         // The ETag mtime records the last check; start from a known old time.
@@ -276,19 +287,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recent_check_skips_request() {
+    async fn fresh_cache_hits_share_the_lock_and_skip_requests() {
         // The ETag file was just written, so the last check is within the interval.
         let cache = Cache::new("cached manifest", "\"current\"");
 
         // No server is running: any request would fail.
-        cache
-            .download(
-                "not a valid URL",
-                Some(time::Duration::from_secs(24 * 60 * 60)),
-            )
-            .await
-            .unwrap();
-
+        let interval = Some(time::Duration::from_hours(24));
+        let first = cache.download("invalid", interval).await.unwrap();
+        let second = cache.download("invalid", interval).await.unwrap();
+        drop(first);
+        assert_eq!(
+            super::super::remove_cached_file(second.path())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
         assert_eq!(cache.body(), "cached manifest");
         assert_eq!(cache.etag(), "\"current\"");
     }

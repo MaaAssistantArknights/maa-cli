@@ -32,7 +32,6 @@ use maa_task_params::Task;
 use maa_types::{ClientType, TaskType};
 use tokio::select;
 
-use self::follow::Interrupt;
 pub use self::{follow::ActiveRun, summary::Summary};
 use super::{
     CommonArgs, Files,
@@ -42,7 +41,7 @@ use crate::{
     activity,
     config::{FromFile, find_config_file, is_v2, read_version},
     context::AppContext,
-    daemon, installer, worker,
+    daemon, installer, notice, worker,
 };
 
 /// Finds the file of the selected profile.
@@ -74,7 +73,7 @@ impl<'a> Runner<'a> {
         bail!(
             "The profile {} uses config v1, but config v2 is required. See {}",
             find_profile(app, args)?.display(),
-            super::migration_guide()
+            notice::migration_guide()
         )
     }
 
@@ -275,17 +274,17 @@ impl<'a> Runner<'a> {
             },
             detached: self.args.detach,
         };
-        let interrupt = Interrupt::register()?;
+        let mut interrupt = std::pin::pin!(crate::signal::interrupted());
         let run = select! {
             run = ActiveRun::submit(self.app, submission) => run?,
-            () = interrupt.wait() => bail!("Interrupted by user!"),
+            () = &mut interrupt => bail!("Interrupted by user!"),
         };
         if self.args.detach {
             let RunInfo { id, name, .. } = &**run.info();
             println!("Submitted run {id} ({name}), see its progress with `maa watch {id}`");
             return Ok(());
         }
-        let status = &run.follow(interrupt.wait()).await?.status;
+        let status = &run.follow(interrupt).await?.status;
         if !self.args.no_summary && !status.sessions.is_empty() {
             print!("{}", Summary::new(status));
         }
@@ -327,8 +326,7 @@ impl<'a> Runner<'a> {
         if self.args.dry_run {
             return Ok(());
         }
-        installer::hot_update::update(self.app, true).await?;
-        installer::resource::update(self.app, true).await
+        installer::update_resources(self.app, true).await
     }
 
     fn files(&self) -> Result<Files> {
@@ -365,7 +363,7 @@ pub fn screencap(app: &AppContext, profile: Option<String>, file: &Path) -> Resu
         stdout.write_all(&png)?;
         stdout.flush()?;
     } else {
-        maa_atomic_fs::write(file, png)
+        maa_fs::atomic::write(file, png)
             .with_context(|| format!("Failed to save screenshot to {}", file.display()))?;
     }
     Ok(())

@@ -1,27 +1,16 @@
 //! The installed MaaCore.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use maa_dirs::{Dirs, MAA_CORE_LIB};
-use maa_installer::index::{LIBRARY, RESOURCE};
 use maa_snapshot::Snapshot;
-use semver::Version;
 
+use super::{LIBRARY, RESOURCE};
 use crate::worker;
 
-pub(super) fn store(dirs: &Dirs) -> maa_snapshot::Store<Version> {
+pub(super) fn store(dirs: &Dirs) -> maa_snapshot::Store {
     maa_snapshot::Store::new(dirs.data().join("core"))
-}
-
-pub(super) fn check_package(root: &Path) -> Result<()> {
-    for (dir, file) in [(LIBRARY, MAA_CORE_LIB), (RESOURCE, "config.json")] {
-        ensure!(
-            root.join(dir).join(file).is_file(),
-            "The package is missing {dir}/{file}"
-        );
-    }
-    Ok(())
 }
 
 /// Keeps the library and base resources of a run on the same snapshot.
@@ -38,7 +27,7 @@ impl CoreFiles {
     /// Uses an external installation only when maa-cli has no snapshot.
     pub fn find(dirs: &Dirs) -> Result<Self> {
         Ok(match store(dirs).current()? {
-            Some((_, snapshot)) => Self::Installed(snapshot),
+            Some(snapshot) => Self::Installed(snapshot),
             None => Self::External {
                 library: dirs.find_library().map(|dir| dir.into_owned()),
                 resource: dirs.find_resource().map(|dir| dir.into_owned()),

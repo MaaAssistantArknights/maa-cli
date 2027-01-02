@@ -543,7 +543,7 @@ async fn remote_file<T: serde::de::DeserializeOwned>(
     // (os error 5) when the file is locked by another process.  If another
     // thread/process already wrote the cache file we can safely move on.
     #[cfg(windows)]
-    if let Err(e) = maa_atomic_fs::write(&json_file, &content) {
+    if let Err(e) = maa_fs::atomic::write(&json_file, &content) {
         if e.kind() == std::io::ErrorKind::PermissionDenied
             && let Ok(m) = fs::metadata(&json_file)
             && m.is_file()
@@ -561,7 +561,7 @@ async fn remote_file<T: serde::de::DeserializeOwned>(
     }
 
     #[cfg(not(windows))]
-    maa_atomic_fs::write(&json_file, &content).with_context(|| {
+    maa_fs::atomic::write(&json_file, &content).with_context(|| {
         format!(
             "Failed to write downloaded copilot cache file to {}",
             json_file.display()
@@ -674,7 +674,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::{run::preset::build_params, state::http_client, worker::block_on};
+    use crate::{context::http_client, run::preset::build_params, worker::block_on};
 
     fn http() -> Client {
         http_client(false).unwrap()

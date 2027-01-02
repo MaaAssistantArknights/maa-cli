@@ -46,7 +46,7 @@ auto_update = true
 
 ## 下載較慢
 
-maa-cli 和資源預設從 GitHub 下載。MaaCore 還提供多個鏡像，下載前會自動測速並選擇最快的鏡像。
+maa-cli 和資源預設從 GitHub 下載。
 
 下載 MaaCore 或 maa-cli 較慢時，可在 `cli.toml` 最外層（所有 `[表名]` 之前）設定 `github_proxy`。maa-cli 會在 GitHub 下載網址前加上該前綴。代理伺服器可能竄改下載檔案，請只使用可信任的代理伺服器。
 
@@ -64,12 +64,13 @@ maa-cli 和資源預設從 GitHub 下載。MaaCore 還提供多個鏡像，下�
 | 欄位 | 預設值 | 說明 |
 | --- | --- | --- |
 | `channel` | `"Stable"` | 更新通道，可選 `"Stable"`、`"Beta"` 和 `"Alpha"`（僅 Windows） |
-| `test_time` | `3` | 各鏡像的測速時間（秒），`0` 表示不測速 |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | 最新版本查詢網址 |
 
 安裝或更新 MaaCore 時，maa-cli 會一併安裝相同版本的動態連結庫和基本資源。若只需更新額外資源，請執行 `maa hot-update`。
 
-`maa update` 只會將透過 `maa install` 安裝的 MaaCore 更新到較新的版本。如果安裝檔案遺失或損毀，請執行 `maa install --force` 重新安裝所選通道的版本。
+`maa update` 只會將透過 `maa install` 安裝的 MaaCore 更新到較新的版本。如果安裝檔案遺失或損毀，請先停止所有使用 MaaCore 的任務，再執行 `maa install --force` 重新安裝所選通道的版本。
+
+安裝包通過大小檢查後，修復操作會刪除舊安裝。如果之後安裝中斷，請重新執行 `maa install`。
 
 ## maa-cli
 
@@ -100,7 +101,6 @@ MaaCore 內附的資源隨版本發佈。遊戲更新後，新資源會先發布
 ```toml
 [resource.source]
 type = "git"
-backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # branch = "main"
 # ssh_key = "~/.ssh/id_ed25519"
@@ -108,10 +108,12 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 
 | 欄位 | 預設值 | 說明 |
 | --- | --- | --- |
-| `backend` | `"git"` | `"git"` 呼叫系統 `git`，未安裝時改用內建的 `"gix"` |
+| `backend` | `"gix"` | 預設使用內建的 `gix`。設為 `"git"` 時需要系統 Git 2.41 或更新版本，找不到 Git 時更新會失敗。 |
 | `url` | GitHub 上的 MaaResource | 儲存庫網址，支援 HTTPS 和 SSH |
 | `branch` | 儲存庫預設分支 | 分支名 |
 | `ssh_key` | `ssh` 預設金鑰 | 使用 SSH 位址時的私密金鑰路徑 |
+
+透過 HTTPS 下載時，內建的 `gix` 後端會使用 Git 設定中的 `http.proxy`。將其設為空字串即可停用代理伺服器。可用環境變數 `NO_PROXY` 指定直接連線的主機。
 
 使用 SSH 位址前須安裝 `ssh`。如果私密金鑰有密碼，`ssh` 會在終端機中提示輸入。排程任務無法互動輸入，須事先設定 `ssh-agent`。
 
@@ -123,7 +125,6 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 [resource.source]
 type = "mirrorchyan"
 cdk = { env = "MAA_MIRRORCHYAN_CDK" }
-check_interval = 600
 ```
 
 | `cdk` 寫法 | 來源 |
@@ -133,13 +134,15 @@ check_interval = 600
 | `"CDK"` | 設定檔中的明碼 |
 | `true` | 每次在終端機中輸入，不適用於 `--batch` |
 
-`check_interval` 指定自動檢查資源更新的最短間隔（秒），預設 `600`，設為 `0` 表示每次都檢查。手動執行 `maa hot-update` 時始終立即檢查 Mirror醬 資源。
+每次自動檢查或手動執行 `maa hot-update` 時，maa-cli 都會查詢 Mirror醬 的最新資源版本。版本與本機一致時會略過下載。
 
 ## 活動資訊
 
 活動資訊記錄目前開放的活動和關卡，供 [`on_side_story`](06-tasks.md#條件) 條件判斷。`--dry-run` 預覽和 `maa closedown` 不觸發更新。下載失敗時，maa-cli 會發出警告並繼續使用本機檔案。
 
-`[hot_update]` 控制活動資訊和少量緊急修復資源的更新。與 Mirror醬 的設定不同，此處的檢查間隔也適用於手動執行的 `maa hot-update`。
+`[hot_update]` 控制活動資訊和少量緊急修復資源的更新。此處的檢查間隔也適用於手動執行的 `maa hot-update`。
+
+`maa hot-update` 會同時更新這些檔案與 MaaResource。若這些檔案下載失敗，指令會等 MaaResource 更新結束後再回報錯誤。已成功的更新仍會保留。
 
 | 欄位 | 預設值 | 說明 |
 | --- | --- | --- |

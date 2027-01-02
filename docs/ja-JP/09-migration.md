@@ -117,6 +117,10 @@ maa --version を実行し、<ref> を対応するバージョンタグ（Nightl
 
 `cli.toml` から `[core.components]` と `[cli.components]` を削除し、インストールや更新用のスクリプトから `--no-resource` を削除してください。これらの設定は無視されます。MaaCore の動的ライブラリと基本リソースは一緒に更新されます。`binary = false` を指定していても、`maa self update` は実行ファイルを更新します。
 
+MaaCore のダウンロードミラーの速度測定は廃止されました。インストールや更新のスクリプトから `--test-time`（`-t`）を削除してください。残っているとコマンドが失敗します。`cli.toml` の `core.test_time` は残っていても無視されます。
+
+MirrorChyan を使用する場合、自動更新の確認時に毎回最新のリソースバージョンを問い合わせます。従来の `resource.source.check_interval` は無視されます。イベント情報や緊急修正の確認間隔には引き続き `hot_update.check_interval` が適用されます。
+
 0.8 では `resource.backend` と `[resource.remote]` も使えます。新しい [`[resource.source]`](08-update.md#リソース) に移行する場合は旧設定の両方を削除してください。併用はできません。
 
 システムの Git でリソースを取得する例です。
@@ -131,7 +135,7 @@ backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 ```
 
-`libgit2` バックエンドは廃止されました。旧設定で `libgit2` を指定していた場合は内蔵の `gix` に自動で切り替わります。
+`backend` を省略した場合や、旧設定で `"libgit2"` を指定していた場合は、内蔵の `gix` を使用します。引き続きシステムの Git を使うには、`backend = "git"` を指定し、Git 2.41 以降をインストールしてください。
 
 ## WPF GUI からのタスク移行
 

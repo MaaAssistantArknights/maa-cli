@@ -106,12 +106,6 @@ pub struct GitConfig {
 #[derive(Deserialize, Clone)]
 pub struct MirrorChyanConfig {
     pub cdk: Secret,
-    #[serde(default = "default_mirror_check_interval")]
-    pub check_interval: u64,
-}
-
-fn default_mirror_check_interval() -> u64 {
-    600
 }
 
 /// Git implementation used to fetch resources.
@@ -124,8 +118,8 @@ fn default_mirror_check_interval() -> u64 {
 #[derive(Deserialize, Default, Clone, Copy)]
 #[serde(rename_all = "kebab-case")]
 pub enum GitBackend {
-    #[default]
     Git,
+    #[default]
     #[serde(alias = "libgit2")]
     Gix,
 }
@@ -244,29 +238,26 @@ mod tests {
         }
     }
 
-    fn git_config(remote: Remote) -> Config {
+    fn git_config(backend: GitBackend, remote: Remote) -> Config {
         Config {
             auto_update: false,
             warn_on_update_failure: false,
-            source: ResourceSource::Git(GitConfig {
-                backend: GitBackend::Git,
-                remote,
-            }),
+            source: ResourceSource::Git(GitConfig { backend, remote }),
         }
     }
 
     #[test]
     fn source_spellings_and_defaults() {
-        let default_remote = Remote::default();
+        let default_git = || git_config(GitBackend::Gix, Remote::default());
         for (toml, expected) in [
-            ("", git_config(default_remote.clone())),
-            ("[source]\ntype = 'git'", git_config(default_remote.clone())),
+            ("", default_git()),
+            ("[source]\ntype = 'git'", default_git()),
             (
                 "auto_update = true\nwarn_on_update_failure = true",
                 Config {
                     auto_update: true,
                     warn_on_update_failure: true,
-                    ..git_config(default_remote.clone())
+                    ..default_git()
                 },
             ),
             (
@@ -274,7 +265,7 @@ mod tests {
                 Config {
                     auto_update: true,
                     warn_on_update_failure: true,
-                    ..git_config(default_remote.clone())
+                    ..default_git()
                 },
             ),
         ] {
@@ -285,21 +276,18 @@ mod tests {
             );
         }
 
-        for (toml, cdk, check_interval) in [
+        for (toml, cdk) in [
             (
                 "[source]\ntype = 'mirrorchyan'\ncdk = false",
                 Secret::Prompt(false),
-                600,
             ),
             (
                 "[source]\ntype = 'mirrorchyan'\ncdk = 'my-token'",
                 Secret::Plain("my-token".into()),
-                600,
             ),
             (
                 "[source]\ntype = 'mirrorchyan'\ncdk = false\ncheck_interval = 0",
                 Secret::Prompt(false),
-                0,
             ),
         ] {
             let config: Config = toml::from_str(toml).unwrap();
@@ -307,7 +295,6 @@ mod tests {
                 panic!("expected MirrorChyan source, toml: {toml}");
             };
             assert_eq!(mirror.cdk, cdk, "toml: {toml}");
-            assert_eq!(mirror.check_interval, check_interval, "toml: {toml}");
         }
         assert!(!toml::from_str::<Config>("").unwrap().auto_update());
     }
@@ -320,28 +307,24 @@ mod tests {
             ssh_key = "~/.ssh/test-key"
             passphrase = "secret"
         "#;
-        let expected = git_config(Remote {
+        let expected = Remote {
             url: "git@example.org:custom/resources.git".into(),
             branch: Some("custom".into()),
             certificate: Some(Certificate::SshKey {
                 path: "~/.ssh/test-key".into(),
                 passphrase: Secret::Plain("secret".into()),
             }),
-        });
-        for (legacy, new) in [
-            (
-                format!("backend = 'git'\n[remote]\n{remote}"),
-                format!("[source]\ntype = 'git'\nbackend = 'git'\n{remote}"),
-            ),
-            (
-                format!("backend = 'git'\n[remote]\n{remote}"),
-                format!("[source]\ntype = 'git'\n{remote}"),
-            ),
+        };
+        for (setting, backend) in [
+            ("", GitBackend::Gix),
+            ("backend = 'git'\n", GitBackend::Git),
+            ("backend = 'gix'\n", GitBackend::Gix),
         ] {
-            let legacy: Config = toml::from_str(&legacy).unwrap();
-            let new: Config = toml::from_str(&new).unwrap();
-            assert_eq!(legacy, expected);
-            assert_eq!(new, expected);
+            let legacy: Config = toml::from_str(&format!("{setting}[remote]\n{remote}")).unwrap();
+            let new: Config =
+                toml::from_str(&format!("[source]\ntype = 'git'\n{setting}{remote}")).unwrap();
+            assert_eq!(legacy, new);
+            assert_eq!(new, git_config(backend, expected.clone()));
         }
 
         for (legacy, new) in [

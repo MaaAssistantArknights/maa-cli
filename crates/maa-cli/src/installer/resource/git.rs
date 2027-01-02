@@ -1,6 +1,11 @@
 //! MaaResource from a Git repository.
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use gix::{Tree, bstr::ByteSlice, objs::tree::EntryKind};
@@ -9,74 +14,64 @@ use maa_config::cli::{
     resource::{Certificate, GitBackend, GitConfig, Remote},
     secret::Secret,
 };
-use maa_installer::index::{FileId, Index, RESOURCE, relative_path};
-use maa_str_ext::ToUtf8String;
+use maa_git_fetch::Backend;
+use maa_snapshot::{Blob, Snapshot, Store, Writer};
 
-use super::{Sources, Store, Version};
-use crate::context::AppContext;
-
-mod builtin;
-
-/// The reference in the cache that points to the fetched commit.
-const FETCHED: &str = "refs/maa/resource";
-
-pub(super) fn index(cache: &Path, root: &Path, id: &str) -> Option<Index> {
-    let repo = gix::open(cache).ok()?;
-    let tree = repo.find_tree(id.parse::<gix::ObjectId>().ok()?).ok()?;
-    let dir = root.join(RESOURCE);
-    let mut index = Index::new();
-    for entry in tree.traverse().breadthfirst.files().ok()? {
-        if entry.mode.is_blob() {
-            index.insert(
-                FileId::Resource(entry.oid),
-                dir.join(relative_path(entry.filepath.as_bytes())?),
-            );
-        }
+pub(super) fn update(
+    config: &GitConfig,
+    cache: &Path,
+    store: &Store,
+    core: &Store,
+    interrupt: &AtomicBool,
+) -> Result<()> {
+    let previous = store.current()?;
+    let key = ssh_key(&config.remote)?;
+    let remote = maa_git_fetch::Remote {
+        url: config.remote.url(),
+        branch: config.remote.branch(),
+        ssh_key: key.as_deref(),
+    };
+    let backend = match config.backend {
+        GitBackend::Git => Backend::Git,
+        GitBackend::Gix => Backend::Gix,
+    };
+    let (repository, commit) = maa_git_fetch::fetch(cache, &remote, backend, interrupt)
+        .context("Failed to fetch the resource repository")?;
+    let name = format!("git-{commit}");
+    if previous
+        .as_ref()
+        .is_some_and(|snapshot| snapshot.name() == name)
+    {
+        debug!("The resources are up to date");
+        return Ok(store.gc()?);
     }
-    Some(index)
-}
 
-pub(super) fn update(cx: &AppContext, config: &GitConfig, store: &Store) -> Result<()> {
-    let writer = store.lock()?;
-    let cache = cx.dirs().cache().join(super::GIT_CACHE);
-    if !cache.exists() {
-        gix::init_bare(&cache).context("Failed to create the cache of the resource repository")?;
-    }
-    fetch(config, &cache).context("Failed to fetch the resource repository")?;
-
-    let repository = gix::open(&cache)?;
     let resource = repository
-        .find_reference(FETCHED)?
-        .peel_to_commit()?
+        .find_commit(commit)?
         .tree()?
         .lookup_entry_by_path("resource")?
         .context("The resource repository has no directory `resource`")?
         .object()?
-        .peel_to_tree()?;
-    let version = resource.id.to_string();
-    let current = writer.current()?;
-    if let Some((Version::Git(installed), _)) = &current
-        && *installed == version
-    {
-        debug!("The resources are up to date");
-        return Ok(writer.confirm()?);
-    }
-
-    let staging = writer.stage()?;
-    let core = super::core_snapshot(cx.dirs());
-    let sources = super::sources(cx.dirs(), current, core.as_ref());
-    export(&resource, &staging.path().join("resource"), &sources)
-        .context("Failed to write the resources")?;
-    Ok(writer.publish(staging, Version::Git(version))?)
+        .try_into_tree()?;
+    let core = core.current().ok().flatten();
+    let mut writer = store.create()?;
+    let sources = previous.iter().chain(core.as_ref()).collect::<Vec<_>>();
+    export(
+        &resource,
+        Path::new("resource"),
+        &mut writer,
+        &sources,
+        interrupt,
+    )
+    .context("Failed to write the resources")?;
+    Ok(writer.publish(&name)?)
 }
 
-/// Keep the fetched objects for the next incremental resource update.
-pub(crate) fn gc(dirs: &maa_dirs::Dirs, cache: &Path) -> Result<()> {
+/// Keeps the fetched objects for the next incremental resource update.
+pub(crate) fn gc(cache: &Path) -> Result<()> {
     if !cache.symlink_metadata()?.is_dir() {
         return Ok(());
     }
-    // Keep maintenance under the same lock as fetch, including when Git would detach.
-    let _writer = super::store(dirs).lock()?;
     match Command::new("git")
         .arg("--git-dir")
         .arg(cache)
@@ -84,84 +79,55 @@ pub(crate) fn gc(dirs: &maa_dirs::Dirs, cache: &Path) -> Result<()> {
         .status()
     {
         Ok(status) if !status.success() => bail!("git gc --auto failed ({status})"),
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
     }
 }
 
-/// Fetches the latest commit of the configured branch, or of the default branch, to [`FETCHED`].
-fn fetch(config: &GitConfig, cache: &Path) -> Result<()> {
-    let remote = &config.remote;
-    let source = match remote.branch() {
-        Some(branch) => format!("refs/heads/{branch}"),
-        None => "HEAD".to_owned(),
-    };
-    let refspec = format!("+{source}:{FETCHED}");
-    let ssh_command = ssh_command(remote)?;
-
-    match config.backend {
-        GitBackend::Git => {
-            let mut command = Command::new("git");
-            command.arg("--git-dir").arg(cache).args([
-                "fetch",
-                "--depth=1",
-                "--no-tags",
-                remote.url(),
-                &refspec,
-            ]);
-            if let Some(ssh_command) = &ssh_command {
-                command.env("GIT_SSH_COMMAND", ssh_command);
-            }
-            match command.status() {
-                Ok(status) => ensure!(status.success(), "git failed ({status})"),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    log::warn!("Git is not installed, using the built-in implementation");
-                    builtin::fetch(remote.url(), &refspec, ssh_command, cache)?;
-                }
-                Err(e) => {
-                    return Err(e)
-                        .context("Failed to execute git, please check your `git` installation");
-                }
-            }
-        }
-        GitBackend::Gix => builtin::fetch(remote.url(), &refspec, ssh_command, cache)?,
-    }
-    Ok(())
-}
-
-/// Returns the command that Git runs instead of `ssh`, or `None` if `ssh` needs no options.
-fn ssh_command(remote: &Remote) -> Result<Option<String>> {
+fn ssh_key(remote: &Remote) -> Result<Option<PathBuf>> {
     match remote.certificate() {
-        // HTTPS does not use the key.
-        _ if remote.url().starts_with("http") => Ok(None),
+        _ if remote.url().starts_with("https://") || remote.url().starts_with("http://") => {
+            Ok(None)
+        }
         None | Some(Certificate::SshAgent) => Ok(None),
         Some(Certificate::SshKey { path, passphrase }) => {
             ensure!(
                 matches!(passphrase, Secret::Prompt(_)),
                 "The passphrase of an SSH key cannot be configured, please use ssh-agent instead"
             );
-            let path = maa_dirs::expand_tilde(path).to_utf8_string()?;
-            Ok(Some(format!("ssh -i '{path}'")))
+            Ok(Some(maa_dirs::expand_tilde(path).into_owned()))
         }
     }
 }
 
-/// Creates the directory `dest` with the files of `tree`.
-fn export(tree: &Tree<'_>, dest: &Path, sources: &Sources) -> Result<()> {
-    fs::create_dir(dest)?;
+fn export(
+    tree: &Tree<'_>,
+    dest: &Path,
+    writer: &mut Writer<'_>,
+    sources: &[&Snapshot],
+    interrupt: &AtomicBool,
+) -> Result<()> {
     for entry in tree.iter() {
+        ensure!(!interrupt.load(Ordering::Relaxed), "Interrupted by user!");
         let entry = entry?;
-        // Rejects names like `..`, which would refer to a file outside of `dest`.
-        let name = gix::validate::path::component(entry.filename(), None, Default::default())?;
+        let name = gix::validate::path::component(
+            entry.filename(),
+            None,
+            gix::validate::path::component::Options::default(),
+        )?;
         let name = name.to_str()?;
         let path = dest.join(name);
         match entry.kind() {
-            EntryKind::Tree => export(&entry.object()?.into_tree(), &path, sources)?,
+            EntryKind::Tree => export(
+                &entry.object()?.try_into_tree()?,
+                &path,
+                writer,
+                sources,
+                interrupt,
+            )?,
             EntryKind::Blob | EntryKind::BlobExecutable => {
-                sources
-                    .write_blob(&path, FileId::Resource(entry.object_id()), None, || {
-                        Ok(entry.object().map_err(std::io::Error::other)?.detach().data)
-                    })
+                writer
+                    .write(&path, GitBlob(entry.id()), sources)
                     .with_context(|| format!("Failed to write {}", path.display()))?;
             }
             EntryKind::Link | EntryKind::Commit => {
@@ -172,13 +138,40 @@ fn export(tree: &Tree<'_>, dest: &Path, sources: &Sources) -> Result<()> {
     Ok(())
 }
 
+/// Resolves the object only when no snapshot can supply the file.
+struct GitBlob<'repo>(gix::Id<'repo>);
+
+impl Blob for GitBlob<'_> {
+    fn id(&self) -> io::Result<gix::ObjectId> {
+        Ok(self.0.detach())
+    }
+
+    fn write_to(self, writer: &mut impl Write) -> io::Result<()> {
+        let blob = self
+            .0
+            .object()
+            .and_then(gix::Object::try_into_blob)
+            .map_err(io::Error::other)?;
+        writer.write_all(&blob.data)
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::*;
-    use crate::installer::resource::{installed, update};
+    use std::fs;
 
-    fn git(repo: &Path, args: &[&str]) {
+    use super::*;
+    use crate::{
+        context::AppContext,
+        installer::resource::{self, installed},
+    };
+
+    async fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
+        resource::update(cx, is_auto, Default::default()).await
+    }
+
+    fn git(repo: &Path, args: &[&str]) -> String {
         let output = Command::new("git")
             .arg("-C")
             .arg(repo)
@@ -193,6 +186,7 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
     }
 
     fn commit(repo: &Path, file: &str, content: &str) {
@@ -238,15 +232,7 @@ mod tests {
         assert_eq!(read(cx, "a").as_deref(), Some("a1"));
 
         // Other processes keep using the old version.
-        let (version, old) = super::super::store(cx.dirs()).current().unwrap().unwrap();
-        assert!(!old.path().join("files.index").exists());
-        let index = version.index(cx.dirs(), old.path()).unwrap();
-        assert_eq!(index.len(), 2);
-        assert!(
-            index
-                .values()
-                .any(|path| path == &old.path().join("resource/dir/b"))
-        );
+        let old = installed(cx.dirs()).unwrap().unwrap();
         commit(&repo, "resource/a", "a2");
         fs::remove_file(repo.join("resource/dir/b")).unwrap();
         commit(&repo, "resource/c", "c1");
@@ -257,19 +243,32 @@ mod tests {
         assert_eq!(fs::read(old.path().join("resource/a")).unwrap(), b"a1");
         assert_eq!(fs::read(old.path().join("resource/dir/b")).unwrap(), b"b1");
 
-        // Commits that do not change the resources keep the version.
-        let current = installed(cx.dirs()).unwrap().unwrap().path().to_owned();
+        // A new commit gets its own snapshot even when the resource tree is unchanged.
+        let previous = installed(cx.dirs()).unwrap().unwrap();
         commit(&repo, "README.md", "readme");
         update(cx, false).await.unwrap();
-        assert_eq!(installed(cx.dirs()).unwrap().unwrap().path(), current);
-
-        // The history may be rewritten.
-        git(&repo, &["reset", "--hard", "HEAD~3"]);
+        let current = installed(cx.dirs()).unwrap().unwrap();
+        let head = git(&repo, &["rev-parse", "HEAD"]);
+        assert_eq!(current.name(), format!("git-{head}"));
+        assert_ne!(previous.path(), current.path());
         update(cx, false).await.unwrap();
-        assert_eq!(read(cx, "a").as_deref(), Some("a1"));
+        assert_eq!(
+            installed(cx.dirs()).unwrap().unwrap().path(),
+            current.path()
+        );
 
-        // The cache may be deleted.
+        // A forced branch update cannot replace an in-use directory.
+        git(&repo, &["reset", "--hard", "HEAD~3"]);
+        assert!(update(cx, false).await.is_err());
+        assert_eq!(
+            installed(cx.dirs()).unwrap().unwrap().path(),
+            current.path()
+        );
+        assert_eq!(fs::read(old.path().join("resource/a")).unwrap(), b"a1");
+
+        // Updates still work when the Git cache disappears.
         fs::remove_dir_all(cx.dirs().cache()).unwrap();
+        drop(old);
         commit(&repo, "resource/a", "a3");
         update(cx, false).await.unwrap();
         assert_eq!(read(cx, "a").as_deref(), Some("a3"));
@@ -297,16 +296,71 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failures_can_be_downgraded_to_warnings() {
-        let tmp = tempfile::tempdir().unwrap();
-        fs::create_dir_all(tmp.path().join("config")).unwrap();
-        for (warn, succeeds) in [(false, false), (true, true)] {
-            let cx = context(
-                tmp.path(),
-                &format!("[resource]\nauto_update = true\nwarn_on_update_failure = {warn}"),
-            );
-            assert_eq!(update(&cx, true).await.is_ok(), succeeds);
-        }
+    async fn migrates_legacy_git_snapshot_without_an_index() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        init(tmp.path());
+        let repo = tmp.path().join("repo");
+        let cx = context(tmp.path(), "");
+        let store = super::super::store(cx.dirs());
+        let root = store.root();
+        let legacy = root.join("versions/old");
+        fs::create_dir_all(legacy.join("resource/dir"))?;
+        fs::write(legacy.join("usage.lock"), [])?;
+        fs::write(legacy.join("resource/a"), "a1")?;
+        fs::write(legacy.join("resource/dir/b"), "b1")?;
+        let tree = git(&repo, &["rev-parse", "HEAD:resource"]);
+        let record = root.join("current.json");
+        let old = serde_json::json!({"directory": "old", "info": {"git": tree}});
+        fs::write(&record, old.to_string())?;
+
+        let legacy_snapshot = installed(cx.dirs())?.unwrap();
+        assert_eq!(legacy_snapshot.path(), legacy);
+        drop(legacy_snapshot);
+
+        update(&cx, false).await?;
+        let migrated = installed(cx.dirs())?.unwrap();
+        let head = git(&repo, &["rev-parse", "HEAD"]);
+        assert_eq!(migrated.name(), format!("git-{head}"));
+        assert_eq!(read(&cx, "a").as_deref(), Some("a1"));
+        assert_eq!(read(&cx, "dir/b").as_deref(), Some("b1"));
+        assert!(!record.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn reuses_a_renamed_blob_without_loading_it_from_git() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let core = Store::new(tmp.path().join("core"));
+        let data = b"shared".as_slice();
+        let mut writer = core.create()?;
+        writer.write(Path::new("resource/old"), data, &[])?;
+        writer.publish("core")?;
+        let source = core.current()?.unwrap();
+
+        // The repository has the tree but not its blob. Only reuse can succeed.
+        let repo = gix::init_bare(tmp.path().join("cache"))?;
+        let id = repo.write_object(gix::objs::Tree {
+            entries: vec![gix::objs::tree::Entry {
+                mode: EntryKind::Blob.into(),
+                filename: "new".into(),
+                oid: data.id()?,
+            }],
+        })?;
+        let tree = repo.find_tree(id)?;
+        let resources = Store::new(tmp.path().join("resources"));
+        let mut writer = resources.create()?;
+        export(
+            &tree,
+            Path::new("resource"),
+            &mut writer,
+            &[&source],
+            &AtomicBool::new(false),
+        )?;
+        writer.publish("resources")?;
+        let snapshot = resources.current()?.unwrap();
+        let dest = Path::new("resource/new");
+        assert_eq!(fs::read(snapshot.path().join(dest))?, data);
+        Ok(())
     }
 
     #[tokio::test]
@@ -328,26 +382,21 @@ mod tests {
 
     #[test]
     fn ssh_options() {
-        let command = |options: &str| ssh_command(&toml::from_str(options).unwrap());
         const URL: &str = "url = 'git@example.com:repo.git'\n";
         const KEY: &str = "ssh_key = 'my key'\n";
-        assert_eq!(command(URL).unwrap(), None);
-        assert_eq!(
-            command(&format!("{URL}use_ssh_agent = true")).unwrap(),
-            None
-        );
+        let key = |options: &str| ssh_key(&toml::from_str(options).unwrap());
+        assert_eq!(key(URL).unwrap(), None);
+        assert_eq!(key(&format!("{URL}use_ssh_agent = true")).unwrap(), None);
         for passphrase in ["", "passphrase = true"] {
             assert_eq!(
-                command(&format!("{URL}{KEY}{passphrase}"))
-                    .unwrap()
-                    .as_deref(),
-                Some("ssh -i 'my key'")
+                key(&format!("{URL}{KEY}{passphrase}")).unwrap().as_deref(),
+                Some(Path::new("my key"))
             );
         }
         let passphrase = "passphrase = 'secret'";
-        let error = command(&format!("{URL}{KEY}{passphrase}")).unwrap_err();
+        let error = key(&format!("{URL}{KEY}{passphrase}")).unwrap_err();
         assert!(error.to_string().contains("ssh-agent"));
         // The default URL uses HTTPS.
-        assert_eq!(command(&format!("{KEY}{passphrase}")).unwrap(), None);
+        assert_eq!(key(&format!("{KEY}{passphrase}")).unwrap(), None);
     }
 }

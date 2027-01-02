@@ -1,15 +1,15 @@
 //! Installation of MaaResource, the resources that change between the releases of MaaCore.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::PathBuf,
+    sync::{Arc, atomic::AtomicBool},
+};
 
-use anyhow::Result;
-pub(crate) use git::gc;
+use anyhow::{Context, Result};
 use log::warn;
 use maa_config::cli::resource::ResourceSource;
 use maa_dirs::Dirs;
-use maa_installer::index::{self, Sources};
-use maa_snapshot::Snapshot;
-use serde::{Deserialize, Serialize};
+use maa_snapshot::{Snapshot, Store};
 
 use super::core_files;
 use crate::context::AppContext;
@@ -17,49 +17,18 @@ use crate::context::AppContext;
 mod git;
 mod mirrorchyan;
 
-/// The version of MaaResource, which tells whether an update would change it.
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum Version {
-    /// The ID of the Git tree `resource`.
-    Git(String),
-    /// The version of the package.
-    MirrorChyan(String),
-}
+pub(crate) use git::gc;
 
 pub(crate) const GIT_CACHE: &str = "MaaResource.git";
-
-impl Version {
-    pub(super) fn index(&self, dirs: &Dirs, root: &Path) -> Option<index::Index> {
-        match self {
-            Self::Git(id) => git::index(&dirs.cache().join(GIT_CACHE), root, id),
-            Self::MirrorChyan(_) => index::read_index(root),
-        }
-    }
-}
-
-pub(super) type Store = maa_snapshot::Store<Version>;
-type Writer<'a> = maa_snapshot::Writer<'a, Version>;
 
 /// Returns the store of MaaResource, which all sources share.
 pub(super) fn store(dirs: &Dirs) -> Store {
     Store::new(dirs.data().join("resources"))
 }
 
-/// A missing or unreadable MaaCore must not prevent a standalone resource update.
-fn core_snapshot(dirs: &Dirs) -> Option<Snapshot> {
-    let (_, snapshot) = core_files::store(dirs).current().ok()??;
-    Some(snapshot)
-}
-
-fn sources(dirs: &Dirs, previous: Option<(Version, PathBuf)>, core: Option<&Snapshot>) -> Sources {
-    let resource = previous.and_then(|(version, root)| version.index(dirs, &root));
-    Sources::new(resource, core.map(Snapshot::path))
-}
-
 /// Keeps the installed MaaResource on disk while it is in use.
 pub fn installed(dirs: &Dirs) -> Result<Option<Snapshot>> {
-    Ok(store(dirs).current()?.map(|(_, snapshot)| snapshot))
+    Ok(store(dirs).current()?)
 }
 
 /// Returns the directory that `maa dir hot-update` prints.
@@ -70,14 +39,27 @@ pub fn root(dirs: &Dirs) -> Result<PathBuf> {
     })
 }
 
-pub async fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
+pub(super) async fn update(
+    cx: &AppContext,
+    is_auto: bool,
+    interrupt: Arc<AtomicBool>,
+) -> Result<()> {
     let config = cx.config()?.resource_config();
     if is_auto && !config.auto_update() {
         return Ok(());
     }
     let store = store(cx.dirs());
     let result = match config.source() {
-        ResourceSource::Git(git) => git::update(cx, git, &store),
+        ResourceSource::Git(git) => {
+            let git = git.clone();
+            let cache = cx.dirs().cache().join(GIT_CACHE);
+            let core = core_files::store(cx.dirs());
+            tokio::task::spawn_blocking(move || {
+                git::update(&git, &cache, &store, &core, &interrupt)
+            })
+            .await
+            .context("Git resource update task failed")?
+        }
         ResourceSource::MirrorChyan(mirror) => {
             mirrorchyan::update(cx, mirror, &store, is_auto).await
         }
@@ -89,4 +71,30 @@ pub async fn update(cx: &AppContext, is_auto: bool) -> Result<()> {
         return Ok(());
     }
     result
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn failures_can_be_downgraded_to_warnings() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        fs::create_dir(tmp.path().join("config"))?;
+        let missing = tmp.path().join("missing");
+        for warn in [false, true] {
+            let config = format!(
+                "[resource]\nauto_update = true\nwarn_on_update_failure = {warn}\n\
+                 [resource.source]\ntype = 'git'\nurl = '{}'\n",
+                missing.display()
+            );
+            fs::write(tmp.path().join("config/cli.toml"), config)?;
+            let cx = AppContext::for_test_at(tmp.path());
+            assert_eq!(update(&cx, true, Default::default()).await.is_ok(), warn);
+        }
+        Ok(())
+    }
 }

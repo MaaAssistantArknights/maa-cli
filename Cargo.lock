@@ -2202,13 +2202,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
-name = "maa-atomic-fs"
-version = "0.1.0"
-dependencies = [
- "tempfile",
-]
-
-[[package]]
 name = "maa-callback"
 version = "0.1.0"
 dependencies = [
@@ -2234,12 +2227,13 @@ dependencies = [
  "indicatif",
  "jiff",
  "log",
- "maa-atomic-fs",
  "maa-config",
  "maa-core",
  "maa-daemon",
  "maa-dirs",
  "maa-executor",
+ "maa-fs",
+ "maa-git-fetch",
  "maa-installer",
  "maa-json-ext",
  "maa-question",
@@ -2379,19 +2373,37 @@ name = "maa-ffi-types"
 version = "1.0.0"
 
 [[package]]
+name = "maa-fs"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
+name = "maa-git-fetch"
+version = "0.1.0"
+dependencies = [
+ "gix",
+ "maa-str-ext",
+ "reqwest",
+ "rustls",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tiny_http",
+ "webpki-roots",
+]
+
+[[package]]
 name = "maa-installer"
 version = "0.2.0"
 dependencies = [
  "base16ct",
  "digest",
  "flate2",
- "gix-hash",
- "gix-object",
  "indicatif",
  "log",
- "maa-atomic-fs",
+ "maa-fs",
  "reqwest",
- "semver",
  "sha2",
  "tar",
  "tempfile",
@@ -2437,8 +2449,8 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "log",
- "maa-atomic-fs",
  "maa-dirs",
+ "maa-fs",
  "maa-str-ext",
  "tempfile",
  "thiserror 2.0.21",
@@ -2448,12 +2460,12 @@ dependencies = [
 name = "maa-snapshot"
 version = "0.1.0"
 dependencies = [
+ "gix-hash",
+ "gix-object",
  "log",
- "maa-atomic-fs",
- "serde",
+ "maa-fs",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4166,8 +4178,8 @@ name = "x-schema"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "maa-atomic-fs",
  "maa-config",
+ "maa-fs",
  "serde_json",
  "x-lib",
 ]

@@ -46,7 +46,7 @@ auto_update = true
 
 ## Slow downloads
 
-By default, maa-cli and resources download from GitHub. MaaCore also has several mirrors. Before downloading, maa-cli tests their speeds and picks the fastest.
+By default, maa-cli and resources download from GitHub.
 
 For slow MaaCore or maa-cli downloads, set `github_proxy` at the top of `cli.toml`, before any `[table]` headers. maa-cli prepends it to GitHub download URLs. Only use a proxy you trust: a proxy can tamper with downloaded files.
 
@@ -64,12 +64,13 @@ For slow MaaCore or maa-cli downloads, set `github_proxy` at the top of `cli.tom
 | Setting | Default | Description |
 | --- | --- | --- |
 | `channel` | `"Stable"` | `"Stable"`, `"Beta"`, or `"Alpha"` (Windows only) |
-| `test_time` | `3` | Seconds to test each mirror. Set to `0` to skip testing. |
 | `api_url` | `"https://api.maa.plus/MaaAssistantArknights/api/version/"` | Latest version endpoint |
 
 maa-cli installs the MaaCore shared library and base resources from the same release. To update additional resources separately, run `maa hot-update`.
 
-`maa update` only upgrades MaaCore to a newer version and requires a previous installation with `maa install`. If files are missing or damaged, run `maa install --force` to reinstall the version from the selected channel.
+`maa update` only upgrades MaaCore to a newer version and requires a previous installation with `maa install`. If files are missing or damaged, stop all tasks using MaaCore, then run `maa install --force` to reinstall the version from the selected channel.
+
+Repair removes the old installation once the downloaded package passes the size check. If installation stops after that, run `maa install` again.
 
 ## maa-cli
 
@@ -100,7 +101,6 @@ By default, maa-cli downloads resources using Git. To change the repository or b
 ```toml
 [resource.source]
 type = "git"
-backend = "git"
 url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 # branch = "main"
 # ssh_key = "~/.ssh/id_ed25519"
@@ -108,10 +108,12 @@ url = "https://github.com/MaaAssistantArknights/MaaResource.git"
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `backend` | `"git"` | `"git"` uses the system `git` executable, falling back to the built-in `"gix"` if missing. |
+| `backend` | `"gix"` | The default is the built-in `gix` client. Setting `"git"` requires system Git 2.41 or later. The update fails if Git is missing. |
 | `url` | MaaResource on GitHub | HTTPS or SSH repository URL |
 | `branch` | Repository default branch | Branch name |
 | `ssh_key` | Default `ssh` key | Private key path for SSH URLs |
+
+For HTTPS downloads, the built-in `gix` backend uses Git's `http.proxy` setting. Set it to an empty string to disable the proxy. Use the `NO_PROXY` environment variable to bypass the proxy for specific hosts.
 
 Install `ssh` before using an SSH URL. If your private key has a passphrase, `ssh` prompts for it in the terminal. Scheduled tasks can't answer prompts, so set up `ssh-agent` first.
 
@@ -123,7 +125,6 @@ To download resources from the third-party service [MirrorChyan](https://mirrorc
 [resource.source]
 type = "mirrorchyan"
 cdk = { env = "MAA_MIRRORCHYAN_CDK" }
-check_interval = 600
 ```
 
 | `cdk` syntax | Source |
@@ -133,13 +134,15 @@ check_interval = 600
 | `"CDK"` | Plain text in the configuration file |
 | `true` | Prompt in the terminal each time. Not available with `--batch`. |
 
-`check_interval` sets the minimum time between automatic resource checks in seconds (default `600`). Set it to `0` to check every time. A manual `maa hot-update` always checks MirrorChyan resources immediately.
+Each automatic check and each manual `maa hot-update` queries MirrorChyan for the latest resource version. If it matches the local version, maa-cli skips the download.
 
 ## Event data
 
 Event data lists open events and stages for conditions such as [`on_side_story`](06-tasks.md#conditions). Neither `--dry-run` nor `maa closedown` triggers an update. If the download fails, maa-cli warns you and keeps using the local file.
 
-`[hot_update]` controls updates to event data and a small set of urgent resource fixes. Unlike the MirrorChyan interval, this interval also applies to manual `maa hot-update` runs.
+`[hot_update]` controls updates to event data and a small set of urgent resource fixes. This interval also applies to manual `maa hot-update` runs.
+
+`maa hot-update` updates these files and MaaResource concurrently. If these files fail to download, the command waits for the MaaResource update to finish before reporting the error. Successful updates remain in place.
 
 | Setting | Default | Description |
 | --- | --- | --- |

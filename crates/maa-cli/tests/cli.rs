@@ -37,13 +37,10 @@ impl Sandbox {
     /// Provides the resource directory for commands that stop before loading MaaCore.
     fn install_core(&self) {
         let store = maa_snapshot::Store::new(self.dir("data/core"));
-        let writer = store.lock().unwrap();
-        let staging = writer.stage().unwrap();
+        let staging = store.create().unwrap();
         touch(&staging.path().join("resource/config.json"));
         touch(&staging.path().join("lib").join(maa_dirs::MAA_CORE_LIB));
-        writer
-            .publish(staging, semver::Version::new(1, 0, 0))
-            .unwrap();
+        staging.publish("1.0.0").unwrap();
     }
 
     /// The environment is inherited rather than cleared, so `LLVM_PROFILE_FILE` reaches the child
@@ -100,12 +97,24 @@ fn notice_is_shown_once_in_a_terminal() {
         String::from_utf8(output.stdout).unwrap()
     };
 
+    touch(&sandbox.dir("data/lib/old"));
     let output = sandbox.command(&["dir", "config"]).output().unwrap();
     assert!(output.stderr.is_empty());
-    assert!(in_terminal().contains("Welcome to maa-cli!"));
-    assert!(!in_terminal().contains("Welcome"));
+    let welcome = in_terminal();
+    assert!(welcome.contains("Welcome to maa-cli!"));
+    assert!(welcome.contains("maa cleanup"));
+    let repeat = in_terminal();
+    assert!(!repeat.contains("Welcome"));
+    assert!(!repeat.contains("maa cleanup"));
+
+    fs::write(sandbox.dir("state/last-version"), "0.8.0-0").unwrap();
+    assert!(in_terminal().contains("maa cleanup"));
+    sandbox.run(&["cleanup", "old-install"]);
+    assert!(!sandbox.dir("data/lib").exists());
     fs::write(sandbox.dir("state/last-version"), "0.1.0").unwrap();
-    assert!(in_terminal().contains("maa-cli has been updated from 0.1 to"));
+    let update = in_terminal();
+    assert!(update.contains("maa-cli has been updated from 0.1 to"));
+    assert!(!update.contains("maa cleanup"));
 }
 
 #[test]
@@ -174,9 +183,7 @@ fn broken_cli_config_only_blocks_commands_that_require_it() -> std::io::Result<(
     Ok(())
 }
 
-#[test]
-fn hot_update() -> std::io::Result<()> {
-    let sandbox = Sandbox::new();
+fn resource_repo(sandbox: &Sandbox) -> std::io::Result<PathBuf> {
     let repo = sandbox.dir("repo");
     touch(&repo.join("resource/version.json"));
     for args in [&["init"][..], &["add", "."], &[
@@ -196,16 +203,37 @@ fn hot_update() -> std::io::Result<()> {
         ]);
         assert!(git.args(args).output()?.status.success());
     }
-    fs::create_dir_all(sandbox.dir("config"))?;
-    fs::write(
-        sandbox.dir("config/cli.toml"),
-        format!(
-            "[resource.source]\ntype = 'git'\nurl = '{}'",
+    Ok(repo)
+}
+
+#[test]
+fn hot_update() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    let repo = resource_repo(&sandbox)?;
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.server_addr());
+    sandbox.write(
+        "cli.toml",
+        &format!(
+            "hot_update.api_url = '{url}'\n[resource.source]\ntype = 'git'\nurl = '{}'",
             repo.display()
         ),
-    )?;
+    );
+    let downloads = std::thread::spawn(move || {
+        let config = maa_config::cli::hot_update::Config::default();
+        for _ in std::iter::once(config.activity_url()).chain(config.resource_urls()) {
+            server
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+                .unwrap()
+                .respond(tiny_http::Response::from_string("{}"))
+                .unwrap();
+        }
+    });
 
     sandbox.run(&["hot-update"]);
+    downloads.join().unwrap();
+    assert_eq!(fs::read(sandbox.dir("cache/StageActivityV2.json"))?, b"{}");
     let installed = sandbox.run(&["dir", "hot-update"]);
     assert!(
         Path::new(installed.trim_end())
@@ -215,12 +243,124 @@ fn hot_update() -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn interrupting_git_drops_the_shallow_lock() -> std::io::Result<()> {
+    let sandbox = Sandbox::new();
+    let repo = resource_repo(&sandbox)?;
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/repo.git", server.server_addr());
+    sandbox.write("cli.toml", &format!(
+        "hot_update.api_url = 'http://127.0.0.1:1'\nresource.warn_on_update_failure = true\n[resource.source]\ntype = 'git'\nurl = '{url}'"
+    ));
+    let log = sandbox.dir("log");
+    let mut child = sandbox
+        .command(&["hot-update", "--batch"])
+        .env("NO_PROXY", "127.0.0.1")
+        .env("no_proxy", "127.0.0.1")
+        .stderr(fs::File::create(&log)?)
+        .spawn()?;
+    let receive = || {
+        server
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap()
+    };
+    let refs = Command::new("git")
+        .args(["upload-pack", "--stateless-rpc", "--advertise-refs"])
+        .arg(&repo)
+        .output()?;
+    assert!(refs.status.success());
+    let mut body = b"001e# service=git-upload-pack\n0000".to_vec();
+    body.extend(refs.stdout);
+    let header = tiny_http::Header::from_bytes(
+        "Content-Type",
+        "application/x-git-upload-pack-advertisement",
+    )
+    .unwrap();
+    receive().respond(tiny_http::Response::from_data(body).with_header(header))?;
+
+    // Hold the fetch response until the CLI has received Ctrl-C.
+    let request = receive();
+    let lock = sandbox.dir("cache/MaaResource.git/shallow.lock");
+    assert!(lock.exists());
+    kill("-INT", &child);
+    wait_for_log(&log, "Stopping", &mut child);
+    let _ = request.respond(tiny_http::Response::empty(500));
+    assert!(!child.wait()?.success());
+    assert!(fs::read_to_string(log)?.contains("Interrupted by user!"));
+    assert!(!lock.exists());
+    assert!(!sandbox.dir("data/resources/current").exists());
+    Ok(())
+}
+
+#[test]
+fn hot_update_and_git_fetch_overlap() {
+    let sandbox = Sandbox::new();
+    let hot = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let git = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    sandbox.write(
+        "cli.toml",
+        &format!(
+            "hot_update.api_url = 'http://{}'
+             resource.warn_on_update_failure = true
+             [resource.source]
+             type = 'git'
+             url = 'http://{}/repo.git'",
+            hot.server_addr(),
+            git.server_addr(),
+        ),
+    );
+    let requests = std::thread::spawn(move || {
+        // Neither request can finish until both have reached the server.
+        let timeout = std::time::Duration::from_secs(10);
+        let fetch = git.recv_timeout(timeout).unwrap().unwrap();
+        let download = hot.recv_timeout(timeout).unwrap().unwrap();
+        download.respond(tiny_http::Response::empty(500)).unwrap();
+        fetch.respond(tiny_http::Response::empty(404)).unwrap();
+    });
+    let output = sandbox
+        .command(&["hot-update", "--batch"])
+        .env("PATH", sandbox.dir("empty"))
+        .env("NO_PROXY", "127.0.0.1")
+        .env("no_proxy", "127.0.0.1")
+        .output()
+        .unwrap();
+    requests.join().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success(), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert!(stderr.contains("Failed to update resources"), "{stderr}");
+    assert!(!stderr.contains("the existing ones are used"), "{stderr}");
+}
+
+#[test]
+fn explicit_system_git_requires_the_executable() {
+    let sandbox = Sandbox::new();
+    sandbox.write(
+        "cli.toml",
+        "[resource.source]\ntype = 'git'\nbackend = 'git'\nurl = 'http://127.0.0.1:1/repo.git'",
+    );
+    let config = maa_config::cli::hot_update::Config::default();
+    let activity = std::iter::once(sandbox.dir("cache/StageActivityV2.json"));
+    for path in activity.chain(config.resource_files(&sandbox.dir("cache/resource"))) {
+        touch(&path);
+        touch(&path.with_added_extension("etag"));
+    }
+    let output = sandbox
+        .command(&["hot-update", "--batch"])
+        .env("PATH", sandbox.dir("empty"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("Failed to execute system Git"), "{stderr}");
+}
+
 #[test]
 fn failed_updates_do_not_prevent_runs() {
     let sandbox = Sandbox::new();
     sandbox.write("cli.toml", "hot_update.api_url = 'http://127.0.0.1:1'");
-    let stderr = sandbox.fail(&["hot-update"]);
-    assert!(!stderr.contains("the existing ones are used"), "{stderr}");
 
     let device = "device = { type = 'PlayCover' }";
     sandbox.write("profiles/default.toml", &format!("version = 2\n{device}"));
@@ -257,6 +397,7 @@ fn cleanup_keeps_the_git_cache() {
     run(&["cleanup"]);
     assert!(fs::read_to_string(&trace).unwrap().contains("gc --auto"));
     assert!(gix::open(&cache).is_ok());
+    assert!(!cache.with_added_extension("lock").exists());
 
     let other = sandbox.dir("cache/other.zip");
     touch(&other);
@@ -271,6 +412,44 @@ fn cleanup_keeps_the_git_cache() {
 }
 
 #[test]
+fn cleanup_skips_active_downloads_and_removes_idle_files() {
+    let sandbox = Sandbox::new();
+    let package = sandbox.dir("cache/package.zip");
+    let hot = sandbox.dir("cache/resource/tasks/tasks.json");
+    let partial = package.with_added_extension("partial");
+    let files = [
+        package.clone(),
+        partial.clone(),
+        partial.with_added_extension("etag"),
+        package.with_added_extension("download.lock"),
+        hot.clone(),
+        hot.with_added_extension("etag"),
+        hot.with_added_extension("download.lock"),
+    ];
+    for path in &files {
+        touch(path);
+    }
+    let other = sandbox.dir("cache/resource/tasks/idle.json");
+    touch(&other);
+    let locks = [package, hot].map(|path| {
+        let lock = fs::File::options()
+            .write(true)
+            .open(path.with_added_extension("download.lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        lock
+    });
+    sandbox.run(&["cleanup", "cli-cache"]);
+    assert!(!other.exists());
+    for path in &files {
+        assert!(path.exists(), "{} was removed while locked", path.display());
+    }
+    drop(locks);
+    sandbox.run(&["cleanup", "cli-cache"]);
+    assert!(sandbox.dir("cache").read_dir().unwrap().next().is_none());
+}
+
+#[test]
 fn cleanup() {
     let sandbox = Sandbox::new();
     let cli_cache = sandbox.dir("cache").join("foo.zip");
@@ -279,6 +458,9 @@ fn cleanup() {
     let device = sandbox.dir("state").join("devices").join("127.0.0.1_5555");
     let device_cache = device.join("cache").join("foo");
     let device_debug = device.join("debug").join("asst.log");
+    let old_resource = sandbox.dir("data/resource/config.json");
+    let old_git = sandbox.dir("data/MaaResource/resource/tasks.json");
+    let old_mirror = sandbox.dir("data/MirrorChyan/resource/tasks.json");
     let lock = device.join("device.lock");
     let paths = [
         &cli_cache,
@@ -286,6 +468,9 @@ fn cleanup() {
         &debug,
         &device_cache,
         &device_debug,
+        &old_resource,
+        &old_git,
+        &old_mirror,
     ];
     for path in paths {
         touch(path);

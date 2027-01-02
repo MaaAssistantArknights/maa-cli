@@ -1,11 +1,11 @@
-use std::sync::OnceLock;
+use std::{sync::OnceLock, time::Duration};
 
 use anyhow::{Context, Result};
 use maa_config::cli::CLIConfig;
 use maa_dirs::Dirs;
 use maa_question::Resolver;
 
-use crate::{config::FindFileOrDefault, state::http_client};
+use crate::{CLI_VERSION_STR, config::FindFileOrDefault};
 
 /// The directories, the CLI config, the HTTP client and the way to answer questions of one
 /// invocation of `maa`.
@@ -79,12 +79,50 @@ impl AppContext {
     }
 }
 
+/// Uses system certificates except on Android, where only apps can access them.
+pub(crate) fn http_client(https_only: bool) -> Result<reqwest::Client> {
+    let builder = reqwest::Client::builder()
+        .user_agent(format!("maa-cli/{CLI_VERSION_STR}"))
+        .https_only(https_only)
+        .referer(false)
+        .connect_timeout(Duration::from_secs(30))
+        // A download can take as long as necessary while data arrives.
+        .read_timeout(Duration::from_secs(30));
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_backend_preconfigured(android_tls()?);
+    Ok(builder.build()?)
+}
+
+/// Creates the Android TLS configuration with bundled public root certificates.
+#[cfg(target_os = "android")]
+pub(crate) fn android_tls() -> Result<rustls::ClientConfig, rustls::Error> {
+    let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    Ok(rustls::ClientConfig::builder_with_provider(
+        rustls::crypto::aws_lc_rs::default_provider().into(),
+    )
+    .with_safe_default_protocol_versions()?
+    .with_root_certificates(roots)
+    .with_no_client_auth())
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use std::fs;
 
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn agent_timeouts() -> Result<()> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/", listener.local_addr()?);
+        let start = tokio::time::Instant::now();
+        let request = http_client(false)?.get(url).send();
+        let result = tokio::time::timeout(Duration::from_secs(31), request).await?;
+        assert!(result.is_err_and(|e| e.is_timeout()));
+        assert_eq!(start.elapsed(), Duration::from_secs(30));
+        Ok(())
+    }
 
     #[test]
     fn config_is_read_once_when_it_is_needed() -> Result<()> {
