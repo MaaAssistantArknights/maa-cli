@@ -1,6 +1,12 @@
 # 安装与更新设计
 
-本文说明安装、更新和快照管理的职责与并发约定。
+`maa update` 先检查并按需更新 MaaCore。这一步成功后，CLI 并发更新 MaaResource 和热更新文件。MaaCore 和 MaaResource 各自发布快照，热更新文件逐个替换。后续操作失败不会撤销已完成的更新。
+
+## 阅读路径
+
+1. 先读下文的职责边界和普通更新流程，再看 [CLI 设计](crates/maa-cli/DESIGN.md) 中各后端的更新判断。以 [MaaCore 安装](crates/maa-cli/src/installer/maa_core.rs) 为例，从 `install` 跟到 [`create_snapshot` 和 `extract`](crates/maa-cli/src/installer/mod.rs)，可以看到 CLI 何时取得写锁、如何选择文件。
+2. 接着读[快照契约](crates/maa-snapshot/SPEC.md)，确认调用方可以依赖哪些保证。再对照[快照设计](crates/maa-snapshot/DESIGN.md) 和 [`Writer::write`、`Writer::publish`](crates/maa-snapshot/src/lib.rs)，了解文件如何复用、目录如何切换。
+3. 最后看两个验证场景。[改名复用测试](crates/maa-cli/src/installer/resource/git.rs) 中的 `reuses_a_renamed_blob_without_loading_it_from_git` 验证复用命中时无需读取 Git Blob。[跨进程测试](crates/maa-snapshot/tests/other_process.rs) 验证发布后旧任务仍能读到原文件，直到读者退出才可回收。
 
 ## 1. 职责边界
 
@@ -14,16 +20,22 @@
 | [`maa-version`](crates/maa-version/DESIGN.md) | 定义版本清单的数据结构 |
 | [`maa-installer`](crates/maa-installer/DESIGN.md) | HTTP 下载、ETag 缓存、内容校验、归档读取 |
 | [`maa-git-fetch`](crates/maa-git-fetch/DESIGN.md) | 初始化或复用裸仓库，通过系统 Git 或 gix 获取目标提交 |
-| [`maa-snapshot`](crates/maa-snapshot/DESIGN.md) | 写入快照、维护文件索引、复用文件、原子切换当前指向、保护读者、回收闲置目录 |
+| `maa-snapshot`（[契约](crates/maa-snapshot/SPEC.md) · [设计](crates/maa-snapshot/DESIGN.md)） | 写入快照、维护文件索引、复用文件、原子切换当前指向、保护读者、回收闲置目录 |
 | [`maa-fs`](crates/maa-fs/DESIGN.md) | 原子文件操作、不可变文件复用、设置可执行权限 |
+
+### 磁盘状态的处理边界
+
+对于由 maa-cli 管理的文件和目录，安装器只负责处理 maa-cli 自身可能产生的状态，包括并发更新、写入失败、进程中断和旧版本遗留的状态。为异常状态增加处理逻辑前，应能说明哪一步操作会产生它。
+
+安装器不为用户或其他程序自行改写文件、调整权限或改变目录结构等外部改动增加专门的检测、兼容或恢复逻辑。下载内容和归档路径仍按各自的规则校验。
 
 ## 2. 一次普通更新
 
-1. CLI 打开当前快照。当前选用的后端根据自己的规则判断是否需要更新，无需识别上次使用的后端。无需更新时仅调用 `store.gc()`，不创建 Writer。
-2. CLI 在 Store 写锁外获取远端内容。HTTP 下载锁保护对应的安装包或缓存文件，Git 自己管理裸仓库的锁。不存在覆盖整个安装流程的全局锁。
+1. CLI 打开当前快照，在 Store 写锁外查询版本清单或执行 Git fetch。当前后端按自己的规则判断是否需要更新，无需识别上次使用的后端。无需更新时调用 `store.gc()`，不创建 Writer。
+2. 若需安装归档，CLI 在 Store 写锁外下载。HTTP 下载锁保护对应的安装包或缓存文件，Git 自己管理裸仓库的锁。不存在覆盖整个安装流程的全局锁。
 3. CLI 先取得允许复用的快照，再创建目标 Writer。取得写锁后重新核对当前指向，避免用过期的检查结果覆盖另一个进程已经发布的快照。
 4. CLI 逐个指定目标路径和内容。Writer 从空目录开始，优先从传入的快照复用内容相同的文件，再写入未命中的文件。索引缺失只影响复用，不影响读取和更新判断。
-5. CLI 检查新目录，Writer 完成索引并原子切换 `current`。切换前失败时，已有安装保持不变。已有读者可以继续持有旧目录，GC 在它们释放后回收。
+5. CLI 检查新目录，Writer 完成索引并原子切换 `current`。切换前失败时，已有安装保持不变。已有读者可以继续持有旧目录，最后一个读者释放后，后续 GC 才能回收它。
 
 离线修复会在确认没有读者后清除旧安装，再独立重建。具体的版本判断和修复语义见 [CLI 设计](crates/maa-cli/DESIGN.md)。目录锁、旧布局和索引格式见 [快照设计](crates/maa-snapshot/DESIGN.md)。
 
