@@ -16,7 +16,7 @@ maa-cli 提供两种运行任务的方式。预定义命令直接执行一项操
 | `maa copilot <作业>...` | 按[作业](#作业)自动战斗 |
 | `maa ssscopilot <作业>` | 执行保全派驻作业 |
 | `maa paradoxcopilot <作业>...` | 执行悖论模拟作业 |
-| `maa roguelike <主题>` | 探索集成战略，主题为 `Phantom`、`Mizuki`、`Sami`、`Sarkaz` 或 `JieGarden` |
+| `maa roguelike <主题>` | 探索集成战略，主题为 `Phantom`、`Mizuki`、`Sami`、`Sarkaz`、`JieGarden` 或 `BlackFlow`。黑流树海（`BlackFlow`）仅支持刷分（默认）和刷源石锭（`--mode 1`） |
 | `maa reclamation <主题>` | 执行生息演算，目前支持 `Tales` |
 
 ### 理智作战
